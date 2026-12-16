@@ -126,13 +126,18 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   assert.equal(bytes.subarray(0, 8).toString(), 'TENONDB2')
   assert.equal(Object.keys(archive.tables).length, 34)
   const broken = structuredClone(archive)
+  broken.tables.workspaces[0].version = -1
+  await assert.rejects(restore(target, broken, true))
+  delete broken.tables.workspaces[0].version
   broken.tables.agent_tokens[0].workspace_id = 'absent'
   await assert.rejects(restore(target, broken, true))
+  delete archive.tables.workspaces[0].version
   const outcomes = await Promise.allSettled([restore(target, archive, true), restore(target, archive, true)])
   assert.equal(outcomes.filter(v => v.status === 'fulfilled').length, 1)
   await assert.rejects(restore(target, archive, true))
   const state = await snapshot(target)
   assert.equal(state.users[0].id, 'u')
+  assert.equal(state.workspaces[0].version, 0)
   assert.deepEqual(state.sessions, [])
   assert.deepEqual(state.verification_codes, [])
   assert(state.agent_tokens[0].revoked_at)

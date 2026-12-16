@@ -19,6 +19,11 @@ export type Unit = { rows: Reader; apply(writes: Writes): Promise<void> }
 export type Write = { query: SQL; expected: number }
 export type Writes = readonly Write[]
 
+// 仅批内断言中止能确认整批未提交。网络异常和返回值不完整不能据此重放。
+export class BatchConflict extends HttpError {
+  constructor() { super(409, '记录数量不符，操作已取消') }
+}
+
 export function validate(writes: Writes) {
   if (!writes.length || writes.some(w => !Number.isSafeInteger(w.expected) || w.expected < 1))
     throw new RangeError('原子写入需要正整数预期行数')
@@ -70,13 +75,12 @@ export async function openD1(db: D1Database, mode: EnvMode) {
     async atomic(writes: Writes) {
       validate(writes)
       // D1 返回结果时已经提交。紧随每次写入检查 changes()，不匹配时让
-      // meta_singleton 约束在批内失败，连同之前成功的语句一起回滚。
-      const guard = `INSERT INTO tenon_meta (id, env_mode, schema_version, updated_at)
-        SELECT 0, 'sandbox', 1, 0 WHERE changes() <> ?`
+      // workspace_kind 约束在批内失败。正常路径插入零行，不访问全局元数据。
+      const guard = `INSERT INTO workspaces (id, name, kind, owner_user_id, created_at)
+        SELECT '', '', 'invalid', '', 0 WHERE changes() <> ?`
       const statements = writes.flatMap(({ query, expected }) => [prepare(query), db.prepare(guard).bind(expected)])
       const results = await db.batch(statements).catch((error: unknown) => {
-        if (error instanceof Error && error.message.includes('meta_singleton'))
-          throw new HttpError(409, '记录数量不符，操作已取消')
+        if (error instanceof Error && error.message.includes('workspace_kind')) throw new BatchConflict()
         throw error
       })
       if (results.length !== statements.length) throw new Error('D1 批处理结果不完整')

@@ -66,7 +66,7 @@ export async function flush(store: RelationalDb, env: Settings) {
       job.nextAt = Date.now() + 60_000
     }
     return list
-  })
+  }, { global: true, aggregate: true })
   if (!jobs.length) return
   // 外部副作用严格位于可重试事务之外。租约中断后按相同事件编号重投。
   const results = await Promise.all(jobs.map(async job => ({
@@ -84,5 +84,5 @@ export async function flush(store: RelationalDb, env: Settings) {
       job.status = !error ? 'sent' : job.attempts >= 5 ? 'failed' : 'pending'
       job.nextAt = job.status === 'pending' ? Date.now() + 60_000 * 2 ** (job.attempts - 1) : 0
     }
-  })
+  }, { global: true })
 }

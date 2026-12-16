@@ -93,7 +93,7 @@ async function open(key: CryptoKey, id: Field, entry: Sealed) {
 export async function requestSettings(store: RelationalDb, deployment: Settings, state?: SelectedRecords): Promise<Settings> {
   if (!on(deployment)) return deployment
   const { key } = await derive(deployment)
-  const { credentials } = state ?? await read(store, q => q.credentials())
+  const { credentials } = state ?? await read(store, q => q.credentials(), { workspaces: [] })
   if (!credentials) return deployment
   const resolved = { ...deployment }
   try {
@@ -152,5 +152,5 @@ export async function changeSetting(store: RelationalDb, env: Settings, req: Req
     record(s, current.id, (remove ? 'settings.remove.' : 'settings.save.') + id)
     s.receipts.push({ key: receipt, hash: fingerprint, result: { ok: true }, expiresAt: Date.now() + day })
     return { ok: true }
-  })
+  }, { global: true })
 }

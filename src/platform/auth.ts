@@ -68,7 +68,7 @@ export async function issueSession(store: RelationalDb, req: Request, email: str
     s.sessions = s.sessions.filter(v => v.userId !== user.id || ++n <= 10)
     record(s, user.id, 'auth.login')
     return user
-  })
+  }, { workspaces: [] })
   return { user, cookie: cookie(req, 'tenon_session', token, 14 * day / 1000) }
 }
 
@@ -83,7 +83,7 @@ async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'v
     check(password === s.passwords[user.id], '账户信息已变化，请重试', 409)
     s.codes = s.codes.filter(v => v.userId !== user.id || v.purpose !== purpose)
     s.codes.push({ purpose, digest, userId: user.id, expiresAt: Date.now() + 30 * 60_000 })
-  })
+  }, { workspaces: [] })
   const path = '/' + purpose + '?token=' + token
   if (sandbox(env)) return { previewUrl: path }
   if (!env.APP_URL || !env.EMAIL_FROM || !env.RESEND_API_KEY) return {}
@@ -105,7 +105,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
   if (name === 'register' || name === 'login' || name === 'forgot') {
     const email = emailOf(input.email)
     await throttle(store, 'email:' + name + ':' + email, name === 'forgot' ? 4 : 12, 600_000)
-    const s = await read(store, q => q.account(email))
+    const s = await read(store, q => q.account(email), { workspaces: [] })
     const account = s.users.find(v => v.email === email)
     if (name === 'forgot') {
       const preview = account && !s.disabled[account.id] ? await deliver(store, env, 'reset', account, s.passwords[account.id]) : {}
@@ -130,11 +130,11 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       const user = sessionUser(s, session)
       if (user) record(s, user.id, 'auth.logout')
       s.sessions = s.sessions.filter(v => v.digest !== session)
-    })
+    }, { workspaces: [] })
     return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, 'tenon_session', '', 0) } })
   }
   if (name === 'resend') {
-    const s = await read(store, q => q.identity({ session }, true))
+    const s = await read(store, q => q.identity({ session }, true), { workspaces: [] })
     const user = sessionUser(s, session)
     check(user, '请先登录', 401)
     check(!user.verified, '邮箱已验证')
@@ -146,10 +146,10 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
   const digest = await sha(input.token)
   const password = name === 'reset' ? await newPassword(input.password) : undefined
   await write(store, async q => {
-    const [link] = await q.repo.rows(sql`SELECT user_id FROM verification_codes
-      WHERE digest=${digest} AND purpose=${name} AND expires_at>${q.now}`)
+    const [link] = await q.owned<{ userId: string }>('verificationCodes',
+      sql`WHERE digest=${digest} AND purpose=${name} AND expires_at>${q.now}`)
     if (link) {
-      const id = String(link.user_id)
+      const id = link.userId
       await q.users(sql`WHERE id=${id}`, true)
       await q.security(id)
     }
@@ -168,6 +168,6 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     user.verified = true
     grantRole(user, env)
     record(s, user.id, 'auth.' + name)
-  })
+  }, { workspaces: [] })
   return Response.json({ ok: true })
 }

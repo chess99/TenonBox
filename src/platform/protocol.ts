@@ -28,7 +28,7 @@ export function openapi() {
 
 export async function mcp(store: RelationalDb, env: Settings, req: Request, input: Input) {
   const actor = await identify(req, true)
-  const state = await read(store, q => q.identity(actor))
+  const state = await read(store, q => q.identity(actor), { workspaces: [] })
   const { user, agent } = actor(state)
   const { id, method, params } = input
   const reply = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result })

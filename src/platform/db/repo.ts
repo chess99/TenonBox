@@ -2,10 +2,10 @@ import { getTableName, sql, type SQL } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import * as schema from './schema.sqlite.ts'
 import { HttpError } from '../storage.ts'
-import type { Reader, RelationalDb, Row, Unit, Write } from './runtime.ts'
+import { BatchConflict, type Reader, type RelationalDb, type Row, type Write } from './runtime.ts'
 
 export type Table = keyof typeof schema
-const table = (key: Table) => sql.identifier(getTableName(schema[key]))
+export const table = (key: Table) => sql.identifier(getTableName(schema[key]))
 const layouts = new Map(Object.entries(schema).map(([key, value]) => [key, getTableConfig(value).columns]))
 export const columns = (key: Table) => layouts.get(key)!
 export const names = (fields: string[]) => sql.join(fields.map(k => sql.identifier(k)), sql`, `)
@@ -30,6 +30,8 @@ export function decode(row: Row) {
 function encode(key: Table, data: Row) {
   const row: Row = {}
   for (const { name } of columns(key)) {
+    // 新工作区使用数据库默认值，后续仅由批首的版本校验递增。
+    if (key === 'workspaces' && name === 'version') continue
     const field = name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
     const json = field.endsWith('Json')
     const value = data[json ? field.slice(0, -4) : field]
@@ -72,7 +74,8 @@ export class Changes {
         if (debit > 0) where.append(sql` AND remaining >= ${debit}`)
         where.append(sql` AND remaining = ${row.remaining} AND spent = ${row.spent}`)
       }
-      const set = changed.map(k => sql`${sql.identifier(k)} = ${after[k]}`)
+      const set = changed.map(k => key === 'redeemCodes' && k === 'used_count'
+        ? sql`used_count = used_count + 1` : sql`${sql.identifier(k)} = ${after[k]}`)
       updates.push({ query: sql`UPDATE ${table(key)} SET ${sql.join(set, sql`, `)} WHERE ${where}`, expected: 1 })
     }
     const parents: Write[] = [], additions: Write[] = []
@@ -92,7 +95,12 @@ export class Repo {
   rows: Reader
   pg: boolean
   writes: Write[] = []
-  constructor(rows: Reader, pg: boolean) { this.rows = rows; this.pg = pg }
+  window?: D1Window
+  constructor(rows: Reader, pg: boolean, window?: D1Window) {
+    this.rows = rows
+    this.pg = pg
+    this.window = window
+  }
   async list<T>(key: Table, tail: SQL, fields = sql`*`): Promise<T[]> {
     const rows = await this.rows(sql`SELECT ${fields} FROM ${table(key)} ${tail}`)
     return rows.map(r => decode(r) as T)
@@ -104,45 +112,132 @@ export class Repo {
 }
 
 class Conflict extends Error {}
-async function optimistic<T>(db: Extract<RelationalDb, { kind: 'd1' }>, run: (unit: Unit) => Promise<T>) {
-  // D1 无交互事务。读集可能包含空结果、聚合及跨表权限，须同时防止幻读。
-  // 元数据仅保存单调递增时间戳。所有业务批次在第一条语句校验读窗口。
-  const version = async () => (await db.rows(sql`SELECT updated_at FROM tenon_meta WHERE id=1`))[0].updated_at
-  const start = await version()
-  let committed = false, writing = false
-  try {
-    const result = await run({ rows: db.rows, async apply(writes) {
-      const stamp = Math.max(Date.now(), Number(start) + 1)
-      const query = sql`UPDATE tenon_meta SET updated_at=${stamp} WHERE id=1 AND updated_at=${start}`
-      writing = true
-      await db.atomic([{ query, expected: 1 }, ...writes])
-      committed = true
-    } })
-    if (!committed && start !== await version()) throw new Conflict()
-    return result
-  } catch (error) {
-    // 批量请求没有明确返回时，不能假设失败后可以安全重发。
-    if (!committed && !(error instanceof Conflict) && (error instanceof HttpError || !writing)
-        && start !== await version()) throw new Conflict()
-    throw error
+
+export type Scope = { global: true; aggregate?: boolean } | { workspaces: readonly string[]; queueKey?: string }
+type D1 = Extract<RelationalDb, { kind: 'd1' }>
+// 工作区只新建、不删除，版本只增。全站统计、备份和维护还需检测任意工作区的插入及变动。
+const total = sql`(SELECT CAST(COALESCE(SUM(version + 1), 0) AS TEXT) FROM workspaces)`
+class D1Window {
+  private versions = new Map<string, number>()
+  private predicates: SQL[] = []
+  private stamp?: number
+  private rows: Reader
+  constructor(rows: Reader) { this.rows = rows }
+
+  async global(aggregate = false) {
+    if (this.stamp !== undefined) return
+    const [row] = await this.rows(sql`SELECT updated_at, ${aggregate ? total : sql`NULL`} AS total FROM tenon_meta WHERE id=1`)
+    this.stamp = Number(row.updated_at)
+    if (aggregate) this.guard(sql`${total} = ${row.total}`)
+  }
+  observe(id: string, version: number) {
+    if (this.versions.has(id) && this.versions.get(id) !== version) throw new Conflict()
+    this.versions.set(id, version)
+  }
+  guard(condition: SQL) { this.predicates.push(condition) }
+
+  async start(scope: Scope) {
+    if ('global' in scope) return this.global(scope.aggregate)
+    const ids = [...new Set(scope.workspaces)]
+    if (!ids.length) return
+    const rows = await this.rows(sql`SELECT id,version FROM workspaces WHERE id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`)
+    if (rows.length !== ids.length) throw new HttpError(409, '工作区不存在')
+    for (const row of rows) this.observe(String(row.id), Number(row.version))
+  }
+  async validate() {
+    const checks = [...this.predicates]
+    if (this.stamp !== undefined) checks.push(sql`(SELECT updated_at FROM tenon_meta WHERE id=1) = ${this.stamp}`)
+    // 权限组可能包含大量成员，用一个参数传递版本集，避免超过单条语句的绑定上限。
+    if (this.versions.size > 1) {
+      const pairs = JSON.stringify([...this.versions])
+      checks.push(sql`NOT EXISTS (SELECT 1 FROM json_each(${pairs}) v LEFT JOIN workspaces w
+        ON w.id=json_extract(v.value,'$[0]') WHERE w.version IS NOT json_extract(v.value,'$[1]'))`)
+    } else for (const [id, version] of this.versions)
+      checks.push(sql`EXISTS (SELECT 1 FROM workspaces WHERE id=${id} AND version=${version})`)
+    if (checks.length && !(await this.rows(sql`SELECT 1 WHERE ${sql.join(checks, sql` AND `)}`)).length)
+      throw new Conflict()
+  }
+  locks() {
+    const writes: Write[] = []
+    const conditions = this.predicates.length ? sql` AND ${sql.join(this.predicates, sql` AND `)}` : sql``
+    if (this.stamp !== undefined) {
+      const next = Math.max(Date.now(), this.stamp + 1)
+      writes.push({ query: sql`UPDATE tenon_meta SET updated_at=${next} WHERE id=1 AND updated_at=${this.stamp}${conditions}`, expected: 1 })
+    }
+    for (const id of [...this.versions.keys()].sort()) {
+      const version = this.versions.get(id)!
+      writes.push({ query: sql`UPDATE workspaces SET version = version + 1 WHERE id = ${id} AND version = ${version}${writes.length ? sql`` : conditions}`, expected: 1 })
+    }
+    if (!writes.length) throw new Error('写事务缺少工作区或全局作用域')
+    return writes
   }
 }
 
-export async function access<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>): Promise<T> {
-  const run = async (tx: Unit) => {
-    const repo = new Repo(tx.rows, db.kind === 'postgres')
-    const result = await work(repo)
-    if (repo.writes.length) await tx.apply(repo.writes)
-    return result
+async function optimistic<T>(db: D1, work: (repo: Repo) => Promise<T>, scope: Scope) {
+  const window = new D1Window(db.rows)
+  await window.start(scope)
+  const repo = new Repo(db.rows, false, window)
+  let result: T
+  try {
+    result = await work(repo)
+  } catch (error) {
+    // 并发期间读到的余额不足、撤权等业务错误也必须属于同一读窗口。
+    if (!(error instanceof Conflict)) await window.validate()
+    throw error
   }
+  if (repo.writes.length) await db.atomic([...window.locks(), ...repo.writes])
+  else await window.validate()
+  return result
+}
+
+// 同一实例内让相同账户的突发请求依次预读，减少无效批次。跨实例仍由数据库裁决。
+// 前一请求中断时等待有界，队列只传递完成信号，不传递事务、结果或连接。
+const queues = new WeakMap<D1['atomic'], Map<string, Promise<void>>>()
+async function queued<T>(db: D1, key: string, run: () => Promise<T>) {
+  const queue = queues.get(db.atomic) ?? new Map<string, Promise<void>>()
+  queues.set(db.atomic, queue)
+  const prior = queue.get(key)
+  let release!: () => void
+  const signal = new Promise<void>(resolve => { release = resolve })
+  queue.set(key, signal)
+  try {
+    if (prior) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try { await Promise.race([prior, new Promise<void>(resolve => { timer = setTimeout(resolve, 8000) })]) }
+      finally { clearTimeout(timer) }
+    }
+    return await run()
+  } finally {
+    release()
+    if (queue.get(key) === signal) queue.delete(key)
+  }
+}
+
+export function access<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>, scope: Scope = { global: true, aggregate: true }): Promise<T> {
+  const run = () => retry(db, work, scope)
+  return db.kind === 'd1' && 'queueKey' in scope && scope.queueKey ? queued(db, scope.queueKey, run) : run()
+}
+
+async function retry<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>, scope: Scope): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    try { return await (db.kind === 'd1' ? optimistic(db, run) : db.unit(run)) }
-    catch (error) {
+    try {
+      if (db.kind === 'd1') return await optimistic(db, work, scope)
+      return await db.unit(async tx => {
+        const repo = new Repo(tx.rows, db.kind === 'postgres')
+        const result = await work(repo)
+        if (repo.writes.length) await tx.apply(repo.writes)
+        return result
+      })
+    } catch (error) {
       let cause: unknown = error
       while (cause instanceof Error && cause.cause) cause = cause.cause
       const code = cause instanceof Error && 'code' in cause ? cause.code : ''
       const unique = code === '23505' || (cause instanceof Error && /UNIQUE constraint failed/.test(cause.message))
-      if (attempt < 12 && (error instanceof Conflict || code === '40001' || code === '40P01' ||
+      if (db.kind === 'd1' && attempt < 64 && (error instanceof Conflict || error instanceof BatchConflict)) {
+        await new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(32, 2 ** (attempt + 1))))
+        continue
+      }
+      if (attempt < 12 && (code === '40001' || code === '40P01' ||
           (db.kind === 'postgres' && unique && attempt < 2))) {
         await new Promise(resolve => setTimeout(resolve, Math.random() * (attempt + 1) * 10))
         continue

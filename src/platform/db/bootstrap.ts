@@ -21,8 +21,9 @@ export function createDDL(tables: TableConfig[]) {
   function create(table: TableConfig) {
     if (!remaining.delete(table.name)) return
     const columns = table.columns.map(c => {
-      if (c.default !== undefined || c.isUnique || c.generated) throw new Error('未支持的列约束：' + c.name)
-      return quote(c.name) + ' ' + c.getSQLType() + (c.notNull ? ' NOT NULL' : '') + (c.primary ? ' PRIMARY KEY' : '')
+      if ((c.default !== undefined && c.default !== 0) || c.isUnique || c.generated) throw new Error('未支持的列约束：' + c.name)
+      return quote(c.name) + ' ' + c.getSQLType() + (c.notNull ? ' NOT NULL' : '') +
+        (c.default === 0 ? ' DEFAULT 0' : '') + (c.primary ? ' PRIMARY KEY' : '')
     })
     if (table.uniqueConstraints.length) throw new Error('请使用唯一索引')
     for (const key of table.primaryKeys) columns.push('PRIMARY KEY ' + names(key.columns))
@@ -77,11 +78,13 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
 
 // 兼容已初始化的第一版关系表，旧审批归属从令牌回填。
 const additions = [
+  ['workspaces', 'version', 'INTEGER NOT NULL DEFAULT 0', null],
   ['roles', 'updated_at', 'BIGINT', 'created_at'],
   ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'],
 ] as const
 function extend([table, field, type, source]: typeof additions[number]) {
-  return [`ALTER TABLE ${table} ADD COLUMN ${field} ${type}`, `UPDATE ${table} SET ${field}=${source}`]
+  const alter = `ALTER TABLE ${table} ADD COLUMN ${field} ${type}`
+  return source === null ? [alter] : [alter, `UPDATE ${table} SET ${field}=${source}`]
 }
 
 export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {

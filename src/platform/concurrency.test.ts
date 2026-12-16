@@ -6,7 +6,7 @@ import { Pool } from 'pg'
 import { enabled } from '../product.ts'
 import { createApi } from './api.ts'
 import { access } from './db/repo.ts'
-import { openD1, type RelationalDb } from './db/runtime.ts'
+import { openD1, sqliteQuery, type RelationalDb } from './db/runtime.ts'
 import { openPostgres } from './db/runtime.node.ts'
 import { sqliteStore } from './local.ts'
 
@@ -17,15 +17,33 @@ const parallel = <T>(n: number, start: (i: number) => Promise<T>) =>
   Promise.all(Array.from({ length: n }, (_, i) => start(i)))
 
 async function stress(t: TestContext, db: RelationalDb) {
-  const api = createApi(db, { TENON_SANDBOX: 'true' })
+  let batches = 0, metaReads = 0
+  let beforeBatch: (() => Promise<void>) | undefined
+  const api = createApi(db.kind !== 'd1' ? db : {
+    ...db,
+    rows(query) {
+      if (/tenon_meta/i.test(sqliteQuery(query).sql)) metaReads++
+      return db.rows(query)
+    },
+    async atomic(writes) {
+      batches++
+      const inject = beforeBatch
+      beforeBatch = undefined
+      await inject?.()
+      return db.atomic(writes)
+    },
+  }, { TENON_SANDBOX: 'true' })
   const rows = (query: SQL) => access(db, repo => repo.rows(query))
+  const stamp = async () => (await rows(sql`SELECT updated_at FROM tenon_meta WHERE id=1`))[0].updated_at
+  const versions = async () => new Map((await rows(sql`SELECT owner_user_id,version FROM workspaces`))
+    .map(row => [row.owner_user_id, Number(row.version)]))
   async function register(ref?: string) {
     const email = crypto.randomUUID() + '@example.org'
     const headers = { origin, 'content-type': 'application/json', cookie: '' }
     const request = (path: string, input?: object) => api(new Request(origin + '/api/' + path, {
       headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
       method: input ? 'POST' : 'GET', body: JSON.stringify(input),
-    }))
+    }), email)
     const res = await request('auth/register', { email, name: '压测', password: crypto.randomUUID(), ref })
     assert.equal(res.status, 200)
     const id: string = (await res.json()).user.id
@@ -53,7 +71,9 @@ async function stress(t: TestContext, db: RelationalDb) {
     }
   }
   const admin = await register()
+  const initial = await stamp()
   await admin.ok('billing.settings', { signupCredits: 0, signupDays: 30, submissionPrice: 500 })
+  if (db.kind === 'd1') assert.notEqual(await stamp(), initial)
   const job = { kind: 'image', prompt: '星空' }
   await t.test('50 并发预占同一钱包', async t => {
     const client = await register()
@@ -78,7 +98,13 @@ async function stress(t: TestContext, db: RelationalDb) {
   const buyer = await register((await admin.state()).referralCode)
   const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
   await t.test('20 个独立幂等键确认同一订单，只入账和返佣一次', async () => {
+    const before = await versions(), meta = await stamp()
     await outcomes(await parallel(20, () => buyer.send('billing.pay', order)), 1, '订单已结算')
+    if (db.kind === 'd1') {
+      const after = await versions()
+      for (const id of [buyer.id, admin.id]) assert.equal(after.get(id), before.get(id)! + 1)
+      assert.equal(await stamp(), meta)
+    }
     const paid = await rows(sql`SELECT status,commission_json FROM orders WHERE id=${order.orderId}`)
     assert.equal(paid.length, 1)
     assert.equal(paid[0].status, 'paid')
@@ -130,9 +156,15 @@ async function stress(t: TestContext, db: RelationalDb) {
     const code = await admin.ok('redeem.create', { limit: 5, amount: 17, days: 1 })
     const accounts = []
     for (let i = 0; i < 30; i++) accounts.push(await register())
+    const meta = await stamp(), before = await versions()
     const responses = await Promise.all(accounts.map(a => a.send('credits.redeem', code)))
     await outcomes(responses, 5, '兑换码已失效')
     const winners = accounts.filter((_, i) => responses[i].ok).map(a => a.id).sort()
+    if (db.kind === 'd1') {
+      assert.equal(await stamp(), meta)
+      const after = await versions()
+      for (const { id } of accounts) assert.equal(after.get(id), before.get(id)! + Number(winners.includes(id)))
+    }
     assert.equal((await rows(sql`SELECT used_count FROM redeem_codes WHERE code=${code.code}`))[0].used_count, 5)
     const claims = await rows(sql`SELECT user_id FROM redeem_claims WHERE code=${code.code}`)
     assert.deepEqual(claims.map(v => v.user_id).sort(), winners)
@@ -144,6 +176,64 @@ async function stress(t: TestContext, db: RelationalDb) {
       assert.deepEqual(result.map(v => v.user_id).sort(), winners)
       assert(result.every(v => v.amount === 17))
     }
+  })
+
+  await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
+    await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30, submissionPrice: 500 })
+    const clients = []
+    for (let i = 0; i < 30; i++) clients.push(await register())
+    const meta = await stamp(), before = await versions()
+    batches = metaReads = 0
+    const start = performance.now()
+    const responses = await Promise.all(clients.map(c => c.send('ai.create', job)))
+    const ms = Math.round(performance.now() - start)
+    await outcomes(responses, 30, '')
+    t.diagnostic(`${db.kind} 跨工作区 30 并发 ${ms} ms，成功 30`)
+    if (db.kind === 'd1') {
+      assert.equal(metaReads, 0)
+      assert.equal(batches, 30)
+      assert.equal(await stamp(), meta)
+      const after = await versions()
+      for (const { id } of clients) assert.equal(after.get(id), before.get(id)! + 1)
+    }
+    const ids = sql.join(clients.map(c => sql`${c.id}`), sql`,`)
+    const wallets = await rows(sql`SELECT w.owner_user_id,
+      (SELECT SUM(remaining) FROM credit_batches WHERE workspace_id=w.id) AS remaining,
+      (SELECT SUM(amount) FROM credit_ledger WHERE workspace_id=w.id) AS net,
+      (SELECT COUNT(*) FROM credit_ledger WHERE workspace_id=w.id) AS entries,
+      (SELECT COUNT(*) FROM tasks WHERE workspace_id=w.id) AS tasks,
+      (SELECT SUM(h.amount) FROM task_holds h JOIN tasks t ON t.id=h.task_id
+        JOIN credit_batches b ON b.id=h.batch_id JOIN credit_ledger l ON l.source_id=t.id
+        WHERE t.workspace_id=w.id AND b.workspace_id=w.id AND l.workspace_id=w.id AND t.status='pending'
+          AND t.cost=4 AND l.type='reserve' AND l.amount=-4) AS held
+      FROM workspaces w WHERE w.owner_user_id IN (${ids})`)
+    assert.deepEqual(wallets.map(w => w.owner_user_id).sort(), clients.map(c => c.id).sort())
+    for (const w of wallets) assert.deepEqual([w.remaining, w.net, w.entries, w.tasks, w.held].map(Number), [36, 36, 2, 1, 4])
+  })
+
+  if (db.kind === 'd1') await t.test('建单与审批在批次提交前遇到停卖、变价，拒绝旧报价', async () => {
+    const client = await register()
+    const plan = { planId: 'spark' }
+    const change = (query: SQL) => access(db, async repo => {
+      repo.writes.push({ query, expected: 1 })
+    }, { global: true })
+    if (enabled('agents')) {
+      const { token } = await client.ok('agent.create', { name: '下单', scopes: ['billing.checkout'] })
+      const response = await api(new Request(origin + '/api/actions/billing.checkout', {
+        method: 'POST', body: JSON.stringify(plan),
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+      }))
+      assert.equal(response.status, 200)
+      const { approvalId } = await response.json()
+      beforeBatch = () => change(sql`UPDATE plans SET price=price+1 WHERE id='spark'`)
+      const decision = await admin.send('approval.decide', { id: approvalId, approve: true })
+      assert.equal(decision.status, 409)
+      assert.match((await decision.json()).error, /报价已变更/)
+      assert.equal((await rows(sql`SELECT status FROM approvals WHERE id=${approvalId}`))[0].status, 'pending')
+    }
+    beforeBatch = () => change(sql`UPDATE plans SET enabled=0 WHERE id='spark'`)
+    assert.equal((await client.send('billing.checkout', plan)).status, 404)
+    assert.deepEqual(await rows(sql`SELECT id FROM orders WHERE user_id=${client.id}`), [])
   })
 }
 

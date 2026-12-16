@@ -8,7 +8,8 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { eq, getTableColumns, getTableName, sql, type Table } from 'drizzle-orm'
 import { Pool } from 'pg'
 import { HttpError } from '../storage.ts'
-import { openD1, type RelationalDb } from './runtime.ts'
+import { access } from './repo.ts'
+import { openD1, sqliteQuery, type RelationalDb } from './runtime.ts'
 import { openPostgres, openSQLite } from './runtime.node.ts'
 import * as pg from './schema.pg.ts'
 import * as sqlite from './schema.sqlite.ts'
@@ -56,6 +57,7 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
   t.after(() => db.close())
   await openSQLite(db, 'sandbox')
   db.exec(`ALTER TABLE roles DROP COLUMN updated_at;
+    ALTER TABLE workspaces DROP COLUMN version;
     DROP TABLE approvals;
     CREATE TABLE approvals (
       id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
@@ -72,6 +74,8 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
       VALUES ('p','a','w','ticket.respond','{}','pending',33)`)
   for (let i = 0; i < 2; i++) {
     const upgraded = await openSQLite(db, 'sandbox')
+    assert.equal((await upgraded.orm.query.workspaces.findFirst())?.version, i)
+    db.exec('UPDATE workspaces SET version=version+1')
     assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
     assert.equal((await upgraded.orm.query.approvals.findFirst())?.userId, 'u')
     assert.equal((await upgraded.orm.query.approvals.findFirst())?.status, 'pending')
@@ -88,6 +92,7 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
     await tx.insert(sqlite.workspaces).values({ id: 'w', name: '个人', kind: 'personal', ownerUserId: 'u', createdAt: 1 })
   })
   assert.deepEqual(await runtime.orm.select().from(sqlite.users).get(), { ...user, passwordHash: null, disabledAt: null })
+  assert.equal((await runtime.orm.query.workspaces.findFirst())?.version, 0)
   assert.equal(await runtime.orm.select().from(sqlite.users).where(eq(sqlite.users.id, 'absent')).get(), undefined)
   assert.throws(() => db.exec("INSERT INTO users (id,email,name,role,verified,created_at) VALUES ('v','u@example.invalid','乙','user',0,1)"), /users.email/)
   const order = db.prepare(`INSERT INTO orders
@@ -153,6 +158,57 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await assert.rejects(openD1(DB, 'sandbox'), status(503))
   assert.equal((await db.orm.select().from(sqlite.tenonMeta).get())?.envMode, 'production')
   await contract(db)
+  await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
+    await DB.batch([
+      DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
+      DB.prepare(`INSERT INTO users(id,email,name,role,verified,created_at)
+        VALUES ('a','a@example.org','甲','user',1,1),('z','z@example.org','乙','user',1,2)`),
+      DB.prepare("INSERT INTO workspaces VALUES ('a','甲','personal','a',1),('z','乙','personal','z',2)"),
+      DB.prepare("INSERT INTO workspace_members VALUES ('a','a','owner'),('z','z','owner')"),
+    ])
+    await openD1(DB, 'production')
+    const versions = async () => (await db.rows(sql`SELECT version FROM workspaces ORDER BY id`)).map(r => r.version)
+    assert.deepEqual(await versions(), [0, 0])
+    let attempts = 0
+    const scope = { workspaces: ['z', 'a', 'z'] }
+    const observed = await access({ ...db, atomic(writes) {
+      assert.equal(writes.length, 3)
+      assert.deepEqual(writes.slice(0, 2).map(w => sqliteQuery(w.query).params[0]), ['a', 'z'])
+      return db.atomic(writes)
+    } }, async repo => {
+      const rows = await repo.rows(sql`SELECT id FROM tickets WHERE workspace_id='z'`)
+      if (++attempts === 1) await access(db, async other => {
+        other.writes.push({ query: sql`INSERT INTO tickets VALUES ('t','z','z','新工单','open',1)`, expected: 1 })
+      }, { workspaces: ['z'] })
+      repo.writes.push({ query: sql`UPDATE users SET name=${String(rows.length)} WHERE id='a'`, expected: 1 })
+      return rows.length
+    }, scope)
+    assert.equal(attempts, 2)
+    assert.equal(observed, 1)
+    assert.deepEqual(await versions(), [1, 2])
+  })
+  await t.test('全局写入校验空集，全站聚合同时检测工作区新增记录', async () => {
+    let attempts = 0
+    await access(db, async repo => {
+      const rows = await repo.rows(sql`SELECT 1 FROM app_config WHERE key='first'`)
+      if (++attempts === 1) await access(db, async other => {
+        other.writes.push({ query: sql`INSERT INTO app_config VALUES ('first','true',1)`, expected: 1 })
+      }, { global: true })
+      if (!rows.length) repo.writes.push({ query: sql`INSERT INTO app_config VALUES ('stale','true',1)`, expected: 1 })
+    }, { global: true })
+    assert.equal(attempts, 2)
+    assert.deepEqual(await db.rows(sql`SELECT 1 FROM app_config WHERE key='stale'`), [])
+    attempts = 0
+    await access(db, async repo => {
+      const [row] = await repo.rows(sql`SELECT COUNT(*) AS n FROM tickets`)
+      if (++attempts === 1) await access(db, async other => {
+        other.writes.push({ query: sql`INSERT INTO tickets VALUES ('t2','a','a','新工单','open',1)`, expected: 1 })
+      }, { workspaces: ['a'] })
+      repo.writes.push({ query: sql`UPDATE app_config SET updated_at=${row.n} WHERE key='first'`, expected: 1 })
+    }, { global: true, aggregate: true })
+    assert.equal(attempts, 2)
+    assert.equal((await db.rows(sql`SELECT updated_at FROM app_config WHERE key='first'`))[0].updated_at, 2)
+  })
   await t.test('D1 关系行保留大段中文及代理对，条件竞争、批内异常均回滚', async () => {
     const parts = ['树'.repeat(349999) + '🍀', '海'.repeat(400000)]
     const add = parts.map((part, i) => ({

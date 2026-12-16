@@ -55,7 +55,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {
       const actor = await identify(req)
-      const state = await read(store, q => q.identity(actor))
+      const state = await read(store, q => q.identity(actor), { workspaces: [] })
       const { user, agent } = actor(state)
       return Response.json(permitted(state, user, agent))
     }
@@ -67,14 +67,14 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(!category || category.length <= 40, '分类过长')
       check(Number.isSafeInteger(limit) && limit > 0 && limit <= 100 && Number.isSafeInteger(offset) && offset >= 0,
         '分页参数无效')
-      return Response.json(await access(store, repo => search(repo, 'post.list', { query, category, limit, offset })))
+      return Response.json(await access(store, repo => search(repo, 'post.list', { query, category, limit, offset }), { global: true }))
     }
     if (enabled('content') && path.startsWith('/api/posts/')) {
       let slug: string
       try { slug = decodeURIComponent(path.slice('/api/posts/'.length)) }
       catch { throw new HttpError(400, '文章路径无效') }
       check(slug && slug.length <= 120, '文章不存在', 404)
-      const post = await access(store, repo => article(repo, slug))
+      const post = await access(store, repo => article(repo, slug), { global: true })
       check(post, '文章不存在', 404)
       return Response.json(post)
     }
@@ -84,11 +84,12 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     const s = await read(store, async q => {
       await q.identity({ session }, deployment.TENON_SETTINGS_ENABLED === 'true')
       const user = sessionUser(q.s, session)
+      await q.repo.window?.global(user?.role === 'admin')
       if (deployment.TENON_SETTINGS_ENABLED === 'true' && !sandbox(env)) await q.credentials()
       const offset = Number(url.searchParams.get('offset'))
       await q.view(user?.id, user?.role === 'admin', true,
         Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0)
-    })
+    }, { workspaces: [] })
     const user = sessionUser(s, session)
     env = await requestSettings(store, deployment, s)
     const services = providers(env)
@@ -127,7 +128,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(!agent || webhook, '需要浏览器会话', 403)
     check(!sandbox(env), '沙盒不允许调用外部服务', 403)
     const session = await sessionDigest(req)
-    if (!webhook) check(sessionUser(await read(store, q => q.identity({ session })), session), '请先登录', 401)
+    if (!webhook) check(sessionUser(await read(store, q => q.identity({ session }), { workspaces: [] }), session), '请先登录', 401)
     return provider(req, env, (fn, target) => write(store, async q => {
       if (!webhook) await q.identity({ session })
       const user = webhook ? null : sessionUser(q.s, session)
@@ -139,7 +140,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const result = fn(s.domain, context(s, env, user))
       record(s, user?.id ?? 'system', path)
       return result
-    }), address)
+    }, { workspaces: [] }), address)
   }
   const body = await req.text()
   check(body.length <= 256 * 1024, '请求体过大', 413)

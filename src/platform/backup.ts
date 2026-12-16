@@ -55,6 +55,11 @@ function inspect(archive: Archive) {
       const fields = columns(key)
       ensure(Array.isArray(data[table]), invalid)
       for (const row of data[table]) {
+        // 早期关系快照没有工作区版本。仅补缺列，显式空值或非法版本仍须拒绝。
+        if (row && table === 'workspaces') {
+          if (!Object.hasOwn(row, 'version')) row.version = 0
+          ensure(Number.isSafeInteger(row.version) && Number(row.version) >= 0, invalid)
+        }
         ensure(row && Object.keys(row).length === fields.length, invalid)
         for (const c of fields) {
           const value = row[c.name]

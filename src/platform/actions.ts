@@ -105,8 +105,9 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     }
     return preview ? { preview: true, approval: !!agent && operation.approval, result,
       quote: approvalQuote(q.s.domain, name, input, result) } : result
-  })
-  const state = await read(store, q => q.identity(identifyActor, name === 'account.password'))
+  }, name.startsWith('my.') || name === 'billing.order' || name === 'workspace.read'
+    ? { workspaces: [] } : undefined)
+  const state = await read(store, q => q.identity(identifyActor, name === 'account.password'), { workspaces: [] })
   const actor = identifyActor(state)
   if (operation) {
     check(permitted(state, actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
@@ -129,7 +130,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   const session = await sessionDigest(req)
   let password: string | undefined
   if (name === 'account.password' && !await access(store, async repo =>
-    (await repo.rows(sql`SELECT 1 FROM idempotency_receipts WHERE key=${receiptKey} AND expires_at>${Date.now()}`)).length)) {
+    (await repo.rows(sql`SELECT 1 FROM idempotency_receipts WHERE key=${receiptKey} AND expires_at>${Date.now()}`)).length, { workspaces: [] })) {
     await verifyPassword(input.password, previous)
     password = await newPassword(input.newPassword)
   }
@@ -205,5 +206,5 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const cached = name === 'agent.create' ? { id: s.agents[0].id } : result
     s.receipts.push({ key: receiptKey, hash: fingerprint, result: cached, expiresAt: Date.now() + day })
     return result
-  })
+  }, { workspaces: [], queueKey: actor.user.id })
 }

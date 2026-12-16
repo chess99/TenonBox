@@ -1,13 +1,13 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts'
-import { historySize, type DomainState, type Task, type User } from '../../domain/model.ts'
+import { historySize, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
 import { expire, settle } from '../../domain/credits.ts'
 import { catalog } from '../../domain/catalog.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
 import { historyRows, historySource, roleFields, taskFields } from './search.ts'
-import { access, Changes, columns, insert, Repo } from './repo.ts'
+import { access, Changes, columns, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
 type Account = User & { passwordHash?: string; disabledAt?: number }
@@ -18,7 +18,7 @@ const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
 const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map(r => [r.id, r])).values()]
 const overdue = (now: number) => sql`status='pending' AND COALESCE(dispatched_at, created_at) <
   CAST(${now} AS BIGINT) - CASE WHEN dispatched_at IS NULL OR prediction_id IS NOT NULL THEN 3600000 ELSE 300000 END`
-const personal = (id: string) => sql`SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
+const personal = (id: string) => sql`SELECT w.id,w.version FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
   WHERE w.kind='personal' AND w.owner_user_id=${id} AND m.user_id=w.owner_user_id AND m.role='owner'`
 
 // 一次操作的记录集。未选中的行不会进入变更集，附属记录由所属实体的主键限定。
@@ -34,14 +34,33 @@ export class Selection {
     if (!this.spaces.has(id)) {
       const rows = await this.repo.rows(personal(id))
       check(rows.length === 1, '个人工作区不存在或归属异常', 409)
+      this.repo.window?.observe(String(rows[0].id), Number(rows[0].version))
       this.spaces.set(id, String(rows[0].id))
     }
     return this.spaces.get(id)!
   }
 
+  // 会话、订单、工单等入口直到查出记录才知道归属。必须在同一条查询捕获版本，
+  // 否则可能用旧记录搭配新版本提交。随后读取的空集合、汇总和子表共享此窗口。
+  async owned<T>(key: Extract<Table, 'users' | 'sessions' | 'verificationCodes' | 'agentTokens' | 'orders' |
+    'subscriptions' | 'approvals' | 'withdrawals' | 'submissions' | 'tickets'>, tail: SQL, fields = sql`*`): Promise<T[]> {
+    const window = this.repo.window
+    if (!window) return this.repo.list(key, tail, fields)
+    const owner = key === 'users' ? sql`r.id` : sql`r.user_id`
+    const byUser = key === 'users' || key === 'sessions' || key === 'verificationCodes'
+    const match = byUser ? sql`w.owner_user_id=${owner} AND w.kind='personal'` : sql`w.id=r.workspace_id`
+    const rows = await this.repo.rows(sql`SELECT r.*, w.id AS space_id, w.version AS space_version
+      FROM (SELECT ${fields} FROM ${table(key)} ${tail}) r LEFT JOIN workspaces w ON ${match}`)
+    return rows.map(({ space_id, space_version, ...row }) => {
+      check(typeof space_id === 'string' && typeof space_version === 'number', '工作区归属异常', 409)
+      window.observe(space_id, space_version)
+      return decode(row) as T
+    })
+  }
+
   async users(tail: SQL, password = false) {
     const fields = sql`id, email, name, verified, role, created_at, disabled_at${password ? sql`, password_hash` : sql``}`
-    const rows = await this.repo.list<Account>('users', tail, fields)
+    const rows = await this.owned<Account>('users', tail, fields)
     const seen = new Set(this.s.users.map(u => u.id))
     for (const { passwordHash, disabledAt, ...user } of rows) {
       if (passwordHash) this.s.passwords[user.id] = passwordHash
@@ -67,8 +86,8 @@ export class Selection {
 
   async identity({ bearer, session }: Identity, password = false) {
     const s = this.s
-    if (bearer) s.agents = await this.repo.list('agentTokens', sql`WHERE digest=${bearer}`)
-    else if (session) s.sessions = await this.repo.list('sessions', sql`WHERE digest=${session} AND expires_at>${this.now}`)
+    if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer}`)
+    else if (session) s.sessions = await this.owned('sessions', sql`WHERE digest=${session} AND expires_at>${this.now}`)
     const id = s.agents[0]?.userId ?? s.sessions[0]?.userId
     if (id) {
       await this.users(sql`WHERE id=${id}`, password)
@@ -93,7 +112,18 @@ export class Selection {
 
   async config(key: 'settings' | 'policy') {
     const [row] = await this.repo.rows(sql`SELECT value_json FROM app_config WHERE key=${key}`)
+    this.repo.window?.guard(sql`(SELECT value_json FROM app_config WHERE key=${key}) IS ${row?.value_json ?? null}`)
     if (row) this.s.domain[key] = JSON.parse(String(row.value_json))
+  }
+
+  async plan(id: string) {
+    const rows = await this.repo.rows(sql`SELECT * FROM plans WHERE id=${id}`)
+    this.s.domain.catalog = rows.map(row => decode(row) as Plan)
+    // 校验实际报价，包括停卖、币种和权益。不能只依赖读阶段的审批快照。
+    const [row] = rows
+    this.repo.window?.guard(row
+      ? sql`EXISTS (SELECT 1 FROM plans WHERE ${sql.join(Object.entries(row).map(([k, v]) => sql`${sql.identifier(k)} IS ${v}`), sql` AND `)})`
+      : sql`NOT EXISTS (SELECT 1 FROM plans WHERE id=${id})`)
   }
 
   async account(email: string, signup = false, login = false, ref?: unknown) {
@@ -101,6 +131,9 @@ export class Selection {
     if (login && user) this.s.sessions = await this.repo.list('sessions',
       sql`WHERE user_id=${user.id} ORDER BY created_at DESC, digest DESC`)
     if (signup && !user) {
+      // 已有账户登录只涉及本人。新建时锁定首位管理员判定，并覆盖查邮箱到读全局版本之间的插入。
+      await this.repo.window?.global()
+      this.repo.window?.guard(sql`NOT EXISTS (SELECT 1 FROM users WHERE email=${email})`)
       await this.owner()
       await this.config('settings')
       if (text(ref)) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${text(ref).toUpperCase()}`)
@@ -122,6 +155,10 @@ export class Selection {
     const target = text(input.userId)
     const affected = name === 'role.assign' ? sql`SELECT id FROM users WHERE id=${target}` :
       sql`SELECT user_id FROM user_roles WHERE role_id=${roleId}`
+    if (this.repo.window) {
+      const spaces = await this.repo.rows(sql`SELECT id,version FROM workspaces WHERE kind='personal' AND owner_user_id IN (${affected})`)
+      for (const space of spaces) this.repo.window.observe(String(space.id), Number(space.version))
+    }
     await this.roles(sql`id=${roleId} OR lower(name)=${text(input.name).toLowerCase()} OR
       id IN (SELECT role_id FROM user_roles WHERE user_id IN (${affected}))`)
     if (target) await this.users(sql`WHERE id=${target}`)
@@ -174,7 +211,7 @@ export class Selection {
   async settlement(condition: SQL, invoice?: { invoiceId?: string; stripeId?: string }) {
     const d = this.s.domain
     // PostgreSQL 先锁定收款行，避免并发入账先插入批次再升级订单外键锁。
-    d.orders = await this.repo.list('orders', sql`WHERE ${condition} ${this.repo.pg ? sql`FOR UPDATE` : sql``}`)
+    d.orders = await this.owned('orders', sql`WHERE ${condition} ${this.repo.pg ? sql`FOR UPDATE` : sql``}`)
     const row = d.orders[0]
     if (!row) return
     const id = row.userId, w = await this.space(id)
@@ -209,19 +246,28 @@ export class Selection {
       d.orders = await this.repo.list('orders', sql`WHERE id=${text(target.orderId)} AND user_id=${id}`)
     } else if ('reference' in target) await this.settlement(sql`reference=${target.reference}`)
     else if ('checkoutKey' in target) await this.settlement(sql`${this.repo.json('checkout_json', 'key')}=${target.checkoutKey}`)
-    else if ('sessionId' in target) d.orders = await this.repo.list('orders',
-      sql`WHERE ${this.repo.json('checkout_json', 'sessionId')}=${target.sessionId}`)
-    else if ('stripeId' in target) d.subscriptions = await this.repo.list('subscriptions', sql`WHERE stripe_id=${target.stripeId}`)
+    else if ('sessionId' in target) {
+      const match = sql`WHERE ${this.repo.json('checkout_json', 'sessionId')}=${target.sessionId}`
+      d.orders = await this.owned('orders', match)
+      // 过期回调可能没有对应订单，仅写系统审计。提交时再次确认仍未绑定。
+      if (!d.orders.length && this.repo.window) {
+        await this.repo.window.global()
+        this.repo.window.guard(sql`NOT EXISTS (SELECT 1 FROM orders ${match})`)
+      }
+    } else if ('stripeId' in target) d.subscriptions = await this.owned('subscriptions', sql`WHERE stripe_id=${target.stripeId}`)
     else d.subscriptions = await this.repo.list('subscriptions', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
   }
 
   async action(id: string, name: string, input: Input) {
     const s = this.s, d = s.domain, repo = this.repo
     const item = text(input.id), user = text(input.userId)
+    // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
+    if (name.startsWith('role.') || ['user.update', 'billing.plan', 'billing.settings', 'affiliate.configure',
+      'redeem.create', 'post.publish', 'post.remove', 'delivery.retry'].includes(name)) await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
     if (['ai.create', 'ai.finish', 'ai.chat', 'ai.deleteChat'].includes(name)) return this.wallet(id, { task: text(input.taskId), chat: item })
     if (name === 'billing.plan' || name === 'billing.gift' || (name === 'redeem.create' && input.planId))
-      d.catalog = await repo.list('plans', sql`WHERE id=${name === 'billing.plan' ? item : text(input.planId)}`)
+      await this.plan(name === 'billing.plan' ? item : text(input.planId))
     switch (name) {
       case 'workspace.read': return this.view(id, false)
       case 'admin.read': return this.view(undefined, true)
@@ -230,13 +276,13 @@ export class Selection {
         await this.users(sql`WHERE id=${item}`)
         await this.owner()
         return this.security(item, true)
-      case 'agent.revoke': s.agents = await repo.list('agentTokens', sql`WHERE id=${item}`); break
+      case 'agent.revoke': s.agents = await this.owned('agentTokens', sql`WHERE id=${item}`); break
       case 'delivery.retry': s.deliveries = await repo.list('outboxDeliveries', sql`WHERE id=${item}`); break
       case 'approval.decide': {
-        s.approvals = await repo.list('approvals', sql`WHERE id=${item}`)
+        s.approvals = await this.owned('approvals', sql`WHERE id=${item}`)
         const approval = s.approvals[0]
         if (approval?.status !== 'pending' || input.approve !== true) break
-        s.agents = await repo.list('agentTokens', sql`WHERE id=${approval.agentId}`)
+        s.agents = await this.owned('agentTokens', sql`WHERE id=${approval.agentId}`)
         const owner = s.agents[0]?.userId
         if (!owner) break
         await this.users(sql`WHERE id=${owner}`)
@@ -248,7 +294,7 @@ export class Selection {
       case 'affiliate.configure': return this.config('policy')
       case 'affiliate.withdraw': return this.commissions(id)
       case 'affiliate.decide':
-        d.withdrawals = await repo.list('withdrawals', sql`WHERE id=${item}`)
+        d.withdrawals = await this.owned('withdrawals', sql`WHERE id=${item}`)
         if (d.withdrawals[0]?.status === 'pending' && input.approve) await this.commissions(d.withdrawals[0].userId)
         break
       case 'billing.checkout': case 'billing.renew': case 'billing.cancel': {
@@ -256,8 +302,8 @@ export class Selection {
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} ${newest} LIMIT 1`)
         if (name === 'billing.cancel') break
         const planId = name === 'billing.renew' ? d.subscriptions[0]?.planId : text(input.planId)
-        d.catalog = await repo.list('plans', sql`WHERE id=${planId ?? ''}`)
-        if (d.catalog[0]?.interval !== 'once') d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
+        await this.plan(planId ?? '')
+        if (d.catalog?.[0]?.interval !== 'once') d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
           AND "interval"<>'once' AND (status='pending' OR (status='paid' AND period_start>${this.now}))`)
         break
       }
@@ -267,7 +313,7 @@ export class Selection {
       case 'billing.pay': return this.settlement(sql`id=${text(input.orderId)} AND user_id=${id}`)
       case 'billing.refund': return this.settlement(sql`id=${text(input.orderId)}`)
       case 'submission.review':
-        d.submissions = await repo.list('submissions', sql`WHERE id=${item}`)
+        d.submissions = await this.owned('submissions', sql`WHERE id=${item}`)
         if (d.submissions[0] && input.approve === false) await this.settlement(sql`id=${d.submissions[0].orderId}`)
         break
       case 'credits.grant': case 'billing.gift':
@@ -290,7 +336,7 @@ export class Selection {
         d.posts = await repo.list('posts', sql`WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)
         break
       case 'ticket.respond': case 'ticket.resolve': case 'ticket.reply': case 'ticket.close':
-        d.tickets = await repo.list('tickets', sql`WHERE id=${item}`)
+        d.tickets = await this.owned('tickets', sql`WHERE id=${item}`)
         for (const ticket of d.tickets) ticket.messages = []
         break
       case 'notification.read':
@@ -358,6 +404,7 @@ export class Selection {
 
   async view(id: string | undefined, admin: boolean, platform = false, offset = 0) {
     const s = this.s, d = s.domain, repo = this.repo
+    await repo.window?.global(admin)
     d.catalog = await repo.list('plans', sql`ORDER BY sort_order, id`,
       sql`id,name,price,cny_price,credits,"interval",enabled`)
     if (!d.catalog.length) delete d.catalog
@@ -368,7 +415,11 @@ export class Selection {
     }
     await this.config('settings')
     await this.config('policy')
-    d.submissions = await repo.list('submissions', sql`WHERE status='approved' ${newest} LIMIT 50`)
+    const showcase = sql`WHERE status='approved' ${newest} LIMIT 50`
+    d.submissions = await repo.list('submissions', showcase)
+    // 投稿内容提交后固定。复核公开列表的有序编号，普通用户查看状态无需扫描其他钱包的版本。
+    if (!admin) repo.window?.guard(sql`(SELECT json_group_array(id) FROM (SELECT id FROM submissions ${showcase}))
+      = ${JSON.stringify(d.submissions.map(item => item.id))}`)
     if (!id) return
     const w = await this.space(id)
     const mine = sql`WHERE workspace_id=${w}`
@@ -444,15 +495,15 @@ function project(s: SelectedRecords, now: number) {
   return set
 }
 
-export function read(db: RelationalDb, load: Load) {
+export function read(db: RelationalDb, load: Load, scope?: Scope) {
   return access(db, async repo => {
     const q = new Selection(repo, db)
     await load(q)
     return q.s
-  })
+  }, scope)
 }
 
-export function write<T>(db: RelationalDb, load: Load, change: (records: SelectedRecords) => T) {
+export function write<T>(db: RelationalDb, load: Load, change: (records: SelectedRecords) => T, scope?: Scope) {
   return access(db, async repo => {
     const q = new Selection(repo, db)
     await load(q)
@@ -500,13 +551,16 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
     }
     repo.writes.push(...before.diff(next, Date.now(), q.spaces))
     return result
-  })
+  }, scope)
 }
 
 // 按环境管理的管理员与手工授权分开。配置轮换时清理旧所有者的所有入口。
 export async function reconcile(db: RelationalDb) {
   if (!db.policy) return
   const email = db.policy.adminEmail ?? ''
+  // 常规请求只查询当前配置，发生轮换时在全局事务内重新判定。
+  if (db.kind === 'd1' && (await db.rows(sql`SELECT 1 FROM app_config WHERE key='adminEmail'
+    AND value_json=${JSON.stringify(email)}`)).length) return
   await access(db, async repo => {
     const [prior] = await repo.rows(sql`SELECT value_json FROM app_config WHERE key='adminEmail'`)
     if (prior?.value_json === JSON.stringify(email)) return
@@ -530,13 +584,13 @@ export async function reconcile(db: RelationalDb) {
       }
     }
     if (email) {
-      const [owner] = await repo.rows(sql`SELECT id FROM users WHERE email=${email} AND verified`)
-      if (owner) repo.writes.push({ query: sql`UPDATE users SET role='admin' WHERE id=${owner.id}`, expected: 1 })
+      const [owner] = await new Selection(repo, db).users(sql`WHERE email=${email}`)
+      if (owner?.verified) repo.writes.push({ query: sql`UPDATE users SET role='admin' WHERE id=${owner.id}`, expected: 1 })
     }
     const row = { key: 'adminEmail', value_json: JSON.stringify(email), updated_at: Date.now() }
     repo.writes.push({ query: prior ? sql`UPDATE app_config SET value_json=${row.value_json}, updated_at=${row.updated_at}
       WHERE key='adminEmail' AND value_json=${prior.value_json}` : insert('appConfig', row), expected: 1 })
-  })
+  }, { global: true })
 }
 
 // 定时任务按工作区释放超时预占。发现与处理之间任务可能已完成，事务内重新筛选。
@@ -554,14 +608,19 @@ export async function maintain(db: RelationalDb) {
       const column = sql.identifier(key), source = sql.identifier(table)
       const range = sql`SELECT ${column} FROM ${source} WHERE ${condition} ORDER BY ${column} LIMIT 100`
       const expected = (await repo.rows(range)).length
+      if (expected && repo.window && (table === 'sessions' || table === 'verification_codes')) {
+        const affected = await repo.rows(sql`SELECT id,version FROM workspaces WHERE kind='personal' AND owner_user_id IN
+          (SELECT user_id FROM ${source} WHERE ${column} IN (${range}))`)
+        for (const row of affected) repo.window.observe(String(row.id), Number(row.version))
+      }
       if (expected) repo.writes.push({ query: sql`DELETE FROM ${source} WHERE ${column} IN (${range})`, expected })
     }
     return db.mode === 'sandbox' ? [] : repo.rows(sql`SELECT DISTINCT user_id FROM tasks WHERE ${overdue(now)} LIMIT 8`)
-  })
+  }, { global: true, aggregate: true })
   for (const { user_id } of due) {
     await write(db, q => q.wallet(String(user_id)), s => {
       expire(s.domain, Date.now())
       for (const task of s.domain.tasks) settle(s.domain, task, Date.now(), false, '等待生成超时')
-    })
+    }, { workspaces: [] })
   }
 }
