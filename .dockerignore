@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.data
+.wrangler
+.env*
+.dev.vars*
+*.db*
+*.sqlite*
+*.log

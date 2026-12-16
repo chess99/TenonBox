@@ -1,0 +1,85 @@
+import { hex, object, read, sandbox, write, type Delivery, type Settings } from './model.ts'
+import type { Store } from './storage.ts'
+
+export function channels(env: Settings) {
+  const active: string[] = []
+  if (sandbox(env)) return active
+  if (env.NOTIFY_WEBHOOK_URL && env.NOTIFY_SECRET) active.push('webhook')
+  if (env.FEISHU_WEBHOOK_URL) active.push('feishu')
+  if (env.WECOM_WEBHOOK_URL) active.push('wecom')
+  if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) active.push('telegram')
+  return active
+}
+
+async function send(job: Delivery, env: Settings) {
+  const { id, operation, createdAt, channel } = job
+  const headers = new Headers({ 'content-type': 'application/json' })
+  const text = 'TenonBox · ' + operation + ' · ' + new Date(createdAt).toISOString() + ' · ' + id
+  let endpoint = ''
+  let body = ''
+  if (channel === 'webhook') {
+    endpoint = env.NOTIFY_WEBHOOK_URL!
+    body = JSON.stringify({ id, operation, createdAt })
+    const encode = new TextEncoder()
+    const key = await crypto.subtle.importKey('raw', encode.encode(env.NOTIFY_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const mac = await crypto.subtle.sign('HMAC', key, encode.encode(timestamp + '.' + body))
+    headers.set('X-Tenon-Timestamp', timestamp)
+    headers.set('X-Tenon-Signature', 'sha256=' + hex(mac))
+  } else if (channel === 'feishu') {
+    endpoint = env.FEISHU_WEBHOOK_URL!
+    if (!endpoint.startsWith('https://open.feishu.cn/open-apis/bot/v2/hook/')) return '飞书地址无效'
+    body = JSON.stringify({ msg_type: 'text', content: { text } })
+  } else if (channel === 'wecom') {
+    endpoint = env.WECOM_WEBHOOK_URL!
+    if (!endpoint.startsWith('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?')) return '企微地址无效'
+    body = JSON.stringify({ msgtype: 'text', text: { content: text } })
+  } else if (channel === 'telegram') {
+    endpoint = 'https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage'
+    body = JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text })
+  } else return '未知渠道'
+  if (!endpoint.startsWith('https://')) return '请配置 HTTPS 地址'
+  const result = await fetch(endpoint, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(8000) })
+  if (!result.ok || channel === 'webhook') {
+    await result.body?.cancel()
+    return result.ok ? undefined : 'HTTP ' + result.status
+  }
+  const value: unknown = await result.json()
+  if (object(value) && (channel === 'telegram' ? value.ok === true :
+    channel === 'feishu' ? value.code === 0 || value.StatusCode === 0 : value.errcode === 0)) return
+  return '通知渠道拒绝请求'
+}
+
+export async function flush(store: Store, env: Settings) {
+  const active = channels(env)
+  if (!active.length) return
+  const due = (v: Delivery) => v.status === 'pending' && v.nextAt <= Date.now() && active.includes(v.channel)
+  if (!(await read(store)).deliveries.some(due)) return
+  const lease = crypto.randomUUID()
+  const jobs = await write(store, s => {
+    const list = s.deliveries.filter(due).slice(-4)
+    for (const job of list) {
+      job.lease = lease
+      job.nextAt = Date.now() + 60_000
+    }
+    return list
+  })
+  if (!jobs.length) return
+  // 外部副作用严格位于可重试事务之外。租约中断后按相同事件编号重投。
+  const results = await Promise.all(jobs.map(async job => ({
+    id: job.id, error: await send(job, env).catch(() => '网络异常或响应无效'),
+  })))
+  await write(store, s => {
+    for (const { id, error } of results) {
+      const job = s.deliveries.find(v => v.id === id && v.lease === lease)
+      if (!job) continue
+      delete job.lease
+      job.attempts++
+      job.lastError = error
+      job.status = !error ? 'sent' : job.attempts >= 5 ? 'failed' : 'pending'
+      job.nextAt = job.status === 'pending' ? Date.now() + 60_000 * 2 ** (job.attempts - 1) : 0
+    }
+    let retained = 0
+    s.deliveries = s.deliveries.filter(v => v.status !== 'sent' || ++retained <= 100)
+  })
+}

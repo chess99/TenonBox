@@ -1,0 +1,135 @@
+import { enabled, product } from '../product.ts'
+import { visible } from './features.ts'
+import { view } from '../domain/index.ts'
+import { provider, providers } from '../providers/index.ts'
+import { action, identify, permitted, publicAgent } from './actions.ts'
+import { services as serviceStatus } from './admin.ts'
+import { auth, sessionDigest, sessionUser } from './auth.ts'
+import { check, context, object, read, record, sandbox, throttle, write, type Settings } from './model.ts'
+import { channels } from './outbox.ts'
+import { oauth, oauthNames } from './oauth.ts'
+import { mcp, openapi } from './protocol.ts'
+import { HttpError, type Store } from './storage.ts'
+export type { Settings }
+
+// 沙盒允许本地预览找回链接，禁止两个环境复用同一份账户和会话。
+export function isolated(store: Store, env: Settings): Store {
+  const prefix = sandbox(env) ? 'sandbox\n' : 'production\n'
+  return {
+    ...store,
+    policy: sandbox(env) ? undefined : { channels: channels(env), adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase() },
+    async load() {
+      const { version, body } = await store.load()
+      check(!body || body.startsWith(prefix), '数据库环境不匹配，请为沙盒和生产使用不同的数据库', 503)
+      return { version, body: body.slice(prefix.length) }
+    },
+    save(version, body) { return store.save(version, prefix + body) },
+  }
+}
+
+async function handle(store: Store, env: Settings, req: Request, address: string): Promise<Response> {
+  const url = new URL(req.url)
+  const path = url.pathname
+  if (sandbox(env)) {
+    check(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
+  }
+  const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
+  if (req.method === 'GET') {
+    if (path.startsWith('/api/auth/oauth/')) {
+      await throttle(store, 'oauth:' + address, 30)
+      return oauth(store, env, req)
+    }
+    if (path === '/sitemap.xml') {
+      const paths = ['/docs']
+      if (enabled('billing')) paths.push('/pricing')
+      if (enabled('showcase')) paths.push('/showcase')
+      if (enabled('content')) {
+        paths.push('/blog')
+        for (const post of (await read(store)).domain.posts) paths.push('/blog/' + encodeURIComponent(post.slug))
+      }
+      const entries = ['/', ...paths].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
+      return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>',
+        { headers: { 'content-type': 'application/xml; charset=utf-8' } })
+    }
+    if (path === '/api/openapi.json') return openapi()
+    if (path === '/api/operations') {
+      const { user, agent } = (await identify(req))(await read(store))
+      return Response.json(permitted(user, agent))
+    }
+    check(path === '/api/state', '接口不存在', 404)
+    check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
+    const s = await read(store)
+    const user = sessionUser(s, await sessionDigest(req))
+    const services = providers(env)
+    const agents = enabled('agents') ? s.agents : []
+    return Response.json({
+      product, user, sandbox: sandbox(env), oauth: oauthNames(env), providers: {
+        stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
+        replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
+        models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
+      },
+      data: { ...view(visible(s.domain), context(s, env, user)), ...(!enabled('billing') && { plans: [] }) },
+      agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
+      ...(user?.role === 'admin' && {
+        admin: {
+          users: s.users.map(user => ({ ...user, disabledAt: s.disabled[user.id] })),
+          deliveries: s.deliveries.map(({ lease, ...job }) => job),
+          services: serviceStatus(env), agents: agents.map(publicAgent), approvals: enabled('agents') ? s.approvals : [], audit: s.audit }
+      }),
+    })
+  }
+  check(req.method === 'POST', '不支持的请求方式', 405)
+  const webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path)
+  const agent = req.headers.has('authorization')
+  if (!webhook) {
+    const source = req.headers.get('origin')
+    check(source === origin || (agent && !source), '拒绝跨站请求', 403)
+    check(req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json', '请提交 JSON 数据', 415)
+  }
+  const identity = path.startsWith('/api/auth/')
+  await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
+  if (path.startsWith('/api/payments/') || path === '/api/ai/run') {
+    check(enabled(path === '/api/ai/run' ? 'ai' : 'billing'), '该模块未启用', 403)
+    check(!agent || webhook, '需要浏览器会话', 403)
+    check(!sandbox(env), '沙盒不允许调用外部服务', 403)
+    const session = await sessionDigest(req)
+    if (!webhook) check(sessionUser(await read(store), session), '请先登录', 401)
+    return provider(req, env, fn => write(store, s => {
+      const user = webhook ? null : sessionUser(s, session)
+      check(webhook || user, '请重新登录', 401)
+      const result = fn(s.domain, context(s, env, user))
+      record(s, user?.id ?? 'system', path)
+      return result
+    }))
+  }
+  const body = await req.text()
+  check(body.length <= 256 * 1024, '请求体过大', 413)
+  let input: unknown
+  try { input = JSON.parse(body) } catch { throw new HttpError(400, '请求体无法解析') }
+  check(object(input), '请提交 JSON 对象')
+  if (identity) {
+    check(!agent, '身份接口不接受令牌', 403)
+    return auth(store, env, req, path.slice('/api/auth/'.length), input)
+  }
+  if (path === '/api/mcp') return mcp(store, env, req, input)
+  check(path.startsWith('/api/actions/'), '接口不存在', 404)
+  return Response.json(await action(store, env, req, path.slice('/api/actions/'.length), input,
+    req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))
+}
+
+export function createApi(db: Store, env: Settings) {
+  const store = isolated(db, env)
+  return async (req: Request, address = 'local') => {
+    let response: Response
+    try { response = await handle(store, env, req, address) }
+    catch (error) {
+      const known = error instanceof HttpError || (error instanceof Error && 'status' in error &&
+        typeof error.status === 'number' && error.status >= 400 && error.status < 500)
+      if (!known) console.error('请求处理失败', error instanceof Error ? error.name : 'unknown')
+      response = Response.json({ error: known ? error.message : '服务暂时不可用' }, { status: known ? Number(error.status) : 500 })
+    }
+    response.headers.set('cache-control', 'no-store')
+    response.headers.set('x-content-type-options', 'nosniff')
+    return response
+  }
+}

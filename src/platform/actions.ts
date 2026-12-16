@@ -1,0 +1,155 @@
+import { testService, updateUser } from './admin.ts'
+import { enabled } from '../product.ts'
+import { available, visible } from './features.ts'
+import { operations, type User } from '../domain/index.ts'
+import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
+import { check, context, day, nameOf, read, record, run, secret, sha, write, type Agent, type Input, type Settings, type State } from './model.ts'
+import type { Store } from './storage.ts'
+
+export type Actor = { user: User; agent?: Agent }
+export function permitted(user: User, agent?: Agent) {
+  return operations.filter(o => available(o.name) && o.role !== 'system' && (o.role === 'user' || user.role === 'admin')
+    && (!agent || agent.scopes.includes(o.name)))
+}
+
+export async function identify(req: Request, bearerOnly = false) {
+  const authorization = req.headers.get('authorization')
+  if (authorization || bearerOnly) {
+    check(enabled('agents'), '未启用令牌', 403)
+    check(authorization?.startsWith('Bearer '), '请提供 API 令牌', 401)
+    const digest = await sha(authorization!.slice(7))
+    return (s: State): Actor => {
+      const agent = s.agents.find(v => v.digest === digest && !v.revokedAt && v.expiresAt > Date.now() && !s.disabled[v.userId])
+      const user = s.users.find(v => v.id === agent?.userId)
+      check(agent && user, '令牌无效或已撤销', 401)
+      return { user, agent }
+    }
+  }
+  const digest = await sessionDigest(req)
+  return (s: State): Actor => {
+    const user = sessionUser(s, digest)
+    check(user, '请先登录', 401)
+    return { user }
+  }
+}
+export function publicAgent({ digest, ...rest }: Agent) { return rest }
+
+function decide(s: State, env: Settings, input: Input, user: User) {
+  check(user.role === 'admin', '需要管理员权限', 403)
+  const item = s.approvals.find(a => a.id === input.id)
+  check(item && item.status === 'pending', '申请不存在或已处理', 409)
+  check(typeof input.approve === 'boolean', '请指定审批决定')
+  if (input.approve) {
+    const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
+    const owner = s.users.find(u => u.id === agent?.userId)
+    check(agent && owner && permitted(owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
+    run(s, context(s, env, owner), item.operation, item.input)
+    record(s, owner.id, item.operation, agent.id)
+  }
+  item.status = input.approve ? 'approved' : 'rejected'
+  item.decidedAt = Date.now()
+  return { status: item.status }
+}
+
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v))
+      return Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]))
+    return v
+  })
+}
+
+export async function action(store: Store, env: Settings, req: Request, name: string, input: Input, key: unknown, preview: boolean) {
+  check(available(name), '该模块未启用', 403)
+  const identifyActor = await identify(req)
+  const state = await read(store)
+  const actor = identifyActor(state)
+  const operation = operations.find(o => o.name === name)
+  if (operation) {
+    check(permitted(actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
+    if (preview || !operation.write) {
+      if (!operation.write) state.domain = visible(state.domain)
+      const result = run(state, context(state, env, actor.user), name, input)
+      return preview ? { preview: true, approval: !!actor.agent && operation.approval, result } : result
+    }
+  } else {
+    check(!actor.agent, '令牌无权执行此操作', 403)
+    check(!preview, '账户操作不支持预览')
+  }
+  check(typeof key === 'string' && /^[!-~]{1,128}$/.test(key), '请提供有效的 Idempotency-Key')
+  const receiptKey = await sha(canonical([actor.user.id, actor.agent?.id, key]))
+  const payload = canonical([name, input])
+  // 修改密码请求的指纹同样需要抗离线猜测，不能保存密码的快速摘要。
+  const fingerprint = name === 'account.password' ? await derive(payload, receiptKey) : await sha(payload)
+  const token = 'tb_' + secret()
+  const digest = await sha(token)
+  if (name === 'service.test') {
+    check(actor.user.role === 'admin', '需要管理员权限', 403)
+    return testService(env, input.id)
+  }
+  const previous = state.passwords[actor.user.id]
+  const session = await sessionDigest(req)
+  let password: string | undefined
+  if (name === 'account.password' && !state.receipts.some(v => v.key === receiptKey && v.expiresAt > Date.now())) {
+    await verifyPassword(input.password, previous)
+    password = await newPassword(input.newPassword)
+  }
+  return write(store, s => {
+    const { user, agent } = identifyActor(s)
+    if (operation) check(permitted(user, agent).includes(operation), '授权已失效', 403)
+    const receipt = s.receipts.find(v => v.key === receiptKey)
+    if (receipt) {
+      check(receipt.hash === fingerprint, '幂等键已被其他请求使用', 409)
+      return receipt.result
+    }
+    let result: unknown = {}
+    let event = name
+    if (operation) {
+      if (agent && operation.approval) {
+        // 在副本中执行校验，审批时再根据最新状态执行一次。
+        const copy = structuredClone(s)
+        run(copy, context(copy, env, copy.users.find(v => v.id === user.id)!), name, input)
+        const id = crypto.randomUUID()
+        s.approvals.unshift({ id, agentId: agent.id, operation: name, input, createdAt: Date.now(), status: 'pending' })
+        result = { approvalId: id, status: 'pending' }
+        event = 'request.' + name
+      } else result = run(s, context(s, env, user), name, input)
+    } else if (name === 'delivery.retry') {
+      check(user.role === 'admin', '需要管理员权限', 403)
+      const delivery = s.deliveries.find(v => v.id === input.id && v.status === 'failed')
+      check(delivery, '任务不在失败状态', 409)
+      Object.assign(delivery, { status: 'pending', attempts: 0, nextAt: Date.now() })
+    } else if (name === 'user.update') {
+      updateUser(s, env, user, input)
+      event = 'user.update.' + input.id
+    } else if (name === 'account.update') {
+      user.name = nameOf(input.name)
+    } else if (name === 'account.password') {
+      check(password && s.passwords[user.id] === previous, '账户已变化，请重试', 409)
+      s.passwords[user.id] = password
+      s.sessions = s.sessions.filter(v => v.userId !== user.id || v.digest === session)
+      s.codes = s.codes.filter(v => v.userId !== user.id)
+    } else if (name === 'agent.create') {
+      const days = input.expiresInDays ?? 90
+      check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365, '有效期应为 1 至 365 天')
+      const scopes = input.scopes
+      const allowed = permitted(user)
+      check(Array.isArray(scopes) && scopes.length && scopes.length <= allowed.length &&
+        scopes.every(scope => allowed.some(v => v.name === scope)), '请选择有效的操作权限')
+      const id = crypto.randomUUID()
+      s.agents.unshift({ id, digest, expiresAt: Date.now() + days * day, name: nameOf(input.name), userId: user.id, scopes: [...new Set(scopes)], createdAt: Date.now() })
+      result = { id, token }
+    } else if (name === 'agent.revoke') {
+      const target = s.agents.find(v => v.id === input.id && (user.role === 'admin' || v.userId === user.id))
+      check(target, '未找到令牌', 404)
+      target.revokedAt ??= Date.now()
+    } else if (name === 'approval.decide') result = decide(s, env, input, user)
+    else check(false, '操作不存在', 404)
+
+    record(s, user.id, event, agent?.id)
+    // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
+    const cached = name === 'agent.create' ? { id: s.agents[0].id } : result
+    s.receipts.push({ key: receiptKey, hash: fingerprint, result: cached, expiresAt: Date.now() + day })
+    return result
+  })
+}

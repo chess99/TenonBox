@@ -1,0 +1,55 @@
+# 账户、授权和运行时
+
+## 本机与生产
+
+开发命令 `npm run dev` 在 127.0.0.1:5173 同时运行 Vite 和 API。支持通过环境变量或本机 .env 指定配置。生产命令 `npm run build`、`npm start` 默认在 127.0.0.1:3000 提供静态资源及 API，直接读取进程环境变量。容器默认绑定 0.0.0.0:3000 并持久化 /data。对外提供服务时应使用 HTTPS 和固定的 APP_URL。
+
+| 变量 | 作用 |
+| --- | --- |
+| HOST、PORT | Node 监听地址、端口 |
+| TENON_DATA_DIR | SQLite 存储目录，默认 .data，测试可设为 :memory: |
+| DATABASE_URL | PostgreSQL 连接串，设置后优先使用，首次运行需有建表权限 |
+| TENON_SANDBOX | 显式设为 true 启用本机沙盒。生产和沙盒数据强制隔离 |
+| ADMIN_EMAIL | 生产站点所有者邮箱，验证后获得管理员权限 |
+| APP_URL | HTTPS 公开根地址，决定邮件、OAuth、支付回跳和同源校验 |
+| EMAIL_FROM、RESEND_API_KEY | 已验证的 Resend 发件地址和服务端密钥 |
+| GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET | Google 登录凭据 |
+| GITHUB_CLIENT_ID、GITHUB_CLIENT_SECRET | GitHub 登录凭据 |
+
+本机沙盒只用于隔离环境。首个注册用户自动成为管理员，找回密码接口会向调用方直接返回重置链接。不要把沙盒通过代理暴露给其他人。使用独立的 TENON_DATA_DIR 或 DATABASE_URL 切换环境。生产部署不得开启 TENON_SANDBOX。Node 限速以套接字地址为准，经过反向代理的客户端共享代理地址配额，建议在代理层另配限速。
+
+Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。准备正式环境时先为站点创建 D1，将 wrangler.jsonc 内的 database_id 替换为该库编号。在 Workers 变量与密钥中配置 APP_URL、ADMIN_EMAIL、邮件和所需服务商，切勿添加沙盒开关。可用 `npx wrangler deploy --dry-run --outdir .data/worker` 先检查构建绑定，发布命令为 `npm run worker:deploy`。密钥使用 Workers Secrets 或运行时环境变量，避免放入源码、产品配置或公开的 VITE_ 变量。后台只展示配置状态，部分服务支持只读连通性检查，受限密钥可能没有相应读取权限。
+
+## 身份与管理
+
+- 密码长度 10–128，昵称长度 1–60。密码使用随机盐和 6 段串联的 PBKDF2-HMAC-SHA256，每段 100000 轮，兼容 Workers 每次调用限制。线上 Worker 需要验证 CPU 预算。登录 cookie 使用 HttpOnly、SameSite=Lax、HTTPS 下 Secure，14 天后到期，每个用户最多保留 10 个会话。
+- 注册和登录成功返回 `{user,previewUrl?}`。本机注册、找回和重发验证邮件会返回 previewUrl，可直接打开。POST /api/auth/resend 需要登录。验证和重置链接有效期 30 分钟，新链接替代同类旧链接，消费后作废。重置密码会撤销全部会话和令牌。生产的管理员邮箱验证要求已登录相同账户，也可通过密码重置完成邮箱确认。未配置邮件时不会产生可见链接，找回接口始终返回统一响应。
+- OAuth 需设置 APP_URL 和对应的一组凭据，回调为 `/api/auth/oauth/google/callback` 和 `/api/auth/oauth/github/callback`。使用浏览器绑定的状态值和 PKCE，接受 Google 已验证邮箱或 GitHub 已验证的主邮箱。若同名账户尚未验邮，请先通过邮箱找回密码。
+- 账户权限分为普通用户和管理员。管理员使用 `user.update {id,role?,disabled?}` 调整权限或停用账户，不可修改自己和站点所有者。生产授予管理员前要求用户已验邮。权限变化后需要重新登录和创建令牌。停用账户无法登录。环境指定所有者变更后，旧所有者的环境授权在下一次请求撤销。
+- 管理员通过 GET /api/state 的 admin.audit 查看最近 1000 条审计记录，按时间倒序，含用户编号、操作、时间和可选的令牌编号。用户时间线位于 data.admin.timeline。admin.services 不返回密钥、地址或认证头。管理员可执行 `service.test {id}` 检查支持的只读服务，沙盒禁用此功能。
+
+## Agent 和开放接口
+
+- GET /api/operations 按当前身份和令牌权限过滤操作。GET /api/openapi.json 提供公开业务 Schema，不包括内部系统操作、审批和账户管理。普通用户与管理员均可执行 `agent.create {name,scopes,expiresInDays?}`，scopes 使用具体操作名，至少选择一个。有效期 1–365 天，默认 90 天。令牌明文只在创建成功时返回一次，重试只返回编号。令牌列表见 state.agents，管理员可在 admin.agents 查看全部。
+- 写入 POST /api/actions/{名称} 必须带 Idempotency-Key，使用不超过 128 个字符的随机唯一字符串。幂等结果保留 24 小时，同一身份和同一键携带不同请求内容返回 409。Agent 携带 Authorization: Bearer 令牌。浏览器使用会话 cookie，写入需要同源 Origin 和 application/json。
+- 带 X-Preview: true 可以预览业务操作，不写入或提交审批。预览结果里的新编号只用于展示。Agent 对标记为 approval 的操作提交申请。管理员执行 `approval.decide {id,approve}` 时平台重新检查授权与最新状态，批准后在同一事务执行。撤销、过期、角色变更后不允许批准。
+- POST /api/mcp 使用无状态 HTTP JSON-RPC，支持 initialize、notifications/initialized、ping、tools/list 和 tools/call。工具名与操作名相同，写入需带 HTTP Idempotency-Key 或 params._meta.idempotencyKey，预览可用 params._meta.preview。GET /api/state 仅浏览器可用，Agent 读取个人视图请使用 workspace.read。
+
+## 外部通知
+
+通知默认关闭，沙盒不投递。Node 和 Workers 使用相同变量。只有配置相应目标后才会在业务提交时记录投递任务。
+
+| 渠道 | 配置 |
+| --- | --- |
+| 签名 Webhook | NOTIFY_WEBHOOK_URL 为可信 HTTPS 地址，NOTIFY_SECRET 使用高熵随机密钥 |
+| 飞书 | FEISHU_WEBHOOK_URL 为自定义机器人的完整地址 |
+| 企业微信 | WECOM_WEBHOOK_URL 为群机器人完整地址 |
+| Telegram | TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID |
+
+仅向已配置渠道发送注册、工单创建、提现申请、展示投稿、付款或退款事件。内容包含随机投递编号 id、操作名称 operation 和时间 createdAt，不含邮箱、金额、提示词、用户编号或订单号。Webhook 请求体为 JSON。接收方用 NOTIFY_SECRET 对 `X-Tenon-Timestamp + "." + 原始请求体` 计算 HMAC-SHA256，取小写十六进制，前缀 `sha256=`，与 X-Tenon-Signature 恒时比较。时间戳单位为秒，建议拒绝超过五分钟的请求，并按 id 去重。
+
+Node 每 15 秒检查一次，Workers 使用每分钟一次的 Cron Trigger。每次批量领取最多 4 条，租约 60 秒，异常退出后其他实例可以接续。交付语义为至少一次，外部系统接收成功后本进程未完成回写可能导致重复。失败按 1、2、4、8 分钟退避，五次失败后由管理员检查配置并执行 `delivery.retry {id}`。后台可查看失败原因和待重试任务，保留最近 100 条已送达记录。更换渠道账户前应检查未投递任务，重试使用当前配置。
+
+## 存储规模
+
+SQLite、PostgreSQL 和 D1 共享一份版本化 JSON 快照，业务写入、幂等结果、审计和通知任务共同提交。并发更新通过条件版本号比较与重试保证原子性。D1 按 UTF-16 边界拆分文本，批事务替换并兼容单行旧状态。速率限制使用独立计数表。整份快照的读取、解析、序列化和替换成本随数据量增长，适合小型部署。高并发或历史数据积累前应迁移到分表存储，提前验证 D1 批请求、运行时内存和 CPU 配额。备份需包含状态表、D1 分块表及业务对象存储，恢复应使用同一时点的一致快照。

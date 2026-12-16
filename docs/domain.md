@@ -1,0 +1,25 @@
+# 业务接口补充
+
+与 contract.md 一致。所有业务列表均在 state.data 下，最新的排在最前，工单内的 messages 按对话先后排列。以下为补充字段和行为。id、userId、orderId 等一律为字符串。所有金额为 USD 分。
+
+- plans 为 spark（一次性 $9，100 点），studio-month（月 $19，300 点），studio-year（年 $190，3600 点）。注册赠 30 点，有效期 30 天。balance 为可用，reserved 为预占。ledger 追加字段 type 为 grant、reserve、consume、release、expire、refund，amount 为可用变动，reason 为中文。orders.status 为 pending、paid、refunded，含 userId。subscription.status 为 active、canceled、expired。billing.renew {} 返回 {orderId} 后同 checkout 走支付，cancel 停止续费，权益到期保留。billing.pay / billing.refund 仅沙盒。管理员 credits.grant 可附 reason。
+- costs 为 {image:4,text:1,music:6,video:10}。tasks.status 为 pending、succeeded、failed，含 style、可选 error。style 如 alpine:3:4。沙盒前端按需触发 ai.finish。输出为图片 SVG、音乐 WAV、视频动态 SVG 的 data URL 或纯文本，真实服务允许 HTTPS 链接。
+- posts 仅展示已发布，post.publish {id?,title,slug,body} 支持编辑，post.remove {id} 下架。tickets 为本人，status 为 open、closed，附 userId、createdAt。ticket.close {id}，作者和管理员均可回复或关闭。
+- referralCode 为个人邀请码，注册时 ref 传入。credits.redeem {code}。管理员 redeem.create {amount,limit,days} 返回 {code}，limit 为总次数，每人限一次，days 为有效天数。
+- affiliate 为 {invited,available,pending,paid}，推广用户消费 20% 佣金，withdrawals 为 [{id,userId,amount,account,status,createdAt}]，affiliate.withdraw {amount,account} 最低 100 分。管理员 affiliate.decide {id,approve:boolean} 确认已线下支付或驳回，status 为 pending、paid、rejected。
+- submissionPrice 为 500。submission.create {title,url,body} 返回 {id,orderId}，走订单支付。submissions 为本人提交 [{id,userId,title,url,body,orderId,status,createdAt}]，status 为 unpaid、pending、approved、rejected。showcase 为公开已通过 [{id,title,url,body,createdAt}]。管理员 submission.review {id,approve:boolean}，沙盒驳回自动退款。提交订单 planId 为 submission。
+- timeline 为 [{id,userId,body,createdAt}]，notifications 为 [{id,title,body,createdAt,read:boolean}]，notification.read {} 全部标为已读。state.data.admin 仅管理员可见，含 orders、tickets、submissions、withdrawals、timeline 全站列表，codes 为 [{code,amount,limit,used,expiresAt}]，funnel 为 {registered,generated,checkout,paid} 独立用户数。
+- Agent 可调用 workspace.read {} 读取本人视图，管理员另可调用 admin.read {}。system.* 为服务端专用，含 signup {ref?}、pay {orderId,amount,currency:'USD',reference}、refund {orderId}、finish {taskId,success:boolean,output?,error?}。用户 API key 由平台负责。
+
+## 结算边界
+
+- 定价来自订单创建时的目录快照。支付凭证全站唯一，重复支付回调、退款回调、退款后原支付回调均不会重新发放。生产环境仅接受服务端结算。订阅手动预付，月末基于 UTC 自然月计算，早续日从上期结束日起算，允许提前购买下一期，积分支付成功即发放，过期时间为对应周期结束。待付款续费复用同一订单。默认不自动扣款。Stripe 自动续费使用独立的开关及发票周期，详见 [服务商配置](providers.md)。
+- 积分批次先用到期时间较早的，再用较早发放的。可用账本在预占时扣款，完成时记录 0 变动。失败释放至原批次，其中过期部分不再可用。查询可即时看到到期扣减，下一次写入时落账。一次性套餐、兑换码积分长期有效，积分兑换码本身有有效期。credits.grant 支持可选 days。
+- 全额退款会取消涉及该订单批次的待处理任务，未花费且已过期的积分无需收回。已花费部分先扣其他批次，再将差额作为负余额结转，后续新积分或任务释放时优先抵扣。撤销相应佣金时按从新到旧撤销超额待提现申请，已打款的差额由未来佣金抵扣。生产环境拒审需先在支付渠道全额退款，由可信回调下架并退回申请。
+- 私人通知 outbox 是站内收件箱。workspace.read 按本人身份返回业务数据，即使是管理员也不附带全站视图，后者单独授权 admin.read。生成等外发配置参见 providers.md。
+
+## 对话与历史
+
+- ai.chat {prompt,id?} 创建或继续对话，返回 {id,taskId}。每轮预占 1 点，沙盒通过 ai.finish 完成，正式服务与其他生成任务共用 POST /api/ai/run。仅允许同一会话单轮在途。
+- data.conversations 只包含本人会话，按最近提问时间倒序排列。每项包含 id、title、createdAt、updatedAt 和按先后排列的 turns。每一轮保留 prompt、output、status 等任务字段。对话与创作任务分开展示。上下文只传递本会话最近成功的 12 轮，连同当前请求最多 48000 个 UTF-16 代码单元。切换模型会把相关上下文传给所选模型服务商。沙盒使用本地规则回应，无外部推理。
+- ai.deleteChat {id} 删除本人已结束会话的消息和输出，不改变已结算的积分账本。Agent 调用删除需审批。服务商保留政策、平台安全日志和备份独立于此操作。历史任务无需迁移，未含 conversationId 的记录继续归入作品库。

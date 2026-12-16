@@ -1,0 +1,120 @@
+import { generation, sandboxChat } from "./generation.ts"
+import { affiliate, checkout, createSubmission, pay, refund, subscription } from "./commerce.ts"
+import { expire, settle } from "./credits.ts"
+import { check, log, mine, owned, plans, requireItem } from "./model.ts"
+import type { Context, DomainState } from "./model.ts"
+import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
+import { adminView, workspace } from "./view.ts"
+import { community } from "./community.ts"
+
+export { initial } from "./model.ts"
+export type { Context, DomainState, User } from "./model.ts"
+export { view } from "./view.ts"
+
+const orderId = str()
+const taskId = str()
+const id = str()
+const approve = bool
+const sensitive = { approval: true }
+
+const actions = [
+  ...community,
+  operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
+  operation("admin", "admin.read", "读取全站业务数据", {}, {}, adminView, { read: true }),
+  operation("user", "billing.checkout", "创建订单", { planId: str(32, plans.map(p => p.id)) }, {},
+    (s, { user, now }, a) => checkout(s, user.id, now, a.planId), sensitive),
+  operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
+    sandbox(ctx)
+    const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
+    return pay(s, order, ctx.now, "sandbox:" + order.id)
+  }, sensitive),
+  operation("system", "system.pay", "验证支付后入账",
+    { orderId, amount: int(), currency: str(3, ["USD"]), reference: str(256) }, {}, (s, { now }, a) => {
+      const order = requireItem(s.orders.find(o => o.id === a.orderId))
+      check(a.amount === order.amount, "支付金额不符", 409)
+      return pay(s, order, now, a.reference)
+    }),
+  operation("user", "billing.cancel", "取消到期续费", {}, {}, (s, { user, now }) => {
+    const sub = requireItem(s.subscriptions.find(x => x.userId === user.id))
+    check(!sub.stripeId, "请通过 Stripe 停止自动续费", 409)
+    check(sub.expiresAt > now && sub.canceledAt === undefined, "订阅未生效", 409)
+    sub.canceledAt = now
+    log(s, user.id, now, "订阅将在本期结束时终止", "已取消续费")
+  }, sensitive),
+  operation("user", "billing.renew", "创建续费订单", {}, {}, (s, { user, now }) => {
+    const sub = subscription(s, user.id, now)
+    check(sub, "暂无订阅", 409)
+    return checkout(s, user.id, now, sub.planId, true)
+  }, sensitive),
+  operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
+    sandbox(ctx)
+    return refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), ctx.now)
+  }),
+  operation("system", "system.refund", "全额退款入账", { orderId }, {}, (s, { now }, a) =>
+    refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), now)),
+
+  ...generation,
+  operation("user", "ai.finish", "沙盒完成或取消本人任务", { taskId, success: bool }, {}, (s, ctx, a) => {
+    sandbox(ctx)
+    const task = requireItem(mine(s.tasks, ctx.user.id).find(t => t.id === a.taskId))
+    if (task.conversationId && a.success) task.output = sandboxChat(s, task)
+    settle(s, task, ctx.now, a.success)
+  }),
+  operation("system", "system.finish", "登记生成结果", { taskId, success: bool },
+    { output: str(32000), error: str(500) }, (s, { now }, a) => {
+      const task = requireItem(s.tasks.find(t => t.id === a.taskId))
+      if (a.success) {
+        check(a.output, "缺少任务结果")
+        task.output = task.kind === "text" ? a.output : webUrl(a.output)
+      }
+      settle(s, task, now, a.success, a.error)
+    }),
+
+  operation("user", "affiliate.withdraw", "申请佣金提现，金额为美元分",
+    { amount: int(10_000_000, 100), account: str(200) }, {}, (s, { user, now }, a) => {
+      check(a.amount <= affiliate(s, user.id).available, "可提现佣金不足", 409)
+      const w = { ...owned(user.id, now), ...a, status: "pending" as const }
+      s.withdrawals.unshift(w)
+      log(s, user.id, now, "提现申请已提交", "等待审核")
+      return { id: w.id }
+    }, sensitive),
+  operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, {}, (s, { now }, a) => {
+    const w = requireItem(s.withdrawals.find(x => x.id === a.id))
+    check(w.status === "pending", "申请已处理", 409)
+    if (a.approve) check(affiliate(s, w.userId).available >= 0, "可提现佣金不足", 409)
+    w.status = a.approve ? "paid" : "rejected"
+    log(s, w.userId, now, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
+  }),
+
+  operation("user", "submission.create", "创建付费展示订单", { title: str(150), url: str(2048), body: str(4000) }, {},
+    (s, { user, now }, a) => createSubmission(s, user.id, now, { ...a, url: webUrl(a.url) }), sensitive),
+  operation("admin", "submission.review", "通过展示申请或沙盒退款", { id, approve }, {}, (s, ctx, a) => {
+    const entry = requireItem(s.submissions.find(e => e.id === a.id))
+    check(entry.status === "pending", "该申请不在待审状态", 409)
+    if (!a.approve) {
+      sandbox(ctx)
+      return refund(s, requireItem(s.orders.find(o => o.id === entry.orderId)), ctx.now)
+    }
+    entry.status = "approved"
+    log(s, entry.userId, ctx.now, "展示申请已通过并发布", "审核完成")
+  }),
+]
+
+export const operations = actions.map(a => a.meta)
+
+export function execute(s: DomainState, ctx: Context, name: string, input: Record<string, unknown>): unknown {
+  const action = requireItem(actions.find(a => a.meta.name === name))
+  if (action.meta.write) {
+    expire(s, ctx.now)
+    if (!ctx.sandbox) {
+      for (const task of s.tasks) {
+        const timeout = task.dispatchedAt === undefined || task.predictionId ? 3_600_000 : 300_000
+        if (task.status === "pending" && ctx.now - (task.dispatchedAt ?? task.createdAt) > timeout &&
+            !(name === "system.finish" && input.taskId === task.id)) {
+          settle(s, task, ctx.now, false, "等待生成超时")
+        }
+      }
+    }
+  }
+  return action.run(s, ctx, input)
+}

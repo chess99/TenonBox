@@ -1,0 +1,63 @@
+# 服务商配置与结算
+
+本机沙盒（TENON_SANDBOX=true）拒绝外部支付和模型请求。要联调供应商测试环境，请使用独立数据库、HTTPS 的 APP_URL、TENON_SANDBOX=false 和 PAYMENT_TEST_MODE=true，并使用各自测试凭据。PAYMENT_TEST_MODE 只切换 Creem、PayPal 地址和 Stripe 事件环境校验，Stripe API 实际环境由密钥决定。模型接口没有此测试模式，配置真实凭据会产生费用。密钥仅从服务端环境读取。离线协议测试替换了 fetch，未连接真实账号，未验证商户开通状态、审核、线上税费、模型权限或额度。
+
+## 收款与退款
+
+浏览器先通过 billing.checkout、billing.renew 或 submission.create 取得订单。随后 POST /api/payments/{渠道}/session，传入 `{orderId}`，跳转返回的 url。APP_URL 必须为 HTTPS。回跳 /billing 仅展示状态，入账由独立 webhook 确认。每份订单锁定一个支付渠道并复用会话。首次请求如遇网络错误，60 秒后可在原渠道重试。请勿在待付款订单存在时切换商户、环境或续订方式。
+
+| 渠道 | 环境变量 | 事件目的地 |
+| --- | --- | --- |
+| Stripe | STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET | /api/payments/stripe/webhook |
+| Creem | CREEM_API_KEY、CREEM_WEBHOOK_SECRET、CREEM_PRODUCTS | /api/payments/creem/webhook |
+| PayPal | PAYPAL_CLIENT_ID、PAYPAL_CLIENT_SECRET、PAYPAL_WEBHOOK_ID | /api/payments/paypal/webhook |
+
+- Stripe 使用原始请求体和 Stripe-Signature 校验，接受 5 分钟内签名。请配置结账及退款事件 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.expired、charge.refunded。会话过期事件会释放待支付订单。
+- 默认月付、年付为手动预付。配置 STRIPE_AUTO_RENEW=true 可为 Stripe 新购月付、年付启用自动扣款。预付套餐在到期前的手动续期仍为单笔付款。请将 Stripe API 和上述 webhook 目的地版本固定为 **2024-06-20**，另订阅 invoice.paid、customer.subscription.updated、customer.subscription.deleted。仅支持单项、无折扣、无税费差额、无试用和按整期付款，勿在后台改价或按比例切换套餐。
+- 自动订阅按 invoice.paid 的账单行期间发放，校验签名、商户环境、下单时写入的绑定值、支付标识、金额和周期。首付沿用结账订单，续费每期一单。相同发票重试不会重复到账，新的重叠账期被拒绝。续费早于首付或退款早于收款时返回 409，请确保服务商重试，最终失败时按先支付后退款的顺序重放。未支付不延长权益。POST /api/payments/stripe/cancel 以本人会话停止续费，成功或收到取消事件后本地记为已停止。取消仅支持到期终止，不支持重新开启。支付平台退款不会自动停掉下一期扣款，需单独取消。
+- Creem 使用 HMAC-SHA256 签名的 checkout.completed 和 refund.created。CREEM_PRODUCTS 为商品 JSON 映射，如 `{"spark":"prod_x","studio-month":"prod_y","studio-year":"prod_z","submission":"prod_w"}`。每个商品须为 USD 单次付款，开启动态定价，禁用优惠。校验税前价格及含税实付，提交 custom_price 以服务端定价为准。
+- PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
+- 正式退款在服务商后台发起，只处理订单全额退款。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+
+## 生成服务
+
+POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。先在事务内持久化领取标记，再发起网络请求。OpenAI、Gemini 已领取的任务不会二次外发。失败只记录通用错误，按原批次释放预占。进程中断时，已领取任务等待 5 分钟后再次请求即可释放，未领取的任务 1 小时后在后续业务写入中清理。图像不写入状态表，存储返回的 HTTPS 地址可直接用于下载。外部调用若已发生，失败释放本地积分无法撤销服务商费用。
+
+| 服务 | 设置 |
+| --- | --- |
+| OpenAI 兼容文本 | OPENAI_API_KEY，OPENAI_MODEL 默认 gpt-4.1-mini，OPENAI_BASE_URL 默认 https://api.openai.com/v1，要求支持 chat/completions 和 max_completion_tokens |
+| Gemini 文本 | GEMINI_API_KEY，GEMINI_MODEL 默认 gemini-2.5-flash，使用 v1beta generateContent |
+| OpenAI 图像 | 同上 OpenAI 配置，OPENAI_IMAGE_MODEL 默认 gpt-image-1.5，要求 images/generations 返回 PNG 的 b64_json，另配置媒体存储 |
+
+可选简单的 HTTPS 存储网关。IMAGE_PUT_URL 为可接受 PUT 的目录，IMAGE_WRITE_TOKEN 使用 Bearer 认证，IMAGE_PUBLIC_URL 指向对应的公开读取目录。写入文件名为随机 UUID。
+
+## 协议参考
+
+- Stripe [Checkout](https://docs.stripe.com/api/checkout/sessions/create)、[订阅事件](https://docs.stripe.com/billing/subscriptions/webhooks)、[发票对象](https://docs.stripe.com/api/invoices/object?api-version=2024-06-20)
+- Creem [结账](https://docs.creem.io/api-reference/endpoint/create-checkout)、[通知](https://docs.creem.io/code/webhooks)
+- PayPal [订单](https://developer.paypal.com/docs/api/orders/v2/)、[回调校验](https://developer.paypal.com/docs/api/webhooks/v1/)
+- OpenAI [图片](https://platform.openai.com/docs/api-reference/images/create)、[文本](https://platform.openai.com/docs/api-reference/chat/create)，Gemini [文本](https://ai.google.dev/gemini-api/docs/text-generation)
+
+## S3 与 Cloudflare R2
+
+启用原生存储后优先于简单网关。配置以下服务端环境变量。
+
+| 配置 | 说明 |
+| --- | --- |
+| S3_ENDPOINT | 区域 HTTPS 根地址。R2 使用 https://账户标识.r2.cloudflarestorage.com ，不要附加桶名或路径 |
+| S3_BUCKET | 桶名，使用路径式访问 |
+| S3_REGION | AWS 区域名，R2 使用 auto |
+| S3_ACCESS_KEY_ID、S3_SECRET_ACCESS_KEY | 针对该桶的写入密钥。临时凭据另设 S3_SESSION_TOKEN |
+| S3_PUBLIC_URL | 指向该桶根目录的 HTTPS 文件分发地址，按实际配置带目录或桶名 |
+
+服务端以 SHA-256 计算内容摘要，用 Web Crypto 签署 SigV4 单次 PUT。媒体使用随机文件名，返回的分发 URL 允许持有链接的人读取。部署前确认媒体公开策略、跨域下载和生命周期设置。此实现不提供私有读签名、自动清理或分片上传。协议依据见 [AWS SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html) 和 [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/)。
+
+## Replicate 异步媒体
+
+设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写接受 `input.prompt` 且只需该必填参数的具体模型版本哈希。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
+
+POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 时建议每 5 秒再查一次。刷新后可由历史任务恢复。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。状态恢复依赖下一次请求或业务写入，不需要常驻调度器。
+
+模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
+
+所有协议测试均使用本地模拟数据。可运行 `node --import tsx --test src/domain/domain.test.ts src/providers/providers.test.ts`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。

@@ -1,0 +1,39 @@
+import { enabled, product } from '../product.ts'
+import { isolated } from './api.ts'
+import { read, type Settings } from './model.ts'
+import type { Store } from './storage.ts'
+
+const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+const titles = new Map([
+  ['/', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
+  ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
+])
+
+export async function renderPage(template: string, url: URL, store: Store, env: Settings) {
+  const route = url.pathname === '/' ? product.home : url.pathname
+  const article = enabled('content') && route.startsWith('/blog/')
+    ? (await read(isolated(store, env))).domain.posts.find(p => route === '/blog/' + encodeURIComponent(p.slug))
+    : undefined
+  const title = article?.title || titles.get(route)
+  const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
+    (route !== '/blog' || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
+  const brand = [product.brand, product.brandZh].filter(Boolean).join(' ')
+  const heading = escape(publicPage ? title + ' · ' + brand : brand)
+  const description = escape(article?.body.slice(0, 150) || (route === '/' && enabled('ai')
+    ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : '')))
+  const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
+  const canonical = escape(origin + (route === product.home ? '/' : route))
+  const meta = [
+    '<meta name="description" content="' + description + '" />',
+    '<meta name="robots" content="' + (publicPage ? 'index,follow' : 'noindex,nofollow') + '" />',
+    '<meta property="og:title" content="' + heading + '" />',
+    '<meta property="og:description" content="' + description + '" />',
+    '<meta property="og:image" content="' + escape(origin) + '/social.svg" />',
+    '<meta property="og:type" content="' + (article ? 'article' : 'website') + '" />',
+    '<meta property="og:url" content="' + canonical + '" />',
+    '<link rel="canonical" href="' + canonical + '" />',
+  ].join('\n')
+  const body = article ? '<noscript><article><h1>' + escape(article.title) + '</h1><p>' + escape(article.body) + '</p></article></noscript>' : ''
+  return template.replace(/<title>[^<]*<\/title>/, () => '<title>' + heading + '</title>')
+    .replace(/<meta name="description"[^>]*>/, () => meta).replace('</body>', () => body + '</body>')
+}

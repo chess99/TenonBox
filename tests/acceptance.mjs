@@ -1,0 +1,150 @@
+// 黑箱验收。仅对空白本机沙盒运行，测试数据留在指定实例中便于复核。
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+
+const url = new URL(process.env.TENON_TEST_URL || 'http://127.0.0.1:5173')
+assert(['127.0.0.1','localhost','[::1]'].includes(url.hostname))
+const run = randomUUID().slice(0, 10)
+const member = (token) => {
+  let cookie = ''
+  async function request(path, input, options = {}) {
+    const headers = { origin: url.origin, ...options.headers }
+    if (cookie) headers.cookie = cookie
+    if (token) headers.authorization = 'Bearer ' + token
+    if (input !== undefined) {
+      headers['content-type'] = 'application/json'
+      headers['idempotency-key'] = options.key || randomUUID()
+    }
+    const res = await fetch(new URL('/api/' + path, url), {
+      method: input === undefined ? 'GET' : 'POST', headers, body: JSON.stringify(input),
+      signal: AbortSignal.timeout(30000), redirect: 'error'
+    })
+    const value = res.headers.get('set-cookie')
+    if (value) cookie = value.split(';')[0]
+    const data = await res.json()
+    if (options.reject) {
+      assert(res.status >= 400 && res.status < 500, path + ' 应被拒绝，实际 ' + res.status)
+    } else {
+      assert(res.ok, path + ' ' + res.status + ' ' + data?.error)
+    }
+    return data
+  }
+  return {
+    request, state: () => request('state'),
+    do: (name, input = {}, opts) => request('actions/' + name, input, opts),
+    signup: (name, ref) => request('auth/register', {name, ref, email:name + run + '@example.org', password: randomUUID()})
+  }
+}
+const admin = member(), buyer = member(), visitor = member()
+const reject = {reject:true}
+const read = async () => (await buyer.state()).data
+
+test('TenonBox • 本机独立验收', async t => {
+  assert.equal((await visitor.state()).sandbox, true, '仅支持本机沙盒')
+  await admin.signup('operator')
+  const owner = (await admin.state()).user
+  assert.equal(owner?.role, 'admin', '使用新建的空白数据库')
+  await buyer.signup('buyer',(await admin.state()).data.referralCode)
+  const user = (await buyer.state()).user
+  assert.equal(user.role, 'user')
+  await t.test('访客、普通用户、系统操作边界', async () => {
+    assert.equal((await visitor.state()).user, null)
+    assert(!(await buyer.state()).admin)
+    assert(!(await read()).admin)
+    await visitor.do('ai.create', {kind:'image',prompt:'forest'},reject)
+    await buyer.do('credits.grant', {userId:user.id,amount:10},reject)
+    await admin.do('system.signup',{},reject)
+    await buyer.do('billing.checkout',{planId:'spark'},{...reject,headers:{origin:'https://foreign.invalid'}})
+    assert.equal((await read()).balance,30)
+  })
+  await t.test('服务端价格、跨账户隔离、重复支付及全额退款',async () => {
+    const key = randomUUID()
+    const order = await buyer.do('billing.checkout',{planId:'spark'},{key})
+    assert(order.orderId)
+    assert.deepEqual(await buyer.do('billing.checkout',{planId:'spark'},{key}),order)
+    await buyer.do('billing.checkout',{planId:'studio-month'},{key,...reject})
+    assert.equal((await read()).orders[0].amount,900)
+    const args = {orderId:order.orderId}
+    await admin.do('billing.pay',args,reject)
+    const replay = randomUUID()
+    await Promise.all(Array.from({length:4},()=>buyer.do('billing.pay',args,{key:replay})))
+    assert.equal((await read()).balance,130)
+    assert.equal((await admin.state()).data.affiliate.available,180)
+    await buyer.do('billing.refund',args,reject)
+    await admin.do('billing.refund',args)
+    assert.equal((await read()).balance,30)
+    assert.equal((await read()).orders[0].status,'refunded')
+    assert.equal((await admin.state()).data.affiliate.available,0)
+  })
+  await t.test('生成预占、失败退还、成功作品可交付',async () => {
+    const start = () => buyer.do('ai.create',{kind:'image',prompt:'白鹭与松林',style:'alpine:3:4'})
+    const first = await start()
+    assert.equal((await read()).reserved,4)
+    assert.equal((await read()).balance,26)
+    await buyer.do('ai.finish',{taskId:first.taskId,success:false})
+    assert.equal((await read()).balance,30)
+    const next = await start()
+    await buyer.do('ai.finish',{taskId:next.taskId,success:true})
+    const data = await read()
+    assert.equal(data.balance,26)
+    assert.equal(data.reserved,0)
+    assert.match(data.tasks.find(x=>x.id===next.taskId).output,/^data:image\/svg\+xml/)
+    assert(!(await visitor.state()).data.tasks?.length)
+  })
+  await t.test('订阅开通与取消后保留本期权益',async () => {
+    const {orderId} = await buyer.do('billing.checkout',{planId:'studio-month'})
+    await buyer.do('billing.pay',{orderId})
+    assert.equal((await read()).subscription?.status,'active')
+    await buyer.do('billing.cancel')
+    assert.equal((await read()).subscription?.status,'canceled')
+    assert.equal((await read()).balance,326)
+  })
+  await t.test('工单双向沟通与内容发布',async () => {
+    await buyer.do('ticket.open',{subject:'下载作品',body:'能保存原图吗？'})
+    const id = (await read()).tickets[0].id
+    await admin.do('ticket.reply',{id,body:'可以在作品页下载。'})
+    assert.equal((await read()).tickets[0].messages.length,2)
+    await admin.do('post.publish',{slug:'first-'+run,title:'作品集',body:'第一次印刷的故事'})
+    assert.equal((await visitor.state()).data.posts[0].slug,'first-'+run)
+  })
+  await t.test('MCP 权限、只读预览、人工审批、撤销',async () => {
+    const {token} = await admin.do('agent.create',{name:'review',scopes:['workspace.read','credits.grant']})
+    assert(token)
+    const agent = member(token)
+    const tools = await agent.request('mcp',{jsonrpc:'2.0',id:1,method:'tools/list',params:{}})
+    assert.deepEqual(tools.result.tools.map(x=>x.name).sort(),['credits.grant','workspace.read'])
+    const call = await agent.request('mcp',{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'workspace.read',arguments:{}}})
+    assert(call.result && !call.result.isError)
+    const input = {userId:user.id,amount:14}
+    await agent.do('credits.grant',input,{headers:{'x-preview':'true'}})
+    assert.equal((await read()).balance,326)
+    assert(!(await admin.state()).admin.approvals.length)
+    await agent.do('credits.grant',input)
+    const {agents,approvals} = (await admin.state()).admin
+    assert.equal(approvals[0]?.status,'pending')
+    assert.equal((await read()).balance,326)
+    await admin.do('approval.decide',{id:approvals[0].id,approve:true})
+    assert.equal((await read()).balance,340)
+    await admin.do('agent.revoke',{id:agents[0].id})
+    await agent.do('workspace.read',{},reject)
+    assert(!JSON.stringify(await admin.state()).includes(token))
+  })
+  await t.test('付费收录拒稿自动退款，公开列表不留草稿',async () => {
+    const entry=await buyer.do('submission.create',{title:'本地练习',body:'独立验收用的作品',url:'https://example.org/'})
+    await buyer.do('billing.pay',{orderId:entry.orderId})
+    await admin.do('submission.review',{id:entry.id,approve:false})
+    const data=await read()
+    assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'refunded')
+    assert.equal(data.submissions.find(o=>o.id===entry.id).status,'rejected')
+    assert.equal((await visitor.state()).data.showcase.length,0)
+  })
+  await t.test('限用一次的兑换码在两个账户之间只有一次生效',async () => {
+    const {code}=await admin.do('redeem.create',{amount:15,days:1,limit:1})
+    const redeem=async actor=>actor.do('credits.redeem',{code})
+    const results=await Promise.allSettled([redeem(buyer),redeem(admin)])
+    assert.equal(results.filter(v=>v.status==='fulfilled').length,1)
+    assert.equal((await read()).balance+(await admin.state()).data.balance,385)
+    await buyer.do('credits.redeem',{code},reject)
+  })
+})

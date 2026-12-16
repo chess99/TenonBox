@@ -1,0 +1,16 @@
+// 正向清单。新模块须显式登记，所有源文件和目标路径都经逐级检查。
+const files = {
+  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
+  cli: 'tenonbox.mjs files.mjs',
+  docs: 'contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
+  public: 'tenon.svg social.svg robots.txt',
+  scripts: 'dev.ts',
+  src: 'product.ts product.json',
+  'src/domain': 'commerce.ts community.ts credits.ts generation.ts domain.test.ts index.ts model.ts operation.ts render.ts view.ts',
+  'src/platform': 'actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts seo.ts storage.ts worker.ts platform.test.ts storage.test.ts cli.test.ts',
+  'src/providers': 'http.ts index.ts models.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts providers.test.ts',
+  'src/ui': 'Chat.tsx Account.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css main.tsx routes.ts',
+  tests: 'acceptance.mjs matrix.mjs presets.mjs workbench.spec.ts',
+}
+export const allowed = Object.entries(files).flatMap(([dir, names]) =>
+  names.split(' ').map(name => dir ? dir + '/' + name : name))

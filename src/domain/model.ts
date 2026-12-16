@@ -1,0 +1,113 @@
+export type User = {
+  id: string
+  email: string
+  name: string
+  role: "admin" | "user"
+  verified: boolean
+  createdAt: number
+}
+export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; providers?: { models: string[]; images: boolean; replicate?: string[] } }
+export const plans = [
+  { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
+  { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
+  { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
+] as const
+export const submissionPrice = 500
+export const costs = { image: 4, text: 1, music: 6, video: 10 }
+export const day = 86_400_000
+type Owned = { id: string; userId: string; createdAt: number }
+export type Order = Owned & {
+  planId: string
+  amount: number
+  credits: number
+  interval: "once" | "month" | "year"
+  status: "pending" | "paid" | "refunded"
+  paidAt?: number
+  refundedAt?: number
+  reference?: string
+  checkout?: { provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string }
+  subscriptionId?: string
+  invoiceId?: string
+  periodStart?: number
+  periodEnd?: number
+  commission?: { userId: string; amount: number }
+}
+export type Batch = Owned & {
+  remaining: number
+  spent: number
+  expiresAt?: number
+  orderId?: string
+  refunded?: boolean
+}
+export type Task = Owned & {
+  kind: keyof typeof costs
+  style: string
+  prompt: string
+  cost: number
+  status: "pending" | "succeeded" | "failed"
+  holds: { batchId: string; amount: number }[]
+  finishedAt?: number
+  error?: string
+  output?: string
+  dispatchedAt?: number
+  conversationId?: string
+  provider?: string
+  predictionId?: string
+  pollingAt?: number
+}
+type Entry = Owned & {
+  amount: number
+  type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund"
+  reason: string
+  sourceId: string
+}
+export type DomainState = {
+  orders: Order[]
+  subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string })[]
+  batches: Batch[]
+  ledger: Entry[]
+  tasks: Task[]
+  posts: (Owned & { title: string; body: string; slug: string; updatedAt: number })[]
+  tickets: (Owned & {
+    subject: string
+    status: "open" | "closed"
+    messages: { userId: string; body: string; createdAt: number }[]
+  })[]
+  submissions: (Owned & {
+    orderId: string
+    title: string
+    body: string
+    url: string
+    status: "unpaid" | "pending" | "approved" | "rejected"
+  })[]
+  referrals: (Owned & { code: string; invitedBy?: string })[]
+  codes: { code: string; amount: number; limit: number; expiresAt: number; usedBy: string[] }[]
+  withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]
+  timeline: (Owned & { body: string })[]
+  outbox: (Owned & { title: string; body: string; read: boolean })[]
+}
+
+export function initial(): DomainState {
+  return {
+    orders: [], subscriptions: [], batches: [], ledger: [], tasks: [], posts: [], tickets: [],
+    submissions: [], referrals: [], codes: [], withdrawals: [], timeline: [], outbox: [],
+  }
+}
+
+export function check(value: unknown, message: string, status = 400): asserts value {
+  if (!value) throw Object.assign(new Error(message), { status })
+}
+export function requireItem<T>(item: T | undefined): T {
+  check(item, "记录不存在", 404)
+  return item
+}
+export function mine<T extends { userId: string }>(items: T[], userId: string) {
+  return items.filter(x => x.userId === userId)
+}
+export function owned(userId: string, createdAt: number): Owned {
+  return { id: crypto.randomUUID(), userId, createdAt }
+}
+export function log(s: DomainState, userId: string, now: number, body: string, title?: string) {
+  s.timeline.unshift({ ...owned(userId, now), body })
+  if (title) s.outbox.unshift({ ...owned(userId, now), title, body, read: false })
+}

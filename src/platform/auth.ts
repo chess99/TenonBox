@@ -1,0 +1,159 @@
+import { enabled, product } from '../product.ts'
+import { check, context, cookie, cookieValue, day, hex, nameOf, read, record, run, sandbox, secret, sha, throttle, write, type Input, type Settings, type State } from './model.ts'
+import type { Store } from './storage.ts'
+import type { User } from '../domain/index.ts'
+
+export function emailOf(value: unknown) {
+  check(typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), '请填写有效邮箱')
+  return value.trim().toLowerCase()
+}
+
+// Workers 限制单次 PBKDF2 调用最多 100000 轮。两种运行时采用相同的六段串联派生。
+export async function derive(password: string, salt: string) {
+  const encode = new TextEncoder()
+  let bytes = encode.encode(password)
+  for (let i = 0; i < 6; i++) {
+    const key = await crypto.subtle.importKey('raw', bytes, 'PBKDF2', false, ['deriveBits'])
+    bytes = new Uint8Array(await crypto.subtle.deriveBits({
+      name: 'PBKDF2', hash: 'SHA-256', iterations: 100000, salt: encode.encode(salt + ':' + i),
+    }, key, 256))
+  }
+  return 'v1$' + salt + '$' + hex(bytes.buffer)
+}
+export async function newPassword(value: unknown) {
+  check(typeof value === 'string' && value.length >= 10 && value.length <= 128, '密码长度应为 10 至 128 个字符')
+  return derive(value, secret())
+}
+export async function verifyPassword(value: unknown, encoded?: string) {
+  check(typeof value === 'string' && value.length <= 128, '邮箱或密码错误', 401)
+  const result = await derive(value, encoded?.split('$')[1] || secret())
+  let diff = encoded ? 0 : 1
+  for (let i = 0; i < result.length; i++) diff |= result.charCodeAt(i) ^ (encoded?.charCodeAt(i) || 0)
+  check(diff === 0, '邮箱或密码错误', 401)
+}
+export function sessionUser(s: State, digest: string) {
+  const session = s.sessions.find(v => v.digest === digest && v.expiresAt > Date.now())
+  if (session && s.disabled[session.userId]) return null
+  return s.users.find(v => v.id === session?.userId) ?? null
+}
+
+export async function sessionDigest(req: Request) {
+  return sha(cookieValue(req, 'tenon_session') ?? '')
+}
+export function grantRole(user: User, env: Settings) {
+  if (user.verified && user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) user.role = 'admin'
+}
+export function signup(s: State, env: Settings, email: string, name: string, verified: boolean, ref?: unknown) {
+  check(!s.users.some(v => v.email === email), '邮箱已注册', 409)
+  const user: User = {
+    id: crypto.randomUUID(), name, email, createdAt: Date.now(), verified,
+    role: sandbox(env) && !s.users.length ? 'admin' : 'user',
+  }
+  grantRole(user, env)
+  s.users.push(user)
+  run(s, context(s, env, user), 'system.signup', { ref: enabled('affiliate') ? ref : undefined })
+  record(s, user.id, 'auth.register')
+  return user
+}
+export async function issueSession(store: Store, req: Request, select: (s: State) => User) {
+  const token = secret()
+  const digest = await sha(token)
+  const user = await write(store, s => {
+    const user = select(s)
+    check(!s.disabled[user.id], '账户已停用', 403)
+    s.sessions.unshift({ userId: user.id, digest, expiresAt: Date.now() + day * 14 })
+    let n = 0
+    s.sessions = s.sessions.filter(v => v.userId !== user.id || ++n <= 10)
+    record(s, user.id, 'auth.login')
+    return user
+  })
+  return { user, cookie: cookie(req, 'tenon_session', token, 14 * day / 1000) }
+}
+
+async function deliver(store: Store, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
+  const token = secret()
+  const digest = await sha(token)
+  await write(store, s => {
+    check(password === s.passwords[user.id], '账户信息已变化，请重试', 409)
+    s.codes = s.codes.filter(v => v.userId !== user.id || v.purpose !== purpose)
+    s.codes.push({ purpose, digest, userId: user.id, expiresAt: Date.now() + 30 * 60_000 })
+  })
+  const path = '/' + purpose + '?token=' + token
+  if (sandbox(env)) return { previewUrl: path }
+  if (!env.APP_URL || !env.EMAIL_FROM || !env.RESEND_API_KEY) return {}
+  const subject = purpose === 'reset' ? '重置 ' + product.brand + ' 密码' : '验证 ' + product.brand + ' 邮箱'
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.RESEND_API_KEY },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject,
+        text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, env.APP_URL) }),
+    })
+    if (!res.ok) console.error('邮件服务响应异常', res.status)
+  } catch { console.error('邮件服务不可用') }
+  return {}
+}
+
+export async function auth(store: Store, env: Settings, req: Request, name: string, input: Input) {
+  const session = await sessionDigest(req)
+  if (name === 'register' || name === 'login' || name === 'forgot') {
+    const email = emailOf(input.email)
+    await throttle(store, 'email:' + name + ':' + email, name === 'forgot' ? 4 : 12, 600_000)
+    const s = await read(store)
+    const account = s.users.find(v => v.email === email)
+    if (name === 'forgot') {
+      const preview = account ? await deliver(store, env, 'reset', account, s.passwords[account.id]) : {}
+      return Response.json({ ok: true, ...preview })
+    }
+    const signupHash = name === 'register' ? await newPassword(input.password) : undefined
+    if (!signupHash) await verifyPassword(input.password, account && s.passwords[account.id])
+    const result = await issueSession(store, req, draft => {
+      if (signupHash) {
+        const user = signup(draft, env, email, nameOf(input.name), false, input.ref || undefined)
+        draft.passwords[user.id] = signupHash
+        return user
+      }
+      check(account && draft.passwords[account.id] === s.passwords[account.id], '登录信息已变化', 401)
+      return draft.users.find(v => v.id === account.id)!
+    })
+    const preview = signupHash ? await deliver(store, env, 'verify', result.user, signupHash) : {}
+    return Response.json({ user: result.user, ...preview }, { headers: { 'set-cookie': result.cookie } })
+  }
+  if (name === 'logout') {
+    await write(store, s => {
+      const user = sessionUser(s, session)
+      if (user) record(s, user.id, 'auth.logout')
+      s.sessions = s.sessions.filter(v => v.digest !== session)
+    })
+    return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, 'tenon_session', '', 0) } })
+  }
+  if (name === 'resend') {
+    const s = await read(store)
+    const user = sessionUser(s, session)
+    check(user, '请先登录', 401)
+    check(!user.verified, '邮箱已验证')
+    await throttle(store, 'resend:' + user.id, 4, 600_000)
+    return Response.json({ ok: true, ...await deliver(store, env, 'verify', user, s.passwords[user.id]) })
+  }
+  check(name === 'reset' || name === 'verify', '接口不存在', 404)
+  check(typeof input.token === 'string', '缺少令牌')
+  const digest = await sha(input.token)
+  const password = name === 'reset' ? await newPassword(input.password) : undefined
+  await write(store, s => {
+    const code = s.codes.find(v => v.digest === digest && v.purpose === name)
+    check(code, '链接无效或已过期')
+    const user = s.users.find(v => v.id === code.userId)!
+    if (password) {
+      s.passwords[user.id] = password
+      s.sessions = s.sessions.filter(v => v.userId !== user.id)
+      for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()
+    } else if (user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) {
+      check(sessionUser(s, session)?.id === user.id, '请先登录管理员账户或重置密码', 403)
+    }
+    s.codes = s.codes.filter(v => v.userId !== user.id)
+    user.verified = true
+    grantRole(user, env)
+    record(s, user.id, 'auth.' + name)
+  })
+  return Response.json({ ok: true })
+}

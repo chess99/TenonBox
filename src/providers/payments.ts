@@ -1,0 +1,134 @@
+import { recurringEvent, stripeVersion } from "./subscriptions.ts"
+import { execute } from "../domain/index.ts"
+import type { Order } from "../domain/model.ts"
+import { ensure, https, object, post, string, verify } from "./http.ts"
+import { paypalCheckout, paypalWebhook } from "./paypal.ts"
+import type { Mutate, ProviderEnv } from "./types.ts"
+
+export type Receipt =
+  | { type: "paid"; sessionId: string; reference: string; orderId: string; amount: number }
+  | { type: "refund"; reference: string; amount: number }
+  | null
+
+async function stripe(env: ProviderEnv, row: Order, back: string) {
+  const body = new URLSearchParams({
+    mode: "payment", client_reference_id: row.id, success_url: back, cancel_url: back,
+    "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": String(row.amount),
+    "line_items[0][price_data][product_data][name]": "TenonBox " + row.planId,
+    "payment_intent_data[metadata][orderId]": row.id,
+  })
+  if (row.checkout!.automatic) {
+    body.set("mode", "subscription")
+    body.delete("payment_intent_data[metadata][orderId]")
+    body.set("line_items[0][price_data][recurring][interval]", row.interval)
+    body.set("subscription_data[metadata][tenonBinding]", row.checkout!.key)
+    body.set("subscription_data[metadata][orderId]", row.id)
+  }
+  return post("https://api.stripe.com/v1/checkout/sessions",
+    { Authorization: "Bearer " + env.STRIPE_SECRET_KEY, "Idempotency-Key": row.checkout!.key, "Stripe-Version": stripeVersion }, body)
+}
+
+async function creem(env: ProviderEnv, row: Order, back: string) {
+  const product = object(JSON.parse(env.CREEM_PRODUCTS!))[row.planId]
+  ensure(typeof product === "string" && product, "未配置该套餐的商品编号", 400)
+  const host = env.PAYMENT_TEST_MODE === "true" ? "test-api" : "api"
+  const session = await post("https://" + host + ".creem.io/v1/checkouts", { "x-api-key": env.CREEM_API_KEY! },
+    { request_id: row.id, product_id: product, custom_price: row.amount, units: 1, success_url: back })
+  return { id: session.id, url: session.checkout_url }
+}
+
+export async function checkout(provider: string, env: ProviderEnv, mutate: Mutate, orderId: unknown) {
+  const back = https(env.APP_URL).origin + "/billing"
+  const row = await mutate((s, ctx) => {
+    const row = s.orders.find(o => o.id === orderId && o.userId === ctx.user?.id)
+    ensure(row, "订单不存在", 404)
+    ensure(row.status === "pending", "订单已结束", 409)
+    if (row.checkout) {
+      ensure(row.checkout.provider === provider, "订单已绑定其他渠道", 409)
+      if (!row.checkout.url) ensure(ctx.now - row.checkout.startedAt > 60_000, "结账请求正在处理", 409)
+    }
+    const automatic = provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" &&
+      row.interval !== "once" && !row.subscriptionId
+    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID() }
+    if (!row.checkout.url) row.checkout.startedAt = ctx.now
+    return row
+  })
+  if (row.checkout?.url) return { url: row.checkout.url }
+  const session = provider === "stripe" ? await stripe(env, row, back)
+    : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
+  const sessionId = string(session.id)
+  const url = https(session.url).href
+  await mutate((s, ctx) => {
+    const current = s.orders.find(o => o.id === row.id && o.userId === ctx.user?.id)
+    ensure(current?.status === "pending" && current.checkout?.provider === provider &&
+      current.checkout.startedAt === row.checkout!.startedAt, "订单状态已改变", 409)
+    Object.assign(current.checkout, { sessionId, url })
+  })
+  return { url }
+}
+
+async function stripeNotice(req: Request, raw: string, env: ProviderEnv, mutate: Mutate): Promise<Receipt> {
+  const values = (req.headers.get("stripe-signature") ?? "").split(",").map(s => s.trim())
+  const time = values.find(v => v.startsWith("t="))?.slice(2)
+  ensure(time && /^\d+$/.test(time) && Math.abs(Date.now() / 1000 - Number(time)) <= 300, "回调时间无效", 400)
+  let valid = false
+  for (const part of values.filter(v => v.startsWith("v1=")).slice(0, 5)) {
+    if (await verify(env.STRIPE_WEBHOOK_SECRET!, time + "." + raw, part.slice(3))) valid = true
+  }
+  ensure(valid, "回调签名无效", 400)
+  const event = object(JSON.parse(raw))
+  ensure(event.livemode === (env.PAYMENT_TEST_MODE !== "true"), "支付环境不匹配", 400)
+  const row = object(object(event.data).object)
+  await recurringEvent(event.type, row, mutate)
+  if (event.type === "charge.refunded" && row.refunded === true && row.amount_refunded === row.amount) {
+    ensure(row.currency === "usd" && typeof row.amount === "number", "退款金额无效", 400)
+    return { type: "refund", reference: string(row.payment_intent), amount: row.amount }
+  }
+  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return null
+  if (row.mode === "subscription" || row.payment_status !== "paid") return null
+  ensure(row.mode === "payment" && row.currency === "usd" && typeof row.amount_total === "number", "订单参数无效", 400)
+  return { type: "paid", reference: string(row.payment_intent), sessionId: string(row.id),
+    orderId: string(row.client_reference_id), amount: row.amount_total }
+}
+
+async function creemNotice(req: Request, raw: string, env: ProviderEnv): Promise<Receipt> {
+  const signature = req.headers.get("creem-signature") ?? ""
+  ensure(await verify(env.CREEM_WEBHOOK_SECRET!, raw, signature), "回调签名无效", 400)
+  const event = object(JSON.parse(raw))
+  const row = object(event.object)
+  if (event.eventType === "refund.created" && row.status === "succeeded") {
+    const tx = object(row.transaction)
+    if (tx.status !== "refunded" || tx.amount_paid !== tx.refunded_amount) return null
+    ensure(tx.currency === "USD" && typeof tx.amount === "number", "退款金额无效", 400)
+    return { type: "refund", reference: string(tx.id), amount: tx.amount }
+  }
+  if (event.eventType !== "checkout.completed") return null
+  const order = object(row.order)
+  ensure(order.status === "paid" && order.currency === "USD" && typeof order.amount === "number" &&
+    order.amount_paid === order.amount_due && typeof order.amount_paid === "number" &&
+    order.amount_paid >= order.amount && !row.subscription && !row.discount, "订单参数无效", 400)
+  return { type: "paid", reference: string(order.transaction), sessionId: string(row.id),
+    orderId: string(row.request_id), amount: order.amount }
+}
+
+export async function webhook(provider: string, req: Request, raw: string, env: ProviderEnv, mutate: Mutate) {
+  const receipt = provider === "stripe" ? await stripeNotice(req, raw, env, mutate)
+    : provider === "creem" ? await creemNotice(req, raw, env) : await paypalWebhook(req, raw, env, mutate)
+  if (!receipt) return { ok: true }
+  const reference = provider + ":" + receipt.reference
+  await mutate((s, ctx) => {
+    ensure(!ctx.user, "仅允许支付回调", 403)
+    if (receipt.type === "refund") {
+      const order = s.orders.find(o => o.reference === reference)
+      ensure(order && order.amount === receipt.amount, "退款与原支付不符，请稍后重试", 409)
+      execute(s, ctx, "system.refund", { orderId: order.id })
+    } else {
+      const order = s.orders.find(o => o.id === receipt.orderId)
+      ensure(order?.checkout?.provider === provider && !order.checkout.automatic && order.checkout.sessionId === receipt.sessionId,
+        "会话与订单不匹配", 409)
+      execute(s, ctx, "system.pay", { orderId: order.id, currency: "USD", amount: receipt.amount, reference })
+    }
+  })
+  return { ok: true }
+}

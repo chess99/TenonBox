@@ -1,0 +1,459 @@
+import { useEffect, useState } from 'react'
+import { enabled } from '../product'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, Check } from 'lucide-react'
+import { Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
+
+export function Auth() {
+  const {
+    t,
+    state: { oauth },
+    path,
+    run,
+    go,
+    setPreviewUrl,
+    notify,
+  } = useUi()
+  const register = path === '/register',
+    forgot = path === '/forgot',
+    reset = path === '/reset',
+    verify = path === '/verify'
+  const login = !(register || forgot || reset || verify)
+  const title = register
+    ? t('创建账户', 'Create account')
+    : forgot
+      ? t('找回密码', 'Forgot password')
+      : reset
+        ? t('设置新密码', 'Reset password')
+        : verify
+          ? t('验证邮箱', 'Verify email')
+          : t('登录', 'Log in')
+  const [message, set] = useState(''),
+    [url, preview] = useState('')
+  const query = new URLSearchParams(location.search)
+  const ref = query.get('ref') || undefined,
+    token = query.get('token')
+  return (
+    <div className="auth card stack">
+      <img src="/tenon.svg" alt="" width="42" />
+      <h1>{title}</h1>
+      {register && enabled('billing') && (
+        <p>{t('注册即送 30 积分，有效期 30 天。', 'Get 30 credits, valid for 30 days.')}</p>
+      )}
+      {message ? (
+        <>
+          <p>{message}</p>
+          {url && (
+            <a className="button" href={url}>
+              {t('预览重置邮件', 'Preview reset link')}
+            </a>
+          )}
+        </>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            const fields = values(e)
+            if (verify || reset)
+              return void run(verify ? 'auth/verify' : 'auth/reset', { ...fields, token }, () => {
+                notify(t('操作成功', 'Done'))
+                setPreviewUrl('')
+                go(verify ? '/settings' : '/login')
+              })
+            if (forgot)
+              return void run('auth/forgot', fields, (r) => {
+                set(t('若该邮箱已注册，你将收到密码重置链接。', 'If registered, you will receive a reset link.'))
+                preview(r.previewUrl || '')
+              })
+            void run(register ? 'auth/register' : 'auth/login', { ...fields, ref }, (r) => {
+              setPreviewUrl(r.previewUrl || '')
+              const target =
+                sessionStorage.getItem('return') ||
+                (!register && !login ? '/' : !['/login', '/register'].includes(path) ? path : '/')
+              sessionStorage.removeItem('return')
+              go(target)
+            })
+          }}
+        >
+          {register && (
+            <label>
+              {t('昵称', 'Name')}
+              <input name="name" autoComplete="name" required maxLength={60} />
+            </label>
+          )}
+          {!reset && !verify && (
+            <label>
+              {t('邮箱', 'Email')}
+              <input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
+            </label>
+          )}
+          {!forgot && !verify && (
+            <label>
+              {t('密码', 'Password')}
+              <input
+                type="password"
+                name="password"
+                autoComplete={login ? 'current-password' : 'new-password'}
+                minLength={10}
+                maxLength={128}
+                placeholder={t('至少 10 个字符', '10 or more characters')}
+                required
+              />
+            </label>
+          )}
+          {login && (
+            <Link className="accent" to="/forgot">
+              {t('忘记密码？', 'Forgot password?')}
+            </Link>
+          )}
+          <Send>
+            {forgot ? t('发送重置链接', 'Send reset link') : title}
+            <ArrowRight />
+          </Send>
+        </form>
+      )}
+      {(login || register) &&
+        oauth.map((key) => (
+          <a key={key} className="button" href={'/api/auth/oauth/' + key}>
+            {t('使用 ' + key + ' 登录', 'Continue with ' + key)}
+          </a>
+        ))}
+      {!verify && (
+        <Link className="muted" to={login ? '/register' : '/login'}>
+          {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}
+        </Link>
+      )}
+    </div>
+  )
+}
+
+export function Account() {
+  const {
+    state: { user, data },
+    run,
+    t,
+    path,
+    previewUrl,
+    setPreviewUrl,
+    notify,
+  } = useUi()
+  const u = user!
+  if (path === '/support')
+    return (
+      <Layout title={t('支持工单', 'Support')}>
+        <Tickets tickets={data.tickets} />
+      </Layout>
+    )
+  if (path === '/keys') return <Keys />
+  if (path === '/rewards') return <Rewards />
+  if (path === '/inbox')
+    return (
+      <Layout
+        title={t('通知', 'Inbox')}
+        action={<button onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</button>}
+      >
+        {data.notifications.map((n) => (
+          <article className="card" key={n.id}>
+            <b>
+              {!n.read && '● '}
+              {n.title}
+            </b>
+            <p>{n.body}</p>
+            <small>{stamp(n.createdAt)}</small>
+          </article>
+        ))}
+        {!data.notifications.length && <Empty />}
+      </Layout>
+    )
+  return (
+    <Layout title={t('账户设置', 'Account')}>
+      <div className="columns">
+        <div className="card stack">
+          <h2>{u.email}</h2>
+          {u.verified ? (
+            <span className="accent">
+              <Check />
+              {t('邮箱已验证', 'Verified')}
+            </span>
+          ) : (
+            <>
+              <button
+                onClick={() =>
+                  run('auth/resend', {}, (r) => {
+                    setPreviewUrl(r.previewUrl || '')
+                    notify(t('验证邮件已生成', 'Verification requested'))
+                  })
+                }
+              >
+                {t('重新发送验证邮件', 'Send verification email')}
+              </button>
+              {previewUrl && <a href={previewUrl}>{t('打开验证链接', 'Open verification link')}</a>}
+            </>
+          )}
+          <form className="stack" onSubmit={(e) => run('account.update', values(e))}>
+            <label>
+              {t('昵称', 'Name')}
+              <input required maxLength={60} name="name" defaultValue={u.name} />
+            </label>
+            <Send>{t('保存', 'Save')}</Send>
+          </form>
+        </div>
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            const form = e.currentTarget
+            void run('account.password', values(e), () => {
+              form.reset()
+              notify(t('密码已更新', 'Password updated'))
+            })
+          }}
+        >
+          <label>
+            {t('当前密码', 'Current password')}
+            <input name="password" type="password" autoComplete="current-password" required />
+          </label>
+          <label>
+            {t('新密码', 'New password')}
+            <input
+              name="newPassword"
+              type="password"
+              autoComplete="new-password"
+              minLength={10}
+              maxLength={128}
+              required
+            />
+          </label>
+          <Send>{t('修改密码', 'Update password')}</Send>
+        </form>
+      </div>
+    </Layout>
+  )
+}
+
+function Keys() {
+  const {
+    state: { agents },
+    t,
+    run,
+  } = useUi()
+  const [ops, set] = useState<{ name: string; approval?: boolean }[]>([]),
+    [token, reveal] = useState('')
+  useEffect(() => {
+    void fetch('/api/operations')
+      .then((r) => r.json())
+      .then(set)
+      .catch(() => set([]))
+  }, [])
+  return (
+    <Layout title={t('访问令牌', 'API keys')}>
+      <form
+        className="card stack"
+        onSubmit={(e) => {
+          const form = e.currentTarget,
+            { name, days } = values(e)
+          const scopes = new FormData(form).getAll('scope')
+          void run('agent.create', { name, scopes, expiresInDays: +days }, (r) => {
+            form.reset()
+            reveal(r.token!)
+          })
+        }}
+      >
+        <label>
+          {t('令牌名称', 'Token name')}
+          <input name="name" required />
+        </label>
+        <label>
+          {t('有效期（天）', 'Valid for (days)')}
+          <input name="days" type="number" min="1" max="365" required defaultValue="90" />
+        </label>
+        <small>
+          {t('选择授权范围。带 * 的操作需要人工审批。', 'Select scopes. An asterisk indicates manual approval.')}
+        </small>
+        <div className="scope">
+          {ops.map((op) => (
+            <label key={op.name}>
+              <input type="checkbox" value={op.name} name="scope" />
+              {op.name}
+              {op.approval ? ' *' : ''}
+            </label>
+          ))}
+        </div>
+        <Send disabled={!ops.length}>{t('创建令牌', 'Create key')}</Send>
+      </form>
+      {agents?.map((agent) => (
+        <div className="card" key={agent.id}>
+          <div className="row">
+            <b>{agent.name}</b>
+            {agent.revokedAt ? (
+              <small>{t('已撤销', 'Revoked')}</small>
+            ) : (
+              <button
+                onClick={() =>
+                  confirm(t('确定撤销令牌？', 'Revoke this key?')) && run('agent.revoke', { id: agent.id })
+                }
+              >
+                {t('撤销', 'Revoke')}
+              </button>
+            )}
+          </div>
+          {agent.expiresAt && (
+            <small>
+              {t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
+            </small>
+          )}
+          <small>{agent.scopes.join(' · ')}</small>
+        </div>
+      ))}
+      {token && (
+        <Modal title={t('令牌仅显示一次', 'Shown only once')} close={() => reveal('')}>
+          <code>{token}</code>
+          <Copy value={token} />
+        </Modal>
+      )}
+    </Layout>
+  )
+}
+
+function Rewards() {
+  const {
+    t,
+    state: {
+      data: { referralCode, affiliate: a, withdrawals },
+    },
+    run,
+  } = useUi()
+  const invite = location.origin + '/register?ref=' + encodeURIComponent(referralCode)
+  return (
+    <Layout title={t('邀请奖励', 'Referrals')}>
+      <div className="card stack">
+        <h2>{t('邀请好友，获得消费金额的 20%', 'Earn 20% on referrals')}</h2>
+        <div className="row">
+          <code>{invite}</code>
+          <Copy value={invite} />
+        </div>
+        <div className="row">
+          <span>
+            {t('已邀请', 'Invited')} {a.invited}
+          </span>
+          <span>
+            {t('可提现', 'Available')} {money(a.available)}
+          </span>
+          <span>
+            {t('处理中', 'Pending')} {money(a.pending)}
+          </span>
+          <span>
+            {t('已提现', 'Paid')} {money(a.paid)}
+          </span>
+        </div>
+      </div>
+      <form
+        className="card stack"
+        onSubmit={(e) => {
+          const { account, amount } = values(e)
+          void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) })
+        }}
+      >
+        <label>
+          {t('收款账户', 'Payout account')}
+          <input name="account" required />
+        </label>
+        <label>
+          {t('金额（美元）', 'Amount (USD)')}
+          <input type="number" name="amount" min="1" max={a.available / 100} step=".01" required />
+        </label>
+        <Send disabled={a.available < 100}>{t('申请提现', 'Request payout')}</Send>
+      </form>
+      {withdrawals.map((w) => (
+        <div className="card row" key={w.id}>
+          {date(w.createdAt)} {money(w.amount)} <Status value={w.status} />
+        </div>
+      ))}
+    </Layout>
+  )
+}
+
+export function Tickets({ tickets, admin = false }: { tickets: Ticket[]; admin?: boolean }) {
+  const { state, run, t, notify } = useUi()
+  return (
+    <>
+      {!admin && (
+        <form
+          className="card stack"
+          onSubmit={(e) => {
+            const form = e.currentTarget
+            void run('ticket.open', values(e), () => {
+              form.reset()
+              notify(t('工单已提交', 'Ticket opened'))
+            })
+          }}
+        >
+          <label>
+            {t('主题', 'Subject')}
+            <input
+              name="subject"
+              maxLength={200}
+              placeholder={t('简要说明遇到的问题', 'Briefly describe the issue')}
+              required
+            />
+          </label>
+          <label>
+            {t('问题描述', 'Message')}
+            <textarea
+              name="body"
+              rows={5}
+              maxLength={4000}
+              placeholder={t(
+                '可附上订单编号、操作步骤和错误提示。请勿提供密码或令牌。',
+                'Include the order ID, steps and any errors. Leave out passwords and tokens.',
+              )}
+              required
+            />
+          </label>
+          <Send>{t('提交工单', 'Open ticket')}</Send>
+        </form>
+      )}
+      {!admin && tickets.length > 0 && <h2>{t('我的工单', 'My tickets')}</h2>}
+      {tickets.map(({ subject, status, messages, id, userId }) => (
+        <details className="card" key={id}>
+          <summary>
+            {subject} <Status value={status} /> {admin && state.admin?.users.find((u) => u.id === userId)?.email}
+          </summary>
+          <div className="stack">
+            {messages.map((m, i) => (
+              <article key={i} className={m.userId === userId ? 'request' : 'reply'}>
+                <small>
+                  {m.userId === userId ? t('用户', 'User') : t('客服', 'Support')} · {stamp(m.createdAt)}
+                </small>
+                <div className="prose">{m.body}</div>
+              </article>
+            ))}
+            {status === 'open' && (
+              <form
+                className="stack"
+                onSubmit={(e) => {
+                  const form = e.currentTarget
+                  void run('ticket.reply', { ...values(e), id }, () => form.reset())
+                }}
+              >
+                <textarea
+                  name="body"
+                  maxLength={4000}
+                  placeholder={t('回复此工单…', 'Reply to this ticket…')}
+                  aria-label={t('回复内容', 'Reply')}
+                  required
+                />
+                <div className="group">
+                  <Send>{t('回复', 'Reply')}</Send>
+                  <button type="button" onClick={() => run('ticket.close', { id })}>
+                    {t('关闭工单', 'Close ticket')}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </details>
+      ))}
+      {admin && !tickets.length && <Empty />}
+    </>
+  )
+}

@@ -1,0 +1,78 @@
+import { reserve } from "./credits.ts"
+import { check, costs, log, mine, owned } from "./model.ts"
+import type { Context, DomainState, Task, User } from "./model.ts"
+import { operation, str } from "./operation.ts"
+import { render } from "./render.ts"
+
+function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"],
+                prompt: string, style = "alpine:3:4", conversationId?: string) {
+  const { sandbox, now, user, providers } = ctx
+  check(sandbox || providers?.replicate?.includes(kind) || (kind === "image" && providers?.images) ||
+    (kind === "text" && providers?.models.length), "生成服务尚未配置", 503)
+  const task: Task = { ...owned(user.id, now), kind, prompt, style, conversationId,
+    status: "pending", cost: costs[kind], holds: [] }
+  reserve(s, task, now)
+  s.tasks.unshift(task)
+  log(s, user.id, now, `已提交任务，预占 ${task.cost} 点`)
+  return { taskId: task.id }
+}
+
+function conversation(s: DomainState, userId: string, id: string) {
+  const turns = mine(s.tasks, userId).filter(t => t.conversationId === id)
+  check(turns.length, "对话不存在", 404)
+  check(!turns.some(t => t.status === "pending"), "请等待本轮对话完成", 409)
+  return turns
+}
+
+export function conversations(tasks: Task[]) {
+  const groups = new Map<string, Task[]>()
+  for (const t of tasks) {
+    if (!t.conversationId) continue
+    const group = groups.get(t.conversationId) ?? []
+    group.push(t)
+    groups.set(t.conversationId, group)
+  }
+  return Array.from(groups, ([id, group]) => {
+    const turns = group.reverse().map(render)
+    return { id, title: Array.from(turns[0].prompt).slice(0, 40).join(""), createdAt: turns[0].createdAt,
+      updatedAt: turns[turns.length - 1].createdAt, turns }
+  })
+}
+
+export function history(s: DomainState, task: Task) {
+  const messages = [{ role: "user", content: task.prompt }]
+  if (!task.conversationId) return messages
+  let length = task.prompt.length
+  for (const prior of mine(s.tasks, task.userId)) {
+    if (prior.conversationId !== task.conversationId || prior.status !== "succeeded" || !prior.output) continue
+    length += prior.prompt.length + prior.output.length
+    if (length > 48000 || messages.length >= 25) break
+    messages.unshift({ role: "user", content: prior.prompt }, { role: "assistant", content: prior.output })
+  }
+  return messages
+}
+
+export function sandboxChat(s: DomainState, task: Task) {
+  const past = history(s, task).filter(m => m.role === "user").slice(0, -1)
+  const topic = Array.from(task.prompt).slice(0, 100).join("")
+  if (past.length && /上次|上一|刚才|previous|last/i.test(topic)) return past.at(-1)!.content
+  const first = past.length ? Array.from(past[0].content).slice(0, 70).join("") : ""
+  return (first ? `延续「${first}」的主题，` : "") +
+    `可以将「${topic}」写成一段开场白。\n\n那天清晨，屋檐上的雨刚停。我在窗边摊开一张纸，写下了「${topic}」。`
+}
+
+export const generation = [
+  operation("user", "ai.create", "提交生成任务并预占积分",
+    { kind: str(10, Object.keys(costs)), prompt: str(2000) }, { style: str(80) },
+    (s, ctx, a) => submit(s, ctx, a.kind as Task["kind"], a.prompt, a.style)),
+  operation("user", "ai.chat", "新建或继续对话", { prompt: str(4000) }, { id: str() }, (s, ctx, a) => {
+    if (a.id) conversation(s, ctx.user.id, a.id)
+    const id = a.id ?? crypto.randomUUID()
+    return { ...submit(s, ctx, "text", a.prompt, "chat", id), id }
+  }),
+  operation("user", "ai.deleteChat", "删除本人对话记录", { id: str() }, {}, (s, ctx, { id }) => {
+    const removed = new Set(conversation(s, ctx.user.id, id))
+    s.tasks = s.tasks.filter(t => !removed.has(t))
+    log(s, ctx.user.id, ctx.now, "已删除对话")
+  }, { approval: true }),
+]
