@@ -3,17 +3,17 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { allowed } from './files.mjs'
+import { distribution } from './files.mjs'
+import { modules } from './modules.mjs'
 import { providers } from '../src/providers/types.ts'
 
 const presets = {
   minimal: ['/docs', []],
   saas: ['/pricing', ['billing', 'support', 'affiliate', 'agents']],
-  studio: ['/', ['ai', 'billing', 'content', 'showcase', 'affiliate', 'support', 'agents']],
+  studio: ['/', Object.keys(modules)],
   content: ['/blog', ['content', 'showcase', 'billing', 'support']],
   api: ['/docs', ['billing', 'agents', 'support']],
 }
-const dependent = ['ai', 'showcase', 'affiliate']
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
 const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
@@ -56,9 +56,8 @@ function put(root, name, value, before) {
 
 function sourceFiles(root, framework) {
   const data = new Map()
-  for (const name of allowed) {
+  for (const name of distribution(framework)) {
     const adapter = name.startsWith('adapters/') ? name.split('/')[1] : null
-    if (adapter && adapter !== framework && !(adapter === 'shared' && framework !== 'vite')) continue
     const input = read(root, name)
     if (input === null && adapter) fail('发行源缺少适配器文件 ' + name)
     if (input === null) continue
@@ -85,7 +84,9 @@ function validate(config) {
   if (!config || !Array.isArray(config.features) || !Object.hasOwn(presets, config.preset) ||
     config.features.some(k => !presets.studio[1].includes(k))) fail('产品预设或模块无效')
   if (!config.brand || typeof config.brand !== 'string' || typeof config.brandZh !== 'string') fail('请填写产品品牌')
-  if (dependent.some(v => config.features.includes(v)) && !config.features.includes('billing')) fail('依赖计费模块，请先移除 ai、showcase、affiliate')
+  for (const key of config.features) {
+    for (const dep of modules[key].deps) if (!config.features.includes(dep)) fail(key + ' 依赖 ' + dep + '，请先移除 ' + key)
+  }
 }
 
 function changeFeatures(config, action, names) {
@@ -95,7 +96,7 @@ function changeFeatures(config, action, names) {
   for (const key of names) {
     if (action === 'remove') features.delete(key)
     else {
-      if (dependent.includes(key)) features.add('billing')
+      for (const dep of modules[key].deps) features.add(dep)
       features.add(key)
     }
   }

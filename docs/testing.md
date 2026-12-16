@@ -8,6 +8,7 @@
 
 ```sh
 npm ci
+npm run check:arch
 npm run build
 npm test
 node tests/matrix.mjs sqlite d1
@@ -16,6 +17,14 @@ npm run test:e2e
 node tests/presets.mjs
 npx wrangler deploy --dry-run --outdir .data/worker
 ```
+
+## 架构检查
+
+`npm run check:arch` 检查领域层和前端层的导入、Workers 两个入口的本地依赖闭包、分发文件及受限标识。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。受限标识以 UTF-8 十六进制登记在脚本的 `terms` 中，诊断只报告文件与行号。
+
+新增源码或文档时更新 `cli/files.mjs`。发行仓库检查所有适配器，生成的项目按 `.tenonbox.json` 中的框架检查对应文件。模块归属维护在 `cli/modules.mjs`。门禁对照两种数据库的表和外键、领域操作注册表、平台功能开关及前端路由入口，检查重复声明、遗漏和跨模块外键。负例测试在 `.data` 下的临时项目中运行。
+
+## 本机验收
 
 已有桌面 Chrome 时可省略安装 Chromium，PowerShell 里设置 `$env:PLAYWRIGHT_CHANNEL = "chrome"`。浏览器测试默认独占本机 4186 端口，不复用旧实例。端口已被占用时，可用 `TENON_E2E_PORT` 指定其他空闲端口。失败截图和跟踪文件位于 `.data/e2e`，可能包含本机沙盒链接，勿公开。
 

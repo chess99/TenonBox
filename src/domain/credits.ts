@@ -1,3 +1,4 @@
+import type { Fulfillment } from "./fulfillment.ts"
 import { check, log, mine, owned, requireItem } from "./model.ts"
 import type { Batch, DomainState, Task } from "./model.ts"
 
@@ -120,4 +121,18 @@ export function reclaim(s: DomainState, orderId: string, now: number) {
   batch.remaining = 0
   batch.refunded = true
   offset(s, batch.userId, now)
+}
+
+export const credits: Fulfillment = {
+  id: "credits",
+  paid(s, order, now) {
+    if (!order.credits) return
+    grant(s, order.userId, now, order.credits, "订单到账", order.periodEnd, order.id)
+    log(s, order.userId, now, `订单已支付，到账 ${order.credits} 点`, "支付成功")
+  },
+  refunded(s, order, now) {
+    if (!order.credits) return
+    reclaim(s, order.id, now)
+    log(s, order.userId, now, "订单已退款，相关积分已扣回", "退款完成")
+  },
 }

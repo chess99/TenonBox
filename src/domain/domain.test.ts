@@ -1,28 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { execute, initial, view, type Context, type User } from "./index.ts"
+import type { User } from "./index.ts"
+import { a, b, admin, start, setup } from "./fixtures.ts"
+import { queries } from "./queries.ts"
+import { builtins } from "./fulfillment.modules.ts"
 import { day } from "./model.ts"
 import { registerFulfillment } from "./fulfillment.ts"
-
-const start = Date.UTC(2028, 0, 31)
-function user(id: string): User {
-  return { id, role: id === "admin" ? "admin" : "user", email: id + "@example.org", verified: true, name: id, createdAt: start }
-}
-const [a, b, admin] = ["alice", "bob", "admin"].map(user)
-function setup() {
-  let s = initial()
-  const ctx: Context = { user: null, now: start, sandbox: true, users: [a, b, admin] }
-  function run(actor: User | null, name: string, args = {}) {
-    const draft = structuredClone(s)
-    const result = execute(draft, { ...ctx, user: actor }, name, args)
-    s = JSON.parse(JSON.stringify(draft))
-    return result as Record<string, string>
-  }
-  function state(actor: User | null = a) { return view(s, { ...ctx, user: actor }) }
-  function order(planId = "spark") { return { orderId: run(a, "billing.checkout", { planId }).orderId } }
-  function generate(kind = "image") { return run(a, "ai.create", { kind, prompt: "石榴与山" }) }
-  return { ctx, run, state, order, generate, records: () => s }
-}
 
 test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
   const { ctx, run, state, order, generate } = setup()
@@ -339,62 +322,28 @@ test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款�
   assert.equal(state(b).affiliate.available, 29)
 })
 
-test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", async t => {
-  const { ctx, run, order, generate, records } = setup()
-  run(a, "system.signup")
-  const paid = order()
-  run(a, "billing.pay", paid)
-  run(a, "ai.finish", { ...generate(), success: true })
-  ctx.now++
-  const refunded = order()
-  run(a, "billing.pay", refunded)
-  run(admin, "billing.refund", refunded)
-  ctx.now++
-  const pending = order()
-  const { sqliteStore } = await import("../platform/local.ts")
-  const { write } = await import("../platform/db/select.ts")
-  const { access } = await import("../platform/db/repo.ts")
-  const { search } = await import("../platform/db/search.ts")
-  const db = await sqliteStore(":memory:")
-  t.after(() => db.close())
-  await write(db, async () => {}, s => { s.users = ctx.users; s.domain = records() })
-  const lookup = (name: string, args = {}) => {
-    const filter = run(admin, name, args)
-    return access(db, repo => search(repo, name, filter))
+test("查询元数据、管理员授权和分页参数在领域内校验", () => {
+  const { run } = setup()
+  for (const { meta } of queries) {
+    assert.equal(meta.write, false)
+    assert.equal(meta.approval, false)
+    assert.throws(() => run(null, meta.name), /请先登录/)
+    if (meta.role === "admin") assert.throws(() => run(a, meta.name), /需要管理员权限/)
+    const args = meta.name === "my.conversation" ? { id: "x" } : meta.name === "admin.timeline" ? { userId: a.id } : {}
+    assert.throws(() => run(admin, meta.name, { ...args, limit: 101 }), /参数 limit/)
+    assert.throws(() => run(admin, meta.name, { ...args, offset: -1 }), /参数 offset/)
   }
-  for (const name of ["admin.users", "admin.timeline", "ai.tasks", "billing.orders", "billing.payments", "billing.refunds"]) {
-    assert.throws(() => run(a, name, { userId: a.id }), /需要管理员权限/)
-    assert.throws(() => run(null, name, { userId: a.id }), /请先登录/)
-    assert.throws(() => lookup(name, { userId: a.id, limit: 101 }))
-    assert.throws(() => lookup(name, { userId: a.id, offset: -1 }))
-  }
-  assert.equal((await lookup("admin.users", { query: "@example.org" })).total, 0)
-  const person = await lookup("admin.users", { query: a.email.toUpperCase() })
-  assert.equal(person.total, 1)
-  assert.equal(person.items[0].maskedEmail, "a***@example.org")
-  assert.ok(!("email" in person.items[0]))
-  assert.equal((await lookup("admin.users", { status: "unverified" })).total, 0)
-  assert.throws(() => lookup("admin.timeline"))
-  assert.ok((await lookup("admin.timeline", { userId: a.id })).total > 1)
-  assert.equal((await lookup("admin.timeline", { userId: b.id })).total, 0)
-  const tasks = await lookup("ai.tasks", { userId: a.id, query: "IMAGE", status: "succeeded" })
-  assert.equal(tasks.total, 1)
-  assert.ok(!("prompt" in tasks.items[0]) && !("output" in tasks.items[0]))
-  assert.equal((await lookup("ai.tasks", { query: "石榴" })).total, 0)
-  const page = await lookup("billing.orders", { userId: a.id, limit: 1 })
-  assert.equal(page.total, 3)
-  assert.equal(page.items[0].id, pending.orderId)
-  assert.equal((await lookup("billing.orders", { offset: 1, limit: 1 })).items[0].id, refunded.orderId)
-  assert.equal((await lookup("billing.orders", { offset: 10 })).items.length, 0)
-  assert.equal((await lookup("billing.orders", { query: "sandbox:" })).total, 0)
-  const payments = await lookup("billing.payments")
-  assert.equal(payments.total, 2)
-  assert.equal(payments.items[0].id, refunded.orderId)
-  assert.equal((await lookup("billing.payments", { status: "paid" })).total, 1)
-  assert.throws(() => lookup("billing.payments", { status: "pending" }))
-  assert.equal((await lookup("billing.refunds")).total, 1)
-  assert.equal((await lookup("billing.refunds", { query: paid.orderId })).total, 0)
-  for (const key of ["checkout", "commission", "reference", "invoiceId"]) {
-    assert.ok(!payments.items.some(o => key in o))
-  }
+  const filter = { query: "  alice  ", limit: 100, offset: 0, status: "paid" }
+  assert.deepEqual(run(admin, "billing.payments", filter), { ...filter, query: "alice" })
+  assert.throws(() => run(admin, "billing.payments", { status: "pending" }))
+  assert.throws(() => run(admin, "admin.timeline"))
+  assert.throws(() => run(admin, "admin.timeline", { userId: a.id, offset: -1 }))
+})
+
+test("按模块装配履约，订阅先于积分，投稿和佣金可各自关闭", () => {
+  const ids = (...features: string[]) => builtins(key => features.includes(key)).map(h => h.id)
+  assert.deepEqual(ids(), [])
+  assert.deepEqual(ids("billing"), ["subscription", "credits"])
+  assert.deepEqual(ids("billing", "showcase"), ["subscription", "credits", "submission"])
+  assert.deepEqual(ids("billing", "affiliate"), ["subscription", "credits", "commission"])
 })

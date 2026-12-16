@@ -1,0 +1,93 @@
+// 表使用 SQL 名称。operations 只包含领域注册表中的操作，独立 HTTP 动作另列。
+// files 仅登记模块独占文件。共享入口、混合页面和跨模块测试留给装配阶段处理。
+export const core = {
+  tables: [
+    'tenon_meta', 'tenon_limits', 'app_config', 'credentials', 'users', 'workspaces', 'workspace_members',
+    'sessions', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
+    'outbox_deliveries', 'timeline_events', 'inbox_messages',
+  ],
+  operations: [
+    'system.signup', 'workspace.read', 'admin.read', 'notification.read', 'my.notifications', 'my.timeline',
+    'admin.accounts', 'admin.roles', 'admin.activity', 'admin.users', 'admin.timeline', 'audit.list', 'delivery.list',
+  ],
+}
+
+export const modules = {
+  ai: {
+    deps: ['billing'],
+    tables: ['tasks', 'task_holds'],
+    operations: [
+      'ai.create', 'ai.chat', 'ai.deleteChat', 'ai.finish', 'system.finish', 'ai.tasks',
+      'my.tasks', 'my.conversations', 'my.conversation',
+    ],
+    routes: ['/', '/chat', '/studio'],
+    files: [
+      'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
+      'src/ui/Creator.tsx', 'src/ui/Chat.tsx',
+    ],
+    npmDeps: [],
+  },
+  billing: {
+    deps: [],
+    tables: [
+      'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
+      'redeem_codes', 'redeem_claims',
+    ],
+    operations: [
+      'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
+      'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
+      'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
+      'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list',
+    ],
+    routes: ['/billing', '/pricing'],
+    files: [
+      'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
+      'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
+      'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
+      'src/providers/domestic.ts', 'src/providers/domestic.test.ts', 'src/providers/qr.ts',
+    ],
+    npmDeps: [],
+  },
+  content: {
+    deps: [],
+    tables: ['posts'],
+    operations: ['post.list', 'post.get', 'post.publish', 'post.remove'],
+    // /blog 同时管辖文章详情 /blog/<slug>。
+    routes: ['/cases', '/blog'],
+    files: ['src/ui/Journal.tsx'],
+    npmDeps: ['react-markdown'],
+  },
+  showcase: {
+    deps: ['billing'],
+    tables: ['submissions'],
+    operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
+    routes: ['/showcase'],
+    files: ['src/domain/showcase.ts'],
+    npmDeps: [],
+  },
+  affiliate: {
+    deps: ['billing'],
+    tables: ['referrals', 'withdrawals'],
+    operations: ['affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
+    routes: ['/rewards'],
+    files: ['src/domain/affiliate.ts'],
+    npmDeps: [],
+  },
+  support: {
+    deps: [],
+    tables: ['tickets', 'ticket_messages'],
+    operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
+    routes: ['/support'],
+    files: [],
+    npmDeps: [],
+  },
+  agents: {
+    deps: [],
+    tables: ['agent_tokens', 'approvals'],
+    operations: ['my.agents', 'agent.list', 'approval.list'],
+    platformActions: ['agent.create', 'agent.revoke', 'approval.decide'],
+    routes: ['/keys', '/api-explorer'],
+    files: ['src/ui/ApiExplorer.tsx'],
+    npmDeps: [],
+  },
+}

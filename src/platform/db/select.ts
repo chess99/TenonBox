@@ -1,3 +1,4 @@
+import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts'
 import { dispatchTimeout, historySize, taskTimeout, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
@@ -232,7 +233,8 @@ export class Selection {
         d.orders = unique([...d.orders, ...others])
       }
     }
-    if (row.planId === 'submission') d.submissions = await this.repo.list('submissions', sql`WHERE order_id=${row.id}`)
+    if (enabled('showcase') && row.planId === 'submission') d.submissions = await this.repo.list('submissions', sql`WHERE order_id=${row.id}`)
+    if (!enabled('affiliate')) return
     if (row.status === 'pending' || invoice?.invoiceId) {
       d.referrals = await this.repo.list('referrals', sql`WHERE user_id=${id}`)
       if (d.referrals[0]?.invitedBy) {

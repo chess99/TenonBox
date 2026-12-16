@@ -5,10 +5,17 @@ import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
 import { bootstrapD1, type EnvMode } from './bootstrap.ts'
 import * as schema from './schema.sqlite.ts'
-import type { openPostgres, openSQLite } from './runtime.node.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
-export type RelationalDb = Awaited<ReturnType<typeof openPostgres | typeof openSQLite | typeof openD1>> & {
+type TransactionalDb = {
+  kind: 'sqlite' | 'postgres'
+  mode: EnvMode
+  unit<T>(work: (unit: Unit) => Promise<T>): Promise<T>
+  count(id: string, until: number): Promise<number>
+  prune(now: number): Promise<number>
+  atomic(writes: Writes): Promise<void>
+}
+export type RelationalDb = (TransactionalDb | Awaited<ReturnType<typeof openD1>>) & {
   policy?: { adminEmail?: string; channels: string[] }
   close?(): Promise<void>
 }

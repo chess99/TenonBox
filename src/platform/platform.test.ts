@@ -8,6 +8,9 @@ import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
 import { maintain, read as select, write } from './db/select.ts'
 import type { RelationalDb } from './storage.ts'
+import { a, b, admin, setup } from '../domain/fixtures.ts'
+import { access } from './db/repo.ts'
+import { search } from './db/search.ts'
 import { snapshot } from './backup.ts'
 
 const read = (db: RelationalDb) => select(db, async q => {
@@ -923,5 +926,61 @@ test('51 篇五万字文章不进入工作区，摘要检索与全文详情独�
     const headers = { authorization: 'Bearer ' + token }
     assert.deepEqual(await (await execute('actions/post.get', { slug }, headers)).json(), article)
     assert.equal((await execute('actions/post.list', {}, headers)).status, 403)
+  }
+})
+
+test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", async t => {
+  const { ctx, run, order, generate, records } = setup()
+  run(a, "system.signup")
+  const paid = order()
+  run(a, "billing.pay", paid)
+  run(a, "ai.finish", { ...generate(), success: true })
+  ctx.now++
+  const refunded = order()
+  run(a, "billing.pay", refunded)
+  run(admin, "billing.refund", refunded)
+  ctx.now++
+  const pending = order()
+  const db = await sqliteStore(":memory:")
+  t.after(() => db.close())
+  await write(db, async () => {}, s => { s.users = ctx.users; s.domain = records() })
+  const lookup = (name: string, args = {}) => {
+    const filter = run(admin, name, args)
+    return access(db, repo => search(repo, name, filter))
+  }
+  for (const name of ["admin.users", "admin.timeline", "ai.tasks", "billing.orders", "billing.payments", "billing.refunds"]) {
+    assert.throws(() => run(a, name, { userId: a.id }), /需要管理员权限/)
+    assert.throws(() => run(null, name, { userId: a.id }), /请先登录/)
+    assert.throws(() => lookup(name, { userId: a.id, limit: 101 }))
+    assert.throws(() => lookup(name, { userId: a.id, offset: -1 }))
+  }
+  assert.equal((await lookup("admin.users", { query: "@example.org" })).total, 0)
+  const person = await lookup("admin.users", { query: a.email.toUpperCase() })
+  assert.equal(person.total, 1)
+  assert.equal(person.items[0].maskedEmail, "a***@example.org")
+  assert.ok(!("email" in person.items[0]))
+  assert.equal((await lookup("admin.users", { status: "unverified" })).total, 0)
+  assert.throws(() => lookup("admin.timeline"))
+  assert.ok((await lookup("admin.timeline", { userId: a.id })).total > 1)
+  assert.equal((await lookup("admin.timeline", { userId: b.id })).total, 0)
+  const tasks = await lookup("ai.tasks", { userId: a.id, query: "IMAGE", status: "succeeded" })
+  assert.equal(tasks.total, 1)
+  assert.ok(!("prompt" in tasks.items[0]) && !("output" in tasks.items[0]))
+  assert.equal((await lookup("ai.tasks", { query: "石榴" })).total, 0)
+  const page = await lookup("billing.orders", { userId: a.id, limit: 1 })
+  assert.equal(page.total, 3)
+  assert.equal(page.items[0].id, pending.orderId)
+  assert.equal((await lookup("billing.orders", { offset: 1, limit: 1 })).items[0].id, refunded.orderId)
+  assert.equal((await lookup("billing.orders", { offset: 10 })).items.length, 0)
+  assert.equal((await lookup("billing.orders", { query: "sandbox:" })).total, 0)
+  const payments = await lookup("billing.payments")
+  assert.equal(payments.total, 2)
+  assert.equal(payments.items[0].id, refunded.orderId)
+  assert.equal((await lookup("billing.payments", { status: "paid" })).total, 1)
+  assert.throws(() => lookup("billing.payments", { status: "pending" }))
+  assert.equal((await lookup("billing.refunds")).total, 1)
+  assert.equal((await lookup("billing.refunds", { query: paid.orderId })).total, 0)
+  for (const key of ["checkout", "commission", "reference", "invoiceId"]) {
+    assert.ok(!payments.items.some(o => key in o))
   }
 })

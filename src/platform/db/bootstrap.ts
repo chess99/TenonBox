@@ -1,5 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Pool } from 'pg'
 import type { D1Database } from '@cloudflare/workers-types'
 import { getTableName } from 'drizzle-orm'
 import type { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
@@ -56,18 +54,14 @@ export function createDDL(tables: TableConfig[]) {
   return statements
 }
 
-const [metaDDL, ...sqliteDDL] = createDDL(Object.values(sqlite).map(getTableConfig))
-const version = 1
+export const [metaDDL, ...sqliteDDL] = createDDL(Object.values(sqlite).map(getTableConfig))
+export const version = 1
 // 限流表与用户表可识别已初始化的应用库。环境标识丢失时拒绝重新认领。
-const insertMeta = 'INSERT INTO tenon_meta (id, env_mode, schema_version, updated_at)'
-const seed = `${insertMeta} SELECT 1, ?, ?, ?
+export const insertMeta = 'INSERT INTO tenon_meta (id, env_mode, schema_version, updated_at)'
+export const seed = `${insertMeta} SELECT 1, ?, ?, ?
   WHERE NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name IN ('tenon_limits', 'users'))
   ON CONFLICT (id) DO NOTHING`
-const pgSeed = `${insertMeta} SELECT 1, $1, $2, $3
-  WHERE NOT EXISTS (SELECT 1 FROM information_schema.tables
-    WHERE table_schema = current_schema() AND table_name IN ('tenon_limits', 'users'))
-  ON CONFLICT (id) DO NOTHING`
-const read = 'SELECT env_mode, schema_version FROM tenon_meta WHERE id = 1'
+export const read = 'SELECT env_mode, schema_version FROM tenon_meta WHERE id = 1'
 
 export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
   if (!meta || typeof meta !== 'object' || !('env_mode' in meta) || meta.env_mode !== envMode)
@@ -77,57 +71,14 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
 }
 
 // 兼容已初始化的第一版关系表，旧审批归属从令牌回填。
-const additions = [
+export const additions = [
   ['workspaces', 'version', 'INTEGER NOT NULL DEFAULT 0', null],
   ['roles', 'updated_at', 'BIGINT', 'created_at'],
   ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'],
 ] as const
-function extend([table, field, type, source]: typeof additions[number]) {
+export function extend([table, field, type, source]: typeof additions[number]) {
   const alter = `ALTER TABLE ${table} ADD COLUMN ${field} ${type}`
   return source === null ? [alter] : [alter, `UPDATE ${table} SET ${field}=${source}`]
-}
-
-export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
-  db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;')
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    db.exec(metaDDL)
-    db.prepare(seed).run(mode, version, Date.now())
-    ensureEnvMode(mode, db.prepare(read).get())
-    for (const statement of sqliteDDL) db.exec(statement)
-    for (const addition of additions) {
-      const [table, field] = addition
-      if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table, field))
-        for (const stmt of extend(addition)) db.exec(stmt)
-    }
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
-}
-
-export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl]: string[]) {
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    await client.query('SELECT pg_advisory_xact_lock(20261216)')
-    await client.query(meta)
-    await client.query(pgSeed, [mode, version, Date.now()])
-    ensureEnvMode(mode, (await client.query(read)).rows[0])
-    await client.query(ddl.join(';\n'))
-    for (const addition of additions) {
-      const [table, field] = addition
-      const existing = await client.query('SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2', [table, field])
-      if (!existing.rowCount) for (const stmt of extend(addition)) await client.query(stmt)
-    }
-    await client.query('COMMIT')
-  } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
-  } finally {
-    client.release()
-  }
 }
 
 export async function bootstrapD1(db: D1Database, mode: EnvMode) {

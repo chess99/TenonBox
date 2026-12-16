@@ -5,12 +5,16 @@ const modules = new Map<string, Feature>([
   ['my.conversations', 'ai'], ['my.conversation', 'ai'], ['my.agents', 'agents'],
   ['my.orders', 'billing'], ['my.ledger', 'billing'], ['my.tasks', 'ai'], ['my.tickets', 'support'],
   ['my.submissions', 'showcase'], ['my.withdrawals', 'affiliate'],
+  ['system.pay', 'billing'], ['system.refund', 'billing'], ['system.finish', 'ai'],
   ['billing', 'billing'], ['credits', 'billing'], ['redeem', 'billing'], ['ai', 'ai'],
   ['post', 'content'], ['ticket', 'support'], ['submission', 'showcase'], ['affiliate', 'affiliate'],
   ['agent', 'agents'], ['approval', 'agents'],
 ])
+export function featureFor(name: string) {
+  return modules.get(name) ?? modules.get(name.split('.')[0])
+}
 export function available(name: string) {
-  const feature = modules.get(name) ?? modules.get(name.split('.')[0])
+  const feature = featureFor(name)
   return !feature || enabled(feature)
 }
 
