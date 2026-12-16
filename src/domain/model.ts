@@ -67,7 +67,7 @@ export type DomainState = {
   batches: Batch[]
   ledger: Entry[]
   tasks: Task[]
-  posts: (Owned & { title: string; body: string; slug: string; updatedAt: number })[]
+  posts: (Owned & { title: string; body: string; slug: string; category?: string; updatedAt: number })[]
   tickets: (Owned & {
     subject: string
     status: "open" | "closed"

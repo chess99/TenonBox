@@ -23,3 +23,5 @@
 - ai.chat {prompt,id?} 创建或继续对话，返回 {id,taskId}。每轮预占 1 点，沙盒通过 ai.finish 完成，正式服务与其他生成任务共用 POST /api/ai/run。仅允许同一会话单轮在途。
 - data.conversations 只包含本人会话，按最近提问时间倒序排列。每项包含 id、title、createdAt、updatedAt 和按先后排列的 turns。每一轮保留 prompt、output、status 等任务字段。对话与创作任务分开展示。上下文只传递本会话最近成功的 12 轮，连同当前请求最多 48000 个 UTF-16 代码单元。切换模型会把相关上下文传给所选模型服务商。沙盒使用本地规则回应，无外部推理。
 - ai.deleteChat {id} 删除本人已结束会话的消息和输出，不改变已结算的积分账本。Agent 调用删除需审批。服务商保留政策、平台安全日志和备份独立于此操作。历史任务无需迁移，未含 conversationId 的记录继续归入作品库。
+
+文章可选填 category，首尾空白自动清理，最多 40 个 UTF-16 代码单元。编辑时未填写或传空白会清除原分类。

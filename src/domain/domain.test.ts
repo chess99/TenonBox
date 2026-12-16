@@ -158,3 +158,14 @@ test("对话上下文按用户隔离，删除后不保留消息，积分账本�
   assert.ok(!JSON.stringify(state()).includes("海风"))
   assert.equal(state().balance, 28)
 })
+
+test("文章分类可选、可清空，最长 40 字符", () => {
+  const { run, state } = setup()
+  const post = { title: "开篇", body: "正文", slug: "intro" }
+  const result = run(admin, "post.publish", { ...post, category: "  更新  " })
+  assert.equal(result.category, "更新")
+  assert.equal(state(null).posts[0].category, "更新")
+  assert.throws(() => run(admin, "post.publish", { ...post, id: result.id, category: "序".repeat(41) }))
+  assert.deepEqual(run(admin, "post.publish", { ...post, id: result.id, category: " " }), { id: result.id })
+  assert.equal(state(null).posts[0].category, undefined)
+})
