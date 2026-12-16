@@ -10,20 +10,43 @@ node cli/tenonbox.mjs doctor
 npm run dev
 ```
 
-可选 [五种预设](presets.md)。可通过 `--framework next` 或 `--framework start` 附加 [Next.js](next.md) 或 [TanStack Start](start.md) 的源码与独立依赖清单，两份说明均随默认项目分发。不指定时使用 studio。品牌和模块位于 `src/product.json`，该文件会被打包进浏览器，请只存公开信息。开发环境默认在本机启用沙盒。
+默认生成全功能的 `studio` 和 Vite 入口。可选 [五种预设](presets.md)。`--framework next` 或 `--framework start` 额外分发 [Next.js](next.md) 或 [TanStack Start](start.md) 入口及独立锁文件。`--database sqlite|pg|d1` 校验并记录目标数据库，默认 `sqlite`。该选项不创建远端资源，也不切换驱动。Node 按 `DATABASE_URL` 选择 PostgreSQL 或本机 SQLite，Workers 使用 D1 绑定。
+
+```sh
+node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase
+node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --database d1
+```
+
+`--with` 先补齐依赖，`--without` 再移除指定模块。两个列表不能包含同一模块。移除 `billing` 时须同时排除仍依赖它的功能。品牌和公开开关保存在 `src/product.json`，随浏览器资源发布，请勿填入凭据。
 
 ## 修改功能
 
-从生成项目执行。每次可以增删多个模块，支持 `--dry-run` 和 `--json`。
+在生成目录执行，支持多个模块名、`--dry-run` 和 `--json`。路径 `../TenonBox` 指向保留了完整源码的发行目录。
+
+| 命令 | 生效范围 |
+| --- | --- |
+| `disable content` | 关闭文章入口和操作，仅写产品配置，保留源码、依赖和表定义 |
+| `enable content` | 启用已安装模块并打开依赖开关，缺少源码时提示恢复 |
+| `remove content` | 删除独占文件，从共享入口、两套表定义、依赖和锁文件中移除文章模块 |
+| `add content --source ../TenonBox` | 从发行源恢复缺失文件、装配和依赖，并启用功能。从完整发行目录执行时可用 `--dir` 指向目标，省略 `--source` |
 
 ```sh
-node cli/tenonbox.mjs add ai support --dry-run
-node cli/tenonbox.mjs add ai support
-node cli/tenonbox.mjs remove ai
-node cli/tenonbox.mjs doctor --production --json
+node cli/tenonbox.mjs disable content --dry-run
+node cli/tenonbox.mjs disable content
+node cli/tenonbox.mjs enable content
+node cli/tenonbox.mjs remove content --dry-run --json
+node cli/tenonbox.mjs remove content
+node cli/tenonbox.mjs add content --source ../TenonBox
+npm ci
+npm run check:arch
+npm run build
 ```
 
-启用依赖计费的功能会自动启用 billing。移除计费前需同时移除依赖模块。无效的首页回退到 /docs。变更后重启开发服务或重新构建。doctor 检查本机 Node、锁文件、开发依赖和预设，`--production` 额外检查当前进程中的上线配置。它不读取云端密钥、不连接外部服务，也不能判断商户权限和域名是否生效。
+关闭或移除首页所属模块后，默认入口回退到 `/docs`。创作台占用根路径，新增或重新启用 `ai` 时，预设首页会切换到 `/`。修改开关后重新构建并重启服务。物理变更后先执行 `npm ci` 同步本机依赖。
+
+CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留的表名，不代表已探测这些表存在。新库只建立当前安装的表。恢复模块后连接原库即可再次读取旧记录。
+
+生产切换前先结清交易、预占和待审批事项，按需撤销令牌并制作完整备份。裁剪后的备份只覆盖当前 Schema，恢复时要求表集合一致。旧版指纹没有 `modules`，按全量安装处理，先使用新发行版 `update`，再执行物理移除。
 
 ## 上线自查范围
 
@@ -44,7 +67,7 @@ node cli/tenonbox.mjs update --dir ../my-site --dry-run
 node cli/tenonbox.mjs update --dir ../my-site
 ```
 
-- `check` 和 `--dry-run` 只读。机器输出中 `plan.add`、`replace`、`preserve` 和 `conflicts` 分别列出新增、替换、保留和冲突文件。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
-- 生成时保存 `.tenonbox.json`，记录发行版本和各文件 SHA-256。请将该文件纳入版本控制，勿手工改动。清单路径由 CLI 代码固定，禁止复制符号链接、硬链接及目录联接。仅处理明确列出的文件，跳过数据库、运行目录、.env、.dev.vars、版本库和依赖目录。请使用官方净版发行源，自定义代码和文档中不得硬编码凭据。
-- 升级以文件摘要进行比较。用户独自修改的文件保持不变。双方同时修改时，整批计划暂停。先备份本地变更，再手工合并冲突，必要时让目标文件暂时与新发行版一致，执行更新后恢复已合并的修改。项目配置、清单外文件及新版删除的旧文件均不会被主动删除。
+- `check` 和 `--dry-run` 只读。机器输出中 `plan.add`、`replace`、`remove`、`preserve` 和 `conflicts` 分别列出新增、替换、移除、保留和冲突文件。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
+- 生成时保存 `.tenonbox.json`，记录发行版本、框架、数据库偏好、安装模块和分发文件 SHA-256。升级按已安装模块装配发行源，关闭开关不改变升级范围。请将该文件纳入版本控制，勿手工改动。清单路径由 CLI 代码固定，禁止复制符号链接、硬链接及目录联接。仅处理明确列出的文件，跳过数据库、运行目录、.env、.dev.vars、版本库和依赖目录。请使用官方净版发行源，自定义代码和文档中不得硬编码凭据。
+- 升级以文件摘要进行比较。用户独自修改的文件保持不变。双方同时修改、待移除文件有本地改动或恢复路径已有不同内容时，整批计划暂停。先备份本地变更，再手工合并冲突，必要时让目标文件暂时与新发行版一致，执行更新后恢复已合并的修改。项目配置、清单外文件及新版删除的旧文件均不会被主动删除。
 - 写入逐文件替换，最后更新指纹清单。磁盘异常中断时可能已更新部分文件，修复磁盘后重新检查并执行。升级完成后执行 `npm ci`、`npm test`、`npm run build`，按版本说明完成数据迁移和部署。CLI 不会自动下载发行包、安装依赖或修改数据库。

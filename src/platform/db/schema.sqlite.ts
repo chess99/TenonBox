@@ -7,7 +7,7 @@ const flag = (name: string) => integer(name, { mode: 'boolean' }).notNull()
 const created = () => time('created_at').notNull()
 const updated = () => time('updated_at').notNull()
 const expires = () => time('expires_at').notNull()
-const interval = () => text('interval', { enum: ['once', 'month', 'year'] }).notNull()
+const interval = () => text('interval', { enum: ['once', 'month', 'year'] }).notNull() // @only billing
 
 export const tenonMeta = sqliteTable('tenon_meta', {
   id: integer('id').primaryKey().notNull(),
@@ -72,6 +72,7 @@ export const userRoles = sqliteTable('user_roles', {
   userId: user(), roleId: text('role_id').notNull().references(() => roles.id),
 }, t => [primaryKey({ columns: [t.userId, t.roleId] }), index('user_roles_role').on(t.roleId)])
 
+// @module agents
 export const agentTokens = sqliteTable('agent_tokens', {
   ...owned(), name: text('name').notNull(), digest: text('digest').notNull(),
   scopesJson: text('scopes_json').notNull(), expiresAt: expires(), createdAt: created(), revokedAt: time('revoked_at'),
@@ -84,6 +85,7 @@ export const approvals = sqliteTable('approvals', {
   status: text('status', { enum: ['pending', 'approved', 'rejected'] }).notNull(),
   createdAt: created(), decidedAt: time('decided_at'),
 }, t => [index('approvals_queue').on(t.workspaceId, t.status, t.createdAt)])
+// @end
 
 export const idempotencyReceipts = sqliteTable('idempotency_receipts', {
   key: text('key').primaryKey().notNull(), hash: text('hash').notNull(),
@@ -104,6 +106,7 @@ export const outboxDeliveries = sqliteTable('outbox_deliveries', {
   lastError: text('last_error'), lease: text('lease'), createdAt: created(),
 }, t => [index('outbox_queue').on(t.status, t.nextAt)])
 
+// @module billing
 export const plans = sqliteTable('plans', {
   id: id(), name: text('name').notNull(), price: integer('price').notNull(), cnyPrice: integer('cny_price'),
   credits: integer('credits').notNull(), interval: interval(), enabled: flag('enabled'), sortOrder: integer('sort_order').notNull(),
@@ -154,7 +157,9 @@ export const creditLedger = sqliteTable('credit_ledger', {
   amount: integer('amount').notNull(), reason: text('reason').notNull(), sourceId: text('source_id').notNull(),
   createdAt: created(),
 }, t => [index('ledger_workspace_created').on(t.workspaceId, t.createdAt)])
+// @end
 
+// @module ai
 export const tasks = sqliteTable('tasks', {
   ...owned(), kind: text('kind', { enum: ['image', 'text', 'music', 'video'] }).notNull(),
   style: text('style').notNull(), prompt: text('prompt').notNull(), cost: integer('cost').notNull(),
@@ -169,12 +174,16 @@ export const taskHolds = sqliteTable('task_holds', {
   taskId: text('task_id').notNull().references(() => tasks.id),
   batchId: text('batch_id').notNull().references(() => creditBatches.id), amount: integer('amount').notNull(),
 }, t => [primaryKey({ columns: [t.taskId, t.batchId] }), check('hold_amount', sql`amount > 0`)])
+// @end
 
+// @module content
 export const posts = sqliteTable('posts', {
   id: id(), userId: user(), slug: text('slug').notNull(), title: text('title').notNull(),
   body: text('body').notNull(), category: text('category'), createdAt: created(), updatedAt: updated(),
 }, t => [uniqueIndex('posts_slug').on(t.slug)])
+// @end
 
+// @module support
 export const tickets = sqliteTable('tickets', {
   ...owned(), subject: text('subject').notNull(), status: text('status', { enum: ['open', 'closed'] }).notNull(),
   createdAt: created(),
@@ -184,18 +193,24 @@ export const ticketMessages = sqliteTable('ticket_messages', {
   id: id(), ticketId: text('ticket_id').notNull().references(() => tickets.id), userId: user(),
   body: text('body').notNull(), createdAt: created(),
 }, t => [index('messages_ticket_created').on(t.ticketId, t.createdAt)])
+// @end
 
+// @module showcase
 export const submissions = sqliteTable('submissions', {
   ...owned(), orderId: text('order_id').notNull().references(() => orders.id), title: text('title').notNull(),
   body: text('body').notNull(), url: text('url').notNull(),
   status: text('status', { enum: ['unpaid', 'pending', 'approved', 'rejected'] }).notNull(), createdAt: created(),
 }, t => [uniqueIndex('submissions_order').on(t.orderId), index('submissions_workspace_created').on(t.workspaceId, t.createdAt)])
+// @end
 
+// @module affiliate
 export const referrals = sqliteTable('referrals', {
   id: id(), userId: user(), code: text('code').notNull(),
   invitedBy: text('invited_by').references(() => users.id), createdAt: created(),
 }, t => [uniqueIndex('referrals_user').on(t.userId), uniqueIndex('referrals_code').on(t.code), index('referrals_inviter').on(t.invitedBy)])
+// @end
 
+// @module billing
 export const redeemCodes = sqliteTable('redeem_codes', {
   code: text('code').primaryKey().notNull(), amount: integer('amount').notNull(),
   limitCount: integer('limit_count').notNull(), usedCount: integer('used_count').notNull(), expiresAt: expires(),
@@ -206,11 +221,14 @@ export const redeemClaims = sqliteTable('redeem_claims', {
   code: text('code').notNull().references(() => redeemCodes.code), userId: user(), workspaceId: workspace(),
   claimedAt: time('claimed_at').notNull(),
 }, t => [primaryKey({ columns: [t.code, t.userId] })])
+// @end
 
+// @module affiliate
 export const withdrawals = sqliteTable('withdrawals', {
   ...owned(), amount: integer('amount').notNull(), account: text('account').notNull(),
   status: text('status', { enum: ['pending', 'paid', 'rejected'] }).notNull(), createdAt: created(),
 }, t => [index('withdrawals_workspace_created').on(t.workspaceId, t.createdAt)])
+// @end
 
 export const timelineEvents = sqliteTable('timeline_events', {
   ...owned(), body: text('body').notNull(), createdAt: created(),

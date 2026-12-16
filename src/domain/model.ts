@@ -23,14 +23,16 @@ export type Policy = {
   freezeDays: number
   minimum: number
 }
+// @module billing
 export const plans = [
   { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
   { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
 ] as const
+// @end
 export const historySize = 20
-export const submissionPrice = 500
-export const costs = { image: 4, text: 1, music: 6, video: 10 }
+export const submissionPrice = 500 // @only billing
+export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 } // @only ai
 export const day = 86_400_000
 type Owned = { id: string; userId: string; createdAt: number }
 export type Order = Owned & {
@@ -60,7 +62,7 @@ export type Batch = Owned & {
   refunded?: boolean
 }
 export type Task = Owned & {
-  kind: keyof typeof costs
+  kind: "image" | "text" | "music" | "video"
   style: string
   prompt: string
   cost: number
@@ -75,6 +77,7 @@ export type Task = Owned & {
   predictionId?: string
   pollingAt?: number
 }
+// @module ai
 // 已派发但缺少可查询编号时，缩短等待时间且不再派发。
 export const dispatchTimeout = 300_000
 export const taskTimeout = 3_600_000
@@ -82,6 +85,7 @@ export function taskTimedOut(task: Task, now: number) {
   const limit = task.dispatchedAt !== undefined && !task.predictionId ? dispatchTimeout : taskTimeout
   return now - (task.dispatchedAt ?? task.createdAt) > limit
 }
+// @end
 
 type Entry = Owned & {
   amount: number
@@ -92,9 +96,11 @@ type Entry = Owned & {
 type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
 }
+// @module ai
 export function taskResult({ id, status, error }: Task) {
   return { taskId: id, status, pending: status === "pending", ...(status === "failed" && error && { error }) }
 }
+// @end
 
 export type DomainEvent = {
   userId: string

@@ -23,7 +23,7 @@ export const modules = {
     routes: ['/', '/chat', '/studio'],
     files: [
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
-      'src/ui/Creator.tsx', 'src/ui/Chat.tsx',
+      'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/ui/editor.css', 'src/providers/storage.ts',
     ],
     npmDeps: [],
   },
@@ -41,10 +41,10 @@ export const modules = {
     ],
     routes: ['/billing', '/pricing'],
     files: [
-      'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
+      'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
       'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
-      'src/providers/domestic.ts', 'src/providers/domestic.test.ts', 'src/providers/qr.ts',
+      'src/providers/domestic.ts', 'src/providers/qr.ts',
     ],
     npmDeps: [],
   },
@@ -54,7 +54,7 @@ export const modules = {
     operations: ['post.list', 'post.get', 'post.publish', 'post.remove'],
     // /blog 同时管辖文章详情 /blog/<slug>。
     routes: ['/cases', '/blog'],
-    files: ['src/ui/Journal.tsx'],
+    files: ['src/ui/Journal.tsx', 'src/domain/posts.ts'],
     npmDeps: ['react-markdown'],
   },
   showcase: {
@@ -62,7 +62,7 @@ export const modules = {
     tables: ['submissions'],
     operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
-    files: ['src/domain/showcase.ts'],
+    files: ['src/domain/showcase.ts', 'src/ui/Showcase.tsx'],
     npmDeps: [],
   },
   affiliate: {
@@ -70,7 +70,7 @@ export const modules = {
     tables: ['referrals', 'withdrawals'],
     operations: ['affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
     routes: ['/rewards'],
-    files: ['src/domain/affiliate.ts'],
+    files: ['src/domain/affiliate.ts', 'src/ui/Rewards.tsx'],
     npmDeps: [],
   },
   support: {
@@ -78,7 +78,7 @@ export const modules = {
     tables: ['tickets', 'ticket_messages'],
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
-    files: [],
+    files: ['src/ui/Support.tsx', 'src/domain/support.ts'],
     npmDeps: [],
   },
   agents: {
@@ -87,7 +87,37 @@ export const modules = {
     operations: ['my.agents', 'agent.list', 'approval.list'],
     platformActions: ['agent.create', 'agent.revoke', 'approval.decide'],
     routes: ['/keys', '/api-explorer'],
-    files: ['src/ui/ApiExplorer.tsx'],
+    files: ['src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx'],
     npmDeps: [],
   },
+}
+
+export const allModules = Object.keys(modules)
+
+export function validateModules(names) {
+  if (!Array.isArray(names) || names.some(key => !allModules.includes(key)) || new Set(names).size !== names.length)
+    throw new Error('请选择有效且不重复的模块 ' + allModules.join(', '))
+  for (const dep of allModules) {
+    if (names.includes(dep)) continue
+    const required = names.filter(key => modules[key].deps.includes(dep))
+    if (required.length) throw new Error(required.join('、') + ' 依赖 ' + dep + '，请同时移除 ' + required.join('、'))
+  }
+}
+
+export function selectModules(base, include = [], exclude = []) {
+  for (const key of [...include, ...exclude]) {
+    if (!allModules.includes(key)) throw new Error('未知模块 ' + key)
+    if (include.includes(key) && exclude.includes(key)) throw new Error('不能同时添加和排除 ' + key)
+  }
+  const selected = new Set(base)
+  function add(key) {
+    if (selected.has(key)) return
+    for (const dep of modules[key].deps) add(dep)
+    selected.add(key)
+  }
+  include.forEach(add)
+  exclude.forEach(key => selected.delete(key))
+  const result = [...selected]
+  validateModules(result)
+  return result
 }

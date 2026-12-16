@@ -10,6 +10,7 @@ import { HttpError, type RelationalDb } from './storage.ts'
 
 // 只接受固定服务凭据。地址、账户身份、OAuth、回调来源和数据库配置由部署环境控制。
 const fields = [
+  // @module billing
   ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
   ['STRIPE_WEBHOOK_SECRET', 'Stripe', '回调签名密钥', 'billing'],
   ['CREEM_API_KEY', 'Creem', 'API 密钥', 'billing'],
@@ -17,11 +18,14 @@ const fields = [
   ['PAYPAL_CLIENT_ID', 'PayPal', '客户端 ID', 'billing'],
   ['PAYPAL_CLIENT_SECRET', 'PayPal', '客户端密钥', 'billing'],
   ['PAYPAL_WEBHOOK_ID', 'PayPal', '回调 ID', 'billing'],
+  // @end
+  // @module ai
   ['OPENAI_API_KEY', 'OpenAI', 'API 密钥', 'ai'],
   ['GEMINI_API_KEY', 'Gemini', 'API 密钥', 'ai'],
   ['FAL_KEY', 'fal', 'API 密钥', 'ai'],
   ['KIE_API_KEY', 'Kie', 'API 密钥', 'ai'],
   ['REPLICATE_API_TOKEN', 'Replicate', 'API 令牌', 'ai'],
+  // @end
   ['RESEND_API_KEY', 'Resend', 'API 密钥', 'email'],
 ] as const
 type Field = typeof fields[number][0]
@@ -33,7 +37,7 @@ function on(env: Settings) {
 }
 function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
-    (module === 'email' || enabled(module)) && !(id === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
+    (module === 'email' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
 }
 function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
   return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&

@@ -351,6 +351,7 @@ export function Codes() {
   )
 }
 
+// @module affiliate
 export function Commission() {
   const {
     state: {
@@ -428,3 +429,4 @@ export function Commission() {
     </form>
   )
 }
+// @end

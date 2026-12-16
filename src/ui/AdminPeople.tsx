@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Gift, Coins } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
-import { MemberFields } from './AdminCommerce'
+import { MemberFields } from './AdminCommerce' // @only billing
 import { enabled } from '../product'
 import {
   Busy,
@@ -22,8 +22,10 @@ import {
 
 type Event = State['data']['timeline'][number]
 type Person = User & { maskedEmail: string }
+// @module billing
 type Job = Entry & { kind: string; cost: number; provider?: string; finishedAt?: number }
 type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.refunds'
+// @end
 
 export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
   return (
@@ -50,6 +52,7 @@ export function History({ events, inspect }: { events: Event[]; inspect?: (id: s
     </div>
   )
 }
+// @module billing
 export function Records({ operation, userId }: { operation: Activity; userId?: string }) {
   const {
     t,
@@ -235,6 +238,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
     </>
   )
 }
+// @end
 
 export function UserDetails({ id, close }: { id: string; close: () => void }) {
   const { t, state } = useUi()
@@ -279,8 +283,8 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
   const [tab, select] = useState('history')
   const tabs = [
     ['history', t('时间线', 'Timeline')],
-    ...(enabled('billing') ? [['orders', t('订单', 'Orders')]] : []),
-    ...(enabled('ai') ? [['tasks', t('任务', 'Tasks')]] : []),
+    ...(enabled('billing') ? [['orders', t('订单', 'Orders')]] : []), // @only billing
+    ...(enabled('ai') ? [['tasks', t('任务', 'Tasks')]] : []), // @only ai
   ]
   function done() {
     notify(t('权益已发放', 'Benefits granted'))
@@ -296,6 +300,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         <Copy value={target.id} />
       </div>
       <div className="group break">
+        {/* @module billing */}
         {enabled('billing') && (
           <>
             <button className="dark" onClick={() => select('credits')}>
@@ -308,6 +313,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
             </button>
           </>
         )}
+        {/* @end */}
         {target.id !== user?.id && (
           <>
             <button
@@ -344,14 +350,16 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           </button>
         ))}
       </nav>
-      {tab === 'history' ? (
+      {tab === 'history' && (
         <AdminList<Event>
           operation="admin.timeline"
           userId={target.id}
           pageSize={5}
           render={(items) => <History events={items} />}
         />
-      ) : tab === 'credits' ? (
+      )}
+      {/* @module billing */}
+      {tab === 'credits' ? (
         <form
           className="stack"
           onSubmit={(e) => {
@@ -394,8 +402,9 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           <Send>{t('确认赠送', 'Confirm gift')}</Send>
         </form>
       ) : (
-        <Records operation={tab === 'tasks' ? 'ai.tasks' : 'billing.orders'} userId={target.id} />
+        tab !== 'history' && <Records operation={tab === 'tasks' ? 'ai.tasks' : 'billing.orders'} userId={target.id} />
       )}
+      {/* @end */}
     </Modal>
   )
 }

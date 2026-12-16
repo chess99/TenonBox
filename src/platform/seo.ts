@@ -17,10 +17,16 @@ const titles = new Map([
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   const route = url.pathname === '/' ? product.home : url.pathname
-  const article = enabled('content') && route.startsWith('/blog/')
-    ? (await access(store, repo => repo.list<DomainState['posts'][number]>('posts',
-      sql`WHERE slug=${decodeURIComponent(route.slice(6))}`)))[0]
-    : undefined
+  async function findArticle(): Promise<DomainState['posts'][number] | undefined> {
+    // @module content
+    if (enabled('content') && route.startsWith('/blog/')) {
+      const slug = decodeURIComponent(route.slice(6))
+      return (await access(store, repo => repo.list<DomainState['posts'][number]>('posts', sql`WHERE slug=${slug}`)))[0]
+    }
+    // @end
+    return undefined
+  }
+  const article = await findArticle()
   const title = article?.title || titles.get(route)
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))

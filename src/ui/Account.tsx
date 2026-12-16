@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { enabled } from '../product'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
-import { historySize } from '../domain/model'
-import { Busy, Pager, Retry, useRemote, type Agent, useHistoryPage, Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
+import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values } from './common'
+import { Support } from './Support' // @only support
+import { Keys } from './Keys' // @only agents
+import { Rewards } from './Rewards' // @only affiliate
 
 export function Auth() {
   const {
@@ -38,6 +40,7 @@ export function Auth() {
     <div className="auth card stack">
       <img src="/tenon.svg" alt="" width="42" />
       <h1>{title}</h1>
+      {/* @module billing */}
       {register && enabled('billing') && data.signupCredits > 0 && (
         <p>
           {t(
@@ -46,6 +49,7 @@ export function Auth() {
           )}
         </p>
       )}
+      {/* @end */}
       {message ? (
         <>
           <p>{message}</p>
@@ -144,9 +148,9 @@ export function Account() {
     notify,
   } = useUi()
   const u = user!
-  if (path === '/support') return <Support />
-  if (path === '/keys') return <Keys />
-  if (path === '/rewards') return <Rewards />
+  if (path === '/support') return <Support /> // @only support
+  if (path === '/keys') return <Keys /> // @only agents
+  if (path === '/rewards') return <Rewards /> // @only affiliate
   if (path === '/inbox') return <Inbox />
   return (
     <Layout title={t('账户设置', 'Account')}>
@@ -213,17 +217,6 @@ export function Account() {
   )
 }
 
-function Support() {
-  const { t } = useUi()
-  const tickets = useHistoryPage('tickets', t('我的工单', 'My tickets'))
-  return (
-    <Layout title={t('支持工单', 'Support')}>
-      <Tickets tickets={tickets.items} onOpen={tickets.first} />
-      {tickets.pager}
-    </Layout>
-  )
-}
-
 function Inbox() {
   const { run, t } = useUi()
   const notes = useHistoryPage('notifications', t('通知', 'Inbox'))
@@ -252,315 +245,5 @@ function Inbox() {
       </div>
       {timeline.pager}
     </Layout>
-  )
-}
-
-function Keys() {
-  const {
-    state,
-    t,
-    run,
-  } = useUi()
-  const [page, turn] = useState(0)
-  const [status, filter] = useState('')
-  const result = useRemote<{ items: Agent[]; total: number }>('actions/my.agents',
-    { status: status || undefined, limit: historySize, offset: page * historySize }, state)
-  const agents = result.value?.items
-  useEffect(() => {
-    if (page && agents && !agents.length) turn(page - 1)
-  }, [agents, page])
-  const [ops, set] = useState<{ name: string; approval?: boolean }[]>([]),
-    [token, reveal] = useState('')
-  useEffect(() => {
-    void fetch('/api/operations')
-      .then((r) => r.json())
-      .then(set)
-      .catch(() => set([]))
-  }, [])
-  return (
-    <Layout title={t('访问令牌', 'API keys')}>
-      <form
-        className="card stack"
-        onSubmit={(e) => {
-          const form = e.currentTarget,
-            { name, days } = values(e)
-          const scopes = new FormData(form).getAll('scope')
-          void run('agent.create', { name, scopes, expiresInDays: +days }, (r) => {
-            form.reset()
-            filter('')
-            turn(0)
-            reveal(r.token!)
-          })
-        }}
-      >
-        <label>
-          {t('令牌名称', 'Token name')}
-          <input name="name" required />
-        </label>
-        <label>
-          {t('有效期（天）', 'Valid for (days)')}
-          <input name="days" type="number" min="1" max="365" required defaultValue="90" />
-        </label>
-        <small>
-          {t('选择授权范围。带 * 的操作需要人工审批。', 'Select scopes. An asterisk indicates manual approval.')}
-        </small>
-        <div className="scope">
-          {ops.map((op) => (
-            <label key={op.name}>
-              <input type="checkbox" value={op.name} name="scope" />
-              {op.name}
-              {op.approval ? ' *' : ''}
-            </label>
-          ))}
-        </div>
-        <Send disabled={!ops.length}>{t('创建令牌', 'Create key')}</Send>
-      </form>
-      <div className="row">
-        <h2>{t('我的令牌', 'My keys')}</h2>
-        <select aria-label={t('令牌状态', 'Key status')} value={status} onChange={e => {
-          filter(e.target.value)
-          turn(0)
-        }}>
-          <option value="">{t('全部状态', 'All statuses')}</option>
-          <option value="active">{t('生效中', 'Active')}</option>
-          <option value="revoked">{t('已撤销', 'Revoked')}</option>
-          <option value="expired">{t('已过期', 'Expired')}</option>
-        </select>
-      </div>
-      {result.error ? <Retry {...result} /> : !agents ? <Busy /> : !agents.length && <Empty />}
-      {agents?.map((agent) => (
-        <div className="card" key={agent.id}>
-          <div className="row">
-            <b>{agent.name}</b>
-            {agent.revokedAt ? (
-              <small>{t('已撤销', 'Revoked')}</small>
-            ) : (
-              <button
-                onClick={() =>
-                  confirm(t('确定撤销令牌？', 'Revoke this key?')) && run('agent.revoke', { id: agent.id })
-                }
-              >
-                {t('撤销', 'Revoke')}
-              </button>
-            )}
-          </div>
-          {agent.expiresAt && (
-            <small>
-              {agent.expiresAt <= Date.now() ? t('已过期', 'Expired') : t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
-            </small>
-          )}
-          <small>{agent.scopes.join(' · ')}</small>
-        </div>
-      ))}
-      <Pager label={t('访问令牌', 'API keys')} page={page} turn={turn}
-        more={(page + 1) * historySize < (result.value?.total ?? 0)} loading={!agents && !result.error} />
-      {token && (
-        <Modal title={t('令牌仅显示一次', 'Shown only once')} close={() => reveal('')}>
-          <code>{token}</code>
-          <Copy value={token} />
-        </Modal>
-      )}
-    </Layout>
-  )
-}
-
-function Rewards() {
-  const {
-    t,
-    state: {
-      data: { referralCode, affiliate: a },
-    },
-    run,
-  } = useUi()
-  const withdrawals = useHistoryPage('withdrawals', t('提现记录', 'Payout history'))
-  const { mode, basisPoints, firstN, minimum, freezeDays } = a.policy
-  const eligible =
-    mode === 'all'
-      ? t('全部美元订单', 'all USD orders')
-      : mode === 'first'
-        ? t('首笔美元订单', 'the first USD order')
-        : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
-  const invite = location.origin + '/register?ref=' + encodeURIComponent(referralCode)
-  return (
-    <Layout title={t('邀请奖励', 'Referrals')}>
-      <div className="card stack">
-        <h2>
-          {t('邀请好友，获得 ' + basisPoints / 100 + '% 佣金', 'Earn ' + basisPoints / 100 + '% on referrals')}
-        </h2>
-        <p>
-          {t(
-            '适用于每位受邀用户的' +
-              eligible +
-              '。冻结期 ' +
-              freezeDays +
-              ' 天，满 ' +
-              money(minimum) +
-              ' 可提现。',
-            'Applies to ' +
-              eligible +
-              ' per referral. Funds are held for ' +
-              freezeDays +
-              ' days. Minimum payout ' +
-              money(minimum) +
-              '.',
-          )}
-        </p>
-        <div className="row">
-          <code>{invite}</code>
-          <Copy value={invite} />
-        </div>
-        <div className="row">
-          <span>
-            {t('已邀请', 'Invited')} {a.invited}
-          </span>
-          <span>
-            {t('可提现', 'Available')} {money(a.available)}
-          </span>
-          <span>
-            {t('冻结中', 'On hold')} {money(a.frozen)}
-          </span>
-          <span>
-            {t('处理中', 'Pending')} {money(a.pending)}
-          </span>
-          <span>
-            {t('已提现', 'Paid')} {money(a.paid)}
-          </span>
-        </div>
-      </div>
-      <form
-        className="card stack"
-        onSubmit={(e) => {
-          const { account, amount } = values(e)
-          void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) }, withdrawals.first)
-        }}
-      >
-        <label>
-          {t('收款账户', 'Payout account')}
-          <input name="account" required />
-        </label>
-        <label>
-          {t('金额（美元）', 'Amount (USD)')}
-          <input type="number" name="amount" min={minimum / 100} max={a.available / 100} step=".01" required />
-        </label>
-        <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
-      </form>
-      {!!withdrawals.items.length && <h2>{t('提现记录', 'Payout history')}</h2>}
-      {withdrawals.items.map((w) => (
-        <div className="card row" key={w.id}>
-          {date(w.createdAt)} {money(w.amount)} <Status value={w.status} />
-        </div>
-      ))}
-      {withdrawals.pager}
-    </Layout>
-  )
-}
-
-export function Tickets({
-  tickets,
-  onOpen,
-  admin = false,
-  delegated = false,
-}: {
-  tickets: Ticket[]
-  onOpen?: () => void
-  admin?: boolean
-  delegated?: boolean
-}) {
-  const { state, run, t, notify } = useUi()
-  const canReply = !delegated || state.permissions?.includes('ticket.respond')
-  const canClose = !delegated || state.permissions?.includes('ticket.resolve')
-  return (
-    <>
-      {!admin && (
-        <form
-          className="card stack"
-          onSubmit={(e) => {
-            const form = e.currentTarget
-            void run('ticket.open', values(e), () => {
-              form.reset()
-              onOpen?.()
-              notify(t('工单已提交', 'Ticket opened'))
-            })
-          }}
-        >
-          <label>
-            {t('主题', 'Subject')}
-            <input
-              name="subject"
-              maxLength={200}
-              placeholder={t('简要说明遇到的问题', 'Briefly describe the issue')}
-              required
-            />
-          </label>
-          <label>
-            {t('问题描述', 'Message')}
-            <textarea
-              name="body"
-              rows={5}
-              maxLength={4000}
-              placeholder={t(
-                '可附上订单编号、操作步骤和错误提示。请勿提供密码或令牌。',
-                'Include the order ID, steps and any errors. Leave out passwords and tokens.',
-              )}
-              required
-            />
-          </label>
-          <Send>{t('提交工单', 'Open ticket')}</Send>
-        </form>
-      )}
-      {!admin && tickets.length > 0 && <h2>{t('我的工单', 'My tickets')}</h2>}
-      {tickets.map(({ subject, status, messages, id, userId, email }) => (
-        <details className="card" key={id}>
-          <summary>
-            {subject} <Status value={status} /> {delegated && <small>{id}</small>}{' '}
-            {admin && email}
-          </summary>
-          <div className="stack">
-            {messages.map((m, i) => (
-              <article key={i} className={m.userId === userId ? 'request' : 'reply'}>
-                <small>
-                  {m.userId === userId ? t('用户', 'User') : t('客服', 'Support')} · {stamp(m.createdAt)}
-                </small>
-                <div className="prose">{m.body}</div>
-              </article>
-            ))}
-            {status === 'open' && (canReply || canClose) && (
-              <form
-                className="stack"
-                onSubmit={(e) => {
-                  const form = e.currentTarget
-                  if (canReply)
-                    void run(delegated ? 'ticket.respond' : 'ticket.reply', { ...values(e), id }, () =>
-                      form.reset(),
-                    )
-                }}
-              >
-                {canReply && (
-                  <textarea
-                    name="body"
-                    maxLength={4000}
-                    placeholder={t('回复此工单…', 'Reply to this ticket…')}
-                    aria-label={t('回复内容', 'Reply')}
-                    required
-                  />
-                )}
-                <div className="group">
-                  <>{canReply && <Send>{t('回复', 'Reply')}</Send>}</>
-                  {canClose && (
-                    <button
-                      type="button"
-                      onClick={() => run(delegated ? 'ticket.resolve' : 'ticket.close', { id })}
-                    >
-                      {t('关闭工单', 'Close ticket')}
-                    </button>
-                  )}
-                </div>
-              </form>
-            )}
-          </div>
-        </details>
-      ))}
-      {admin && !tickets.length && <Empty />}
-    </>
   )
 }

@@ -4,19 +4,19 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { distribution } from './files.mjs'
-import { modules } from './modules.mjs'
+import { allModules, modules, selectModules, validateModules } from './modules.mjs'
+import { assemble, json } from './assemble.mjs'
 import { providers } from '../src/providers/types.ts'
 
 const presets = {
   minimal: ['/docs', []],
   saas: ['/pricing', ['billing', 'support', 'affiliate', 'agents']],
   studio: ['/', Object.keys(modules)],
-  content: ['/blog', ['content', 'showcase', 'billing', 'support']],
+  content: ['/blog', ['content', 'showcase', 'billing']],
   api: ['/docs', ['billing', 'agents', 'support']],
 }
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
-const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 const hash = data => data && createHash('sha256').update(data).digest('hex')
 const fail = message => { throw new Error(message) }
 const stat = file => lstatSync(file, { throwIfNoEntry: false })
@@ -54,22 +54,21 @@ function put(root, name, value, before) {
   } finally { if (stat(tmp)) unlinkSync(tmp) }
 }
 
-function sourceFiles(root, framework) {
+function sourceFiles(root, framework, selected) {
+  const metadata = read(root, manifest)
+  const release = metadata && JSON.parse(metadata)
+  if (release?.modules && selected.some(key => !release.modules.includes(key)))
+    fail('发行源缺少所选模块，请用 --source 指定完整发行源')
   const data = new Map()
-  for (const name of distribution(framework)) {
-    const adapter = name.startsWith('adapters/') ? name.split('/')[1] : null
+  for (const name of distribution(framework, selected)) {
     const input = read(root, name)
-    if (input === null && adapter) fail('发行源缺少适配器文件 ' + name)
-    if (input === null) continue
+    if (input === null) fail('发行源缺少文件 ' + name)
     if (name === 'wrangler.jsonc') {
       const settings = JSON.parse(input.toString())
       if (settings.vars || settings.env || !settings.d1_databases?.length) fail('请使用未配置私有变量的正式发行源')
       settings.d1_databases[0].database_id = '00000000-0000-0000-0000-000000000000'
       data.set(name, json(settings))
     } else data.set(name, input)
-  }
-  for (const name of ['package.json', 'package-lock.json', localConfig, 'src/platform/api.ts', 'src/ui/main.tsx', 'src/domain/index.ts', 'cli/tenonbox.mjs']) {
-    if (!data.has(name)) fail('发行源缺少必要文件 ' + name)
   }
   if (JSON.parse(data.get('package.json')).name !== 'tenonbox') fail('无法识别发行源')
   // 生成前检查常见的误提交密钥。品牌配置和数据库绑定不从源项目复用。
@@ -84,26 +83,17 @@ function validate(config) {
   if (!config || !Array.isArray(config.features) || !Object.hasOwn(presets, config.preset) ||
     config.features.some(k => !presets.studio[1].includes(k))) fail('产品预设或模块无效')
   if (!config.brand || typeof config.brand !== 'string' || typeof config.brandZh !== 'string') fail('请填写产品品牌')
-  for (const key of config.features) {
-    for (const dep of modules[key].deps) if (!config.features.includes(dep)) fail(key + ' 依赖 ' + dep + '，请先移除 ' + key)
-  }
+  validateModules(config.features)
 }
 
-function changeFeatures(config, action, names) {
-  validate(config)
-  if (!names.length || names.some(k => !presets.studio[1].includes(k))) fail('请选择功能 ' + presets.studio[1].join(', '))
-  const features = new Set(config.features)
-  for (const key of names) {
-    if (action === 'remove') features.delete(key)
-    else {
-      for (const dep of modules[key].deps) features.add(dep)
-      features.add(key)
-    }
-  }
-  config.features = [...features]
-  validate(config)
+function configure(config, features) {
   const homeModules = { '/': 'ai', '/blog': 'content', '/pricing': 'billing' }
-  if (Object.hasOwn(homeModules, config.home) && !features.has(homeModules[config.home])) config.home = '/docs'
+  if (Object.hasOwn(homeModules, config.home) && !features.includes(homeModules[config.home])) config.home = '/docs'
+  // 创作台只注册在根路径。沿用其他预设的首页映射会让创作台链接跳回原页面。
+  if (!config.features.includes('ai') && features.includes('ai') && ['/docs', '/blog', '/pricing'].includes(config.home))
+    config.home = '/'
+  config.features = features
+  validate(config)
   return config
 }
 
@@ -157,7 +147,7 @@ function run(argv) {
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]
     if (['--json', '--dry-run', '--production'].includes(key)) opts[key] = true
-    else if (['--source', '--dir', '--preset', '--framework'].includes(key)) {
+    else if (['--source', '--dir', '--preset', '--framework', '--with', '--without', '--database'].includes(key)) {
       const value = argv[++i]
       if (!value || value.startsWith('--')) fail('参数缺少值 ' + key)
       opts[key] = value
@@ -167,61 +157,108 @@ function run(argv) {
   const [command, ...values] = args
   if (!command || command === '--help') return {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
-    commands: ['doctor [--production]', 'add <功能...>', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--framework vite|next|start', '--json', '--dry-run'],
+    commands: ['doctor [--production]', 'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
+    options: ['--dir <目标项目>', '--framework vite|next|start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
   const root = safe(resolve(create ? values[0] : opts['--dir'] || '.'))
   const dryRun = !!opts['--dry-run'] || command === 'check'
   if (command === 'doctor') return doctor(root, opts['--production'])
-  if (command === 'add' || command === 'remove') {
-    const before = read(root, localConfig)
-    const config = changeFeatures(JSON.parse(before), command, values)
-    if (!dryRun) put(root, localConfig, json(config), before)
-    return { ok: true, dryRun, config }
-  }
-  if (!['create', 'check', 'update'].includes(command)) fail('未知命令 ' + command)
-  if (!create && values.length) fail('请使用 --dir 和 --source 指定路径')
+  const toggle = ['enable', 'disable'].includes(command)
+  const change = toggle || ['add', 'remove'].includes(command)
+  if (!change && !['create', 'check', 'update'].includes(command)) fail('未知命令 ' + command)
+  if (!create && ['--preset', '--with', '--without', '--database'].some(k => opts[k])) fail('预设、模块和数据库选项仅适用于 create')
+  if (change && (!values.length || opts['--framework'])) fail('请指定功能名称，模块变更不切换框架')
+  if (!create && !change && values.length) fail('请使用 --dir 和 --source 指定路径')
   if (create && stat(root) && readdirSync(root).length) fail('请使用空目录')
-  const source = safe(resolve(opts['--source'] || fileURLToPath(new URL('..', import.meta.url))))
-  if (source === root) fail('请通过 --source 指定另一份可信发行源')
   const original = read(root, manifest)
   const old = original && JSON.parse(original)
   if (!create && (old?.format !== 1 || !old.files)) fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
   const framework = opts['--framework'] || old?.framework || 'vite'
+  const database = opts['--database'] || old?.database || 'sqlite'
+  if (!['sqlite', 'pg', 'd1'].includes(database)) fail('仅支持 sqlite、pg 或 d1')
   if (!['vite', 'next', 'start'].includes(framework)) fail('仅支持 vite、next 或 start')
   if (old?.framework && old.framework !== 'vite' && framework !== old.framework) fail('升级不会自动切换已有框架适配器')
-  const data = sourceFiles(source, framework)
-  const version = JSON.parse(data.get('package.json')).version
-  if (create) {
-    const preset = opts['--preset'] || 'studio'
-    if (!Object.hasOwn(presets, preset)) fail('未知产品预设 ' + preset)
-    const [home, features] = presets[preset]
-    data.set(localConfig, json({ brand: 'TenonBox', brandZh: '榫盒', preset, home, features }))
-  } else data.delete(localConfig)
+  const installed = old?.modules ?? allModules
+  validateModules(installed)
+  const previous = read(root, localConfig)
+  const preset = opts['--preset'] || 'studio'
+  if (!Object.hasOwn(presets, preset)) fail('未知产品预设 ' + preset)
+  const [home, features] = presets[preset]
+  const config = create ? { brand: 'TenonBox', brandZh: '榫盒', preset, home, features } : JSON.parse(previous)
+  validate(config)
+  const split = key => opts[key]?.split(',').map(v => v.trim()) ?? []
+  const names = values.flatMap(v => v.split(','))
+  const include = create ? split('--with') : ['add', 'enable'].includes(command) ? names : []
+  const exclude = create ? split('--without') : ['remove', 'disable'].includes(command) ? names : []
+  configure(config, selectModules(config.features, include, exclude))
+  const selected = create ? config.features : toggle ? installed : selectModules(installed, include, exclude)
+  const missing = config.features.filter(key => !selected.includes(key))
+  if (missing.length) fail('缺少模块源码，请先执行 add ' + missing.join(' ') + ' --source <发行源>')
+  const targetFiles = distribution(framework, selected)
+  const removed = installed.filter(k => !selected.includes(k))
+  const retainedTables = command === 'remove' ? removed.flatMap(key => modules[key].tables) : []
+  const result = { command, root, framework, database, modules: selected, config, retainedTables, dryRun }
+  const incomplete = change && command !== 'disable' && targetFiles.some(name =>
+    (command !== 'enable' || name.startsWith('src/')) && !stat(safe(join(root, name)))?.isFile())
+  if (toggle || (command === 'add' && !incomplete && selected.length === installed.length)) {
+    if (command === 'enable' && incomplete) fail('项目源码不完整，请先执行 add ' + names.join(' ') + ' --source <发行源>')
+    if (!dryRun) put(root, localConfig, json(config), previous)
+    return { ...result, ok: true, note: '仅更新功能开关，重新构建后生效' }
+  }
+
+  const source = safe(resolve(opts['--source'] || fileURLToPath(new URL('..', import.meta.url))))
+  const local = command === 'remove'
+  if (!local && source === root) fail('请通过 --source 指定包含所需模块的可信发行源')
+  const data = local ? new Map(targetFiles.map(name => [name, read(root, name)])) : sourceFiles(source, framework, selected)
+  if (local && (incomplete || !old.modules)) fail('移除前请先使用 update --source <发行源> 更新旧版或修复项目')
+  data.delete(localConfig)
+  const version = local ? old.version : JSON.parse(data.get('package.json')).version
   const files = {}
-  const plan = { add: [], replace: [], preserve: [], conflicts: [] }
+  const plan = { add: [], replace: [], remove: [], preserve: [], conflicts: [] }
   const writes = []
-  for (const [name, incoming] of data) {
-    const before = read(root, name)
+  for (const [name, input] of data) {
+    const before = local ? input : read(root, name)
     const current = hash(before)
     const baseline = old?.files[name]
+    const incoming = assemble(name, input, selected)
     const next = hash(incoming)
-    if (name !== localConfig) files[name] = next
+    // 本地裁剪不得将用户的改动吸收为新的发行基线。
+    if (local && current === next) {
+      if (baseline) files[name] = baseline
+      if (current !== baseline) plan.preserve.push(name)
+      continue
+    }
+    files[name] = next
     if (current === next) continue
-    if (!current && !baseline) plan.add.push(name)
+    if (!current && (!baseline || command === 'add')) plan.add.push(name)
     else if (current === baseline) plan.replace.push(name)
-    else if (baseline === next) { plan.preserve.push(name); continue }
+    else if (!local && baseline === next && current) { plan.preserve.push(name); continue }
     else { plan.conflicts.push(name); continue }
     writes.push([name, incoming, before])
   }
+  if (local) for (const name of distribution(framework, installed)) {
+    if (targetFiles.includes(name)) continue
+    const before = read(root, name)
+    if (!before) continue
+    if (hash(before) !== old.files[name]) { plan.conflicts.push(name); continue }
+    plan.remove.push(name)
+    writes.push([name, null, before])
+  }
   const ok = plan.conflicts.length === 0
   if (!dryRun && ok) {
-    for (const args of writes) put(root, ...args)
-    put(root, manifest, json({ format: 1, version, framework, files }), original)
+    for (const [name, incoming, before] of writes) {
+      if (incoming) put(root, name, incoming, before)
+      else {
+        if (hash(read(root, name)) !== hash(before)) fail('文件在检查后发生变化 ' + name)
+        unlinkSync(safe(join(root, name)))
+      }
+    }
+    if (change || create) put(root, localConfig, json(config), previous)
+    put(root, manifest, json({ format: 1, version, framework, database, modules: selected, files }), original)
   }
-  return { ok, command, root, version, framework, dryRun, plan }
+  return { ...result, ok, version, plan }
 }
 
 try {

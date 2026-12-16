@@ -13,13 +13,15 @@ import { enabled, product } from '../product'
 import { useMetadata, visible } from './routes'
 import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type Result, type State } from './common'
 import { Footer } from './Integrations'
+// @module ai
 import { Chat } from './Chat'
 import { Creator, Studio } from './Creator'
+// @end
 import { Account, Auth } from './Account'
-import { Billing, Checkout, Pricing } from './Billing'
+import { Billing, Checkout, Pricing } from './Billing' // @only billing
 import { Admin, Content } from './Content'
 import './base.css'
-import './editor.css'
+import './editor.css' // @only ai
 
 function Header({ language, theme, toggle }: { language: () => void; theme: string; toggle: () => void }) {
   const {
@@ -48,11 +50,11 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
     }
   }, [])
   const links = [
-    ['/', t('创作台', 'Create')],
-    ['/chat', t('对话', 'Chat')],
-    ['/showcase', t('发现', 'Explore')],
-    ['/pricing', t('定价', 'Pricing')],
-    ['/blog', t('博客', 'Blog')],
+    ['/', t('创作台', 'Create')], // @only ai
+    ['/chat', t('对话', 'Chat')], // @only ai
+    ['/showcase', t('发现', 'Explore')], // @only showcase
+    ['/pricing', t('定价', 'Pricing')], // @only billing
+    ['/blog', t('博客', 'Blog')], // @only content
     [
       '/docs',
       product.preset === 'minimal'
@@ -87,12 +89,14 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
         <i />
         {user ? (
           <>
+            {/* @module billing */}
             {enabled('billing') && (
               <Link className="balance" to="/billing">
                 <Coins />
                 {data.balance}
               </Link>
             )}
+            {/* @end */}
             <Link to="/inbox" className="inbox" title={t('通知', 'Inbox')}>
               <Bell />
               {data.notifications.some((n) => !n.read) && <b />}
@@ -136,11 +140,17 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
               <div className="mobile-links">{links}</div>
               {user ? (
                 <>
+                  {/* @module ai */}
                   {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
+                  {/* @end */}
+                  {/* @module billing */}
                   {enabled('billing') && <Link to="/billing">{t('账单与积分', 'Billing')}</Link>}
+                  {/* @end */}
                   <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
                   <Link to="/inbox">{t('通知', 'Inbox')}</Link>
+                  {/* @module support */}
                   {enabled('support') && <Link to="/support">{t('支持工单', 'Support')}</Link>}
+                  {/* @end */}
                   {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
                   <hr />
                   <button
@@ -176,17 +186,30 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
   )
 }
 const auth = ['/register', '/login', '/forgot', '/reset', '/verify']
-const profile = ['/settings', '/inbox', '/keys', '/rewards', '/support']
-const restricted = [...profile, '/studio', '/billing', '/admin']
+const profile = [
+  '/settings', '/inbox',
+  '/keys', // @only agents
+  '/rewards', // @only affiliate
+  '/support', // @only support
+]
+const restricted = [
+  ...profile, '/admin',
+  '/studio', // @only ai
+  '/billing', // @only billing
+]
 function Pages() {
   const { state, path } = useUi()
   if (!visible(path)) return <Content missing />
-  if (path === '/') return <Creator />
+  if (path === '/') return <Creator /> // @only ai
   if (auth.includes(path) || (!state.user && restricted.includes(path))) return <Auth />
+  // @module ai
   if (path === '/chat') return <Chat />
   if (path === '/studio') return <Studio />
+  // @end
+  // @module billing
   if (path === '/billing') return <Billing />
   if (path === '/pricing') return <Pricing />
+  // @end
   if (profile.includes(path)) return <Account />
   if (path === '/admin' && ((state.admin && state.data.admin) || state.permissions?.length)) return <Admin />
   return <Content />
@@ -198,7 +221,10 @@ export function App() {
     [busy, lock] = useState(false),
     [error, fail] = useState('')
   const [en, language] = useState(localStorage.getItem('locale') === 'en')
-  const article = useRemote<ArticleData>(visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : '')
+  const article = useRemote<ArticleData>(
+    visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : // @only content
+    '',
+  )
   useMetadata(state, path, en, article.value)
   const [theme, color] = useState(document.documentElement.dataset.theme || 'light')
   const [toast, notify] = useState(new URLSearchParams(location.search).get('error') || '')
@@ -229,15 +255,23 @@ export function App() {
     try {
       const result = await request(name.includes('/') ? name : 'actions/' + name, params)
       await refresh()
+      let notifySuccess = !then && !result.pending
+      // @module ai
       if (name === 'ai.finish' || name === 'ai/run') {
+        notifySuccess = false
         if (result.status === 'failed')
           notify(t(result.error || '任务已失败，预占积分已释放',
             result.error === '等待生成超时' ? 'Task timed out. Reserved credits released.' : 'Task failed. Reserved credits released.'))
         else if (!then && result.status === 'succeeded') notify(t('已保存到作品库', 'Saved to library'))
-      } else if (!then && !result.pending) notify(t('操作成功', 'Done'))
+      }
+      // @end
+      if (notifySuccess) notify(t('操作成功', 'Done'))
       then?.(result)
     } catch (err) {
-      if (name === 'ai/run' || (err as { status: number }).status === 401) await refresh()
+      if (
+        name === 'ai/run' || // @only ai
+        (err as { status: number }).status === 401
+      ) await refresh()
       notify((err as Error).message)
     } finally {
       running.current = false
@@ -319,7 +353,9 @@ export function App() {
       />
       <Pages />
       <Footer />
+      {/* @module billing */}
       {checkout && state.user && <Checkout key={checkout.id} id={checkout.id} initial={checkout.order} />}
+      {/* @end */}
       {toast && (
         <div role="status" className="toast">
           {toast}

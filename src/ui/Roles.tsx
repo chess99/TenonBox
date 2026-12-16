@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Plus, ShieldCheck, Users } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { History } from './AdminPeople'
-import { Tickets } from './Account'
+import { Tickets } from './Support' // @only support
 import { Copy, Modal, Send, Status, date, useUi, values, type Ticket, type User, type State } from './common'
 
 export type Role = {
@@ -19,12 +19,14 @@ type Activity = State['data']['timeline'][number]
 const sectionScopes: Record<string, string[]> = {
   users: ['admin.users'],
   timeline: ['admin.timeline'],
-  tasks: ['ai.tasks'],
+  tasks: ['ai.tasks'], // @only ai
+  // @module billing
   orders: ['billing.orders'],
   payments: ['billing.payments'],
   refunds: ['billing.refunds'],
-  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve'],
-  posts: ['post.publish', 'post.remove'],
+  // @end
+  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve'], // @only support
+  posts: ['post.publish', 'post.remove'], // @only content
 }
 export function canVisit(id: string, permissions: string[]) {
   return sectionScopes[id]?.some((scope) => permissions.includes(scope)) ?? false
@@ -33,15 +35,21 @@ export function canVisit(id: string, permissions: string[]) {
 const names: Record<string, [string, string]> = {
   'admin.users': ['查看脱敏用户资料', 'View masked users'],
   'admin.timeline': ['查看用户时间线', 'View user history'],
-  'ai.tasks': ['查询生成任务', 'View generation tasks'],
+  'ai.tasks': ['查询生成任务', 'View generation tasks'], // @only ai
+  // @module billing
   'billing.orders': ['查询订单', 'View orders'],
   'billing.payments': ['查询支付记录', 'View payments'],
   'billing.refunds': ['查询退款记录', 'View refunds'],
+  // @end
+  // @module support
   'ticket.list': ['查看工单及正文', 'Read support requests'],
   'ticket.respond': ['回复工单', 'Reply to tickets'],
   'ticket.resolve': ['关闭工单', 'Close tickets'],
+  // @end
+  // @module content
   'post.publish': ['发布与编辑文章', 'Publish and edit posts'],
   'post.remove': ['移除文章', 'Remove posts'],
+  // @end
 }
 
 function EditRole({ role, close }: { role?: Role; close: () => void }) {
@@ -110,6 +118,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
             </fieldset>
           ) : null
         })}
+        {/* @module support */}
         {!scopes.includes('ticket.list') && scopes.some((scope) => scope.startsWith('ticket.')) && (
           <small>
             {t(
@@ -118,6 +127,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
             )}
           </small>
         )}
+        {/* @end */}
         <Send disabled={!scopes.length}>
           {t('保存权限组', 'Save role')} · {scopes.length}
         </Send>
@@ -254,6 +264,7 @@ export function Roles() {
   )
 }
 
+// @module support
 export function TeamTickets() {
   const {
     state: { permissions = [] },
@@ -312,6 +323,7 @@ export function TeamTickets() {
     />
   )
 }
+// @end
 
 export function TeamUsers() {
   const {

@@ -40,6 +40,7 @@ export function revokeMemberships(s: SelectedRecords, userId: string) {
   }
 }
 
+// @module agents
 // 已存在的令牌只保留授权变更前后共同拥有的权限。重新授权不能复活旧请求。
 function narrow(s: SelectedRecords, id: string, previous: Set<string>, now: number) {
   const current = combined(s, id)
@@ -57,6 +58,7 @@ function narrow(s: SelectedRecords, id: string, previous: Set<string>, now: numb
     pending.decidedAt = now
   }
 }
+// @end
 
 function validateScopes(input: unknown) {
   const allowed = new Set(roleScopes().map(o => o.name))
@@ -82,7 +84,7 @@ export function changeRole(s: SelectedRecords, env: Settings, actor: User, actio
   const role = existing ?? { id: crypto.randomUUID(), name: '', memberIds: [], scopes: [], createdAt: now,
     updatedAt: now, revision: 0 } as RoleGroup
   const affected = assigning ? [String(input.userId)] : role.memberIds
-  const before = new Map(affected.map(id => [id, combined(s, id)]))
+  const before = new Map(affected.map(id => [id, combined(s, id)])) // @only agents
   const previous = [...role.scopes]
   if (saving) {
     const name = nameOf(input.name)
@@ -108,7 +110,7 @@ export function changeRole(s: SelectedRecords, env: Settings, actor: User, actio
   }
   role.updatedAt = now
   role.revision++
-  for (const [id, scopes] of before) narrow(s, id, scopes, now)
+  for (const [id, scopes] of before) narrow(s, id, scopes, now) // @only agents
   return {
     id: role.id, revision: role.revision,
     change: assigning ? { userId: input.userId, assigned: input.assigned } :

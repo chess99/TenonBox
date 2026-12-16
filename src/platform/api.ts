@@ -1,22 +1,28 @@
+// @module ai
 import { media, mediaType } from '../domain/render.ts'
 import type { Task } from '../domain/model.ts'
-import { article, search } from './db/search.ts'
+// @end
+import { article, search } from './db/search.ts' // @only content
 import { access } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { permissions, roleScopes } from './roles.ts'
 import { visible } from './features.ts'
-import { effectivePrices, view } from '../domain/index.ts'
-import { provider, providers } from '../providers/index.ts'
-import { action, identify, permitted, publicAgent } from './actions.ts'
+import { view } from '../domain/index.ts'
+import { effectivePrices } from '../domain/index.ts' // @only billing
+import { providers } from '../providers/index.ts'
+import { provider } from '../providers/index.ts' // @only billing
+import { action, identify, permitted } from './actions.ts'
+import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsSummary, changeSetting } from './settings.ts'
 import { channels } from './outbox.ts'
 import { oauth, oauthNames } from './oauth.ts'
-import { mcp, openapi } from './protocol.ts'
+import { openapi } from './protocol.ts'
+import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
 export type { Settings }
 
@@ -44,12 +50,14 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
     if (path === '/sitemap.xml') {
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
-      if (enabled('billing')) paths.push('/pricing')
-      if (enabled('showcase')) paths.push('/showcase')
+      if (enabled('billing')) paths.push('/pricing') // @only billing
+      if (enabled('showcase')) paths.push('/showcase') // @only showcase
+      // @module content
       if (enabled('content')) {
         paths.push('/blog', '/cases')
         for (const post of await access(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
+      // @end
       const entries = ['/', ...paths.filter(path => path !== product.home)].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>',
         { headers: { 'content-type': 'application/xml; charset=utf-8' } })
@@ -61,6 +69,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const { user, agent } = actor(state)
       return Response.json(permitted(state, user, agent))
     }
+    // @module content
     if (enabled('content') && path === '/api/posts') {
       const params = url.searchParams
       const query = params.get('query')?.trim(), category = params.get('category')?.trim()
@@ -80,6 +89,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(post, '文章不存在', 404)
       return Response.json(post)
     }
+    // @end
+    // @module ai
     const file = /^\/api\/tasks\/([\w-]+)\/media\.(svg|wav)$/.exec(path)
     if (file && sandbox(env) && enabled('ai')) {
       check(!req.headers.has('authorization'), '需要浏览器会话', 403)
@@ -102,6 +113,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         headers.set('content-disposition', `attachment; filename="${task.id}.${file[2]}"`)
       return new Response(media(task), { headers })
     }
+    // @end
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -117,26 +129,35 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     const user = sessionUser(s, session)
     env = await requestSettings(store, deployment, s)
     const services = providers(env)
-    const agents = enabled('agents') ? s.agents : []
+    const agents = enabled('agents') ? s.agents : [] // @only agents
     const data = view(visible(s.domain), context(s, env, user))
     // 浏览器首屏已包含用户身份。逐项归属及流水关联编号由 my.* 分页查询提供。
     const summary = {
+      // @module ai
       tasks: data.tasks.map(({ userId, finishedAt, style, ...item }) =>
         item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
-      ledger: data.ledger.map(({ userId, sourceId, ...item }) => item),
+      // @end
+      ledger: data.ledger.map(({ userId, sourceId, ...item }) => item), // @only billing
       notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
       timeline: data.timeline.map(({ userId, ...item }) => item),
     }
     return Response.json({
       product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), providers: {
+        // @module billing
         cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
         stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
+        // @end
+        // @module ai
         imageProviders: enabled('ai') ? services.imageProviders : [],
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
         models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
+        // @end
       },
-      data: { ...data, ...summary, ...(!enabled('billing') && { plans: [] }) },
-      agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
+      data: {
+        ...data, ...summary,
+        ...(!enabled('billing') && { plans: [] }), // @only billing
+      },
+      agents: agents.filter(v => v.userId === user?.id).map(publicAgent), // @only agents
       ...(user?.role === 'admin' && {
         admin: {
           settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
@@ -146,7 +167,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     })
   }
   check(req.method === 'POST', '不支持的请求方式', 405)
-  const webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path)
+  let webhook = false
+  webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path) // @only billing
   const agent = req.headers.has('authorization')
   if (!webhook) {
     const source = req.headers.get('origin')
@@ -156,8 +178,11 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   const identity = path.startsWith('/api/auth/')
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
   env = await requestSettings(store, deployment)
-  if (path.startsWith('/api/payments/') || path === '/api/ai/run') {
-    check(enabled(path === '/api/ai/run' ? 'ai' : 'billing'), '该模块未启用', 403)
+  // @module billing
+  let modelRequest = false
+  modelRequest = path === '/api/ai/run' // @only ai
+  if (path.startsWith('/api/payments/') || modelRequest) {
+    check(enabled(modelRequest ? 'ai' : 'billing'), '该模块未启用', 403)
     check(!agent || webhook, '需要浏览器会话', 403)
     check(!sandbox(env), '沙盒不允许调用外部服务', 403)
     const session = await sessionDigest(req)
@@ -175,6 +200,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return result
     }, { workspaces: [] }), address)
   }
+  // @end
   const body = await req.text()
   check(body.length <= 256 * 1024, '请求体过大', 413)
   let input: unknown
@@ -185,7 +211,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(!agent, '身份接口不接受令牌', 403)
     return auth(store, env, req, path.slice('/api/auth/'.length), input)
   }
-  if (path === '/api/mcp') return mcp(store, env, req, input)
+  if (path === '/api/mcp') return mcp(store, env, req, input) // @only agents
   check(path.startsWith('/api/actions/'), '接口不存在', 404)
   return Response.json(await action(store, env, req, path.slice('/api/actions/'.length), input,
     req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))

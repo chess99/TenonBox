@@ -1,13 +1,15 @@
 import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
-import type { Target } from '../../providers/types.ts'
-import { dispatchTimeout, historySize, taskTimeout, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
+import type { Target } from '../../providers/types.ts' // @only billing
+import { dispatchTimeout, taskTimeout } from '../../domain/model.ts' // @only ai
+import { historySize, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
-import { expire, settle } from '../../domain/credits.ts'
-import { catalog } from '../../domain/catalog.ts'
+import { expire, settle } from '../../domain/credits.ts' // @only ai
+import { catalog } from '../../domain/catalog.ts' // @only billing
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
-import { conversationRows, historyRows, historySource, roleFields } from './search.ts'
+import { conversationRows } from './search.ts' // @only ai
+import { historyRows, historySource, roleFields } from './search.ts'
 import { access, Changes, columns, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
@@ -17,9 +19,11 @@ type Load = (q: Selection) => Promise<unknown>
 const newest = sql`ORDER BY created_at DESC, id DESC`
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
 const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map(r => [r.id, r])).values()]
+// @module ai
 const overdue = (now: number) => sql`status='pending' AND COALESCE(dispatched_at, created_at) <
   CASE WHEN dispatched_at IS NOT NULL AND COALESCE(prediction_id, '') = ''
     THEN CAST(${now - dispatchTimeout} AS BIGINT) ELSE CAST(${now - taskTimeout} AS BIGINT) END`
+// @end
 const personal = (id: string) => sql`SELECT w.id,w.version FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
   WHERE w.kind='personal' AND w.owner_user_id=${id} AND m.user_id=w.owner_user_id AND m.role='owner'`
 
@@ -88,8 +92,8 @@ export class Selection {
 
   async identity({ bearer, session }: Identity, password = false) {
     const s = this.s
-    if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer}`)
-    else if (session) s.sessions = await this.owned('sessions', sql`WHERE digest=${session} AND expires_at>${this.now}`)
+    if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer}`) // @only agents
+    if (!bearer && session) s.sessions = await this.owned('sessions', sql`WHERE digest=${session} AND expires_at>${this.now}`)
     const id = s.agents[0]?.userId ?? s.sessions[0]?.userId
     if (id) {
       await this.users(sql`WHERE id=${id}`, password)
@@ -118,6 +122,7 @@ export class Selection {
     if (row) this.s.domain[key] = JSON.parse(String(row.value_json))
   }
 
+  // @module billing
   async plan(id: string) {
     const rows = await this.repo.rows(sql`SELECT * FROM plans WHERE id=${id}`)
     this.s.domain.catalog = rows.map(row => decode(row) as Plan)
@@ -127,6 +132,7 @@ export class Selection {
       ? sql`EXISTS (SELECT 1 FROM plans WHERE ${sql.join(Object.entries(row).map(([k, v]) => sql`${sql.identifier(k)} IS ${v}`), sql` AND `)})`
       : sql`NOT EXISTS (SELECT 1 FROM plans WHERE id=${id})`)
   }
+  // @end
 
   async account(email: string, signup = false, login = false, ref?: unknown) {
     const [user] = await this.users(sql`WHERE email=${email}`, true)
@@ -137,8 +143,8 @@ export class Selection {
       await this.repo.window?.global()
       this.repo.window?.guard(sql`NOT EXISTS (SELECT 1 FROM users WHERE email=${email})`)
       await this.owner()
-      await this.config('settings')
-      if (text(ref)) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${text(ref).toUpperCase()}`)
+      await this.config('settings') // @only billing
+      if (text(ref)) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${text(ref).toUpperCase()}`) // @only affiliate
     }
   }
   async owner() {
@@ -148,7 +154,7 @@ export class Selection {
     this.s.sessions = [...this.s.sessions.filter(v => v.userId !== id),
       ...await this.repo.list<SelectedRecords['sessions'][number]>('sessions', sql`WHERE user_id=${id}`)]
     this.s.codes = await this.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
-    this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`) // @only agents
     if (roles) await this.roles(sql`id IN (SELECT role_id FROM user_roles WHERE user_id=${id})`)
   }
 
@@ -164,11 +170,14 @@ export class Selection {
     await this.roles(sql`id=${roleId} OR lower(name)=${text(input.name).toLowerCase()} OR
       id IN (SELECT role_id FROM user_roles WHERE user_id IN (${affected}))`)
     if (target) await this.users(sql`WHERE id=${target}`)
+    // @module agents
     this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id IN (${affected})`)
     this.s.approvals = await this.repo.list('approvals', sql`WHERE status='pending' AND
       agent_id IN (SELECT id FROM agent_tokens WHERE user_id IN (${affected}))`)
+    // @end
   }
 
+  // @module ai
   async taskRows(where: SQL, holds: boolean) {
     const rows = await this.repo.list<Task>('tasks', sql`WHERE ${where} ${newest}`)
     const links = holds && rows.length ? await this.repo.list<Task['holds'][number] & { taskId: string }>(
@@ -178,10 +187,14 @@ export class Selection {
     for (const { taskId, ...hold } of links) tasks.get(taskId)?.holds.push(hold)
     this.s.domain.tasks = rows
   }
+  // @end
 
+  // @module billing
   async wallet(id: string, options: { task?: string; chat?: string; deleteChat?: boolean; order?: string } = {}) {
     const w = await this.space(id)
     const d = this.s.domain
+    let held = sql``
+    // @module ai
     const conditions = this.db.mode === 'production' ? [overdue(this.now)] : []
     if (options.task) conditions.push(sql`id=${options.task} OR id IN (SELECT id FROM tasks WHERE workspace_id=${w}
       AND status='succeeded' AND conversation_id IN (SELECT conversation_id FROM tasks WHERE id=${options.task}
@@ -196,15 +209,18 @@ export class Selection {
       WHERE batch_id IN (SELECT id FROM credit_batches WHERE order_id=${options.order}))`)
     const where = sql`workspace_id=${w} AND (${sql.join(conditions, sql` OR `)})`
     if (conditions.length) await this.taskRows(where, true)
-    const held = d.tasks.length ? sql`OR id IN (SELECT batch_id FROM task_holds WHERE task_id IN
+    held = d.tasks.length ? sql`OR id IN (SELECT batch_id FROM task_holds WHERE task_id IN
       (SELECT id FROM tasks WHERE ${where} AND status='pending'))` : sql``
+    // @end
     const order = options.order ? sql`OR order_id=${options.order}` : sql``
     d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${held} ${order})
       ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC`)
     const [sum] = await this.repo.rows(sql`SELECT COALESCE(SUM(amount),0) AS balance FROM credit_ledger WHERE workspace_id=${w}`)
     d.openingBalance = Number(sum.balance)
   }
+  // @end
 
+  // @module affiliate
   async commissions(id: string) {
     const w = await this.space(id)
     const d = this.s.domain
@@ -214,7 +230,9 @@ export class Selection {
     d.withdrawals = await this.repo.list('withdrawals', sql`WHERE workspace_id=${w} AND status IN ('pending','paid') ${newest}`)
     await this.config('policy')
   }
+  // @end
 
+  // @module billing
   async settlement(condition: SQL, invoice?: { invoiceId?: string; stripeId?: string }) {
     const d = this.s.domain
     // PostgreSQL 先锁定收款行，避免并发入账先插入批次再升级订单外键锁。
@@ -233,7 +251,8 @@ export class Selection {
         d.orders = unique([...d.orders, ...others])
       }
     }
-    if (enabled('showcase') && row.planId === 'submission') d.submissions = await this.repo.list('submissions', sql`WHERE order_id=${row.id}`)
+    if (enabled('showcase') && row.planId === 'submission') d.submissions = await this.repo.list('submissions', sql`WHERE order_id=${row.id}`) // @only showcase
+    // @module affiliate
     if (!enabled('affiliate')) return
     if (row.status === 'pending' || invoice?.invoiceId) {
       d.referrals = await this.repo.list('referrals', sql`WHERE user_id=${id}`)
@@ -244,11 +263,12 @@ export class Selection {
         d.paidCount = Number(count.n)
       }
     } else if (row.commission) await this.commissions(row.commission.userId)
+    // @end
   }
 
   async provider(id: string | undefined, target: Target) {
     const d = this.s.domain
-    if ('taskId' in target) return this.wallet(id!, { task: text(target.taskId) })
+    if ('taskId' in target) return this.wallet(id!, { task: text(target.taskId) }) // @only ai
     if ('orderId' in target) {
       if (target.settlement) return this.settlement(sql`id=${text(target.orderId)}`, target)
       d.orders = await this.repo.list('orders', sql`WHERE id=${text(target.orderId)} AND user_id=${id}`)
@@ -265,18 +285,27 @@ export class Selection {
     } else if ('stripeId' in target) d.subscriptions = await this.owned('subscriptions', sql`WHERE stripe_id=${target.stripeId}`)
     else d.subscriptions = await this.repo.list('subscriptions', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
   }
+  // @end
 
   async action(id: string, name: string, input: Input) {
     const s = this.s, d = s.domain, repo = this.repo
     const item = text(input.id), user = text(input.userId)
     // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
-    if (name.startsWith('role.') || ['user.update', 'billing.plan', 'billing.settings', 'affiliate.configure',
-      'redeem.create', 'post.publish', 'post.remove', 'delivery.retry'].includes(name)) await repo.window?.global()
+    if (name.startsWith('role.') || [
+      'user.update', 'delivery.retry',
+      'billing.plan', 'billing.settings', 'redeem.create', // @only billing
+      'affiliate.configure', // @only affiliate
+      'post.publish', 'post.remove', // @only content
+    ].includes(name)) await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
+    // @module ai
     if (['ai.create', 'ai.finish', 'ai.chat', 'ai.deleteChat'].includes(name))
       return this.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
+    // @end
+    // @module billing
     if (name === 'billing.plan' || name === 'billing.gift' || (name === 'redeem.create' && input.planId))
       await this.plan(name === 'billing.plan' ? item : text(input.planId))
+    // @end
     switch (name) {
       case 'workspace.read': return this.view(id, false)
       case 'admin.read': return this.view(undefined, true)
@@ -285,8 +314,9 @@ export class Selection {
         await this.users(sql`WHERE id=${item}`)
         await this.owner()
         return this.security(item, true)
-      case 'agent.revoke': s.agents = await this.owned('agentTokens', sql`WHERE id=${item}`); break
+      case 'agent.revoke': s.agents = await this.owned('agentTokens', sql`WHERE id=${item}`); break // @only agents
       case 'delivery.retry': s.deliveries = await repo.list('outboxDeliveries', sql`WHERE id=${item}`); break
+      // @module agents
       case 'approval.decide': {
         s.approvals = await this.owned('approvals', sql`WHERE id=${item}`)
         const approval = s.approvals[0]
@@ -299,13 +329,18 @@ export class Selection {
         await this.action(owner, approval.operation, approval.input)
         break
       }
-      case 'billing.settings': case 'submission.create': return this.config('settings')
+      // @end
+      case 'submission.create': // @only showcase
+      case 'billing.settings': return this.config('settings') // @only billing
+      // @module affiliate
       case 'affiliate.configure': return this.config('policy')
       case 'affiliate.withdraw': return this.commissions(id)
       case 'affiliate.decide':
         d.withdrawals = await this.owned('withdrawals', sql`WHERE id=${item}`)
         if (d.withdrawals[0]?.status === 'pending' && input.approve) await this.commissions(d.withdrawals[0].userId)
         break
+      // @end
+      // @module billing
       case 'billing.checkout': case 'billing.renew': case 'billing.cancel': {
         const w = await this.space(id)
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} ${newest} LIMIT 1`)
@@ -321,10 +356,14 @@ export class Selection {
         break
       case 'billing.pay': return this.settlement(sql`id=${text(input.orderId)} AND user_id=${id}`)
       case 'billing.refund': return this.settlement(sql`id=${text(input.orderId)}`)
+      // @end
+      // @module showcase
       case 'submission.review':
         d.submissions = await this.owned('submissions', sql`WHERE id=${item}`)
         if (d.submissions[0] && input.approve === false) await this.settlement(sql`id=${d.submissions[0].orderId}`)
         break
+      // @end
+      // @module billing
       case 'credits.grant': case 'billing.gift':
         if (!(await this.users(sql`WHERE id=${user}`)).length) break
         if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} ${newest} LIMIT 1`)
@@ -338,66 +377,83 @@ export class Selection {
         if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
         return this.wallet(id)
       }
+      // @end
+      // @module content
       case 'post.get':
         d.posts = await repo.list('posts', sql`WHERE slug=${text(input.slug)}`)
         break
       case 'post.publish': case 'post.remove':
         d.posts = await repo.list('posts', sql`WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)
         break
+      // @end
+      // @module support
       case 'ticket.respond': case 'ticket.resolve': case 'ticket.reply': case 'ticket.close':
         d.tickets = await this.owned('tickets', sql`WHERE id=${item}`)
         for (const ticket of d.tickets) ticket.messages = []
         break
+      // @end
       case 'notification.read':
         d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read"`)
         break
     }
   }
 
+  // @module billing
   async codes(tail: SQL) {
     const rows = await this.repo.list<DomainState['codes'][number] & { limitCount: number }>('redeemCodes', tail)
     this.s.domain.codes = rows.map(({ limitCount, ...row }) => ({ ...row, limit: limitCount, usedBy: [] }))
   }
+  // @end
 
   async overview(offset: number) {
     const repo = this.repo
     const start = (Math.floor((this.now - offset) / day) - 6) * day + offset
-    const [counts] = await repo.rows(sql`SELECT
-      (SELECT COUNT(*) FROM users) AS registered,
-      (SELECT COUNT(DISTINCT user_id) FROM tasks WHERE status='succeeded') AS generated,
-      (SELECT COUNT(DISTINCT user_id) FROM orders) AS checkout,
-      (SELECT COUNT(DISTINCT user_id) FROM orders WHERE paid_at IS NOT NULL) AS paid,
-      (SELECT COUNT(*) FROM tickets WHERE status='open') AS tickets,
-      (SELECT COUNT(*) FROM approvals WHERE status='pending') AS approvals,
-      (SELECT COUNT(*) FROM submissions WHERE status='pending') AS submissions,
-      (SELECT COUNT(*) FROM withdrawals WHERE status='pending') AS withdrawals,
-      (SELECT COUNT(*) FROM outbox_deliveries WHERE status='failed') AS deliveries`)
+    const metrics = [
+      sql`(SELECT COUNT(*) FROM users) AS registered`,
+      sql`(SELECT COUNT(DISTINCT user_id) FROM tasks WHERE status='succeeded') AS generated`, // @only ai
+      // @module billing
+      sql`(SELECT COUNT(DISTINCT user_id) FROM orders) AS checkout`,
+      sql`(SELECT COUNT(DISTINCT user_id) FROM orders WHERE paid_at IS NOT NULL) AS paid`,
+      // @end
+      sql`(SELECT COUNT(*) FROM tickets WHERE status='open') AS tickets`, // @only support
+      sql`(SELECT COUNT(*) FROM approvals WHERE status='pending') AS approvals`, // @only agents
+      sql`(SELECT COUNT(*) FROM submissions WHERE status='pending') AS submissions`, // @only showcase
+      sql`(SELECT COUNT(*) FROM withdrawals WHERE status='pending') AS withdrawals`, // @only affiliate
+      sql`(SELECT COUNT(*) FROM outbox_deliveries WHERE status='failed') AS deliveries`,
+    ]
+    const [counts] = await repo.rows(sql`SELECT ${sql.join(metrics, sql`, `)}`)
     const days = Array.from({ length: 7 }, (_, i) => {
       const date = new Date(start + i * day - offset)
       return { date: (date.getUTCMonth() + 1) + '/' + date.getUTCDate(), accounts: 0, orders: 0 }
     })
-    for (const key of ['accounts', 'orders'] as const) {
+    const series: ('accounts' | 'orders')[] = ['accounts']
+    series.push('orders') // @only billing
+    for (const key of series) {
       const table = sql.identifier(key === 'accounts' ? 'users' : 'orders')
       const rows = await repo.rows(sql`SELECT (created_at - CAST(${start} AS BIGINT)) / 86400000 AS bucket,
         COUNT(*) AS n FROM ${table} WHERE created_at>=${start} AND created_at<${start + 7 * day} GROUP BY 1`)
       for (const row of rows) days[Number(row.bucket)][key] = Number(row.n)
     }
     this.s.domain.summary = {
-      funnel: { registered: Number(counts.registered), generated: Number(counts.generated),
-        checkout: Number(counts.checkout), paid: Number(counts.paid) },
-      overview: { days, tickets: Number(counts.tickets), approvals: Number(counts.approvals),
-        submissions: Number(counts.submissions), withdrawals: Number(counts.withdrawals), deliveries: Number(counts.deliveries) },
+      funnel: { registered: Number(counts.registered ?? 0), generated: Number(counts.generated ?? 0),
+        checkout: Number(counts.checkout ?? 0), paid: Number(counts.paid ?? 0) },
+      overview: { days, tickets: Number(counts.tickets ?? 0), approvals: Number(counts.approvals ?? 0),
+        submissions: Number(counts.submissions ?? 0), withdrawals: Number(counts.withdrawals ?? 0), deliveries: Number(counts.deliveries ?? 0) },
     }
   }
 
+  // @module billing
   async totals(id: string, workspace: string) {
     const repo = this.repo, d = this.s.domain
     const mine = sql`WHERE workspace_id=${workspace}`
+    let reserved = sql`0`
+    reserved = sql`(SELECT COALESCE(SUM(cost),0) FROM tasks ${mine} AND status='pending')` // @only ai
     const [wallet] = await repo.rows(sql`SELECT
       (SELECT COALESCE(SUM(amount),0) FROM credit_ledger ${mine}) -
       (SELECT COALESCE(SUM(remaining),0) FROM credit_batches ${mine} AND expires_at<=${this.now}) AS balance,
-      (SELECT COALESCE(SUM(cost),0) FROM tasks ${mine} AND status='pending') AS reserved`)
+      ${reserved} AS reserved`)
     d.walletTotals = { balance: Number(wallet.balance), reserved: Number(wallet.reserved) }
+    // @module affiliate
     const [account] = await repo.rows(sql`SELECT
       (SELECT COUNT(*) FROM referrals WHERE invited_by=${id}) AS invited,
       (SELECT COALESCE(SUM(amount),0) FROM withdrawals ${mine} AND status='pending') AS pending,
@@ -409,46 +465,58 @@ export class Selection {
         FROM orders WHERE status='paid' AND ${repo.json('commission_json', 'userId')}=${id}) AS commissions`)
     d.affiliateTotals = { invited: Number(account.invited), pending: Number(account.pending), paid: Number(account.paid),
       earned: Number(account.earned), frozen: Number(account.frozen) }
+    // @end
   }
+  // @end
 
   async view(id: string | undefined, admin: boolean, platform = false, offset = 0) {
     const s = this.s, d = s.domain, repo = this.repo
     await repo.window?.global(admin)
+    // @module billing
     d.catalog = await repo.list('plans', sql`ORDER BY sort_order, id`,
       sql`id,name,price,cny_price,credits,"interval",enabled`)
     if (!d.catalog.length) delete d.catalog
+    // @end
     if (admin) {
       await this.overview(offset)
       if (platform) s.roleSummary = await repo.list('roles', newest, roleFields)
       if (!id) return
     }
-    await this.config('settings')
-    await this.config('policy')
+    await this.config('settings') // @only billing
+    await this.config('policy') // @only affiliate
+    // @module showcase
     const showcase = sql`WHERE status='approved' ${newest} LIMIT 50`
     d.submissions = await repo.list('submissions', showcase)
     // 投稿内容提交后固定。复核公开列表的有序编号，普通用户查看状态无需扫描其他钱包的版本。
     if (!admin) repo.window?.guard(sql`(SELECT json_group_array(id) FROM (SELECT id FROM submissions ${showcase}))
       = ${JSON.stringify(d.submissions.map(item => item.id))}`)
+    // @end
     if (!id) return
     const w = await this.space(id)
     const mine = sql`WHERE workspace_id=${w}`
     const first = <K extends HistoryKey>(key: K) =>
       historyRows(repo, key, historySource(key, w, this.now), historySize + 1, 0, true)
+    // @module billing
     await this.totals(id, w)
     d.ledger = await first('ledger')
     d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
     d.memberships = await repo.list('memberships', sql`${mine} ${newest} LIMIT 1`)
+    // @end
     d.outbox = await first('notifications')
-    d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`)
+    d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`) // @only affiliate
+    // @module ai
     d.tasks = await first('tasks')
     d.conversationSummaries = { userId: id, items: await conversationRows(repo, w, id, historySize + 1) }
-    d.orders = await first('orders')
-    d.tickets = await first('tickets')
-    d.withdrawals = await first('withdrawals')
+    // @end
+    d.orders = await first('orders') // @only billing
+    d.tickets = await first('tickets') // @only support
+    d.withdrawals = await first('withdrawals') // @only affiliate
     d.timeline = await first('timeline')
-    d.ownSubmissions = await first('submissions')
+    d.ownSubmissions = await first('submissions') // @only showcase
+    // @module agents
     if (platform) s.agents = await repo.list('agentTokens', sql`${mine} AND user_id=${id} ${newest} LIMIT ${historySize}`,
       sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
+    // @end
   }
 }
 
@@ -465,38 +533,48 @@ function project(s: SelectedRecords, now: number) {
     set.add('roles', role)
     for (const userId of role.memberIds) set.add('userRoles', { roleId: role.id, userId })
   }
+  // @module agents
   for (const agent of s.agents) set.add('agentTokens', agent)
   for (const item of s.approvals) {
     const userId = s.agents.find(a => a.id === item.agentId)?.userId
     set.add('approvals', { userId, ...item })
   }
+  // @end
   for (const item of s.receipts) set.add('idempotencyReceipts', item)
   for (const [id, value] of Object.entries(s.credentials ?? {})) set.add('credentials', { id, ...value, updatedAt: now })
   for (const key of ['settings', 'policy'] as const) {
     if (d[key]) set.add('appConfig', { key, value: d[key], updatedAt: now })
   }
+  // @module billing
   d.catalog?.forEach((plan, sortOrder) => set.add('plans', { sortOrder, ...plan }))
   for (const item of d.subscriptions) set.add('subscriptions', item)
   for (const item of d.orders) set.add('orders', { currency: 'USD', ...item })
   for (const item of d.memberships ?? []) set.add('memberships', item)
   for (const item of d.batches) set.add('creditBatches', { refunded: false, ...item })
   for (const item of d.ledger) set.add('creditLedger', item)
+  // @end
+  // @module ai
   for (const task of d.tasks) {
     set.add('tasks', task)
     for (const hold of task.holds) set.add('taskHolds', { taskId: task.id, ...hold })
   }
-  for (const item of d.posts) set.add('posts', item)
+  // @end
+  for (const item of d.posts) set.add('posts', item) // @only content
+  // @module support
   for (const item of d.tickets) {
     set.add('tickets', item)
     for (const message of item.messages) set.add('ticketMessages', { id: crypto.randomUUID(), ticketId: item.id, ...message })
   }
-  for (const item of d.submissions) set.add('submissions', item)
-  for (const item of d.referrals) set.add('referrals', item)
+  // @end
+  for (const item of d.submissions) set.add('submissions', item) // @only showcase
+  for (const item of d.referrals) set.add('referrals', item) // @only affiliate
+  // @module billing
   for (const item of d.codes) {
     set.add('redeemCodes', { ...item, limitCount: item.limit, usedCount: item.usedCount ?? item.usedBy.length })
     for (const userId of item.usedBy) set.add('redeemClaims', { code: item.code, userId, claimedAt: now })
   }
-  for (const item of d.withdrawals) set.add('withdrawals', item)
+  // @end
+  for (const item of d.withdrawals) set.add('withdrawals', item) // @only affiliate
   for (const item of d.timeline) set.add('timelineEvents', item)
   for (const item of d.outbox) set.add('inboxMessages', item)
   for (const item of s.audit) set.add('auditLogs', item)
@@ -527,7 +605,7 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
       q.spaces.set(user.id, id)
       spaces.add('workspaces', { id, name: user.name, kind: 'personal', ownerUserId: user.id, createdAt: user.createdAt })
       spaces.add('workspaceMembers', { workspaceId: id, userId: user.id, role: 'owner' })
-      if (!s.ownerId && !s.domain.catalog) s.domain.catalog = catalog(s.domain)
+      if (!s.ownerId && !s.domain.catalog) s.domain.catalog = catalog(s.domain) // @only billing
     }
     for (const { eventType, userId, aggregateId, occurredAt } of s.domain.events.splice(0)) {
       if (!db.policy?.channels.length) continue
@@ -541,12 +619,14 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
     }
     const after = project(s, now)
     const next = new Changes()
+    // @module billing
     if (!spaces.entries.size) for (const [key, entry] of after.entries) {
       if (entry.key === 'plans' && !before.entries.has(key)) {
         const [max] = await repo.rows(sql`SELECT COALESCE(MAX(sort_order), -1) AS n FROM plans`)
         entry.row.sort_order = Number(max.n) + 1
       }
     }
+    // @end
     for (const [key, entry] of after.entries) if (entry.key === 'users') next.entries.set(key, entry)
     for (const [key, entry] of spaces.entries) next.entries.set(key, entry)
     for (const [key, entry] of after.entries) {
@@ -621,12 +701,14 @@ export async function maintain(db: RelationalDb) {
       }
       if (expected) repo.writes.push({ query: sql`DELETE FROM ${source} WHERE ${column} IN (${range})`, expected })
     }
-    return db.mode === 'sandbox' ? [] : repo.rows(sql`SELECT DISTINCT user_id FROM tasks WHERE ${overdue(now)} LIMIT 8`)
+    return db.mode === 'sandbox' ? [] : repo.rows(sql`SELECT DISTINCT user_id FROM tasks WHERE ${overdue(now)} LIMIT 8`) // @only ai
   }, { global: true, aggregate: true })
+  // @module ai
   for (const { user_id } of due) {
     await write(db, q => q.wallet(String(user_id)), s => {
       expire(s.domain, Date.now())
       for (const task of s.domain.tasks) settle(s.domain, task, Date.now(), false, '等待生成超时')
     }, { workspaces: [] })
   }
+  // @end
 }

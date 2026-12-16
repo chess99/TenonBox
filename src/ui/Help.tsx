@@ -13,6 +13,7 @@ export function Help() {
     [active, select] = useState('')
   const articles = [
     {
+      enabled: true,
       name: t('账户与安全', 'Account and security'),
       path: '/settings',
       questions: [
@@ -32,6 +33,7 @@ export function Help() {
         ],
       ],
     },
+    // @module ai
     {
       name: t('创作与下载', 'Creating and downloading'),
       path: '/',
@@ -72,6 +74,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module billing
     {
       name: t('积分与支付', 'Credits and payments'),
       path: '/billing',
@@ -88,6 +92,7 @@ export function Help() {
               ' days. One-time packs do not expire. Subscription credits follow the paid period. Billing shows your balance and activity.',
           ),
         ],
+        // @module ai
         ...(enabled('ai')
           ? [
               [
@@ -99,6 +104,7 @@ export function Help() {
               ],
             ]
           : []),
+        // @end
         [
           t('如何确认支付状态？', 'How do I check payment status?'),
           t(
@@ -115,6 +121,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module agents
     {
       name: t('账户授权与 API', 'API and access'),
       path: '/api-explorer',
@@ -143,6 +151,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module content
     {
       name: t('内容发布', 'Publishing'),
       path: '/blog',
@@ -164,6 +174,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module showcase
     {
       name: t('项目展示', 'Projects'),
       path: '/showcase',
@@ -178,6 +190,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module affiliate
     {
       name: t('邀请与提现', 'Referrals'),
       path: '/rewards',
@@ -192,6 +206,8 @@ export function Help() {
         ],
       ],
     },
+    // @end
+    // @module support
     {
       name: t('联系支持', 'Support'),
       path: '/support',
@@ -206,6 +222,7 @@ export function Help() {
         ],
       ],
     },
+    // @end
   ].filter((item) => item.enabled !== false)
   const searchText = query.trim().toLowerCase()
   const current = active || articles[0].name
@@ -292,6 +309,7 @@ export function Info() {
           t('内容与帮助', 'Publishing and help'),
           t('新增分章节的帮助中心与全文搜索。', 'New help center with chapters and full-text search.'),
         ],
+        // @module content
         ...(enabled('content')
           ? [
               [
@@ -303,6 +321,8 @@ export function Info() {
               ],
             ]
           : []),
+        // @end
+        // @module agents
         ...(enabled('agents')
           ? [
               [
@@ -314,6 +334,7 @@ export function Info() {
               ],
             ]
           : []),
+        // @end
       ]
     : privacy
       ? [
@@ -324,6 +345,7 @@ export function Info() {
               'This site processes email, name, password verification data, sessions and activity to authenticate you and provide account services. Your browser stores theme and language choices and session drafts.',
             ),
           ],
+          // @module billing
           ...(enabled('billing')
             ? [
                 [
@@ -335,6 +357,8 @@ export function Info() {
                 ],
               ]
             : []),
+          // @end
+          // @module ai
           ...(enabled('ai')
             ? [
                 [
@@ -346,6 +370,7 @@ export function Info() {
                 ],
               ]
             : []),
+          // @end
           [
             t('可选服务', 'Optional services'),
             t(
@@ -376,6 +401,7 @@ export function Info() {
               'Only submit material you have permission to use. Respect others’ rights and access controls. Do not disrupt services or distribute unlawful material.',
             ),
           ],
+          // @module billing
           ...(enabled('billing')
             ? [
                 [
@@ -387,6 +413,8 @@ export function Info() {
                 ],
               ]
             : []),
+          // @end
+          // @module ai
           ...(enabled('ai')
             ? [
                 [
@@ -398,6 +426,7 @@ export function Info() {
                 ],
               ]
             : []),
+          // @end
         ]
   return (
     <Layout

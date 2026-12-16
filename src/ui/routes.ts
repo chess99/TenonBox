@@ -3,18 +3,18 @@ import { useEffect } from 'react'
 import type { ArticleData, State } from './common'
 
 const sections: Record<string, Feature> = {
-  '/': 'ai',
-  '/chat': 'ai',
-  '/studio': 'ai',
-  '/billing': 'billing',
-  '/pricing': 'billing',
-  '/showcase': 'showcase',
-  '/rewards': 'affiliate',
-  '/support': 'support',
-  '/keys': 'agents',
-  '/api-explorer': 'agents',
-  '/cases': 'content',
-  '/blog': 'content',
+  '/': 'ai', // @only ai
+  '/chat': 'ai', // @only ai
+  '/studio': 'ai', // @only ai
+  '/billing': 'billing', // @only billing
+  '/pricing': 'billing', // @only billing
+  '/showcase': 'showcase', // @only showcase
+  '/rewards': 'affiliate', // @only affiliate
+  '/support': 'support', // @only support
+  '/keys': 'agents', // @only agents
+  '/api-explorer': 'agents', // @only agents
+  '/cases': 'content', // @only content
+  '/blog': 'content', // @only content
 }
 export function visible(path: string) {
   const feature = sections[path.startsWith('/blog/') ? '/blog' : path]
@@ -22,10 +22,10 @@ export function visible(path: string) {
 }
 
 const publicTitles: Record<string, [string, string]> = {
-  '/': ['AI 创作台', 'AI Studio'],
-  '/blog': ['博客', 'Blog'],
-  '/showcase': ['发现', 'Explore'],
-  '/pricing': ['定价', 'Pricing'],
+  '/': ['AI 创作台', 'AI Studio'], // @only ai
+  '/blog': ['博客', 'Blog'], // @only content
+  '/showcase': ['发现', 'Explore'], // @only showcase
+  '/pricing': ['定价', 'Pricing'], // @only billing
   '/docs':
     product.preset === 'api'
       ? ['API 控制台', 'API console']
@@ -33,11 +33,11 @@ const publicTitles: Record<string, [string, string]> = {
         ? ['账户中心', 'Account']
         : ['帮助中心', 'Help center'],
   '/help': ['帮助中心', 'Help center'],
-  '/api-explorer': ['API 控制台', 'API console'],
+  '/api-explorer': ['API 控制台', 'API console'], // @only agents
   '/changelog': ['更新日志', 'Changelog'],
   '/privacy': ['隐私条款', 'Privacy'],
   '/terms': ['服务约定', 'Terms of service'],
-  '/cases': ['应用案例', 'Use cases'],
+  '/cases': ['应用案例', 'Use cases'], // @only content
 }
 export function useMetadata(state: State | undefined, path: string, en: boolean, article?: ArticleData) {
   useEffect(() => {

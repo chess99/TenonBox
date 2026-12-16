@@ -413,12 +413,12 @@ export function Layout({ children, title, action }: { children: ReactNode; title
     state: { user, permissions },
   } = useUi()
   const links = [
-    ['/studio', t('作品库', 'Library')],
-    ['/billing', t('账单与积分', 'Billing')],
-    ['/rewards', t('邀请奖励', 'Referrals')],
-    ['/support', t('支持工单', 'Support')],
+    ['/studio', t('作品库', 'Library')], // @only ai
+    ['/billing', t('账单与积分', 'Billing')], // @only billing
+    ['/rewards', t('邀请奖励', 'Referrals')], // @only affiliate
+    ['/support', t('支持工单', 'Support')], // @only support
     ['/settings', t('账户设置', 'Account')],
-    ['/keys', t('访问令牌', 'API keys')],
+    ['/keys', t('访问令牌', 'API keys')], // @only agents
     ['/inbox', t('通知', 'Inbox')],
     ...(user?.role === 'admin' || permissions?.length ? [['/admin', t('管理后台', 'Admin')]] : []),
   ].filter(([href]) => visible(href))

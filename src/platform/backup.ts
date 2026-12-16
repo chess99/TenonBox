@@ -82,14 +82,14 @@ function inspect(archive: Archive) {
     for (const query of [
       "SELECT 1 FROM users u WHERE (SELECT COUNT(*) FROM workspaces w WHERE w.kind='personal' AND w.owner_user_id=u.id)<>1",
       "SELECT 1 FROM workspaces w WHERE NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=w.id AND m.user_id=w.owner_user_id AND m.role='owner')",
-      'SELECT 1 FROM task_holds h JOIN tasks t ON h.task_id=t.id JOIN credit_batches b ON h.batch_id=b.id WHERE t.workspace_id<>b.workspace_id',
-      'SELECT 1 FROM tasks t WHERE cost<>(SELECT COALESCE(SUM(amount),0) FROM task_holds h WHERE h.task_id=t.id)',
-      'SELECT 1 FROM redeem_codes c WHERE used_count<>(SELECT COUNT(*) FROM redeem_claims r WHERE r.code=c.code)',
-      'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id',
-      'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id',
-      'SELECT 1 FROM submissions s JOIN orders o ON s.order_id=o.id WHERE s.workspace_id<>o.workspace_id',
-      'SELECT 1 FROM orders o JOIN subscriptions s ON o.subscription_id=s.id WHERE s.workspace_id<>o.workspace_id',
-      "SELECT 1 FROM orders o WHERE commission_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id=json_extract(o.commission_json,'$.userId'))",
+      'SELECT 1 FROM task_holds h JOIN tasks t ON h.task_id=t.id JOIN credit_batches b ON h.batch_id=b.id WHERE t.workspace_id<>b.workspace_id', // @only ai
+      'SELECT 1 FROM tasks t WHERE cost<>(SELECT COALESCE(SUM(amount),0) FROM task_holds h WHERE h.task_id=t.id)', // @only ai
+      'SELECT 1 FROM redeem_codes c WHERE used_count<>(SELECT COUNT(*) FROM redeem_claims r WHERE r.code=c.code)', // @only billing
+      'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id', // @only agents
+      'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id', // @only billing
+      'SELECT 1 FROM submissions s JOIN orders o ON s.order_id=o.id WHERE s.workspace_id<>o.workspace_id', // @only showcase
+      'SELECT 1 FROM orders o JOIN subscriptions s ON o.subscription_id=s.id WHERE s.workspace_id<>o.workspace_id', // @only billing
+      "SELECT 1 FROM orders o WHERE commission_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id=json_extract(o.commission_json,'$.userId'))", // @only billing
     ]) ensure(!db.prepare(query + ' LIMIT 1').get(), invalid)
   } catch { throw new ArchiveError(invalid) }
   finally { db.close() }

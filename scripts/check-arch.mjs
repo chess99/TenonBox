@@ -6,7 +6,8 @@ import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { allowed, distribution } from '../cli/files.mjs'
-import { core, modules } from '../cli/modules.mjs'
+import { assemble } from '../cli/assemble.mjs'
+import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
 
 const read = file => readFileSync(file, 'utf8')
 const lineOf = (file, text) => Math.max(1, read(file).split('\n').findIndex(line => line.includes(text)) + 1)
@@ -37,8 +38,33 @@ for (const file of sources) {
   if (/^(src|scripts|cli|tests|docs|adapters)\//.test(file) && !listed.has(file) &&
       !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file)) fail(file, 1, '未登记到 cli/files.mjs')
 }
-const framework = files.has('.tenonbox.json') && JSON.parse(read('.tenonbox.json')).framework
-for (const file of distribution(framework)) {
+const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
+const selected = project?.modules ?? allModules
+const features = JSON.parse(read('src/product.json')).features
+validateModules(selected)
+validateModules(features)
+if (features.some(key => !selected.includes(key))) fail('src/product.json', 1, '启用了未安装的模块')
+if (project && (project.format !== 1 || !['vite', 'next', 'start'].includes(project.framework) || !project.files))
+  fail('.tenonbox.json', 1, '无效项目清单')
+const expectedFiles = new Set(distribution(project?.framework, selected))
+if (!project && (allowed.length < 170 || selected.length !== 7))
+  fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
+if (project) {
+  for (const file of allowed) {
+    if (!expectedFiles.has(file) && files.has(file)) fail(file, 1, '裁剪后仍有分发文件残留')
+    if (file !== 'src/product.json' && expectedFiles.has(file) !== Object.hasOwn(project.files, file))
+      fail('.tenonbox.json', 1, '指纹清单与分发范围不符 ' + file)
+  }
+  for (const file of Object.keys(project.files)) {
+    if (!expectedFiles.has(file)) fail('.tenonbox.json', 1, '多余的文件指纹 ' + file)
+  }
+}
+for (const file of files) {
+  if (!/^src\/.*\.tsx?$/.test(file)) continue
+  const source = readFileSync(file)
+  if (!source.equals(assemble(file, source, selected))) fail(file, 1, '裁剪后仍有模块代码残留')
+}
+for (const file of expectedFiles) {
   if (!files.has(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '缺少分发文件 ' + file)
 }
 
@@ -135,10 +161,18 @@ async function checkModules() {
   const sqlite = await import('../src/platform/db/schema.sqlite.ts')
   const pg = await import('../src/platform/db/schema.pg.ts')
   const pkg = JSON.parse(read('package.json'))
+  const lock = JSON.parse(read('package-lock.json')).packages
+  for (const [key, spec] of Object.entries(modules)) for (const dep of spec.npmDeps) {
+    const present = selected.includes(key)
+    if (Object.hasOwn(pkg.dependencies, dep) !== present ||
+        Object.hasOwn(lock[''].dependencies, dep) !== present || !!lock['node_modules/' + dep] !== present)
+      fail('package.json', 1, '专属依赖与模块不符 ' + dep)
+  }
   const manifest = 'cli/modules.mjs'
   const issue = (key, reason) => fail(manifest, lineOf(manifest, key), reason + ' ' + key)
   const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map(), npmDeps: new Map() }
   for (const [key, spec] of Object.entries({ core, ...modules })) {
+    if (key !== 'core' && !selected.includes(key)) continue
     for (const [field, map] of Object.entries(owners)) {
       for (const item of spec[field] ?? []) {
         if (map.has(item)) issue(item, field + ' 重复声明')
@@ -162,6 +196,19 @@ async function checkModules() {
     for (const item of expected.keys()) if (!seen.has(item)) issue(item, label + ' 无对应实现')
   }
   compare(owners.operations, operations.map(o => o.name), '操作')
+  const actions = ts.createSourceFile('actions.ts', read('src/platform/actions.ts'), ts.ScriptTarget.Latest)
+  const platform = new Set(allModules.flatMap(key => modules[key].platformActions ?? []))
+  const registered = []
+  function inspectAction(node) {
+    if (ts.isIfStatement(node) && ts.isBinaryExpression(node.expression)) {
+      const { left, operatorToken, right } = node.expression
+      if (operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && left.getText(actions) === 'name' &&
+          ts.isStringLiteral(right) && platform.has(right.text)) registered.push(right.text)
+    }
+    ts.forEachChild(node, inspectAction)
+  }
+  inspectAction(actions)
+  compare(new Set(selected.flatMap(key => modules[key].platformActions ?? [])), registered, '平台动作')
   function topology(tables, config, dialect) {
     const schema = Object.values(tables).map(config)
     compare(owners.tables, schema.map(t => t.name), dialect + ' 表')
@@ -200,6 +247,8 @@ async function checkModules() {
     }
   }
   compare(owners.routes, routes, '路由')
-  if (!errors.length) console.log(Object.keys(modules).length + ' 个模块，' + owners.tables.size + ' 张表，' +
+  if (!project && (owners.tables.size !== 34 || operations.length !== 66 || routes.length !== 12))
+    issue('core', '完整发行源须提供 34 张表、66 个操作、12 个路由入口')
+  if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + owners.tables.size + ' 张表，' +
     edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

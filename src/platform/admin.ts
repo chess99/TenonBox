@@ -42,12 +42,12 @@ export function services(env: Settings) {
     status('email', 'Resend', env.RESEND_API_KEY && env.EMAIL_FROM && env.APP_URL, true),
     status('google', 'Google OAuth', env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL),
     status('github', 'GitHub OAuth', env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.APP_URL),
-    status('stripe', 'Stripe', payments.includes('stripe'), true),
-    status('paypal', 'PayPal', payments.includes('paypal')),
-    status('creem', 'Creem', payments.includes('creem')),
-    status('openai', 'OpenAI', models.includes('openai'), !env.OPENAI_BASE_URL),
-    status('gemini', 'Gemini', models.includes('gemini'), true),
-    status('images', 'Image Storage', images),
+    status('stripe', 'Stripe', payments.includes('stripe'), true), // @only billing
+    status('paypal', 'PayPal', payments.includes('paypal')), // @only billing
+    status('creem', 'Creem', payments.includes('creem')), // @only billing
+    status('openai', 'OpenAI', models.includes('openai'), !env.OPENAI_BASE_URL), // @only ai
+    status('gemini', 'Gemini', models.includes('gemini'), true), // @only ai
+    status('images', 'Image Storage', images), // @only ai
   ]
 }
 
@@ -55,9 +55,9 @@ export async function testService(env: Settings, id: unknown) {
   check(services(env).some(v => v.id === id && v.testable), '此服务暂不可测试')
   const endpoints = [
     ['email', 'https://api.resend.com/domains', env.RESEND_API_KEY],
-    ['stripe', 'https://api.stripe.com/v1/balance', env.STRIPE_SECRET_KEY],
-    ['openai', 'https://api.openai.com/v1/models', env.OPENAI_API_KEY],
-    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models', env.GEMINI_API_KEY],
+    ['stripe', 'https://api.stripe.com/v1/balance', env.STRIPE_SECRET_KEY], // @only billing
+    ['openai', 'https://api.openai.com/v1/models', env.OPENAI_API_KEY], // @only ai
+    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models', env.GEMINI_API_KEY], // @only ai
   ]
   const [, url, key] = endpoints.find(([name]) => name === id)!
   check(url && key, '配置不完整')

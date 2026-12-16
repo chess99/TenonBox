@@ -68,6 +68,7 @@ export function grant(s: DomainState, userId: string, now: number, amount: numbe
   offset(s, userId, now)
 }
 
+// @module ai
 export function reserve(s: DomainState, task: Task, now: number) {
   const { userId, cost } = task
   check(wallet(s, userId, now).balance >= cost, "积分不足", 409)
@@ -108,15 +109,18 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
     log(s, userId, now, reason, "任务未完成")
   }
 }
+// @end
 
 export function reclaim(s: DomainState, orderId: string, now: number) {
   const batch = s.batches.find(b => b.orderId === orderId)
   if (!batch || batch.refunded) return
+  // @module ai
   for (const task of mine(s.tasks, batch.userId)) {
     if (task.status === "pending" && task.holds.some(h => h.batchId === batch.id)) {
       settle(s, task, now, false, "付款已退回，任务取消")
     }
   }
+  // @end
   record(s, batch.userId, now, "refund", -(batch.remaining + batch.spent), "订单退款，收回积分", orderId)
   batch.remaining = 0
   batch.refunded = true

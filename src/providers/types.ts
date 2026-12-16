@@ -1,4 +1,4 @@
-import { hasStorage } from "./storage.ts"
+import { hasStorage } from "./storage.ts" // @only ai
 import type { Context, DomainState } from "../domain/index.ts"
 export type Target =
   | { taskId: unknown }
@@ -19,6 +19,7 @@ export type ProviderEnv = Partial<Record<
   "WECHAT_PRIVATE_KEY" | "WECHAT_CERT_SERIAL" | "WECHAT_PUBLIC_KEY_ID" |
   "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>>
 
+// @module billing
 function prices(raw?: string) {
   const result: Record<string, number> = {}
   if (!raw) return result
@@ -31,21 +32,31 @@ function prices(raw?: string) {
   } catch { return {} }
   return result
 }
+// @end
 
+// @module ai
 export function isOpenRouter(env: ProviderEnv) {
   return !!env.OPENAI_BASE_URL && URL.canParse(env.OPENAI_BASE_URL) &&
     new URL(env.OPENAI_BASE_URL).hostname === "openrouter.ai"
 }
+// @end
 
 export function providers(env: ProviderEnv) {
   const payments: string[] = []
   const models: string[] = []
+  const replicate: string[] = []
+  const imageProviders: string[] = []
+  let images = false
+  let cnyPrices: Record<string, number> = {}
+  // @module ai
   if (env.OPENAI_API_KEY) models.push("openai")
   if (env.GEMINI_API_KEY) models.push("gemini")
+  // @end
+  // @module billing
   if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET) payments.push("stripe")
   if (env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID) payments.push("paypal")
   if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && env.CREEM_PRODUCTS) payments.push("creem")
-  const cnyPrices = prices(env.CNY_PRICES)
+  cnyPrices = prices(env.CNY_PRICES)
   if (Object.keys(cnyPrices).length && env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
     if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
       payments.push("alipay")
@@ -53,18 +64,21 @@ export function providers(env: ProviderEnv) {
       env.WECHAT_PUBLIC_KEY_ID && env.WECHAT_PUBLIC_KEY && env.WECHAT_API_V3_KEY?.length === 32)
       payments.push("wechat")
   }
+  // @end
+  // @module ai
   const storage = hasStorage(env)
-  const images = Boolean(env.OPENAI_API_KEY && storage && !isOpenRouter(env))
-  const replicate: string[] = []
+  images = Boolean(env.OPENAI_API_KEY && storage && !isOpenRouter(env))
+
   if (storage && env.REPLICATE_API_TOKEN) {
     if (env.REPLICATE_IMAGE_VERSION) replicate.push("image")
     if (env.REPLICATE_MUSIC_VERSION) replicate.push("music")
     if (env.REPLICATE_VIDEO_VERSION) replicate.push("video")
   }
-  const imageProviders: string[] = []
+
   if (images) imageProviders.push("openai")
   if (replicate.includes("image")) imageProviders.push("replicate")
   if (storage && env.FAL_KEY) imageProviders.push("fal")
   if (storage && env.KIE_API_KEY) imageProviders.push("kie")
+  // @end
   return { payments, models, images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

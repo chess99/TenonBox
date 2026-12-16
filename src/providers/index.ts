@@ -1,18 +1,23 @@
+// @module billing
 import { domestic } from "./domestic.ts"
 import { cancel } from "./subscriptions.ts"
 import { HttpError } from "../platform/storage.ts"
 import { ensure, object } from "./http.ts"
-import { runModel } from "./models.ts"
+// @end
+import { runModel } from "./models.ts" // @only ai
+// @module billing
 import { checkout, webhook } from "./payments.ts"
 import { providers, type Mutate, type ProviderEnv } from "./types.ts"
+// @end
 export { providers, type ProviderEnv } from "./types.ts"
 
+// @module billing
 export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, ip = "unknown"): Promise<Response> {
   try {
     const path = new URL(req.url).pathname
     const raw = await req.text()
     ensure(raw.length <= 256 * 1024, "请求体过大", 413)
-    if (path === "/api/ai/run") return Response.json(await runModel(env, mutate, object(JSON.parse(raw))))
+    if (path === "/api/ai/run") return Response.json(await runModel(env, mutate, object(JSON.parse(raw)))) // @only ai
     if (path === "/api/payments/stripe/cancel") {
       ensure(env.STRIPE_SECRET_KEY, "Stripe 未启用", 404)
       return Response.json(await cancel(env, mutate))
@@ -32,3 +37,4 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
     throw new HttpError(502, "外部服务暂时不可用")
   }
 }
+// @end

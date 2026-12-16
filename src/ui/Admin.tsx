@@ -26,13 +26,16 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { enabled, type Feature } from '../product'
-import { Tickets } from './Account'
+import { Tickets } from './Support' // @only support
 import { SiteSettings } from './SiteSettings'
-import { Roles, TeamUsers, TeamHistory, TeamTickets, canVisit } from './Roles'
+import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
+import { TeamTickets } from './Roles' // @only support
 import { AdminList } from './AdminList'
-import { Catalog, Codes, Commission } from './AdminCommerce'
-import { History, People, Records, UserDetails } from './AdminPeople'
-import { Posts } from './Journal'
+import { Catalog, Codes } from './AdminCommerce' // @only billing
+import { Commission } from './AdminCommerce' // @only affiliate
+import { History, People, UserDetails } from './AdminPeople'
+import { Records } from './AdminPeople' // @only billing
+import { Posts } from './Journal' // @only content
 import { Modal, Status, money, stamp, useUi } from './common'
 import type { Agent, Approval, Audit, Delivery, Submission, Ticket, Timeline, Withdrawal } from './common'
 import './admin.css'
@@ -140,6 +143,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
     t,
   } = useUi()
   function decisions(name: string, id: string) {
+    let canReject = true
+    if (name === 'submission.review') canReject = sandbox // @only showcase
     return (
       <div className="group">
         <button
@@ -148,9 +153,12 @@ function Operations({ section, initial }: { section: string; initial?: string })
             confirm(t('确认通过并执行？', 'Approve and execute?')) && run(name, { id, approve: true })
           }
         >
-          {name === 'affiliate.decide' ? t('确认已打款', 'Mark paid') : t('通过', 'Approve')}
+          {
+            name === 'affiliate.decide' ? t('确认已打款', 'Mark paid') : // @only affiliate
+            t('通过', 'Approve')
+          }
         </button>
-        {(sandbox || name !== 'submission.review') && (
+        {canReject && (
           <button onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
             {t('拒绝', 'Reject')}
           </button>
@@ -159,6 +167,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
     )
   }
   switch (section) {
+    // @module support
     case 'tickets':
       return (
         <AdminList<Ticket>
@@ -173,8 +182,12 @@ function Operations({ section, initial }: { section: string; initial?: string })
           )}
         />
       )
+    // @end
+    // @module content
     case 'posts':
       return <Posts />
+    // @end
+    // @module showcase
     case 'submissions':
       return (
         <AdminList<Submission>
@@ -201,6 +214,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
           )}
         />
       )
+    // @end
+    // @module affiliate
     case 'affiliate':
       return (
         <>
@@ -229,6 +244,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
           />
         </>
       )
+    // @end
+    // @module agents
     case 'approvals':
       return (
         <AdminList<Approval>
@@ -290,6 +307,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
           )}
         />
       )
+    // @end
     case 'audit':
       return (
         <AdminList<Audit>
@@ -395,34 +413,34 @@ export function Admin() {
         ['overview', t('概览', 'Overview'), LayoutDashboard],
         ['users', t('用户', 'Users'), Users],
         ['timeline', t('用户时间线', 'Timeline'), HistoryIcon],
-        ['tasks', t('生成任务', 'Tasks'), Workflow, 'ai'],
-        ['tickets', t('工单', 'Support'), Headphones, 'support'],
+        ['tasks', t('生成任务', 'Tasks'), Workflow, 'ai'], // @only ai
+        ['tickets', t('工单', 'Support'), Headphones, 'support'], // @only support
       ],
     ],
     [
       t('商品与交易', 'Commerce'),
       [
-        ['catalog', t('商品', 'Catalog'), Boxes, 'billing'],
-        ['orders', t('订单', 'Orders'), ClipboardList, 'billing'],
-        ['payments', t('支付记录', 'Payments'), Receipt, 'billing'],
-        ['refunds', t('退款记录', 'Refunds'), CircleDollarSign, 'billing'],
-        ['codes', t('兑换码', 'Codes'), Gift, 'billing'],
-        ['affiliate', t('佣金与提现', 'Referrals'), Wallet, 'affiliate'],
+        ['catalog', t('商品', 'Catalog'), Boxes, 'billing'], // @only billing
+        ['orders', t('订单', 'Orders'), ClipboardList, 'billing'], // @only billing
+        ['payments', t('支付记录', 'Payments'), Receipt, 'billing'], // @only billing
+        ['refunds', t('退款记录', 'Refunds'), CircleDollarSign, 'billing'], // @only billing
+        ['codes', t('兑换码', 'Codes'), Gift, 'billing'], // @only billing
+        ['affiliate', t('佣金与提现', 'Referrals'), Wallet, 'affiliate'], // @only affiliate
       ],
     ],
     [
       t('内容', 'Content'),
       [
-        ['posts', t('博客', 'Posts'), BookOpen, 'content'],
-        ['submissions', t('投稿', 'Submissions'), TicketCheck, 'showcase'],
+        ['posts', t('博客', 'Posts'), BookOpen, 'content'], // @only content
+        ['submissions', t('投稿', 'Submissions'), TicketCheck, 'showcase'], // @only showcase
       ],
     ],
     [
       t('系统', 'System'),
       [
         ['roles', t('权限组', 'Roles'), ShieldCheck],
-        ['approvals', t('审批', 'Approvals'), BadgeCheck, 'agents'],
-        ['agents', t('令牌', 'Agents'), KeyRound, 'agents'],
+        ['approvals', t('审批', 'Approvals'), BadgeCheck, 'agents'], // @only agents
+        ['agents', t('令牌', 'Agents'), KeyRound, 'agents'], // @only agents
         ['audit', t('审计', 'Audit'), HistoryIcon],
         ['services', t('服务', 'Services'), Settings2],
         ['settings', t('服务配置', 'Configuration'), KeyRound],
@@ -478,15 +496,22 @@ export function Admin() {
     case 'roles':
       body = <Roles />
       break
+    // @module content
     case 'posts':
       body = <Posts />
       break
+    // @end
+    // @module support
     case 'tickets':
       body = admin ? <Operations section={id} initial={initial} /> : <TeamTickets />
       break
+    // @end
+    // @module ai
     case 'tasks':
       body = <Records operation="ai.tasks" />
       break
+    // @end
+    // @module billing
     case 'orders':
     case 'payments':
     case 'refunds':
@@ -498,6 +523,7 @@ export function Admin() {
     case 'catalog':
       body = <Catalog />
       break
+    // @end
     default:
       body = admin ? <Operations section={id} initial={initial} /> : null
   }

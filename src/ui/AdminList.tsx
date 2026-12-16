@@ -8,22 +8,24 @@ type Remote = {
     | 'admin.accounts'
     | 'admin.activity'
     | 'admin.roles'
-    | 'submission.list'
-    | 'affiliate.withdrawals'
-    | 'redeem.list'
-    | 'approval.list'
+    | 'submission.list' // @only showcase
+    | 'affiliate.withdrawals' // @only affiliate
+    | 'redeem.list' // @only billing
+    | 'approval.list' // @only agents
     | 'audit.list'
     | 'delivery.list'
-    | 'agent.list'
-    | 'post.list'
-    | 'billing.plans'
+    | 'agent.list' // @only agents
+    | 'post.list' // @only content
+    | 'billing.plans' // @only billing
     | 'admin.users'
     | 'admin.timeline'
     | 'ai.tasks'
-    | 'ticket.list'
+    | 'ticket.list' // @only support
+    // @module billing
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'
+    // @end
   onCategories?: (categories: string[]) => void
   roleId?: string
   userId?: string

@@ -43,8 +43,9 @@ function encode(key: Table, data: Row) {
 
 const keys: Partial<Record<Table, string[]>> = {
   sessions: ['digest'], verificationCodes: ['digest'], idempotencyReceipts: ['key'], appConfig: ['key'],
-  redeemCodes: ['code'], userRoles: ['role_id', 'user_id'], taskHolds: ['task_id', 'batch_id'],
-  redeemClaims: ['code', 'user_id'], workspaceMembers: ['workspace_id', 'user_id'],
+  userRoles: ['role_id', 'user_id'], workspaceMembers: ['workspace_id', 'user_id'],
+  taskHolds: ['task_id', 'batch_id'], // @only ai
+  redeemCodes: ['code'], redeemClaims: ['code', 'user_id'], // @only billing
 }
 type Entry = { key: Table; row: Row; pk: string[] }
 export class Changes {
@@ -68,14 +69,18 @@ export class Changes {
       if (!changed.length) continue
       if ('status' in row) where.append(sql` AND status = ${row.status}`)
       if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
+      // @module billing
       if (key === 'redeemCodes') where.append(sql` AND used_count < limit_count AND expires_at > ${now}`)
       if (key === 'creditBatches') {
         const debit = Number(row.remaining) - Number(after.remaining)
         if (debit > 0) where.append(sql` AND remaining >= ${debit}`)
         where.append(sql` AND remaining = ${row.remaining} AND spent = ${row.spent}`)
       }
-      const set = changed.map(k => key === 'redeemCodes' && k === 'used_count'
-        ? sql`used_count = used_count + 1` : sql`${sql.identifier(k)} = ${after[k]}`)
+      // @end
+      const set = changed.map(k => {
+        if (key === 'redeemCodes' && k === 'used_count') return sql`used_count = used_count + 1` // @only billing
+        return sql`${sql.identifier(k)} = ${after[k]}`
+      })
       updates.push({ query: sql`UPDATE ${table(key)} SET ${sql.join(set, sql`, `)} WHERE ${where}`, expected: 1 })
     }
     const parents: Write[] = [], additions: Write[] = []

@@ -74,7 +74,7 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
 export const additions = [
   ['workspaces', 'version', 'INTEGER NOT NULL DEFAULT 0', null],
   ['roles', 'updated_at', 'BIGINT', 'created_at'],
-  ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'],
+  ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'], // @only agents
 ] as const
 export function extend([table, field, type, source]: typeof additions[number]) {
   const alter = `ALTER TABLE ${table} ADD COLUMN ${field} ${type}`

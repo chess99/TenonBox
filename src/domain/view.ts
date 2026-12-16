@@ -1,18 +1,26 @@
-import { subscription } from "./commerce.ts"
-import { affiliate } from "./affiliate.ts"
+import { subscription } from "./commerce.ts" // @only billing
+import { affiliate } from "./affiliate.ts" // @only affiliate
+// @module billing
 import { wallet } from "./credits.ts"
 import { catalog, membership, settings } from "./catalog.ts"
-import { costs, historySize, mine } from "./model.ts"
+// @end
+import { costs } from "./model.ts" // @only ai
+import { historySize, mine } from "./model.ts"
 import type { Context, ConversationSummary, DomainState, Order } from "./model.ts"
-import { conversations } from "./generation.ts"
+import { conversations } from "./generation.ts" // @only ai
 import type { HistoryKey } from "./queries.ts"
-import { render } from "./render.ts"
+import { render } from "./render.ts" // @only ai
 
+// @module billing
 export function publicOrder({ reference, commission, checkout, invoiceId, ...order }: Order) {
   return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider, manualRenewal: !!order.subscriptionId && order.status === "pending" }
 }
+// @end
 export function adminView(s: DomainState, ctx: Context) {
-  return { plans: catalog(s, ctx.providers?.cnyPrices), ...s.summary }
+  return {
+    plans: catalog(s, ctx.providers?.cnyPrices), // @only billing
+    ...s.summary,
+  }
 }
 
 export function workspace(s: DomainState, { user, now, providers }: Context) {
@@ -23,24 +31,37 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     hasMore[key] = rows.length > historySize
     return rows.slice(0, historySize)
   }
+  // @module ai
   const chats: (ConversationSummary & { turns?: ReturnType<typeof render>[] })[] =
     s.conversationSummaries?.userId === uid ? s.conversationSummaries.items : conversations(mine(s.tasks, uid))
-  const { ledger, ...totals } = wallet(s, uid, now)
+  // @end
+  const { ledger, ...totals } = wallet(s, uid, now) // @only billing
   return {
-    plans: catalog(s, providers?.cnyPrices).filter(p => p.enabled), costs, ...settings(s),
+    // @module billing
+    plans: catalog(s, providers?.cnyPrices).filter(p => p.enabled), ...settings(s),
+    costs, // @only ai
     membership: membership(s, uid, now),
+    // @end
+    // @module showcase
     showcase: s.submissions.filter(e => e.status === "approved").map(({ id, title, body, url, createdAt }) =>
       ({ id, title, body, url, createdAt })),
+    // @end
+    // @module billing
     ...totals, ledger: page("ledger", ledger),
     orders: page("orders", mine(s.orders, uid)).map(publicOrder),
     subscription: subscription(s, uid, now),
+    // @end
+    // @module ai
     tasks: page("tasks", mine(s.tasks, uid).filter(t => !t.conversationId)).map(render),
     conversations: page("conversations", chats),
-    tickets: page("tickets", mine(s.tickets, uid)),
+    // @end
+    tickets: page("tickets", mine(s.tickets, uid)), // @only support
+    // @module affiliate
     referralCode: s.referrals.find(r => r.userId === uid)?.code ?? "",
     affiliate: affiliate(s, uid, now),
     withdrawals: page("withdrawals", mine(s.withdrawals, uid)),
-    submissions: page("submissions", mine(s.ownSubmissions ?? s.submissions, uid)),
+    // @end
+    submissions: page("submissions", mine(s.ownSubmissions ?? s.submissions, uid)), // @only showcase
     timeline: page("timeline", mine(s.timeline, uid)),
     notifications: page("notifications", mine(s.outbox, uid)),
     hasMore,

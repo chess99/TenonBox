@@ -1,45 +1,51 @@
 import { queries } from "./queries.ts"
-import { catalogActions, expected, settings } from "./catalog.ts"
-import { generation, sandboxChat } from "./generation.ts"
-import { checkout, pay, refund, subscription } from "./commerce.ts"
-import { affiliate } from "./affiliate.ts"
-import { expire, settle } from "./credits.ts"
-import { check, log, mine, owned, requireItem, taskResult, taskTimedOut } from "./model.ts"
+import { catalogActions, expected, settings } from "./catalog.ts" // @only billing
+import { generation, sandboxChat } from "./generation.ts" // @only ai
+import { checkout, pay, refund, subscription } from "./commerce.ts" // @only billing
+import { affiliate } from "./affiliate.ts" // @only affiliate
+import { expire } from "./credits.ts" // @only billing
+import { settle } from "./credits.ts" // @only ai
+import { check, log, mine, owned, requireItem } from "./model.ts"
+import { taskResult, taskTimedOut } from "./model.ts" // @only ai
 import type { Context, DomainState, Order } from "./model.ts"
 import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
-import { adminView, publicOrder, workspace } from "./view.ts"
+import { adminView, workspace } from "./view.ts"
+import { publicOrder } from "./view.ts" // @only billing
 import { community } from "./community.ts"
+import { posts } from "./posts.ts" // @only content
+import { support } from "./support.ts" // @only support
 
-export { approvalQuote, effectivePrices } from "./catalog.ts"
+export { approvalQuote, effectivePrices } from "./catalog.ts" // @only billing
 export { delegable } from "./operation.ts"
 export { initial } from "./model.ts"
 export type { Context, DomainState, User } from "./model.ts"
 export { view } from "./view.ts"
 
-const orderId = str()
-const taskId = str()
+const orderId = str() // @only billing
+const taskId = str() // @only ai
 const id = str()
 const approve = bool
 const sensitive = { approval: true }
 
+// @module billing
 function orderResult(order: Order) {
   return { orderId: order.id, order: publicOrder(order) }
 }
+// @end
 
 const actions = [
   ...queries,
   ...community,
-  ...catalogActions,
+  ...posts, // @only content
+  ...support, // @only support
+  ...catalogActions, // @only billing
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
+  // @module billing
   operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,
     (s, { user, now, providers }, a) => orderResult(checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a)), sensitive),
   operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
     publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),
-  operation("user", "post.get", "读取已发布文章正文", { slug: str(120) }, {}, (s, _ctx, a) => {
-    const { userId, ...post } = requireItem(s.posts.find(p => p.slug === a.slug))
-    return post
-  }, { read: true }),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
@@ -71,7 +77,9 @@ const actions = [
   }),
   operation("system", "system.refund", "全额退款入账", { orderId }, {}, (s, { now }, a) =>
     refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), now)),
+  // @end
 
+  // @module ai
   ...generation,
   operation("user", "ai.finish", "沙盒完成或取消本人任务", { taskId, success: bool }, {}, (s, ctx, a) => {
     sandbox(ctx)
@@ -89,7 +97,9 @@ const actions = [
       }
       settle(s, task, now, a.success, a.error)
     }),
+  // @end
 
+  // @module affiliate
   operation("user", "affiliate.withdraw", "申请佣金提现，金额为美元分",
     { amount: int(10_000_000), account: str(200) }, {}, (s, { user, now }, a) => {
       const account = affiliate(s, user.id, now)
@@ -108,7 +118,9 @@ const actions = [
     w.status = a.approve ? "paid" : "rejected"
     log(s, w.userId, now, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
   }),
+  // @end
 
+  // @module showcase
   operation("user", "submission.create", "创建付费展示订单", { title: str(150), url: str(2048), body: str(4000) }, {},
     (s, { user, now, providers }, a) => {
       const order: Order = { ...owned(user.id, now), amount: settings(s).submissionPrice, currency: "USD",
@@ -130,6 +142,7 @@ const actions = [
     entry.status = "approved"
     log(s, entry.userId, ctx.now, "展示申请已通过并发布", "审核完成")
   }),
+  // @end
 ]
 
 export const operations = actions.map(a => a.meta)
@@ -137,7 +150,8 @@ export const operations = actions.map(a => a.meta)
 export function execute(s: DomainState, ctx: Context, name: string, input: Record<string, unknown>): unknown {
   const action = requireItem(actions.find(a => a.meta.name === name))
   if (action.meta.write) {
-    expire(s, ctx.now)
+    expire(s, ctx.now) // @only billing
+    // @module ai
     if (!ctx.sandbox) {
       for (const task of s.tasks) {
         if (task.status === "pending" && taskTimedOut(task, ctx.now) &&
@@ -146,6 +160,7 @@ export function execute(s: DomainState, ctx: Context, name: string, input: Recor
         }
       }
     }
+    // @end
   }
   return action.run(s, ctx, input)
 }

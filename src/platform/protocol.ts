@@ -1,5 +1,5 @@
 import { read } from './db/select.ts'
-import { product } from '../product.ts'
+import { enabled, product } from '../product.ts'
 import { available } from './features.ts'
 import { operations } from '../domain/index.ts'
 import { action, identify, permitted } from './actions.ts'
@@ -22,10 +22,15 @@ export function openapi() {
   ]))
   return Response.json({
     openapi: '3.1.0', info: { title: product.brand, version: '0.2.0' }, paths,
-    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],
+    // @module agents
+    ...(enabled('agents') && {
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],
+    }),
+    // @end
   })
 }
 
+// @module agents
 export async function mcp(store: RelationalDb, env: Settings, req: Request, input: Input) {
   const actor = await identify(req, true)
   const state = await read(store, q => q.identity(actor), { workspaces: [] })
@@ -60,3 +65,4 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
     return reply({ isError: true, content: [{ type: 'text', text: error.message }] })
   }
 }
+// @end

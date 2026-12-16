@@ -2,14 +2,16 @@ import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
-import { conversationPage, historyPage, search } from './db/search.ts'
+import { conversationPage } from './db/search.ts' // @only ai
+import { historyPage, search } from './db/search.ts'
 import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
 import { historySize } from '../domain/model.ts'
-import { catalog } from '../domain/catalog.ts'
-import { approvalQuote, operations, type User } from '../domain/index.ts'
+import { catalog } from '../domain/catalog.ts' // @only billing
+import { operations, type User } from '../domain/index.ts'
+import { approvalQuote } from '../domain/index.ts' // @only billing
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
@@ -28,6 +30,7 @@ function actionContext(s: SelectedRecords, env: Settings, user: User, agent?: Ag
 
 export async function identify(req: Request, bearerOnly = false) {
   const authorization = req.headers.get('authorization')
+  // @module agents
   if (authorization || bearerOnly) {
     check(enabled('agents'), '未启用令牌', 403)
     check(authorization?.startsWith('Bearer '), '请提供 API 令牌', 401)
@@ -39,6 +42,8 @@ export async function identify(req: Request, bearerOnly = false) {
       return { user, agent }
     }, { bearer: digest })
   }
+  // @end
+  check(!authorization && !bearerOnly, '需要浏览器会话', 403)
   const digest = await sessionDigest(req)
   return Object.assign((s: SelectedRecords): Actor => {
     const user = sessionUser(s, digest)
@@ -46,6 +51,7 @@ export async function identify(req: Request, bearerOnly = false) {
     return { user }
   }, { session: digest })
 }
+// @module agents
 export function publicAgent({ digest, ...rest }: Agent) { return rest }
 
 function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
@@ -57,20 +63,25 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
     const owner = s.users.find(u => u.id === agent?.userId)
     check(agent && owner && permitted(s, owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
+    // @module billing
     if (item.quote && ['billing.checkout', 'billing.renew', 'billing.gift', 'redeem.create'].includes(item.operation)) {
       check(s.domain.catalog?.some(plan => plan.id === item.quote!.planId && plan.enabled),
         '商品已下架或变更，请重新提交', 409)
     }
+    // @end
     const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
+    // @module billing
     const quote = approvalQuote(s.domain, item.operation, item.input, result)
     // 在执行事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
+    // @end
     record(s, owner.id, item.operation, agent.id)
   }
   item.status = input.approve ? 'approved' : 'rejected'
   item.decidedAt = Date.now()
   return { status: item.status }
 }
+// @end
 
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v) => {
@@ -97,20 +108,30 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const history = historyKeys.find(key => name === 'my.' + key)
     if (history) {
       result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
+    // @module ai
     } else if (name === 'my.conversations' || name === 'my.conversation') {
       result = await conversationPage(repo, await q.space(user.id), user.id, raw as Filter)
+    // @end
+    // @module agents
     } else if (name === 'my.agents') {
       result = await search(repo, 'agent.list', { limit: historySize, ...raw as Filter, userId: user.id }, false, await q.space(user.id))
+    // @end
     } else if (queries.some(v => v.meta.name === name)) {
       const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
+      result = page
+      // @module billing
       if (name === 'billing.plans') {
         q.s.domain.catalog = page.items as typeof q.s.domain.catalog
         result = { ...page, items: catalog(q.s.domain, ctx.providers?.cnyPrices) }
-      } else result = page
+      }
+      // @end
     }
     return preview ? { preview: true, approval: !!agent && operation.approval, result,
-      quote: approvalQuote(q.s.domain, name, input, result) } : result
-  }, name.startsWith('my.') || name === 'billing.order' || name === 'workspace.read'
+      quote: approvalQuote(q.s.domain, name, input, result), // @only billing
+    } : result
+  }, name.startsWith('my.') ||
+    name === 'billing.order' || // @only billing
+    name === 'workspace.read'
     ? { workspaces: [] } : undefined)
   const state = await read(store, q => q.identity(identifyActor, name === 'account.password'), { workspaces: [] })
   const actor = identifyActor(state)
@@ -125,8 +146,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   const payload = canonical([name, input])
   // 修改密码请求的指纹同样需要抗离线猜测，不能保存密码的快速摘要。
   const fingerprint = name === 'account.password' ? await derive(payload, receiptKey) : await sha(payload)
+  // @module agents
   const token = 'tb_' + secret()
   const digest = await sha(token)
+  // @end
   if (name === 'service.test') {
     check(actor.user.role === 'admin', '需要管理员权限', 403)
     return testService(env, input.id)
@@ -144,7 +167,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const { user, agent } = identifyActor(q.s)
     check(user.id === actor.user.id && agent?.id === actor.agent?.id, '身份已变化', 401)
     if (operation) check(permitted(q.s, user, agent).includes(operation), '授权已失效', 403)
-    if (name.startsWith('role.') || ['approval.decide', 'user.update', 'delivery.retry'].includes(name))
+    if (name.startsWith('role.') || [
+      'approval.decide', // @only agents
+      'user.update', 'delivery.retry',
+    ].includes(name))
       check(user.role === 'admin' && !agent, '需要管理员权限', 403)
     if (!await q.receipt(receiptKey)) await q.action(user.id, name, input)
   }, s => {
@@ -160,16 +186,21 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     let event = name
     let roleChange: Input | undefined
     if (operation) {
+      // @module agents
       if (agent && operation.approval) {
         // 在副本中执行校验，审批时再根据最新状态执行一次。
         const copy = structuredClone(s)
         const draft = run(copy, actionContext(copy, env, copy.users.find(v => v.id === user.id)!, agent), name, input)
-        const quote = approvalQuote(copy.domain, name, input, draft)
+        const quote = approvalQuote(copy.domain, name, input, draft) // @only billing
         const id = crypto.randomUUID()
-        s.approvals.unshift({ id, agentId: agent.id, operation: name, input, quote, createdAt: Date.now(), status: 'pending' })
+        s.approvals.unshift({ id, agentId: agent.id, operation: name, input,
+          quote, // @only billing
+          createdAt: Date.now(), status: 'pending' })
         result = { approvalId: id, status: 'pending' }
         event = 'request.' + name
-      } else result = run(s, actionContext(s, env, user, agent), name, input)
+      }
+      // @end
+      if (!agent || !operation.approval) result = run(s, actionContext(s, env, user, agent), name, input)
     } else if (name.startsWith('role.')) {
       const { id, revision, change } = changeRole(s, env, user, name, input)
       result = { id, revision }
@@ -189,7 +220,9 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       s.passwords[user.id] = password
       s.sessions = s.sessions.filter(v => v.userId !== user.id || v.digest === session)
       s.codes = s.codes.filter(v => v.userId !== user.id)
-    } else if (name === 'agent.create') {
+    }
+    // @module agents
+    else if (name === 'agent.create') {
       const days = input.expiresInDays ?? 90
       check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365, '有效期应为 1 至 365 天')
       const scopes = input.scopes
@@ -204,11 +237,14 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       check(target, '未找到令牌', 404)
       target.revokedAt ??= Date.now()
     } else if (name === 'approval.decide') result = decide(s, env, input, user)
+    // @end
     else check(false, '操作不存在', 404)
 
     record(s, user.id, event, agent?.id, roleChange)
     // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
-    const cached = name === 'agent.create' ? { id: s.agents[0].id } : result
+    const cached =
+      name === 'agent.create' ? { id: s.agents[0].id } : // @only agents
+      result
     s.receipts.push({ key: receiptKey, hash: fingerprint, result: cached, expiresAt: Date.now() + day })
     return result
   }, { workspaces: [], queueKey: actor.user.id })

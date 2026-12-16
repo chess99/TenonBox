@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve, sep } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '../domain/index.ts'
@@ -37,7 +38,7 @@ test('架构门禁对齐两套方言的 34 张表、全部操作和查询', () =
 
 test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接引入 Node 驱动', t => {
   const root = temporaryRoot(t)
-  assert(run('create', root, '--preset', 'minimal').ok)
+  assert(run('create', root, '--preset', 'studio').ok)
   const clean = checkArch(root)
   assert.equal(clean.status, 0, clean.stderr)
   const manifest = join(root, 'cli/modules.mjs')
@@ -115,4 +116,93 @@ test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写�
   const link = join(root, 'redirect')
   symlinkSync(target, link, 'junction')
   assert(!run('update', '--dir', link, '--source', source).ok)
+})
+
+test('生成时解析依赖、拒绝相互冲突的选择和无效数据库', t => {
+  const root = temporaryRoot(t)
+  const error = run('create', root, '--without', 'billing').error
+  for (const key of ['ai', 'affiliate', 'showcase', 'billing']) assert.ok(error.includes(key))
+  assert(!run('create', root, '--preset', 'minimal', '--with', 'ai', '--without', 'billing').ok)
+  assert(!run('create', root, '--database', 'other').ok)
+  assert(!run('remove', 'content', '--dir', root, '--dry-run').ok)
+  assert.deepEqual(readdirSync(root), [])
+  const result = run('create', root, '--preset', 'minimal', '--with', 'ai', '--database', 'd1')
+  assert.deepEqual(result.modules, ['billing', 'ai'])
+  assert.equal(result.config.home, '/')
+  assert.equal(JSON.parse(readFileSync(join(root, '.tenonbox.json'), 'utf8')).database, 'd1')
+})
+
+test('开关保留安装范围，离线移除和恢复文章模块保留原库与历史记录', t => {
+  const root = temporaryRoot(t)
+  const file = (name: string) => join(root, name)
+  const read = (name: string) => readFileSync(file(name), 'utf8')
+  const modify = (command: string, ...args: string[]) => run(command, 'content', '--dir', root, ...args)
+  const journal = 'src/ui/Journal.tsx'
+  assert(run('create', root, '--preset', 'content', '--without', 'billing,showcase').ok)
+  const original = read(journal)
+  const manifest = read('.tenonbox.json')
+  const boot = () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { sqliteStore } from './src/platform/local.ts'
+      const db = await sqliteStore('.data')
+      await db.close()
+    `], { cwd: root, encoding: 'utf8', windowsHide: true })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const open = () => new DatabaseSync(file('.data/tenon.sqlite'))
+  boot()
+  const db = open()
+  db.exec(`INSERT INTO users (id,name,email,role,verified,created_at) VALUES ('u','作者','user@example.org','admin',1,1);
+    INSERT INTO posts (id,user_id,slug,title,body,created_at,updated_at) VALUES ('p','u','first','标题','历史内容',1,1)`)
+  db.close()
+  function history() {
+    boot()
+    const store = open()
+    try { assert.equal(store.prepare('SELECT body FROM posts').get()?.body, '历史内容') }
+    finally { store.close() }
+  }
+  assert(modify('disable', '--dry-run').ok)
+  assert.deepEqual(JSON.parse(read('src/product.json')).features, ['content'])
+  assert.deepEqual(modify('disable').config.features, [])
+  assert.equal(read(journal), original)
+  assert.equal(read('.tenonbox.json'), manifest)
+  assert.match(read('src/platform/db/schema.sqlite.ts'), /sqliteTable\('posts'/)
+  assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
+  assert.equal(checkArch(root).status, 0)
+  history()
+  assert(modify('enable', '--dry-run').ok)
+  assert.deepEqual(JSON.parse(read('src/product.json')).features, [])
+  assert.deepEqual(modify('enable').config.features, ['content'])
+  assert(modify('remove', '--dry-run').plan.remove.includes(journal))
+  assert(existsSync(file(journal)))
+  writeFileSync(file(journal), original + '// 定制页面')
+  assert(modify('remove').plan.conflicts.includes(journal))
+  assert.deepEqual(JSON.parse(read('src/product.json')).features, ['content'])
+  writeFileSync(file(journal), original)
+  const removed = spawnSync(process.execPath, ['cli/tenonbox.mjs', 'remove', 'content', '--json'],
+    { cwd: root, encoding: 'utf8', windowsHide: true })
+  assert.equal(removed.status, 0, removed.stdout)
+  assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts'])
+  assert(!existsSync(file(journal)))
+  assert(!JSON.parse(read('package.json')).dependencies['react-markdown'])
+  assert(!JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
+  assert(!read('src/platform/db/schema.sqlite.ts').includes("sqliteTable('posts'"))
+  assert.match(modify('enable').error, /add .*--source/)
+  assert.equal(checkArch(root).status, 0)
+  const upgrade = run('check', '--dir', root, '--source', '.')
+  assert(upgrade.ok)
+  assert.deepEqual(upgrade.plan.add, [])
+  assert.deepEqual(upgrade.plan.replace, [])
+  history()
+  writeFileSync(file(journal), '定制内容')
+  assert.match(checkArch(root).stderr, /裁剪后仍有分发文件残留/)
+  assert(modify('add', '--source', '.').plan.conflicts.includes(journal))
+  rmSync(file(journal))
+  assert(modify('add', '--source', '.', '--dry-run').plan.add.includes(journal))
+  assert(!existsSync(file(journal)))
+  assert(modify('add', '--source', '.').ok)
+  assert.equal(read(journal), original)
+  assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
+  assert.equal(checkArch(root).status, 0)
+  history()
 })
