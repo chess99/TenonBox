@@ -49,4 +49,16 @@ npm run db -- restore ../private-backups/site-001.tenon
 
 ## 验证范围
 
+### 关系表运行时
+
+`src/platform/db` 提供独立的关系表接口。0.1.0 服务和备份命令继续使用原存储。关系表初始化只面向独立空库或同版本关系库，尚未提供旧数据迁移。首次初始化将环境和结构版本写入 `tenon_meta`，后续连接不匹配时返回 503。
+
+- Node 从 `runtime.node.ts` 调用 `openSQLite` 或 `openPostgres`，传入连接或连接池和环境。调用方负责关闭连接。Workers 从 `runtime.ts` 调用 `openD1`，传入 D1 绑定和环境。
+- 三端均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内逐条检查 `changes()`，每条写入额外需要一条检查语句。
+- PostgreSQL 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
+
+`node --import tsx --test src/platform/db/schema.test.ts` 检查两套表定义、SQLite 和本地 D1。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
+
+### 现有存储
+
 `node --import tsx --test src/platform/databases.test.ts` 覆盖协议参数、并发版本竞争、限流计数、事务回滚、文件篡改、错误口令、离线校验和空库恢复。协议测试使用受控的 MySQL 驱动与 libSQL HTTP 响应，SQLite 使用真实数据库文件。上线前应在目标服务商的专用测试库验证权限、TLS、并发、配额和灾难恢复过程。

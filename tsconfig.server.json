@@ -9,5 +9,5 @@
     "rootDir": "src",
     "outDir": "dist/server"
   },
-  "include": ["src/platform/node.ts"]
+  "include": ["src/platform/node.ts", "src/platform/db/runtime.node.ts"]
 }

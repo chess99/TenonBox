@@ -3,7 +3,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm run build && npm prune --omit=dev
+# 按锁文件安装生产依赖，避免整理可选对等依赖时移除已有数据库驱动。
+RUN npm run build && npm ci --omit=dev
 
 FROM node:24-bookworm-slim
 WORKDIR /app
