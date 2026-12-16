@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { distribution, secretPattern } from './files.mjs'
+import { distribution, retiredTests, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import { assemble, json } from './assemble.mjs'
 import { providers } from '../src/providers/types.ts'
@@ -104,7 +105,11 @@ function doctor(root, production) {
   const [major, minor] = process.versions.node.split('.').map(Number)
   check('Node.js 24.12+', major > 24 || major === 24 && minor >= 12)
   check('依赖锁文件', read(root, 'package-lock.json'))
-  check('已安装开发依赖', stat(join(root, 'node_modules/vite/package.json')))
+  // 工作区可能在上级目录统一安装依赖，按目标项目的 Node 解析路径检查。
+  const require = createRequire(join(root, 'package.json'))
+  let vite
+  try { vite = require.resolve('vite/package.json') } catch {}
+  check('已安装开发依赖', vite)
   const config = JSON.parse(read(root, localConfig))
   validate(config)
   check('产品功能依赖', true)
@@ -222,7 +227,7 @@ function run(argv) {
     const before = local ? input : read(root, name)
     const current = hash(before)
     const baseline = old?.files[name]
-    const incoming = assemble(name, input, selected)
+    const incoming = assemble(name, input, selected, { framework, database })
     const next = hash(incoming)
     // 本地裁剪不得将用户的改动吸收为新的发行基线。
     if (local && current === next) {
@@ -238,7 +243,9 @@ function run(argv) {
     else { plan.conflicts.push(name); continue }
     writes.push([name, incoming, before])
   }
-  if (local) for (const name of distribution(framework, installed)) {
+  const obsolete = retiredTests.filter(name => old?.files[name])
+  if (local) obsolete.push(...distribution(framework, installed))
+  for (const name of obsolete) {
     if (targetFiles.includes(name)) continue
     const before = read(root, name)
     if (!before) continue

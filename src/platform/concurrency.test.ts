@@ -11,8 +11,7 @@ import { openPostgres } from './db/runtime.node.ts'
 import { sqliteStore } from './local.ts'
 
 const origin = 'https://localhost'
-const full = enabled('billing') && enabled('ai') && enabled('affiliate')
-const skip = !full && '需要积分、生成与邀请模块'
+const skip = !enabled('billing') && '需要计费模块'
 const parallel = <T>(n: number, start: (i: number) => Promise<T>) =>
   Promise.all(Array.from({ length: n }, (_, i) => start(i)))
 
@@ -94,8 +93,8 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
       (SELECT COUNT(*) FROM tasks WHERE user_id=${client.id} AND status='pending') AS tasks`)
     assert.deepEqual([wallet.net, wallet.remaining, wallet.minimum, wallet.held, wallet.tasks].map(Number), [0, 0, 0, 40, 10])
   }
-  await t.test('50 并发预占同一钱包', t => reserve(t, [api]))
-  if (instances) await t.test('8 个独立实例共用 D1，50 并发预占同一钱包', t => reserve(t, instances))
+  if (enabled('ai')) await t.test('50 并发预占同一钱包', t => reserve(t, [api]))
+  if (instances && enabled('ai')) await t.test('8 个独立实例共用 D1，50 并发预占同一钱包', t => reserve(t, instances))
 
   const buyer = await register((await admin.state()).referralCode)
   const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
@@ -104,23 +103,25 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     await outcomes(await parallel(20, () => buyer.send('billing.pay', order)), 1, '订单已结算')
     if (db.kind === 'd1') {
       const after = await versions()
-      for (const id of [buyer.id, admin.id]) assert.equal(after.get(id), before.get(id)! + 1)
+      for (const id of enabled('affiliate') ? [buyer.id, admin.id] : [buyer.id]) assert.equal(after.get(id), before.get(id)! + 1)
       assert.equal(await stamp(), meta)
     }
     const paid = await rows(sql`SELECT status,commission_json FROM orders WHERE id=${order.orderId}`)
     assert.equal(paid.length, 1)
     assert.equal(paid[0].status, 'paid')
-    const commission = JSON.parse(String(paid[0].commission_json))
-    assert.equal(commission.userId, admin.id)
-    assert.equal(commission.amount, 180)
-    assert.equal((await admin.state()).affiliate.available, 180)
+    if (enabled('affiliate')) {
+      const commission = JSON.parse(String(paid[0].commission_json))
+      assert.equal(commission.userId, admin.id)
+      assert.equal(commission.amount, 180)
+      assert.equal((await admin.state()).affiliate.available, 180)
+    } else assert.equal(paid[0].commission_json, null)
     assert.equal((await buyer.state()).balance, 100)
     assert.equal((await rows(sql`SELECT id FROM credit_batches WHERE order_id=${order.orderId}`)).length, 1)
     assert.equal((await rows(sql`SELECT id FROM credit_ledger WHERE source_id=${order.orderId}
       AND type='grant' AND amount=100`)).length, 1)
   })
 
-  await t.test('全额退款与成功、失败结算并发，每个预占只结算一次', async () => {
+  if (enabled('ai')) await t.test('全额退款与成功、失败结算并发，每个预占只结算一次', async () => {
     const jobs = await parallel(6, () => buyer.ok('ai.create', job))
     assert.equal((await buyer.state()).reserved, 24)
     const [refund, finishes] = await Promise.all([
@@ -151,7 +152,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     assert.equal(data.orders[0].status, 'refunded')
     assert.equal(data.reserved, 0)
     assert.equal(data.balance, 0 - spent)
-    assert.equal((await admin.state()).affiliate.available, 0)
+    if (enabled('affiliate')) assert.equal((await admin.state()).affiliate.available, 0)
   })
 
   await t.test('30 个账户争抢 5 次兑换名额', async () => {
@@ -180,7 +181,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     }
   })
 
-  await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
+  if (enabled('ai')) await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
     await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30, submissionPrice: 500 })
     const clients = []
     for (let i = 0; i < 30; i++) clients.push(await register())

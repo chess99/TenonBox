@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { isBuiltin } from 'node:module'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
@@ -38,7 +38,7 @@ if (files.has('.tenonbox.json') && (project?.format !== 1 || typeof project.vers
   throw new Error('.tenonbox.json 无效项目清单')
 if (!project) {
   const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
-  const sources = new Set([...files, ...(tracked.stdout?.split('\0') ?? [])])
+  const sources = new Set([...files, ...(tracked.stdout?.split('\0').filter(file => existsSync(file)) ?? [])])
   for (const file of sources) {
     if (!file.split('/').some(part => ignored.has(part)) && /^(src|scripts|cli|tests|docs|adapters)\//.test(file) &&
         !listed.has(file) && !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file))
@@ -54,6 +54,9 @@ const expectedFiles = new Set(distribution(project?.framework, selected))
 if (!project && (allowed.length < 170 || selected.length !== 7))
   fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
 if (project) {
+  const workflow = '.github/workflows/verify.yml'
+  if (project.framework === 'vite' && files.has(workflow) && read(workflow).includes('adapters/'))
+    fail(workflow, 1, 'Vite 项目不能引用未分发的框架适配器')
   for (const file of allowed) {
     if (!expectedFiles.has(file) && files.has(file)) fail(file, 1, '裁剪后仍有分发文件残留')
     if (file !== 'src/product.json' && expectedFiles.has(file) !== Object.hasOwn(project.files, file))

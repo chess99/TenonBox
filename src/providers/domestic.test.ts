@@ -1,3 +1,4 @@
+import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createCipheriv, generateKeyPairSync, sign, verify } from "node:crypto"
@@ -29,7 +30,8 @@ function setup() {
     execute(state, { ...ctx, user: actor }, name, { ...args }) as Record<string, string>
   const read = (actor: User = user) => view(state, { ...ctx, user: actor })
   run("system.signup", {}, inviter)
-  run("system.signup", { ref: read(inviter).referralCode })
+  const parent = read(inviter)
+  run("system.signup", enabled("affiliate") && "referralCode" in parent ? { ref: parent.referralCode } : {})
   const { orderId } = run("billing.checkout", { planId: "spark" })
   const send = (path: string, body: string, headers: Record<string, string>, actor: User | null) =>
     provider(new Request("https://checkout.invalid/api/payments/" + path, { method: "POST", body, headers }),
@@ -95,7 +97,7 @@ for (const mode of ["pc", "h5"]) {
     assert.equal(await (await notify()).text(), "success")
     await notify()
     assert.equal(read().balance, 130)
-    assert.equal(read(inviter).affiliate.available, 0)
+    if (enabled("affiliate")) assert.partialDeepStrictEqual(read(inviter), { affiliate: { available: 0 } })
     await notify({ ...refund, refund_fee: "20.00" })
     assert.equal(read().balance, 130)
     await notify(refund)

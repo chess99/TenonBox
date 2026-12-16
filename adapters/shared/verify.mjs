@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -24,6 +25,19 @@ export async function verify(name, command) {
         if (state.ok && (await state.json()).sandbox) break
       } catch {}
       await delay(200)
+    }
+    // 生成项目不分发发行仓库的黑箱验收脚本。
+    if (existsSync('../../.tenonbox.json')) {
+      const state = await (await fetch(url + '/api/state')).json()
+      assert.equal(state.sandbox, true)
+      assert.equal(state.user, null)
+      const schema = await (await fetch(url + '/api/openapi.json')).json()
+      assert.ok(schema.paths['/api/actions/workspace.read'])
+      assert((await (await fetch(url + '/sitemap.xml')).text()).includes(url + '/privacy'))
+      assert((await (await fetch(url + '/settings')).text()).includes('noindex'))
+      for (const asset of ['/robots.txt', '/tenon.svg', '/social.svg']) assert((await fetch(url + asset)).ok)
+      console.log(name + ' · 沙盒、接口、站点地图、私有页面和静态资源通过')
+      return
     }
     const suite = spawn(process.execPath, ['--test', '../../tests/acceptance.mjs'], {
       env: { ...env, TENON_TEST_URL: url }, stdio: 'inherit', windowsHide: true,

@@ -34,11 +34,11 @@ npm start --prefix adapters/next
 
 ## 验收
 
-默认 studio 配置下，生产构建完成后执行以下命令。浏览器测试使用根项目的 Playwright，可先执行 `npx playwright install chromium`，或将 PLAYWRIGHT_CHANNEL 设为已安装的 chrome。
+生产构建完成后执行以下命令。浏览器测试使用根项目的 Playwright，可先执行 `npx playwright install chromium`，或将 PLAYWRIGHT_CHANNEL 设为已安装的 chrome。
 
 ```sh
 npm test --prefix adapters/next
 npm run test:e2e --prefix adapters/next
 ```
 
-两者均启动独立的本机 Next.js 进程和沙盒数据库。第一条复用 HTTP 验收并核对文章元数据、无脚本正文、索引与静态资源。第二条复用桌面和移动端操作测试，占用本机 4193 端口。生成的临时数据位于 `adapters/next/.data`。
+两者均启动独立的本机 Next.js 进程和沙盒数据库。第一条在生成项目中验证沙盒、接口、站点地图、私有页面与静态资源。发行仓库还执行 HTTP 业务验收并核对文章元数据和无脚本正文。第二条按安装模块运行桌面和移动端操作测试，占用本机 4193 端口。生成的临时数据位于 `adapters/next/.data`。

@@ -1,0 +1,68 @@
+import {test,expect} from '@playwright/test'
+import {randomUUID} from 'node:crypto'
+import {fit,ensureAdmin,adminPassword} from './e2e'
+
+test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
+
+test('提交工单后切换语言和主题，刷新后设置保留',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  const data={name:'客户',email:'ticket@example.org',password:randomUUID()}
+  expect((await page.request.post('/api/auth/register',{headers,data})).ok()).toBeTruthy()
+  await page.goto('/support')
+  await page.locator('input[name="subject"]').fill('发票')
+  await page.locator('textarea[name="body"]').first().fill('如何查看支付记录？')
+  await page.getByRole('button',{name:'提交工单'}).click()
+  await page.locator('summary').filter({hasText:'发票'}).click()
+  await expect(page.getByText('如何查看支付记录？')).toBeVisible()
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('English').click()
+  await expect(page.locator('html')).toHaveAttribute('lang','en')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+  await expect(page.getByRole('button',{name:'Open ticket'})).toBeVisible()
+  await fit(page)
+})
+
+test('后台待处理工单跳转、筛选和正文检索',async({page,request,baseURL})=>{
+  const headers={Origin:baseURL!}
+  const email='queue@example.org'
+  const signup=await request.post('/api/auth/register',{headers,data:{email,name:'分页成员',password:randomUUID()}})
+  expect(signup.ok()).toBeTruthy()
+  const ticket=await request.post('/api/actions/ticket.open',{headers:{...headers,'Idempotency-Key':randomUUID()},
+    data:{subject:'测试分页工单',body:'检索消息正文'}})
+  expect(ticket.ok()).toBeTruthy()
+  expect((await page.request.post('/api/auth/login',{headers,
+    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  await page.goto('/admin')
+  await expect(page.locator('.trend .bars')).toHaveCount(7)
+  await page.locator('.queue').getByRole('button',{name:/未关闭工单/}).click()
+  await expect(page.getByLabel('筛选状态')).toHaveValue('open')
+  await page.getByRole('searchbox').fill('检索消息正文')
+  await expect(page.locator('.ticket-list summary').filter({hasText:email})).toHaveCount(1)
+})
+
+test('长工单跨页后仍能读到首条和最新回复',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  expect((await page.request.post('/api/auth/register',{headers,
+    data:{name:'提问者',email:'thread@example.org',password:randomUUID()}})).ok()).toBeTruthy()
+  const send=async(op:string,data:object)=>{
+    const response=await page.request.post('/api/actions/ticket.'+op,{
+      headers:{...headers,'Idempotency-Key':randomUUID()},data})
+    expect(response.ok()).toBeTruthy()
+    return response.json()
+  }
+  const {id}=await send('open',{subject:'历史工单',body:'最初的问题'})
+  for(let i=1;i<=51;i++)await send('reply',{id,body:'后续回复 '+i})
+  await page.goto('/support')
+  await page.getByText('历史工单',{exact:false}).first().click()
+  await expect(page.getByText('最初的问题')).toBeVisible()
+  await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
+  for(let i=1;i<=20;i++)await send('open',{subject:'新问题 '+i,body:'还需确认'})
+  await page.setViewportSize({width:375,height:810})
+  await page.reload()
+  await page.getByRole('navigation',{name:'我的工单'}).getByText('下一页').click()
+  await page.locator('summary').filter({hasText:'历史工单'}).click()
+  await expect(page.getByText('最初的问题')).toBeVisible()
+  await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
+  await fit(page)
+})

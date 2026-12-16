@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -102,7 +103,10 @@ test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写�
   assert.equal(created.version, JSON.parse(readFileSync('package.json', 'utf8')).version)
   assert.equal(JSON.parse(file(source, 'package.json')).version, created.version)
   for (const name of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
-    if (/\.(tsx?|css|json)$/.test(name)) assert(existsSync(join(source, 'src', name)), '生成清单遗漏 ' + name)
+    if (/\.(tsx?|css|json)$/.test(name)) {
+      const expected = name.split(sep).join('/') !== 'platform/cli.test.ts'
+      assert.equal(existsSync(join(source, 'src', name)), expected, '生成清单不符 ' + name)
+    }
   }
   writeFileSync(join(source, '.env'), 'DUMMY=test')
   writeFileSync(join(source, 'src/secret.ts'), 'DUMMY=test')
@@ -289,4 +293,68 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert.equal(checkArch(root).status, 0)
   history()
+})
+
+test('生成项目按框架和数据库装配 CI，更新、加装和移除保持指纹一致', t => {
+  const root = temporaryRoot(t)
+  for (const [framework, database] of [['vite', 'sqlite'], ['next', 'pg'], ['start', 'd1'], ['vite', 'pg'], ['vite', 'd1']]) {
+    const dir = join(root, framework + '-' + database)
+    assert.ok(run('create', dir, '--preset', 'minimal', '--framework', framework, '--database', database).ok)
+    const workflow = () => readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8')
+    const ci = workflow()
+    for (const step of ['actions/checkout@v4', 'actions/setup-node@v4', 'node-version: 24', 'cache: npm',
+      'npm ci', 'npm run check:arch', 'npm test', 'npm run build', 'npx playwright install --with-deps chromium',
+      'npm run test:e2e']) assert.ok(ci.includes(step), step)
+    for (const pg of ['services:', 'postgres:17-alpine', 'TEST_POSTGRES_URL:']) assert.equal(ci.includes(pg), database === 'pg')
+    assert.equal(ci.includes('npx wrangler deploy --dry-run --outdir .data/worker'), database === 'd1')
+    assert.equal(ci.includes('adapters/'), framework !== 'vite')
+    for (const adapter of ['next', 'start']) {
+      for (const command of ['npm ci', 'npm run build', 'npm test', 'npm run test:e2e'])
+        assert.equal(ci.includes(command + ' --prefix adapters/' + adapter), framework === adapter)
+    }
+    for (const file of ['src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs'])
+      assert.ok(!existsSync(join(dir, file)))
+    const check = () => {
+      const report = run('check', '--dir', dir, '--source', '.')
+      assert.ok(report.ok)
+      assert.deepEqual(report.plan, { add: [], replace: [], remove: [], preserve: [], conflicts: [] })
+      assert.equal(workflow(), ci)
+    }
+    check()
+    if (framework === 'vite' && database === 'sqlite') {
+      writeFileSync(join(dir, 'src/ui/ReviewPage.tsx'), 'export const ReviewPage = () => <main />')
+      const result = checkArch(dir)
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(run('add', 'billing,affiliate', '--dir', dir, '--source', '.').ok)
+      check()
+      assert.ok(run('remove', 'affiliate,billing', '--dir', dir).ok)
+      assert.ok(run('update', '--dir', dir, '--source', '.').ok)
+      check()
+    }
+  }
+})
+
+test('升级旧测试布局只清理未定制的受管文件，冲突时整批暂停', t => {
+  const root = temporaryRoot(t)
+  assert.ok(run('create', root).ok)
+  const path = join(root, '.tenonbox.json')
+  const original = JSON.parse(readFileSync(path, 'utf8'))
+  const paths = ['src/domain/domain.test.ts', 'tests/workbench.spec.ts', 'src/platform/cli.test.ts', 'tests/matrix.mjs']
+  const content = '// 旧版测试'
+  for (const name of paths) {
+    writeFileSync(join(root, name), content)
+    original.files[name] = createHash('sha256').update(content).digest('hex')
+  }
+  writeFileSync(path, JSON.stringify(original))
+  const update = (...args: string[]) => run('update', '--dir', root, '--source', '.', ...args)
+  assert.deepEqual(update('--dry-run').plan.remove.sort(), paths.toSorted())
+  const custom = join(root, paths[0])
+  writeFileSync(custom, '// 定制测试')
+  assert.deepEqual(update().plan.conflicts, [paths[0]])
+  for (const name of paths) assert.ok(existsSync(join(root, name)))
+  writeFileSync(custom, content)
+  assert.ok(update().ok)
+  for (const name of paths) assert.ok(!existsSync(join(root, name)))
+  assert.deepEqual(update('--dry-run').plan.remove, [])
+  assert.equal(checkArch(root).status, 0)
 })

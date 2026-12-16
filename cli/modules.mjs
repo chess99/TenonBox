@@ -1,5 +1,5 @@
 // 表使用 SQL 名称。operations 只包含领域注册表中的操作，独立 HTTP 动作另列。
-// files 仅登记模块独占文件。共享入口、混合页面和跨模块测试留给装配阶段处理。
+// files 仅登记模块独占文件。共享入口和混合页面留给装配阶段处理。
 export const core = {
   tables: [
     'tenon_meta', 'tenon_limits', 'app_config', 'credentials', 'users', 'workspaces', 'workspace_members',
@@ -22,6 +22,7 @@ export const modules = {
     ],
     routes: ['/', '/chat', '/studio'],
     files: [
+      'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
       'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/ui/editor.css', 'src/providers/storage.ts',
     ],
@@ -41,9 +42,11 @@ export const modules = {
     ],
     routes: ['/billing', '/pricing'],
     files: [
+      'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/concurrency.test.ts',
+      'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts',
       'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
-      'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
+      'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
       'src/providers/domestic.ts', 'src/providers/qr.ts',
     ],
     npmDeps: [],
@@ -54,7 +57,10 @@ export const modules = {
     operations: ['post.list', 'post.get', 'post.publish', 'post.remove'],
     // /blog 同时管辖文章详情 /blog/<slug>。
     routes: ['/cases', '/blog'],
-    files: ['src/ui/Journal.tsx', 'src/domain/posts.ts'],
+    files: [
+      'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
+      'src/ui/Journal.tsx', 'src/domain/posts.ts',
+    ],
     npmDeps: ['react-markdown'],
   },
   showcase: {
@@ -62,7 +68,10 @@ export const modules = {
     tables: ['submissions'],
     operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
-    files: ['src/domain/showcase.ts', 'src/ui/Showcase.tsx'],
+    files: [
+      'src/domain/showcase.test.ts',
+      'src/domain/showcase.ts', 'src/ui/Showcase.tsx',
+    ],
     npmDeps: [],
   },
   affiliate: {
@@ -70,7 +79,10 @@ export const modules = {
     tables: ['referrals', 'withdrawals'],
     operations: ['affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
     routes: ['/rewards'],
-    files: ['src/domain/affiliate.ts', 'src/ui/Rewards.tsx'],
+    files: [
+      'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
+      'src/domain/affiliate.ts', 'src/ui/Rewards.tsx',
+    ],
     npmDeps: [],
   },
   support: {
@@ -78,7 +90,10 @@ export const modules = {
     tables: ['tickets', 'ticket_messages'],
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
-    files: ['src/ui/Support.tsx', 'src/domain/support.ts'],
+    files: [
+      'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',
+      'src/ui/Support.tsx', 'src/domain/support.ts',
+    ],
     npmDeps: [],
   },
   agents: {
@@ -87,7 +102,10 @@ export const modules = {
     operations: ['my.agents', 'agent.list', 'approval.list'],
     platformActions: ['agent.create', 'agent.revoke', 'approval.decide'],
     routes: ['/keys', '/api-explorer'],
-    files: ['src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx'],
+    files: [
+      'src/platform/agents.test.ts', 'tests/agents.spec.ts',
+      'src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx',
+    ],
     npmDeps: [],
   },
 }

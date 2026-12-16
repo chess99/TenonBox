@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { allModules, core, modules } from '../../../cli/modules.mjs'
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -14,6 +15,9 @@ import { openPostgres, openSQLite } from './runtime.node.ts'
 import * as pg from './schema.pg.ts'
 import * as sqlite from './schema.sqlite.ts'
 
+const manifest = new URL('../../../.tenonbox.json', import.meta.url)
+const installed: (keyof typeof modules)[] = existsSync(manifest)
+  ? JSON.parse(readFileSync(manifest, 'utf8')).modules : allModules as (keyof typeof modules)[]
 const status = (code: number) => (error: unknown) => error instanceof HttpError && error.status === code
 function layout(schema: Record<string, Table>) {
   return Object.fromEntries(Object.values(schema).map(table => [
@@ -23,7 +27,7 @@ function layout(schema: Record<string, Table>) {
 
 test('两种方言的全部表名和列集合一致', () => {
   const expected = layout(sqlite)
-  assert.equal(Object.keys(expected).length, 34)
+  assert.deepEqual(Object.keys(expected).sort(), [...core.tables, ...installed.flatMap(key => modules[key].tables)].sort())
   assert.deepEqual(layout(pg), expected)
 })
 
@@ -58,16 +62,17 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
   await openSQLite(db, 'sandbox')
   db.exec(`ALTER TABLE roles DROP COLUMN updated_at;
     ALTER TABLE workspaces DROP COLUMN version;
+    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('u','old@example.org','历史用户','user',1,11);
+    INSERT INTO workspaces VALUES ('w','个人','personal','u',11);
+    INSERT INTO workspace_members VALUES ('w','u','owner');
+    INSERT INTO roles VALUES ('r','客服','["ticket.respond"]',2,22);`)
+  if (installed.includes('agents')) db.exec(`
     DROP TABLE approvals;
     CREATE TABLE approvals (
       id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
       workspace_id TEXT NOT NULL REFERENCES workspaces(id), operation TEXT NOT NULL,
       input_json TEXT NOT NULL, quote_json TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER
     );
-    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('u','old@example.org','历史用户','user',1,11);
-    INSERT INTO workspaces VALUES ('w','个人','personal','u',11);
-    INSERT INTO workspace_members VALUES ('w','u','owner');
-    INSERT INTO roles VALUES ('r','客服','["ticket.respond"]',2,22);
     INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
       VALUES ('a','w','u','助手','hash','["ticket.respond"]',90,30);
     INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
@@ -77,8 +82,11 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
     assert.equal((await upgraded.orm.query.workspaces.findFirst())?.version, i)
     db.exec('UPDATE workspaces SET version=version+1')
     assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
-    assert.equal((await upgraded.orm.query.approvals.findFirst())?.userId, 'u')
-    assert.equal((await upgraded.orm.query.approvals.findFirst())?.status, 'pending')
+    if (installed.includes('agents')) {
+      const approval = db.prepare('SELECT user_id, status FROM approvals').get()
+      assert.equal(approval?.user_id, 'u')
+      assert.equal(approval?.status, 'pending')
+    }
   }
 })
 
@@ -95,6 +103,7 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
   assert.equal((await runtime.orm.query.workspaces.findFirst())?.version, 0)
   assert.equal(await runtime.orm.select().from(sqlite.users).where(eq(sqlite.users.id, 'absent')).get(), undefined)
   assert.throws(() => db.exec("INSERT INTO users (id,email,name,role,verified,created_at) VALUES ('v','u@example.invalid','乙','user',0,1)"), /users.email/)
+  if (!installed.includes('billing')) return
   const order = db.prepare(`INSERT INTO orders
     (id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,reference,created_at)
     VALUES (?, 'w','u','submission',500,'USD',0,'once','pending',?,1)`)
@@ -176,9 +185,9 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
       assert.deepEqual(writes.slice(0, 2).map(w => sqliteQuery(w.query).params[0]), ['a', 'z'])
       return db.atomic(writes)
     } }, async repo => {
-      const rows = await repo.rows(sql`SELECT id FROM tickets WHERE workspace_id='z'`)
+      const rows = await repo.rows(sql`SELECT id FROM inbox_messages WHERE workspace_id='z'`)
       if (++attempts === 1) await access(db, async other => {
-        other.writes.push({ query: sql`INSERT INTO tickets VALUES ('t','z','z','新工单','open',1)`, expected: 1 })
+        other.writes.push({ query: sql`INSERT INTO inbox_messages VALUES ('t','z','z','通知','正文',0,1)`, expected: 1 })
       }, { workspaces: ['z'] })
       repo.writes.push({ query: sql`UPDATE users SET name=${String(rows.length)} WHERE id='a'`, expected: 1 })
       return rows.length
@@ -200,9 +209,9 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
     assert.deepEqual(await db.rows(sql`SELECT 1 FROM app_config WHERE key='stale'`), [])
     attempts = 0
     await access(db, async repo => {
-      const [row] = await repo.rows(sql`SELECT COUNT(*) AS n FROM tickets`)
+      const [row] = await repo.rows(sql`SELECT COUNT(*) AS n FROM inbox_messages`)
       if (++attempts === 1) await access(db, async other => {
-        other.writes.push({ query: sql`INSERT INTO tickets VALUES ('t2','a','a','新工单','open',1)`, expected: 1 })
+        other.writes.push({ query: sql`INSERT INTO inbox_messages VALUES ('t2','a','a','通知','正文',0,1)`, expected: 1 })
       }, { workspaces: ['a'] })
       repo.writes.push({ query: sql`UPDATE app_config SET updated_at=${row.n} WHERE key='first'`, expected: 1 })
     }, { global: true, aggregate: true })

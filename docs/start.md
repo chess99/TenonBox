@@ -32,11 +32,11 @@ npm start --prefix adapters/start
 
 ## 验收
 
-默认 studio 预设下先构建，再执行以下命令。浏览器验收使用根项目的 Playwright，需先安装 Chromium 或指定 PLAYWRIGHT_CHANNEL 为 chrome。
+先构建，再执行以下命令。浏览器验收使用根项目的 Playwright，需先安装 Chromium 或指定 PLAYWRIGHT_CHANNEL 为 chrome。
 
 ```sh
 npm test --prefix adapters/start
 npm run test:e2e --prefix adapters/start
 ```
 
-第一条启动独立本机沙盒，复用 HTTP 业务验收，检查公开文章、私有页面索引、图标和站点地图。第二条在 4194 端口运行浏览器验收，覆盖注册、创作、下载、支付、工单、对话、文章与后台操作。临时数据保存在 `adapters/start/.data`。
+第一条启动独立本机沙盒，检查接口、私有页面索引、图标和站点地图。发行仓库还执行 HTTP 业务验收并核对公开文章。第二条在 4194 端口按安装模块运行浏览器验收。临时数据保存在 `adapters/start/.data`。

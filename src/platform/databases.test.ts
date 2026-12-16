@@ -1,3 +1,6 @@
+import { enabled } from '../product.ts'
+import * as schema from './db/schema.sqlite.ts'
+import { getTableName } from 'drizzle-orm'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
@@ -104,7 +107,7 @@ async function seed(source: Awaited<ReturnType<typeof sqliteStore>>) {
     s.users.push({ id: 'u', email: 'private@example.org', name: '用户', verified: true, role: 'user', createdAt: 1 })
     s.sessions.push(session)
     s.codes.push({ ...session, purpose: 'reset' })
-    s.agents.push({ ...session, id: 'a', name: 'key', createdAt: 1, scopes: ['workspace.read'] })
+    if (enabled('agents')) s.agents.push({ ...session, id: 'a', name: 'key', createdAt: 1, scopes: ['workspace.read'] })
   })
 }
 
@@ -124,12 +127,13 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   await assert.rejects(restore(target, archive, false))
   assert.equal((await snapshot(target)).users.length, 0)
   assert.equal(bytes.subarray(0, 8).toString(), 'TENONDB2')
-  assert.equal(Object.keys(archive.tables).length, 34)
+  assert.deepEqual(Object.keys(archive.tables).sort(), Object.values(schema).map(getTableName).sort())
   const broken = structuredClone(archive)
   broken.tables.workspaces[0].version = -1
   await assert.rejects(restore(target, broken, true))
   delete broken.tables.workspaces[0].version
-  broken.tables.agent_tokens[0].workspace_id = 'absent'
+  if (enabled('agents')) broken.tables.agent_tokens[0].workspace_id = 'absent'
+  else broken.tables.workspace_members[0].workspace_id = 'absent'
   await assert.rejects(restore(target, broken, true))
   delete archive.tables.workspaces[0].version
   const outcomes = await Promise.allSettled([restore(target, archive, true), restore(target, archive, true)])
@@ -140,7 +144,7 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   assert.equal(state.workspaces[0].version, 0)
   assert.deepEqual(state.sessions, [])
   assert.deepEqual(state.verification_codes, [])
-  assert(state.agent_tokens[0].revoked_at)
+  if (enabled('agents')) assert(state.agent_tokens[0].revoked_at)
 })
 
 test('原生 Node 备份命令只创建新文件，离线校验不连接数据库', async t => {
@@ -157,9 +161,17 @@ test('原生 Node 备份命令只创建新文件，离线校验不连接数据�
   const source = await sqliteStore(env.TENON_DATA_DIR)
   await seed(source)
   await source.close?.()
-  const cli = (command: string) => spawnSync(process.execPath, ['src/platform/backup.ts', command, filename], {
-    encoding: 'utf8', env, windowsHide: true,
-  })
+  const cli = (command: string, file = filename, ...args: string[]) =>
+    spawnSync(process.execPath, ['src/platform/backup.ts', command, file, ...args], {
+      encoding: 'utf8', env, windowsHide: true,
+    })
+  for (const scope of ['all', 'installed']) {
+    const file = join(root, scope + '.tenon')
+    const result = cli('backup', file, '--scope', scope)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).scope, scope)
+    assert.equal(verify(readFileSync(file), env.TENON_BACKUP_PASSWORD).scope, scope)
+  }
   assert.equal(cli('backup').status, 0)
   const original = readFileSync(filename)
   assert.equal(cli('backup').status, 1)

@@ -60,7 +60,7 @@ POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，�
 
 模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 
-所有协议测试均使用本地模拟数据。可运行 `node --import tsx --test src/domain/domain.test.ts src/providers/providers.test.ts`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。
+所有协议测试均使用本地模拟数据。可运行 `npm test`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。
 
 ## Fal 与 Kie 图像生成
 

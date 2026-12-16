@@ -1,3 +1,4 @@
+import { enabled } from "../product.ts"
 import { execute, initial, view, type Context, type User } from "./index.ts"
 
 export const start = Date.UTC(2028, 0, 31)
@@ -15,7 +16,13 @@ export function setup() {
     return result as Record<string, string>
   }
   function state(actor: User | null = a) { return view(s, { ...ctx, user: actor }) }
-  function order(planId = "spark") { return { orderId: run(a, "billing.checkout", { planId }).orderId } }
-  function generate(kind = "image") { return run(a, "ai.create", { kind, prompt: "石榴与山" }) }
+  function order(planId = "spark") {
+    if (!enabled("billing")) throw Error("创建测试订单需要计费模块")
+    return { orderId: run(a, "billing.checkout", { planId }).orderId }
+  }
+  function generate(kind = "image") {
+    if (!enabled("ai")) throw Error("创建测试任务需要 AI 模块")
+    return run(a, "ai.create", { kind, prompt: "石榴与山" })
+  }
   return { ctx, run, state, order, generate, records: () => s }
 }

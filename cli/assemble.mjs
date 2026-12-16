@@ -4,7 +4,8 @@ export const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 
 // 共享入口保留普通 TS/TSX。只移除明确标注归属的整行或连续区段，
 // 保留选中区段的标记，项目内的 CLI 可以再次离线裁剪。
-export function assemble(name, input, selected) {
+export function assemble(name, input, selected, context) {
+  if (name === '.github/workflows/verify.yml' && context) return workflow(context)
   if (name === 'package.json' || name === 'package-lock.json') {
     const pkg = JSON.parse(input)
     const root = pkg.packages?.[''] ?? pkg
@@ -54,4 +55,56 @@ function pruneLock(packages) {
     }
   }
   for (const path of Object.keys(packages)) if (!keep.has(path)) delete packages[path]
+}
+
+// 从项目清单重新生成，允许以已裁剪的 Vite 项目作为下一次发行源。
+function workflow({ framework, database }) {
+  const postgres = database === 'pg' ? `
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d acceptance"
+          --health-interval 5s --health-timeout 3s --health-retries 10` : ''
+  const connection = database === 'pg' ? `
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance` : ''
+  const worker = database === 'd1' ? `
+      - run: npx wrangler deploy --dry-run --outdir .data/worker` : ''
+  const adapter = framework === 'vite' ? '' : `
+      - run: npm ci --prefix adapters/${framework}
+      - run: npm run build --prefix adapters/${framework}
+      - run: npm test --prefix adapters/${framework}
+      - run: npm run test:e2e --prefix adapters/${framework}`
+  return Buffer.from(`name: Verify
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest${postgres}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:arch
+      - run: npm test${connection}
+      - run: npm run build${worker}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e${adapter}
+`)
 }

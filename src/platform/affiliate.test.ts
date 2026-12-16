@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { enabled, product } from '../product.ts'
+import { sqliteStore } from './local.ts'
+import { record } from './model.ts'
+import { pay, refund } from '../domain/commerce.ts'
+import { sql } from 'drizzle-orm'
+import { reconcileModules, write } from './db/select.ts'
+import { backup, restore, snapshot, verify } from './backup.ts'
+import { fixture, read, other } from './fixtures.ts'
+
+test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', async t => {
+  for (const env of [{ TENON_SANDBOX: 'true' }, { TENON_SANDBOX: 'false' }]) {
+    const { db, execute } = await fixture(env)
+    t.after(() => db.close())
+    assert.equal((await execute('state')).status, 200)
+    await db.atomic([
+      { query: sql`INSERT INTO users (id,email,name,role,verified,created_at)
+          VALUES ('imported','imported@example.org','导入用户','user',1,1)`, expected: 1 },
+      { query: sql`INSERT INTO workspaces (id,name,kind,owner_user_id,created_at)
+          VALUES ('personal','个人','personal','imported',1)`, expected: 1 },
+      { query: sql`INSERT INTO workspace_members VALUES ('personal','imported','owner')`, expected: 1 },
+    ])
+    assert.equal((await execute('state')).status, 200)
+    const { plans, referrals } = await snapshot(db)
+    assert.equal(plans.length, 3)
+    assert.equal(referrals[0].user_id, 'imported')
+    assert.match(String(referrals[0].code), /^[A-F0-9]{16}$/)
+  }
+})
+
+test('已有账户启用计费和推广后补齐商品与邀请码，重试保留定制和主动清空的目录', async t => {
+  const { db, execute, register } = await fixture()
+  const features = product.features
+  t.after(async () => { product.features = features; await db.close() })
+  const idle = { billingSeeded: false, referralsBackfilled: 0 }
+  assert.equal((await execute('state')).status, 200)
+  assert.deepEqual(await reconcileModules(db), idle)
+  await assert.rejects(backup(db, crypto.randomUUID()), /数据库为空/)
+  product.features = []
+  const { headers } = await register()
+  await register(other)
+  const old = await snapshot(db)
+  assert.deepEqual([old.plans, old.referrals, old.app_config], [[], [], []])
+  product.features = ['billing', 'affiliate']
+  const results = await Promise.all([reconcileModules(db), reconcileModules(db)])
+  assert.deepEqual(results, [{ billingSeeded: true, referralsBackfilled: 2 }, idle])
+  const data = await snapshot(db)
+  assert.deepEqual(data.plans.map(p => p.sort_order).sort(), [0, 1, 2])
+  assert.equal(new Set(data.referrals.map(r => r.code)).size, 2)
+  assert(data.referrals.every(r => /^[A-F0-9]{16}$/.test(String(r.code)) && r.invited_by === null))
+  assert.equal((await execute('actions/billing.checkout', { planId: 'spark' }, headers)).status, 200)
+  await db.atomic([
+    { query: sql`DELETE FROM app_config WHERE key='module:billing:seeded'`, expected: 1 },
+    { query: sql`UPDATE plans SET price=987 WHERE id='spark'`, expected: 1 },
+    { query: sql`DELETE FROM plans WHERE id <> 'spark'`, expected: 2 },
+  ])
+  assert.deepEqual(await reconcileModules(db), idle)
+  const custom = await snapshot(db)
+  assert.deepEqual(custom.plans.map(p => p.price), [987])
+  assert.deepEqual(custom.referrals, data.referrals)
+  assert.equal(custom.app_config.find(c => c.key === 'module:billing:seeded')?.value_json, 'true')
+  await db.atomic([{ query: sql`DELETE FROM plans`, expected: 1 }])
+  assert.deepEqual(await reconcileModules(db), idle)
+  assert.deepEqual((await snapshot(db)).plans, [])
+})
+
+test('旧版快照兼容，历史表只允许受管行，重新安装后复核类型和归属', async t => {
+  const { db, register } = await fixture()
+  const target = await sqliteStore(':memory:')
+  t.after(async () => { await db.close(); await target.close() })
+  await register()
+  const password = crypto.randomUUID()
+  const archive = verify(await backup(db, password), password)
+  delete archive.scope
+  delete archive.retained
+  const invalid = (retained: typeof archive.tables) =>
+    assert.rejects(restore(target, { ...archive, retained }, true, false, { skipRetained: true }), /备份数据/)
+  await invalid({ unknown: [] })
+  await invalid({ users: [] })
+  await invalid({ referrals: [{ code: {} }] })
+  await invalid({ referrals: archive.tables.referrals })
+  const referrals = archive.tables.referrals
+  archive.tables.referrals = []
+  await invalid({ referrals: [{ ...referrals[0], user_id: 'missing' }] })
+  archive.tables.referrals = referrals
+  await restore(target, archive, true)
+  assert.deepEqual((await snapshot(target)).referrals.map(row => ({ ...row })), referrals)
+})
+
+test('显式事件按渠道入队，审计、预演、幂等重放和回滚均不追加投递', {
+  skip: !enabled('support') || !enabled('showcase') || !enabled('affiliate'),
+}, async t => {
+  const { db, store, register, execute } = await fixture({
+    NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'test', WECOM_WEBHOOK_URL: 'https://example.invalid',
+  })
+  t.after(() => db.close())
+  const parent = await register()
+  const state = async (headers: Record<string, string>) => (await execute('state', undefined, headers)).json()
+  const ref = (await state(parent.headers)).data.referralCode
+  const buyer = await register({ ...other, ref })
+  const deliveries = async () => (await read(store)).deliveries
+  const ticket = { subject: '测试', body: '正文' }
+  const headers = { ...buyer.headers, 'idempotency-key': crypto.randomUUID() }
+  assert.equal((await execute('actions/ticket.open', ticket, { ...headers, 'x-preview': 'true' })).status, 200)
+  await write(store, async () => {}, s => record(s, buyer.user.id, 'ticket.open'))
+  assert.equal((await deliveries()).length, 4)
+  for (let i = 0; i < 2; i++) assert.equal((await execute('actions/ticket.open', ticket, headers)).status, 200)
+  const { orderId } = await (await execute('actions/submission.create',
+    { title: '展示', body: '简介', url: 'https://example.org' }, buyer.headers)).json()
+  assert.ok(orderId)
+  const settle = (phase: 'paid' | 'refunded', abort = false) => write(store, q => q.settlement(sql`id=${orderId}`), s => {
+    const order = s.domain.orders[0]
+    if (phase === 'paid') pay(s.domain, order, Date.now(), 'receipt')
+    else refund(s.domain, order, Date.now())
+    if (abort) throw Error('取消结算')
+    return s.domain.events
+  })
+  await assert.rejects(settle('paid', true), /取消结算/)
+  assert.equal((await read(store)).domain.orders[0].status, 'pending')
+  assert.equal((await deliveries()).length, 8)
+  assert.deepEqual(await settle('paid'), [])
+  await settle('paid')
+  assert.equal((await execute('actions/affiliate.withdraw', { amount: 100, account: 'test' }, parent.headers)).status, 200)
+  await assert.rejects(settle('refunded', true), /取消结算/)
+  assert.equal((await read(store)).domain.orders[0].status, 'paid')
+  await settle('refunded')
+  await settle('refunded')
+  await settle('paid')
+  const rows = await deliveries()
+  const saved = await snapshot(db)
+  const events = new Map(rows.map(row => [row.payload!.eventId, row.payload!]))
+  assert.equal(events.size, 7)
+  const entities = new Map([
+    ['affiliate.withdraw', saved.withdrawals[0]], ['submission.create', saved.submissions[0]],
+    ['ticket.open', saved.tickets[0]], ['order.paid', saved.orders[0]], ['order.refunded', saved.orders[0]],
+  ])
+  for (const row of rows) {
+    const event = row.payload!
+    assert.equal(event.eventType, row.operation)
+    assert.deepEqual(event, events.get(event.eventId))
+    const entity = entities.get(row.operation)
+    if (entity) {
+      assert.equal(event.workspaceId, entity.workspace_id)
+      assert.equal(event.aggregateId, entity.id)
+    }
+  }
+  for (const channel of ['webhook', 'wecom']) {
+    assert.deepEqual(rows.filter(d => d.channel === channel).map(d => d.operation).sort(),
+      ['affiliate.withdraw', 'auth.register', 'auth.register', 'order.paid', 'order.refunded', 'submission.create', 'ticket.open'])
+  }
+  assert.ok(!('events' in (await state(buyer.headers)).data))
+})
+
+test('截取个人历史后仍按所有记录计算余额、预占、返佣和七日趋势', {
+  skip: !enabled('ai') || !enabled('billing') || !enabled('affiliate'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const userId = member.user.id
+  const now = Date.now()
+  await write(db, async () => {}, s => {
+    const d = s.domain
+    for (let i = 0; i < 110; i++) {
+      const item = { id: String(i), userId, createdAt: now - i }
+      d.ledger.push({ ...item, amount: 1, type: 'grant', reason: '测试', sourceId: item.id })
+      d.batches.push({ ...item, id: 'batch-' + i, remaining: 1, spent: 0, expiresAt: i === 109 ? now - 1 : undefined })
+      d.timeline.push({ ...item, body: '事件' })
+      d.withdrawals.push({ ...item, amount: 10, status: 'rejected', account: '账户' })
+      if (enabled('support')) d.tickets.push({ ...item, subject: '主题', status: 'open', messages: Array.from({ length: i === 0 || i === 109 ? 55 : 1 },
+        (_, j) => ({ userId, body: '消息' + j, createdAt: now + j })) })
+      d.outbox.push({ ...item, read: false, title: '通知', body: '内容' })
+      d.orders.push({ ...item, planId: 'spark', credits: 0, amount: 100, interval: 'once',
+        status: 'paid', paidAt: now, commission: { amount: 10, userId: owner.user.id, availableAt: now - 1 } })
+      if (enabled('showcase')) d.submissions.push({ ...item, orderId: item.id, title: '项目', body: '简介', url: 'https://example.org', status: 'pending' })
+      d.tasks.push({ ...item, kind: 'image', cost: 4, prompt: '图', style: 'ink', holds: [],
+        status: i === 109 ? 'pending' : 'failed' })
+    }
+    d.tasks.push({ ...d.tasks[0], id: 'chat', conversationId: 'thread', createdAt: now + 1 })
+  })
+  const data = (await (await execute('state', undefined, member.headers)).json()).data
+  const keys = ['orders', 'tasks', 'notifications', 'timeline', 'ledger', 'withdrawals']
+  if (enabled('showcase')) keys.push('submissions')
+  if (enabled('support')) keys.push('tickets')
+  for (const key of keys) {
+    assert.equal(data[key].length, 20)
+    assert.equal(data.hasMore[key], true)
+    const op = 'actions/my.' + key
+    const page = async (offset: number, limit: number) => (await execute(op, { offset, limit }, member.headers)).json()
+    const first = await page(0, 100), next = await page(100, 20)
+    // 注册各生成一条通知、时间线和赠送流水，未落账的到期批次再增加一条流水。
+    const counts: Record<string, number> = { notifications: 111, timeline: 111, ledger: 112 }
+    assert.equal(first.total, counts[key] ?? 110)
+    assert.equal(next.total, first.total)
+    const rows = [...first.items, ...next.items]
+    assert.equal(rows.length, first.total)
+    assert.equal(new Set(rows.map(r => r.id)).size, rows.length)
+    assert.deepEqual(rows.slice(0, 20).map(r => r.id), data[key].map((r: { id: string }) => r.id))
+    assert(rows.every(r => r.userId === userId))
+    assert.deepEqual((await page(first.total, 10)).items, [])
+    assert.equal((await execute(op, { userId }, owner.headers)).status, 400)
+    assert.equal((await execute(op, {}, {})).status, 401)
+    const others = await (await execute(op, {}, owner.headers)).json()
+    assert(others.items.every((r: { userId: string }) => r.userId === owner.user.id))
+    if (key === 'orders') assert(!JSON.stringify(rows).includes('commission'))
+    if (key === 'ledger') assert.equal(rows.filter(r => r.type === 'expire').length, 1)
+    if (key === 'tasks') assert(!rows.some(r => r.conversationId))
+    if (key === 'tickets') {
+      assert.equal(data.tickets[0].hasEarlier, true)
+      for (const ticket of [rows[0], rows.at(-1)]) {
+        assert.equal(ticket.messages.length, 55)
+        assert.equal(ticket.messages[0].body, '消息0')
+        assert.equal(ticket.messages.at(-1).body, '消息54')
+      }
+    }
+  }
+  assert.equal(data.balance, 139)
+  assert.equal(data.reserved, 4)
+  const admin = (await (await execute('state', undefined, owner.headers)).json()).data
+  assert.equal(admin.affiliate.available, 1100)
+  assert.deepEqual(admin.orders, [])
+  assert.equal(admin.admin.overview.days.reduce((n: number, d: { orders: number }) => n + d.orders, 0), 110)
+  assert.deepEqual(admin.admin.funnel, { registered: 2, generated: 0, checkout: 1, paid: 1 })
+})

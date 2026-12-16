@@ -139,8 +139,8 @@ test('主密钥不匹配、密文替换或自定义模型地址不能外发凭�
   assert.equal((await client(custom).set({ id, value })).status, 403)
   assert.equal((await requestSettings(store, custom))[id], undefined)
   assert.equal((await client(setup()).send('state')).status, 503)
-  const encrypted = (await read(store)).credentials![id]!
-  await write(store, q => q.credentials(), s => { s.credentials = { GEMINI_API_KEY: encrypted } })
+  // 直接篡改存储的字段归属，保留原始密文和随机向量。
+  await db.atomic([{ query: sql`UPDATE credentials SET id='GEMINI_API_KEY' WHERE id=${id}`, expected: 1 }])
   const broken = await client().send('actions/service.test', 'owner', { id: 'gemini' })
   assert.equal(broken.status, 503)
   assert(!(await broken.text()).includes(value))
