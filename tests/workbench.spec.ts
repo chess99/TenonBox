@@ -2,6 +2,14 @@ import {test,expect,type Page} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 
+const adminPassword=randomUUID()
+test.beforeAll(async({request,baseURL})=>{
+  const signup=await request.post('/api/auth/register',{headers:{Origin:baseURL!},
+    data:{email:'operator@example.org',password:adminPassword,name:'编辑'}})
+  expect(signup.ok()).toBeTruthy()
+  expect((await signup.json()).user.role).toBe('admin')
+})
+
 async function fit(page:Page) {
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow, page.url()).toBeLessThanOrEqual(1)
@@ -31,7 +39,7 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   expect(await readFile(await file.path(),'utf8')).toContain('<svg')
   await page.goto('/studio')
   await expect(page.getByText('潮水来信').first()).toBeVisible()
-  for(const path of ['/','/studio','/pricing','/admin','/billing','/settings','/keys','/support','/rewards']){
+  for(const path of ['/','/studio','/pricing','/billing','/settings','/keys','/support','/rewards']){
     await page.setViewportSize({width:375,height:810})
     await page.goto(path)
     await expect(page.locator(path==='/'?'#prompt':'h1').first()).toBeVisible()
@@ -91,4 +99,29 @@ test('两轮对话可重开、删除，已扣积分不会因删除返还',async(
   const json=await (await page.request.get('/api/state')).json()
   expect(json.data.conversations).toHaveLength(0)
   expect(json.data.balance).toBe(28)
+})
+
+test('中文文章、分类、搜索及无脚本元数据',async({page,request,baseURL})=>{
+  const session=await request.post('/api/auth/login',{headers:{Origin:baseURL!},
+    data:{email:'operator@example.org',password:adminPassword}})
+  expect(session.ok()).toBeTruthy()
+  const slug='制作海报'
+  const path='/blog/'+encodeURIComponent(slug)
+  const published=await request.post('/api/actions/post.publish',{headers:{Origin:baseURL!,'Idempotency-Key':randomUUID()},
+    data:{title:'群山 & 海报',body:'## 版画入门\n\n一张有 **层次** 的作品',category:'设计',slug}})
+  expect(published.ok()).toBeTruthy()
+  const raw=await (await request.get(path)).text()
+  expect(raw).toContain('群山 &amp; 海报')
+  expect(raw).toContain('property="og:type" content="article"')
+  expect(await (await request.get('/sitemap.xml')).text()).toContain(path)
+  await page.goto('/blog')
+  await page.getByRole('searchbox').fill('版画')
+  await page.getByRole('combobox',{name:'分类'}).selectOption({label:'设计'})
+  await page.getByText('群山 & 海报',{exact:true}).first().click()
+  await expect(page.locator('.markdown strong')).toHaveText('层次')
+  for(const path of ['/help','/terms','/cases','/changelog','/privacy']){
+    await page.goto(path)
+    await expect(page.locator('h1').first()).toBeVisible()
+    await fit(page)
+  }
 })

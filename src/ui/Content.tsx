@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Help, Info } from './Help'
+import { Journal, Article, Posts, UseCases } from './Journal'
+import { ApiExplorer } from './ApiExplorer'
+import './content.css'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Plus, RefreshCw } from 'lucide-react'
 import { Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values } from './common'
@@ -8,13 +12,17 @@ import { Tickets } from './Account'
 
 function Showcase() {
   const {
-    state: { user, data },
+    state: { user, data, sandbox, providers },
     t,
     run,
     pay,
     login,
   } = useUi()
   const [open, set] = useState(false)
+  const domestic = (key: string) => key === 'alipay' || key === 'wechat'
+  const cny = !sandbox && providers.payments.some(domestic) && providers.cnyPrices?.submission
+  const usd = sandbox || providers.payments.some((p) => !domestic(p))
+  const price = [usd && money(data.submissionPrice), cny && money(cny, 'CNY')].filter(Boolean).join(' / ')
   return (
     <Layout
       title={t('发现', 'Explore')}
@@ -81,8 +89,8 @@ function Showcase() {
                 'Projects are reviewed after payment and listed upon approval.',
               )}
             </p>
-            <Send>
-              {t('提交并支付', 'Submit and pay')} {money(data.submissionPrice)}
+            <Send disabled={!price}>
+              {price ? t('提交并支付', 'Submit and pay') + ' ' + price : t('在线支付暂未开放', 'Payments unavailable')}
             </Send>
           </form>
         </Modal>
@@ -136,269 +144,23 @@ function Access() {
   )
 }
 
-function ApiConsole() {
-  const {
-    state: { user },
-    t,
-  } = useUi()
-  const [ops, set] = useState<{ name: string; description: string; schema: object }[]>([])
-  const [index, choose] = useState(0),
-    [error, fail] = useState('')
-  useEffect(() => {
-    if (user)
-      void fetch('/api/operations')
-        .then((res) => res.json())
-        .then((items) => {
-          if (Array.isArray(items)) set(items)
-          else fail(items.error)
-        })
-        .catch((e) => fail(e.message))
-  }, [user])
-  const op = ops[index]
-  const endpoint = location.origin + '/api/actions/' + (op?.name ?? 'workspace.read')
-  const example = `curl -X POST "${endpoint}" -H "Authorization: Bearer $TENON_KEY" -H "Content-Type: application/json" -H "X-Preview: true" -d '{}'`
-  return (
-    <article className="card stack">
-      <div className="row">
-        <h2>{t('API 浏览器', 'API explorer')}</h2>
-        <Link className="button primary" to={user ? '/keys' : '/login'}>
-          {user ? t('管理令牌', 'Manage keys') : t('登录查看权限', 'Log in for permissions')}
-        </Link>
-      </div>
-      {error && <p>{error}</p>}
-      {op && (
-        <>
-          <label>
-            {t('可用操作', 'Available operations')}
-            <select onChange={(e) => choose(+e.target.value)} value={index}>
-              {ops.map((o, i) => (
-                <option key={o.name} value={i}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>{op.description}</p>
-          <details>
-            <summary>{t('参数结构', 'Request schema')}</summary>
-            <code className="prose">{JSON.stringify(op.schema, null, 2)}</code>
-          </details>
-        </>
-      )}
-      <small>{t('预览调用 · 按参数结构填写请求体', 'Preview request · Supply the body per schema')}</small>
-      <div className="group">
-        <code>{example}</code>
-        <Copy value={example} />
-      </div>
-    </article>
-  )
-}
-function Docs() {
-  const {
-    t,
-    state: { sandbox },
-  } = useUi()
-  const example = JSON.stringify(
-    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'workspace.read', arguments: {} } },
-    null,
-    2,
-  )
-  if (product.preset === 'minimal') return <Access />
-  return (
-    <Layout title={product.preset === 'api' ? t('API 控制台', 'API console') : t('使用文档', 'Documentation')}>
-      {product.preset === 'api' && <ApiConsole />}
-      {enabled('ai') && (
-        <>
-          <article className="card stack">
-            <h2>{t('创建第一张海报', 'Your first poster')}</h2>
-            <p>
-              {t(
-                '在创作台输入标题，另起一行描述画面。选择视觉风格和画幅后，右侧画布会显示预览。生成后可在作品库下载成品，或重新编辑。',
-                'Enter your title on the first line and describe the scene below. Pick a style and ratio to preview the composition. Generate to save a copy to your library for download or remixing.',
-              )}
-            </p>
-            {sandbox && (
-              <p>
-                {t(
-                  '当前为沙盒环境。海报由本地版画引擎绘制，文字、旋律与动画由内置规则生成，支付仅用于体验。',
-                  'In this sandbox, posters use a local illustration engine. Text, audio and animations use built-in rules. Payments are simulated.',
-                )}
-              </p>
-            )}
-            <Link className="accent" to="/">
-              {t('打开创作台', 'Open studio')} →
-            </Link>
-          </article>
-          <article className="card stack">
-            <h2>{t('积分与订阅', 'Credits and subscriptions')}</h2>
-            <p>
-              {t(
-                '新用户获得 30 积分，30 天内有效。提交任务时先预占积分，失败后自动释放。取消订阅后，本期权益持续至到期日。',
-                'New accounts get 30 credits for 30 days. Credits are reserved at submission and released if a task fails. Canceled plans keep their benefits through the current period.',
-              )}
-            </p>
-            <Link className="accent" to="/billing">
-              {t('查看账单', 'View billing')} →
-            </Link>
-          </article>
-        </>
-      )}
-      {enabled('billing') && !enabled('ai') && (
-        <article className="card stack">
-          <h2>{t('积分与订阅', 'Credits and subscriptions')}</h2>
-          <p>
-            {t(
-              '注册赠送积分在 30 天内有效。单次购买积分长期有效，订阅按期发放积分，需手动续订。',
-              'Signup credits expire in 30 days. Purchased packs do not expire. Subscriptions renew manually.',
-            )}
-          </p>
-          <Link to="/billing" className="accent">
-            {t('查看账单', 'Billing')} →
-          </Link>
-        </article>
-      )}
-      {enabled('agents') && (
-        <article className="card stack">
-          <h2>API & MCP</h2>
-          <p>
-            {t(
-              '在访问令牌页面创建令牌并选择权限，通过 Authorization: Bearer 传入。写操作需提供唯一 Idempotency-Key。使用 X-Preview: true 可预览操作结果。敏感操作需要管理员审批。',
-              'Create a scoped key and pass it as an Authorization: Bearer token. Writes require a unique Idempotency-Key. Send X-Preview: true for a dry run. Sensitive actions require approval.',
-            )}
-          </p>
-          <code>POST {location.origin}/api/mcp</code>
-          <div className="row">
-            <code className="prose">{example}</code>
-            <Copy value={example} />
-          </div>
-          <div className="group">
-            <Link to="/keys" className="button">
-              {t('管理令牌', 'Manage keys')}
-            </Link>
-            <a className="button" href="/api/openapi.json">
-              OpenAPI <ArrowUpRight />
-            </a>
-          </div>
-        </article>
-      )}
-    </Layout>
-  )
-}
-
 export function Content({ missing = false }: { missing?: boolean }) {
-  const {
-    path,
-    t,
-    state,
-    state: { data },
-  } = useUi()
-  if (missing)
-    return (
-      <Layout title={t('找不到页面', 'Page not found')}>
-        <Link to="/">{t('返回首页', 'Home')}</Link>
-      </Layout>
-    )
-  if (path === '/showcase') return <Showcase />
-  if (path === '/docs') return <Docs />
-  if (path === '/blog')
-    return (
-      <Layout title={t('博客', 'Blog')}>
-        {data.posts.map((p) => (
-          <Link to={'/blog/' + encodeURIComponent(p.slug)} key={p.id} className="card stack">
-            <small>{date(p.createdAt)}</small>
-            <h2>{p.title}</h2>
-            <p>
-              {p.body.slice(0, 150)}
-              {p.body.length > 150 ? '…' : ''}
-            </p>
-          </Link>
-        ))}
-        {!data.posts.length && (
-          <article className="card stack">
-            <h2>{t('暂无文章', 'No articles yet')}</h2>
-            {state.admin ? (
-              <Link className="accent" to="/admin">
-                {t('前往管理后台发布文章', 'Publish from Admin')} →
-              </Link>
-            ) : (
-              enabled('showcase') && (
-                <Link className="accent" to="/showcase">
-                  {t('浏览项目或提交你的作品', 'Explore or submit your project')} →
-                </Link>
-              )
-            )}
-          </article>
-        )}
-      </Layout>
-    )
-  const article = articleOf(state, path)
-  if (article)
-    return (
-      <Layout title={article.title}>
-        <small>{date(article.createdAt)}</small>
-        <article className="prose card">{article.body}</article>
-        <Link to="/blog">← {t('博客', 'Blog')}</Link>
-      </Layout>
-    )
+  const { state, path, t, en } = useUi()
+  if (!missing) {
+    if (path === '/showcase') return <Showcase />
+    if (path === '/cases') return <UseCases />
+    if (path === '/docs' && product.preset === 'minimal') return <Access />
+    if (path === '/api-explorer' || (path === '/docs' && product.preset === 'api')) return <ApiExplorer />
+    if (path === '/docs' || path === '/help') return <Help key={String(en)} />
+    if (['/privacy', '/terms', '/changelog'].includes(path)) return <Info />
+    if (path === '/blog') return <Journal />
+    const article = articleOf(state, path)
+    if (article) return <Article post={article} />
+  }
   return (
     <Layout title={t('找不到页面', 'Page not found')}>
       <Link to="/">{t('返回首页', 'Home')}</Link>
     </Layout>
-  )
-}
-
-function Posts() {
-  const {
-    state: {
-      data: { posts },
-    },
-    t,
-    run,
-  } = useUi()
-  const [editing, set] = useState('')
-  const post = posts.find((p) => p.id === editing)
-  return (
-    <>
-      <button className="dark" onClick={() => set('new')}>
-        <Plus />
-        {t('新建文章', 'New post')}
-      </button>
-      {posts.map((p) => (
-        <div className="row card" key={p.id}>
-          <Link to={'/blog/' + encodeURIComponent(p.slug)}>{p.title}</Link>
-          <div className="group">
-            <button onClick={() => set(p.id)}>{t('编辑', 'Edit')}</button>
-            <button
-              onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
-            >
-              {t('移除', 'Remove')}
-            </button>
-          </div>
-        </div>
-      ))}
-      {editing && (
-        <Modal wide title={t('编辑文章', 'Edit post')} close={() => set('')}>
-          <form
-            className="stack"
-            onSubmit={(e) => run('post.publish', { ...values(e), id: post?.id }, () => set(''))}
-          >
-            <label>
-              {t('标题', 'Title')}
-              <input name="title" defaultValue={post?.title} maxLength={200} required />
-            </label>
-            <label>
-              {t('文章路径', 'Slug')}
-              <input name="slug" placeholder="new-release" defaultValue={post?.slug} required maxLength={120} />
-            </label>
-            <label>
-              {t('正文', 'Body')}
-              <textarea name="body" rows={9} defaultValue={post?.body} required maxLength={50000} />
-            </label>
-            <Send>{t('发布', 'Publish')}</Send>
-          </form>
-        </Modal>
-      )}
-    </>
   )
 }
 
@@ -607,7 +369,7 @@ export function Admin() {
     orders.map((o) => (
       <div className="row" key={o.id}>
         <div>
-          {who(o.userId)} · {o.planId} · {money(o.amount)} <Status value={o.status} />
+          {who(o.userId)} · {o.planId} · {money(o.amount, o.currency)} <Status value={o.status} />
           <small>
             {stamp(o.createdAt)} · {o.id}
           </small>

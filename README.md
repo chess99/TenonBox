@@ -48,9 +48,10 @@ npm run dev
 
 | 任务 | 入口 |
 | --- | --- |
+| 编辑内容、案例、统计与客服 | [站点配置](docs/content.md) |
 | 为产品增加一种业务操作 | [接口约定](docs/contract.md)、[业务模型](docs/domain.md) |
 | 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md) |
-| 接入支付、模型和对象存储 | [服务商说明](docs/providers.md) |
+| 接入支付、模型和对象存储 | [服务商说明](docs/providers.md)、[支付宝与微信支付](docs/domestic.md) |
 | 构建、备份及部署 | [部署指南](docs/deployment.md)、[数据库与加密快照](docs/databases.md) |
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |

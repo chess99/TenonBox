@@ -5,6 +5,8 @@ import type { Store } from './storage.ts'
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const titles = new Map([
+  ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
+  ['/help', '帮助中心'], ['/cases', '使用案例'],
   ['/', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
   ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
 ])
@@ -16,7 +18,7 @@ export async function renderPage(template: string, url: URL, store: Store, env: 
     : undefined
   const title = article?.title || titles.get(route)
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
-    (route !== '/blog' || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
+    (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [product.brand, product.brandZh].filter(Boolean).join(' ')
   const heading = escape(publicPage ? title + ' · ' + brand : brand)
   const description = escape(article?.body.slice(0, 150) || (route === '/' && enabled('ai')

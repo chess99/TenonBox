@@ -326,7 +326,7 @@ function Rewards() {
   return (
     <Layout title={t('邀请奖励', 'Referrals')}>
       <div className="card stack">
-        <h2>{t('邀请好友，获得消费金额的 20%', 'Earn 20% on referrals')}</h2>
+        <h2>{t('邀请好友，获得美元订单金额的 20%', 'Earn 20% on USD referrals')}</h2>
         <div className="row">
           <code>{invite}</code>
           <Copy value={invite} />

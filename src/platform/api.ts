@@ -40,14 +40,14 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       return oauth(store, env, req)
     }
     if (path === '/sitemap.xml') {
-      const paths = ['/docs']
+      const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
       if (enabled('billing')) paths.push('/pricing')
       if (enabled('showcase')) paths.push('/showcase')
       if (enabled('content')) {
-        paths.push('/blog')
+        paths.push('/blog', '/cases')
         for (const post of (await read(store)).domain.posts) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
-      const entries = ['/', ...paths].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
+      const entries = ['/', ...paths.filter(path => path !== product.home)].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>',
         { headers: { 'content-type': 'application/xml; charset=utf-8' } })
     }

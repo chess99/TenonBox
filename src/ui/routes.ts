@@ -12,6 +12,8 @@ const sections: Record<string, Feature> = {
   '/rewards': 'affiliate',
   '/support': 'support',
   '/keys': 'agents',
+  '/api-explorer': 'agents',
+  '/cases': 'content',
   '/blog': 'content',
 }
 export function visible(path: string) {
@@ -28,7 +30,18 @@ const publicTitles: Record<string, [string, string]> = {
   '/blog': ['博客', 'Blog'],
   '/showcase': ['发现', 'Explore'],
   '/pricing': ['定价', 'Pricing'],
-  '/docs': ['使用文档', 'Documentation'],
+  '/docs':
+    product.preset === 'api'
+      ? ['API 控制台', 'API console']
+      : product.preset === 'minimal'
+        ? ['账户中心', 'Account']
+        : ['帮助中心', 'Help center'],
+  '/help': ['帮助中心', 'Help center'],
+  '/api-explorer': ['API 控制台', 'API console'],
+  '/changelog': ['更新日志', 'Changelog'],
+  '/privacy': ['隐私条款', 'Privacy'],
+  '/terms': ['服务约定', 'Terms of service'],
+  '/cases': ['应用案例', 'Use cases'],
 }
 export function useMetadata(state: State | undefined, path: string, en: boolean) {
   useEffect(() => {

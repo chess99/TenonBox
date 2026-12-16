@@ -13,6 +13,7 @@ import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lu
 import { enabled, product } from '../product'
 import { useMetadata, visible } from './routes'
 import { Busy, Context, useUi, type Result, type State } from './common'
+import { Footer } from './Integrations'
 import { Chat } from './Chat'
 import { Creator, Studio } from './Creator'
 import { Account, Auth } from './Account'
@@ -324,6 +325,7 @@ function App() {
         toggle={() => color(theme === 'dark' ? 'light' : 'dark')}
       />
       <Pages />
+      <Footer />
       {order && <Checkout id={order} />}
       {toast && (
         <div role="status" className="toast">
