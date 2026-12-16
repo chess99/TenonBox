@@ -37,6 +37,24 @@ npm run dev
 
 在 [产品配置](src/product.json) 修改品牌与模块。预设共享源码和依赖，服务端同步限制禁用操作。CLI 升级会比较生成时、本地和新版本的文件指纹，有冲突时停在写入之前。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
 
+## 框架与运行环境
+
+项目预设与框架可以分别选择。默认使用 Vite，Node 与 Workers 共用同一个请求处理器。可选入口使用独立锁文件，生成时仅包含选定的适配器。以下示例选择 TanStack Start，将 start 换成 next 即可选择 Next.js。
+
+```sh
+node cli/tenonbox.mjs create ../my-app --framework start --preset studio
+cd ../my-app
+npm ci
+npm ci --prefix adapters/start
+npm run dev --prefix adapters/start
+```
+
+| 入口 | 服务端 | 接入说明 |
+| --- | --- | --- |
+| Vite + TanStack Router | Node.js、Docker、Cloudflare Workers | [部署指南](docs/deployment.md) |
+| Next.js App Router | 常驻 Node.js | [Next.js 指南](docs/next.md) |
+| TanStack Start | 常驻 Node.js | [Start 指南](docs/start.md) |
+
 ## 从创作到运营
 
 - **交易与使用量**。商品价格由服务端确定，任务先预占积分，成功结算，失败按原批次释放。支持退款追缴、到期、续订、兑换码和推广提现记录。
@@ -50,7 +68,8 @@ npm run dev
 | --- | --- |
 | 编辑内容、案例、统计与客服 | [站点配置](docs/content.md) |
 | 为产品增加一种业务操作 | [接口约定](docs/contract.md)、[业务模型](docs/domain.md) |
-| 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md) |
+| 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md)、[权限组](docs/roles.md) |
+| 维护套餐、赠送会员和设定佣金 | [交易规则](docs/commerce.md) |
 | 接入支付、模型和对象存储 | [服务商说明](docs/providers.md)、[支付宝与微信支付](docs/domestic.md) |
 | 构建、备份及部署 | [部署指南](docs/deployment.md)、[数据库与加密快照](docs/databases.md) |
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |

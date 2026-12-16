@@ -41,3 +41,31 @@ jobs:
       - run: npm run test:e2e
       - run: node tests/presets.mjs
       - run: npx wrangler deploy --dry-run --outdir .data/worker
+
+  frameworks:
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [next, start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TARGET: adapters/${{ matrix.framework }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            adapters/${{ matrix.framework }}/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix "$TARGET"
+      - run: npm run build --prefix "$TARGET"
+      - run: npm test --prefix "$TARGET"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e --prefix "$TARGET"
