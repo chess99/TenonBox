@@ -285,3 +285,111 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   assert.equal(state().reserved, 0)
   assert.equal(state().balance, 20)
 })
+
+test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端点", async t => {
+  const extra = { OPENAI_BASE_URL: "https://openrouter.ai/api/v1", OPENAI_MODEL: "openai/gpt-4o-mini" }
+  const { run, send, state } = setup(t, (url, opts) => {
+    assert.equal(url, "https://openrouter.ai/api/v1/chat/completions")
+    const body = JSON.parse(String(opts.body))
+    assert.equal(body.model, extra.OPENAI_MODEL)
+    assert.equal(body.max_tokens, 4096)
+    assert.equal(opts.redirect, "error")
+    return { choices: [{ message: { content: "已生成" } }] }
+  }, false, extra)
+  const { taskId } = run("ai.chat", { prompt: "你好" })
+  await send("ai/run", { taskId, provider: "openai" })
+  assert.equal(state().conversations[0].turns[0].output, "已生成")
+  assert.throws(() => run("ai.create", { kind: "image", prompt: "图像" }))
+})
+
+for (const provider of ["fal", "kie"]) {
+  test(provider + " 异步图片提交、轮询、重试与文件持久化", async t => {
+    const fal = provider === "fal"
+    const endpoint = fal ? "https://queue.fal.run/fal-ai/flux" : "https://api.kie.ai/api/v1/jobs"
+    const statusURL = endpoint + (fal ? "/requests/job123/status" : "/recordInfo?taskId=job123")
+    const cdn = fal ? "https://v3b.fal.media/files/b/fixture.png" : "https://tempfile.aiquickdraw.com/as/fixture.png"
+    const calls: string[] = []
+    let polls = 0
+    const { run, send, state } = setup(t, (url, opts) => {
+      calls.push(url)
+      assert.equal(opts.redirect, "error")
+      const auth = new Headers(opts.headers).get("authorization")
+      if (url === cdn) {
+        assert.equal(auth, null)
+        return new Response(Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      }
+      if (url.startsWith("https://store.invalid/write/")) {
+        assert.equal(auth, "Bearer write")
+        assert.equal(opts.method, "PUT")
+        return {}
+      }
+      assert.equal(auth, fal ? "Key fal-key" : "Bearer kie-key")
+      if (url === endpoint + (fal ? "/schnell" : "/createTask")) {
+        const body = JSON.parse(String(opts.body))
+        if (fal) {
+          assert.equal(body.image_size, "portrait_4_3")
+          assert.equal(body.enable_safety_checker, true)
+          return { request_id: "job123", response_url: "https://ignore.invalid/secret" }
+        }
+        assert.equal(body.model, "google/nano-banana")
+        assert.equal(body.input.aspect_ratio, "3:4")
+        return { code: 200, data: { taskId: "job123" } }
+      }
+      if (fal && url === endpoint + "/requests/job123") return { images: [{ url: cdn }] }
+      assert.equal(url, statusURL)
+      if (++polls === 1) return new Response(null, { status: 503 })
+      if (fal) return { request_id: "job123", status: polls === 2 ? "IN_PROGRESS" : "COMPLETED" }
+      return { code: 200, data: { taskId: "job123", state: polls === 2 ? "generating" : "success",
+        resultJson: JSON.stringify({ resultUrls: [cdn] }) } }
+    }, false, { FAL_KEY: "fal-key", KIE_API_KEY: "kie-key", OPENAI_API_KEY: undefined })
+    const { taskId } = run("ai.create", { prompt: "森林", kind: "image", style: "alpine:3:4" })
+    const ask = async () => (await send("ai/run", { taskId, provider })).json()
+    await Promise.all([ask(), ask()])
+    assert.equal(calls.length, 1)
+    assert.equal(state().reserved, 4)
+    await assert.rejects(send("ai/run", { taskId, provider: fal ? "kie" : "fal" }), /绑定/)
+    assert.equal((await ask()).pending, true)
+    assert.equal((await ask()).pending, true)
+    await Promise.all([ask(), ask()])
+    await ask()
+    assert.equal(polls, 3)
+    assert.equal(calls.filter(u => u === cdn).length, 1)
+    assert.equal(calls.filter(u => u.startsWith("https://store.invalid/")).length, 1)
+    assert.match(state().tasks[0].output!, /^https:\/\/cdn\.invalid\/.+\.png$/)
+    assert.equal(state().reserved, 0)
+    assert.equal(state().balance, 26)
+    assert.ok(!JSON.stringify(state()).includes("job123"))
+  })
+
+  test(provider + " 上游拒绝、错误任务与不可信结果地址均释放预占", async t => {
+    const fal = provider === "fal"
+    let scenario = "", downloads = 0
+    const { run, send, state } = setup(t, (url, opts) => {
+      if (opts.method === "POST") {
+        if (scenario === "rejected") return new Response("provider-secret", { status: 400 })
+        return fal ? { request_id: "x" } : { code: 200, data: { taskId: "x" } }
+      }
+      const id = scenario === "mismatch" ? "y" : "x"
+      const failure = scenario === "failed"
+      if (url.endsWith("/status")) return { request_id: id, status: "COMPLETED", error: failure ? "provider-secret" : null }
+      if (url.endsWith("/requests/x")) return { images: [{ url: scenario }] }
+      if (url.endsWith("recordInfo?taskId=x")) return { code: 200, data: { taskId: id,
+        state: failure ? "fail" : "success", resultJson: JSON.stringify({ resultUrls: [scenario] }) } }
+      downloads++
+      throw new Error("不应访问外域")
+    }, false, { FAL_KEY: "fal-key", KIE_API_KEY: "kie-key" })
+    const host = fal ? "v3b.fal.media" : "tempfile.aiquickdraw.com"
+    for (scenario of ["rejected", "failed", "mismatch", "https://" + host + ".example.org/image.png",
+      "https://" + host + ":8080/file.png", "https://user@" + host + "/file.png", "http://" + host + "/file.png"]) {
+      const task = run("ai.create", { kind: "image", prompt: "松树" })
+      const ask = () => send("ai/run", { ...task, provider })
+      if (scenario !== "rejected") await ask()
+      await assert.rejects(ask(), /预占已释放/)
+      assert.equal(state().tasks[0].status, "failed")
+      assert.equal(state().balance, 30)
+      assert.equal(state().reserved, 0)
+    }
+    assert.equal(downloads, 0)
+    assert.ok(!JSON.stringify(state()).includes("provider-secret"))
+  })
+}

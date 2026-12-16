@@ -13,7 +13,7 @@ const files = {
   src: 'product.ts product.json',
   'src/domain': 'catalog.ts commerce.ts community.ts credits.ts generation.ts domain.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
   'src/platform': 'backup.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts storage.ts worker.ts platform.test.ts storage.test.ts cli.test.ts',
-  'src/providers': 'http.ts index.ts models.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts providers.test.ts',
+  'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts providers.test.ts',
   'src/ui': 'Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
   tests: 'acceptance.mjs matrix.mjs presets.mjs workbench.spec.ts',
 }

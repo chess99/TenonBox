@@ -66,6 +66,7 @@ export type State = {
     stripeAuto: boolean
     replicate?: string[]
     models: string[]
+    imageProviders?: string[]
     images: boolean
   }
   user: User | null

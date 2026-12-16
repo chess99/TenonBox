@@ -6,7 +6,7 @@ export type User = {
   verified: boolean
   createdAt: number
 }
-export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; permissions?: string[]; machine?: boolean; providers?: { models: string[]; images: boolean; replicate?: string[]; cnyPrices?: Record<string, number> } }
+export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; permissions?: string[]; machine?: boolean; providers?: { models: string[]; images: boolean; imageProviders?: string[]; replicate?: string[]; cnyPrices?: Record<string, number> } }
 export type Plan = {
   id: string
   name: string

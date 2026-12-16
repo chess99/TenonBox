@@ -61,3 +61,31 @@ POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，�
 模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 
 所有协议测试均使用本地模拟数据。可运行 `node --import tsx --test src/domain/domain.test.ts src/providers/providers.test.ts`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。
+
+## Fal 与 Kie 图像生成
+
+两条路径均需要已启用的 [文件存储](#s3-与-cloudflare-r2) 或 HTTPS 上传网关，并使用服务端密钥。前端从 GET /api/state 的 providers.imageProviders 读取可用模型。只要配置对应密钥和存储，该列表即可独立提供 fal 或 kie，无需 OpenAI 凭据。
+
+| 配置项 | provider | 固定模型 | 文件来源 |
+| --- | --- | --- | --- |
+| FAL_KEY | fal | fal-ai/flux/schnell | fal.media 及其子域 |
+| KIE_API_KEY | kie | google/nano-banana | 仅 tempfile.aiquickdraw.com |
+
+1. 用 ai.create 创建 image 任务。POST /api/ai/run 传入 `{"taskId":"内部任务编号","provider":"fal"}` 或将 provider 改成 kie。首次请求只创建一个上游任务，记录任务标识。图像比例取自 style，支持 3:4、4:3、1:1、16:9，其余使用方形。模型输出请求 PNG。
+2. pending 为 true 时，每 5 秒左右继续用相同参数请求。与 Replicate 共用领取、轮询、超时和积分结算逻辑。任务绑定供应商后不能切换。服务端按任务标识拼装查询地址，不使用供应商返回的状态或结果查询 URL。Fal 分别查询状态和最终结果，Kie 轮询 recordInfo 并从 resultJson.resultUrls 读取首张图。
+3. 鉴权头只发往对应的固定 API 域名。结果文件仅允许表内来源、HTTPS 默认端口、无用户信息的直连地址。拒绝重定向。文件下载不携带 API 密钥，按 24 MiB 限制及格式校验后持久化。供应商若改用其他 CDN，需先核实并更新白名单，系统不会自动放宽来源。
+4. 查询临时断网、限流或服务端暂不可用时保留预占，等待重查。上游拒绝创建、明确失败、返回其他任务标识、结果来源不符、下载或写入失败均结束任务并释放未过期预占。仅使用离线协议样例和模拟网络测试，未向真实供应商提交任务。
+
+具体参数见 [Fal 模型](https://fal.ai/models/fal-ai/flux/schnell/api)、[Fal 队列](https://fal.ai/docs/documentation/model-apis/inference/queue)、[Fal CDN](https://fal.ai/docs/documentation/model-apis/fal-cdn)、[Kie 模型](https://docs.kie.ai/market/google/nano-banana)、[Kie 状态查询](https://docs.kie.ai/market/common/get-task-detail)。
+
+## OpenRouter 对话和文本
+
+沿用 OpenAI 兼容接口，前端 provider 仍为 openai。将以下三项配在服务器的部署环境中。OPENAI_API_KEY 填写 OpenRouter 的密钥。模型编号为示例，请根据供应商当前可用列表与成本选择。自定义端点会替换该部署的默认 OpenAI 文本服务。
+
+```dotenv
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openai/gpt-4o-mini
+OPENAI_API_KEY=
+```
+
+服务端调用 [OpenRouter Chat Completions](https://openrouter.ai/docs/api/reference/overview)，传递 messages 和 max_tokens。使用此地址时不启用 OpenAI 图片接口，图片可独立选择 Fal、Kie 或 Replicate。现有账户权限、可用模型和实际费率需在供应商环境核实。

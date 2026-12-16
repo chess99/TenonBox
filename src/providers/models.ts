@@ -3,7 +3,8 @@ import { history } from "../domain/generation.ts"
 import { execute } from "../domain/index.ts"
 import type { Task } from "../domain/model.ts"
 import { ensure, first, https, object, post, string } from "./http.ts"
-import { providers, type Mutate, type ProviderEnv } from "./types.ts"
+import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
+import { isOpenRouter, providers, type Mutate, type ProviderEnv } from "./types.ts"
 
 async function storePng(base64: string, env: ProviderEnv) {
   ensure(base64.length < 28_000_000)
@@ -37,14 +38,14 @@ async function generate(env: ProviderEnv, task: Task, model: string, messages: R
   }
   const reply = await post(base + "/chat/completions", headers, {
     model: env.OPENAI_MODEL ?? "gpt-4.1-mini", messages,
-    max_completion_tokens: 4096,
+    ...(isOpenRouter(env) ? { max_tokens: 4096 } : { max_completion_tokens: 4096 }),
   }, 90000)
   return string(object(first(reply.choices).message).content)
 }
 
 export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<string, unknown>) {
   const { provider, taskId } = data
-  if (provider === "replicate") return predict(env, mutate, taskId)
+  if (provider === "replicate" || provider === "fal" || provider === "kie") return predict(env, mutate, taskId, provider)
   const enabled = providers(env)
   ensure(typeof provider === "string" && enabled.models.includes(provider), "模型未启用", 400)
   // 先持久化领取标记，CAS 重试范围内只读取和修改状态，网络请求只在提交后发起。
@@ -81,10 +82,9 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
   return { taskId }
 }
 
-async function fetchOutput(env: ProviderEnv, task: Task, output: unknown) {
+async function fetchOutput(env: ProviderEnv, provider: Queue, task: Task, output: unknown) {
   const url = https(Array.isArray(output) ? output[0] : output)
-  ensure(url.hostname === "replicate.delivery" || url.hostname.endsWith(".replicate.delivery"))
-  ensure(!url.port)
+  ensure(allowedOutput(provider, url))
   const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(30000) })
   const max = 24 * 1024 * 1024
   ensure(response.ok && response.body && Number(response.headers.get("content-length")) <= max)
@@ -126,13 +126,15 @@ async function fetchOutput(env: ProviderEnv, task: Task, output: unknown) {
 
 // 预测 ID 是恢复进度的唯一依据。未能拿到 ID 时不重发计费请求。
 // 每次轮询只领取一次短租约，防止重复刷新同时下载和写入同一件作品。
-async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown) {
+async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provider: Queue) {
   const claim = await mutate((s, ctx) => {
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
     ensure(task, "任务不存在", 404)
     if (task.status !== "pending") return { done: true } as const
-    ensure(providers(env).replicate.includes(task.kind), "模型未启用", 400)
-    ensure(!task.provider || task.provider === "replicate", "任务已绑定其他模型", 409)
+    const enabled = providers(env)
+    ensure(provider === "replicate" ? enabled.replicate.includes(task.kind)
+      : task.kind === "image" && enabled.imageProviders.includes(provider), "模型未启用", 400)
+    ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
     const timeout = task.predictionId ? 3_600_000 : 300_000
     if (task.dispatchedAt !== undefined && ctx.now - task.dispatchedAt > timeout) {
       execute(s, { ...ctx, user: null }, "system.finish", { taskId, success: false, error: "等待生成超时" })
@@ -140,42 +142,27 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown) {
     }
     if ((task.dispatchedAt !== undefined && !task.predictionId) ||
         (task.pollingAt !== undefined && ctx.now - task.pollingAt < 90_000)) return { done: false } as const
-    task.provider = "replicate"
+    task.provider = provider
     task.dispatchedAt ??= ctx.now
     task.pollingAt = ctx.now
     return { task }
   })
   if (!claim.task) return { taskId, pending: !claim.done }
   const { task } = claim
-  const base = "https://api.replicate.com/v1/predictions"
-  const headers = { Authorization: "Bearer " + env.REPLICATE_API_TOKEN }
   let predictionId = task.predictionId
   let pending = false
   let output: string | undefined
   try {
     if (!predictionId) {
-      const version = task.kind === "image" ? env.REPLICATE_IMAGE_VERSION :
-        task.kind === "video" ? env.REPLICATE_VIDEO_VERSION : env.REPLICATE_MUSIC_VERSION
-      const job = await post(base, { ...headers, "Cancel-After": "30m" },
-        { version, input: { prompt: task.prompt } })
-      const id = string(job.id)
-      ensure(/^[a-zA-Z0-9_-]{1,128}$/.test(id))
-      predictionId = id
-      pending = !["failed", "canceled", "aborted"].includes(String(job.status))
-    } else {
+      predictionId = await enqueue(provider, env, task)
       pending = true
-      const response = await fetch(base + "/" + predictionId, { headers, redirect: "error", signal: AbortSignal.timeout(15000) })
-      if (response.ok) {
-        const job = object(await response.json())
-        ensure(job.id === predictionId)
-        if (job.status === "succeeded") {
-          pending = false
-          output = await fetchOutput(env, task, job.output)
-        } else if (job.status === "failed" || job.status === "canceled" || job.status === "aborted") pending = false
-      } else if (response.status === 404 || response.status === 410) pending = false
+    } else {
+      const result = await poll(provider, env, predictionId)
+      pending = result.state === "pending"
+      if (result.state === "complete") output = await fetchOutput(env, provider, task, result.output)
     }
   } catch {
-    // 已领取 ID 后轮询异常允许重查，创建失败和媒体校验失败直接释放。
+    // 不泄露上游鉴权信息、文件签名或用户内容。终态异常统一释放预占。
   }
   await mutate((s, ctx) => {
     const current = s.tasks.find(t => t.id === taskId)

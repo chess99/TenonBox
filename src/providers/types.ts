@@ -2,7 +2,7 @@ import { hasStorage } from "./storage.ts"
 import type { Context, DomainState } from "../domain/index.ts"
 export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T) => Promise<T>
 export type ProviderEnv = Partial<Record<
-  "APP_URL" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |
+  "APP_URL" | "FAL_KEY" | "KIE_API_KEY" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |
   "GEMINI_API_KEY" | "GEMINI_MODEL" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_AUTO_RENEW" |
   "CREEM_API_KEY" | "CREEM_WEBHOOK_SECRET" | "PAYPAL_CLIENT_ID" | "PAYPAL_CLIENT_SECRET" |
   "PAYPAL_WEBHOOK_ID" | "PAYMENT_TEST_MODE" | "IMAGE_PUT_URL" | "IMAGE_WRITE_TOKEN" |
@@ -27,6 +27,11 @@ function prices(raw?: string) {
   return result
 }
 
+export function isOpenRouter(env: ProviderEnv) {
+  return !!env.OPENAI_BASE_URL && URL.canParse(env.OPENAI_BASE_URL) &&
+    new URL(env.OPENAI_BASE_URL).hostname === "openrouter.ai"
+}
+
 export function providers(env: ProviderEnv) {
   const payments: string[] = []
   const models: string[] = []
@@ -43,12 +48,18 @@ export function providers(env: ProviderEnv) {
       env.WECHAT_PUBLIC_KEY_ID && env.WECHAT_PUBLIC_KEY && env.WECHAT_API_V3_KEY?.length === 32)
       payments.push("wechat")
   }
-  const images = Boolean(env.OPENAI_API_KEY && hasStorage(env))
+  const storage = hasStorage(env)
+  const images = Boolean(env.OPENAI_API_KEY && storage && !isOpenRouter(env))
   const replicate: string[] = []
-  if (hasStorage(env) && env.REPLICATE_API_TOKEN) {
+  if (storage && env.REPLICATE_API_TOKEN) {
     if (env.REPLICATE_IMAGE_VERSION) replicate.push("image")
     if (env.REPLICATE_MUSIC_VERSION) replicate.push("music")
     if (env.REPLICATE_VIDEO_VERSION) replicate.push("video")
   }
-  return { payments, models, images, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
+  const imageProviders: string[] = []
+  if (images) imageProviders.push("openai")
+  if (replicate.includes("image")) imageProviders.push("replicate")
+  if (storage && env.FAL_KEY) imageProviders.push("fal")
+  if (storage && env.KIE_API_KEY) imageProviders.push("kie")
+  return { payments, models, images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

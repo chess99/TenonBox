@@ -68,6 +68,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), providers: {
         cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
         stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
+        imageProviders: enabled('ai') ? services.imageProviders : [],
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
         models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
       },

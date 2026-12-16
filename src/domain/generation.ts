@@ -7,7 +7,7 @@ import { render } from "./render.ts"
 function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"],
                 prompt: string, style = "alpine:3:4", conversationId?: string) {
   const { sandbox, now, user, providers } = ctx
-  check(sandbox || providers?.replicate?.includes(kind) || (kind === "image" && providers?.images) ||
+  check(sandbox || providers?.replicate?.includes(kind) || (kind === "image" && (providers?.images || providers?.imageProviders?.length)) ||
     (kind === "text" && providers?.models.length), "生成服务尚未配置", 503)
   const task: Task = { ...owned(user.id, now), kind, prompt, style, conversationId,
     status: "pending", cost: costs[kind], holds: [] }

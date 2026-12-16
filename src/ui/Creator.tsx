@@ -19,7 +19,7 @@ import {
   Video,
 } from 'lucide-react'
 import { image, ratios, styles } from './art'
-import { Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task } from './common'
+import { Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from './common'
 
 const names = [
   [
@@ -102,6 +102,15 @@ function Output({ task }: { task: Task }) {
   if (task.kind === 'video' && !task.output?.startsWith('data:image/')) return <video src={task.output} controls />
   return <img src={task.output} alt={task.prompt} />
 }
+function mediaProviders(kind: Task['kind'], providers: State['providers']) {
+  if (kind === 'text') return providers?.models ?? []
+  if (kind === 'image' && providers?.imageProviders) return providers.imageProviders
+  return [
+    ...(kind === 'image' && providers?.images ? ['openai'] : []),
+    ...(providers?.replicate?.includes(kind) ? ['replicate'] : []),
+  ]
+}
+
 export function Finish({ task }: { task: Task }) {
   const {
     run,
@@ -111,9 +120,13 @@ export function Finish({ task }: { task: Task }) {
     refresh,
   } = useUi()
   const { id } = task
-  const available = providers?.replicate?.includes(task.kind)
-  const provider =
-    task.provider || (task.kind === 'text' ? providers?.models[0] : available ? 'replicate' : 'openai')
+  const provider = task.provider || mediaProviders(task.kind, providers)[0]
+  const polling = !sandbox && !!task.provider && ['replicate', 'fal', 'kie'].includes(task.provider)
+  useEffect(() => {
+    if (!polling || busy || task.status !== 'pending') return
+    const timer = setTimeout(() => void run('ai/run', { taskId: id, provider }), 5000)
+    return () => clearTimeout(timer)
+  }, [task, polling, busy, provider])
   return sandbox ? (
     <div className="group">
       <button disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: true })}>
@@ -125,8 +138,9 @@ export function Finish({ task }: { task: Task }) {
     </div>
   ) : (
     <div className="group">
+      {polling && <small>{t('处理中，每 5 秒检查一次', 'Processing. Checking every 5 seconds.')}</small>}
       <button onClick={refresh}>{t('刷新', 'Refresh')}</button>
-      <button disabled={busy} onClick={() => run('ai/run', { taskId: id, provider })}>
+      <button disabled={busy || !provider} onClick={() => run('ai/run', { taskId: id, provider })}>
         {t('重新请求', 'Retry')}
       </button>
     </div>
@@ -175,21 +189,10 @@ export function Creator() {
     const example = poster ? names[theme] : samples[kind]
     if (!taskId && example.includes(prompt) && example[idx] !== prompt) choose({ prompt: example[idx] })
   }, [idx])
-  const models =
-    kind === 'text'
-      ? (providers?.models ?? [])
-      : [
-          ...(poster && providers?.images ? ['openai'] : []),
-          ...(providers?.replicate?.includes(kind) ? ['replicate'] : []),
-        ]
+  const models = mediaProviders(kind, providers)
   const [preferred, chooseProvider] = useState('')
   const provider = models.includes(preferred) ? preferred : models[0]
   const enabled = sandbox || Boolean(provider)
-  useEffect(() => {
-    if (task?.status !== 'pending' || task.provider !== 'replicate' || busy || drawing) return
-    const timer = setTimeout(() => run('ai/run', { taskId: task.id, provider: 'replicate' }), 5000)
-    return () => clearTimeout(timer)
-  }, [task, busy, drawing])
   const cost = data.costs[kind],
     low = Boolean(user) && data.balance < cost
   const generate = async () => {
