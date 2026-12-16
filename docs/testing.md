@@ -39,3 +39,5 @@ npx wrangler deploy --dry-run --outdir .data/worker
 协议测试使用受控返回值，可重复检查签名、金额、重放、乱序、网络失败等分支。接入商户测试账号后，再核对每一笔交易在商户端、订单、积分流水、佣金和通知之间的对应关系。回调与浏览器回跳的到达顺序都要覆盖。
 
 模型服务需核对任务提交、供应商状态、结果保存、访问权限、超时恢复和实际成本。对外提供服务前单独完成 HTTPS、密钥轮换、域名、邮件送达、备份恢复、隐私与负载验收。
+
+MySQL 8 使用专门的本机空库，设置 TEST_MYSQL_URL 后执行 `node tests/matrix.mjs mysql`。若回环连接使用 caching_sha2_password 且没有启用 TLS，请预先通过可信渠道读取该实例 RSA 公钥到 MYSQL_SERVER_PUBLIC_KEY。参见 [存储与迁移](databases.md)。

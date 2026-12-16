@@ -20,7 +20,16 @@ async function port() {
 async function run(target) {
   const dir='.data/accept-'+randomUUID()
   const worker=target==='d1'
-  const url=target==='pg'?process.env.TEST_POSTGRES_URL:''
+  const url=target==='pg'?process.env.TEST_POSTGRES_URL:target==='mysql'?process.env.TEST_MYSQL_URL:''
+  if(target==='mysql'){
+    if(!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname))throw new Error('需要本地空白测试数据库 TEST_MYSQL_URL')
+    const {createConnection}=await import('mysql2/promise')
+    const con=await createConnection({uri:url,serverPublicKey:process.env.MYSQL_SERVER_PUBLIC_KEY})
+    try {
+      const [rows]=await con.query('SHOW TABLES')
+      if(rows.length)throw new Error('MySQL 测试数据库必须为空')
+    } finally {await con.end()}
+  }
   if(target==='pg') {
     if(!url) throw new Error('需要提供空白测试数据库 TEST_POSTGRES_URL')
     const pool=new Pool({connectionString:url})
@@ -33,7 +42,7 @@ async function run(target) {
   const APP_URL='http://127.0.0.1:'+PORT
   const env={...process.env,HOST:'127.0.0.1',PORT,APP_URL,TENON_DATA_DIR:dir,DATABASE_URL:url,
     TENON_SANDBOX:'true',WRANGLER_SEND_METRICS:'false',CI:'true'}
-  for(const key of ['RESEND_API_KEY','EMAIL_FROM','ADMIN_EMAIL','TEST_POSTGRES_URL','STRIPE_SECRET_KEY','OPENAI_API_KEY']) delete env[key]
+  for(const key of ['RESEND_API_KEY','EMAIL_FROM','ADMIN_EMAIL','TEST_POSTGRES_URL','TEST_MYSQL_URL','STRIPE_SECRET_KEY','OPENAI_API_KEY','TURSO_DATABASE_URL']) delete env[key]
   const cmd=worker?['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--port',PORT,
     '--inspector-port',await port(),'--persist-to',dir,'--var','TENON_SANDBOX:true',
     '--var','APP_URL:'+APP_URL,'--show-interactive-dev-session=false']:['dist/server/platform/node.js']
@@ -65,7 +74,7 @@ async function run(target) {
 if(!existsSync('dist/server/platform/node.js'))throw new Error('请先运行 npm run build')
 const targets=process.argv.slice(2)
 for(const name of targets.length?targets:['sqlite','d1']){
-  if(!['d1','pg','sqlite'].includes(name))throw new Error('未知测试环境 '+name)
+  if(!['d1','pg','mysql','sqlite'].includes(name))throw new Error('未知测试环境 '+name)
   console.log('\nTenonBox · '+name)
   await run(name)
 }

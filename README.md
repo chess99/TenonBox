@@ -42,7 +42,7 @@ npm run dev
 - **交易与使用量**。商品价格由服务端确定，任务先预占积分，成功结算，失败按原批次释放。支持退款追缴、到期、续订、兑换码和推广提现记录。
 - **站点运营**。用户中心、工单收件箱、博客、付费展示审核、用户动态、转化统计和通知队列。提现由管理员在线下打款后确认。
 - **机器访问**。在访问令牌页选择操作范围，从 `/api/operations` 读取当前可用操作。REST、OpenAPI、MCP 使用同一操作定义。敏感操作可预览，机器发起的审批请求由人复核，再按当前权限执行。
-- **部署**。React、TanStack Router 和 Vite 组成 Web 客户端。服务端通过 Web Request / Response 接入 Node 和 Cloudflare Workers，可选 SQLite、PostgreSQL 或 D1。
+- **部署**。React、TanStack Router 和 Vite 组成 Web 客户端。服务端通过 Web Request / Response 接入 Node 和 Cloudflare Workers，可选 SQLite、PostgreSQL、MySQL、Turso/libSQL 或 D1。
 
 ## 工程指南
 
@@ -51,7 +51,7 @@ npm run dev
 | 为产品增加一种业务操作 | [接口约定](docs/contract.md)、[业务模型](docs/domain.md) |
 | 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md) |
 | 接入支付、模型和对象存储 | [服务商说明](docs/providers.md) |
-| 构建、备份及部署 | [部署指南](docs/deployment.md) |
+| 构建、备份及部署 | [部署指南](docs/deployment.md)、[数据库与加密快照](docs/databases.md) |
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
 

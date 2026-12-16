@@ -1,3 +1,5 @@
+import { mysqlStore } from './mysql.ts'
+import { tursoStore } from './turso.ts'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -54,5 +56,17 @@ export async function postgresStore(connectionString: string): Promise<Store> {
 }
 
 export function localStore(env: NodeJS.ProcessEnv) {
-  return env.DATABASE_URL ? postgresStore(env.DATABASE_URL) : sqliteStore(env.TENON_DATA_DIR || '.data')
+  const connection = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+  if (!connection) return sqliteStore(env.TENON_DATA_DIR || '.data')
+  if (!URL.canParse(connection)) throw new Error('数据库连接串无效')
+  const url = new URL(connection)
+  switch (url.protocol) {
+    case 'postgres:':
+    case 'postgresql:': return postgresStore(connection)
+    case 'mysql:': return mysqlStore(url, env.MYSQL_CA, env.MYSQL_SERVER_PUBLIC_KEY)
+    case 'libsql:':
+    case 'https:':
+    case 'http:': return tursoStore(connection, env.TURSO_AUTH_TOKEN)
+    default: throw new Error('数据库协议不支持')
+  }
 }

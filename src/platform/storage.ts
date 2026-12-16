@@ -62,7 +62,8 @@ export async function d1Store(db: Database): Promise<Store> {
 }
 
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  readonly status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
 }
 
 export async function transaction<S, R>(store: Store, init: () => S, mutate: (s: S) => R): Promise<R> {

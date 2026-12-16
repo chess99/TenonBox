@@ -14,7 +14,8 @@
     "start": "node dist/server/platform/node.js",
     "worker:dev": "vite build && wrangler dev --var TENON_SANDBOX:true",
     "worker:deploy": "vite build && wrangler deploy",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "db": "node src/platform/backup.ts"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.171.0",
