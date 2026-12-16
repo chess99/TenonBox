@@ -60,7 +60,7 @@ npm run dev --prefix adapters/start
 - **交易与使用量**。商品价格由服务端确定，任务先预占积分，成功结算，失败按原批次释放。支持退款追缴、到期、续订、兑换码和推广提现记录。
 - **站点运营**。用户中心、工单收件箱、博客、付费展示审核、用户动态、转化统计和通知队列。提现由管理员在线下打款后确认。
 - **机器访问**。在访问令牌页选择操作范围，从 `/api/operations` 读取当前可用操作。REST、OpenAPI、MCP 使用同一操作定义。敏感操作可预览，机器发起的审批请求由人复核，再按当前权限执行。
-- **部署**。React、TanStack Router 和 Vite 组成 Web 客户端。服务端通过 Web Request / Response 接入 Node 和 Cloudflare Workers，可选 SQLite、PostgreSQL、MySQL、Turso/libSQL 或 D1。
+- **部署**。React、TanStack Router 和 Vite 组成 Web 客户端。服务端通过 Web Request / Response 接入 Node 和 Cloudflare Workers，可选 SQLite、PostgreSQL 或 D1。
 
 ## 工程指南
 
@@ -79,4 +79,4 @@ npm run dev --prefix adapters/start
 
 [0.1.0 验收记录](docs/testing.md#010-验收记录)列出本机运行结果、模拟协议覆盖与上线前复核项。
 
-默认存储使用带版本条件的站点快照，面向小型站点。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。
+三种运行环境共用关系表和按工作区划分的业务事务。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。

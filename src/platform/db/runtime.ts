@@ -8,7 +8,14 @@ import * as schema from './schema.sqlite.ts'
 import type { openPostgres, openSQLite } from './runtime.node.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
-export type RelationalDb = Awaited<ReturnType<typeof openPostgres | typeof openSQLite | typeof openD1>>
+export type RelationalDb = Awaited<ReturnType<typeof openPostgres | typeof openSQLite | typeof openD1>> & {
+  policy?: { adminEmail?: string; channels: string[] }
+  close?(): Promise<void>
+}
+export type Row = Record<string, unknown>
+export type Reader = (query: SQL) => Promise<Row[]>
+// 业务事务的读取和受行数保护的写入必须使用同一连接。
+export type Unit = { rows: Reader; apply(writes: Writes): Promise<void> }
 export type Write = { query: SQL; expected: number }
 export type Writes = readonly Write[]
 
@@ -51,7 +58,8 @@ export async function openD1(db: D1Database, mode: EnvMode) {
     return db.prepare(sql).bind(...params)
   }
   return {
-    kind: 'd1' as const,
+    kind: 'd1' as const, mode,
+    async rows(query: SQL) { return (await orm.all<Row>(query)) },
     orm: orm as Pick<typeof orm, 'select' | 'query'>,
     async count(id: string, until: number) {
       const row = await prepare(hit(id, until)).first<{ hits: number }>()

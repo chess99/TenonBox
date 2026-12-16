@@ -1,7 +1,10 @@
+import { access } from './db/repo.ts'
 import { enabled, product } from '../product.ts'
-import { isolated } from './api.ts'
-import { read, type Settings } from './model.ts'
-import type { Store } from './storage.ts'
+import { sql } from 'drizzle-orm'
+import type { DomainState } from '../domain/index.ts'
+import { check, sandbox } from './model.ts'
+import { type Settings } from './model.ts'
+import type { RelationalDb } from './storage.ts'
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const titles = new Map([
@@ -11,10 +14,12 @@ const titles = new Map([
   ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
 ])
 
-export async function pageInfo(url: URL, store: Store, env: Settings) {
+export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
+  check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   const route = url.pathname === '/' ? product.home : url.pathname
   const article = enabled('content') && route.startsWith('/blog/')
-    ? (await read(isolated(store, env))).domain.posts.find(p => route === '/blog/' + encodeURIComponent(p.slug))
+    ? (await access(store, repo => repo.list<DomainState['posts'][number]>('posts',
+      sql`WHERE slug=${decodeURIComponent(route.slice(6))}`)))[0]
     : undefined
   const title = article?.title || titles.get(route)
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
@@ -28,7 +33,7 @@ export async function pageInfo(url: URL, store: Store, env: Settings) {
   return { article, origin, heading, description, canonical, publicPage }
 }
 
-export async function renderPage(template: string, url: URL, store: Store, env: Settings) {
+export async function renderPage(template: string, url: URL, store: RelationalDb, env: Settings) {
   const info = await pageInfo(url, store, env)
   const { article, origin, publicPage } = info
   const heading = escape(info.heading)

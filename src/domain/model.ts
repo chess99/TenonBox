@@ -84,6 +84,11 @@ type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
 }
 export type DomainState = {
+  // 写事务只加载当前工作区的账本合计，当次流水在此基础上累加。
+  openingBalance?: number
+  paidCount?: number
+  generatedCount?: number
+  registeredCount?: number
   catalog?: Plan[]
   settings?: { signupCredits: number; signupDays: number; submissionPrice: number }
   policy?: Policy
@@ -108,7 +113,7 @@ export type DomainState = {
   })[]
   referrals: (Owned & { code: string; invitedBy?: string })[]
   codes: {
-    code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]
+    code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]; usedCount?: number
     planId?: string; planName?: string; memberDays?: number
   }[]
   withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]

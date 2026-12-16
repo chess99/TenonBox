@@ -68,7 +68,7 @@ export async function paypalWebhook(req: Request, raw: string, env: ProviderEnv,
     const order = s.orders.find(o => o.checkout?.provider === "paypal" && o.checkout.sessionId === sessionId)
     ensure(order, "未找到绑定的订单", 409)
     return order
-  })
+  }, { sessionId })
   if (order.status !== "pending") return null
   let capture = resource
   if (approved) {

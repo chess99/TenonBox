@@ -1,4 +1,7 @@
-import { cas, createLimits, createState, limit, prune, seed, select, type Store } from './storage.ts'
+// 仅用于驱动协议测试，业务入口不选择此驱动。
+const createLimits = 'CREATE TABLE IF NOT EXISTS tenon_limits (id TEXT PRIMARY KEY, hits INTEGER NOT NULL, until_ms BIGINT NOT NULL)'
+const prune = 'DELETE FROM tenon_limits WHERE until_ms < ?'
+const limit = 'INSERT INTO tenon_limits (id,hits,until_ms) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET hits=tenon_limits.hits+1 RETURNING hits'
 
 type Value = { type: 'integer' | 'text'; value: string }
 type Result = { rows: Value[][]; affected_row_count: number }
@@ -9,7 +12,7 @@ function integer(v: Value) {
   return n
 }
 
-export async function tursoStore(connection: string, token?: string): Promise<Store> {
+export async function tursoStore(connection: string, token?: string) {
   const url = new URL(connection.replace(/^libsql:\/\//i, 'https://'))
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
@@ -35,17 +38,15 @@ export async function tursoStore(connection: string, token?: string): Promise<St
       throw new Error('libSQL 执行失败')
     return results[statements.length - 1].response!.result
   }
-  await pipeline([createState], [seed], [createLimits])
+  await pipeline(['CREATE TABLE IF NOT EXISTS app_config (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at BIGINT NOT NULL)'], [createLimits])
   return {
-    async load() {
-      const [[version, body]] = (await pipeline([select])).rows
-      if (body.type !== 'text') throw new Error('libSQL 状态无效')
-      return { version: integer(version), body: body.value }
+    async create(key: string, value: string) {
+      return (await pipeline(['INSERT OR IGNORE INTO app_config VALUES (?,?,1)', key, value])).affected_row_count === 1
     },
-    async save(version, body) {
-      return (await pipeline([cas, body, version])).affected_row_count === 1
+    async get(key: string) {
+      return (await pipeline(['SELECT value_json FROM app_config WHERE key=?', key])).rows[0]?.[0].value
     },
-    async count(key, until) {
+    async count(key: string, until: number) {
       const cleanup: Query[] = Math.random() < 0.03 ? [[prune, Date.now()]] : []
       return integer((await pipeline(...cleanup, [limit, key, until])).rows[0][0])
     },

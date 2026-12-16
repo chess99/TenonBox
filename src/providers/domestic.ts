@@ -175,7 +175,7 @@ async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input
     row.amount = row.cnyPrice
     row.checkout = { provider: channel, automatic: false, key: row.checkout?.key ?? nonce(), startedAt: ctx.now, mode }
     return row
-  })
+  }, { orderId: input.orderId })
   const active = row.checkout!
   const format = (url: string) => channel === "wechat" && mode === "pc" ? { qr: paymentQR(url) } : { url }
   if (active.url) return format(active.url)
@@ -187,7 +187,7 @@ async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input
       order.checkout.startedAt === active.startedAt, "订单状态已改变", 409)
     order.checkout.url = url
     order.checkout.expiresAt = ctx.now + (channel === "wechat" && mode === "pc" ? 110 * 60_000 : 4 * 60_000)
-  })
+  }, { orderId: row.id })
   return format(url)
 }
 
@@ -216,7 +216,7 @@ export async function domestic(req: Request, raw: string, env: ProviderEnv, muta
         ensure(order.reference === reference, "退款与原支付不符，等待原支付回执", 409)
         execute(s, ctx, "system.refund", { orderId: order.id })
       } else execute(s, ctx, "system.pay", { orderId: order.id, amount: info.total, currency: "CNY", reference })
-    })
+    }, { checkoutKey: info.number })
   }
   return ali ? new Response("success") : new Response(null, { status: 204 })
 }

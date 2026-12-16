@@ -1,20 +1,34 @@
 import { channels, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 import { renderPage } from './seo.ts'
-import { d1Store, type Database } from './storage.ts'
+import type { D1Database } from '@cloudflare/workers-types'
+import { maintain } from './db/select.ts'
+import { openD1 } from './db/runtime.ts'
 
-type Bindings = Settings & { DB: Database; ASSETS: { fetch(req: Request): Promise<Response> } }
-let store: ReturnType<typeof d1Store> | undefined
+type Bindings = Settings & { DB: D1Database; ASSETS: { fetch(req: Request): Promise<Response> } }
+const databases = new WeakMap<D1Database, ReturnType<typeof openD1>>()
+function database(env: Bindings) {
+  let db = databases.get(env.DB)
+  if (!db) {
+    db = openD1(env.DB, env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
+      .catch(error => { databases.delete(env.DB); throw error })
+    databases.set(env.DB, db)
+  }
+  return db
+}
 export default {
   async scheduled(_event: unknown, env: Bindings) {
-    if (channels(env).length) await flush(isolated(await d1Store(env.DB), env), env)
+    const db = isolated(await database(env), env)
+    if (db.mode !== (env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')) throw new Error('数据库环境不匹配')
+    await maintain(db)
+    if (channels(env).length) await flush(db, env)
   },
   async fetch(request: Request, env: Bindings) {
     const url = new URL(request.url)
     const api = url.pathname.startsWith('/api/') || url.pathname === '/sitemap.xml'
     const asset = api ? null : await env.ASSETS.fetch(request)
     if (asset && (!asset.headers.get('content-type')?.includes('text/html') || asset.status !== 200)) return asset
-    store ??= d1Store(env.DB).catch(error => { store = undefined; throw error })
+    const store = database(env)
     if (asset) {
       const html = await renderPage(await asset.text(), url, await store, env)
       return new Response(html, { headers: {

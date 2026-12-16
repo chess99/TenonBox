@@ -53,7 +53,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID() }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return row
-  })
+  }, { orderId })
   if (row.checkout?.url) return { url: row.checkout.url }
   const session = provider === "stripe" ? await stripe(env, row, back)
     : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
@@ -64,7 +64,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     ensure(current?.status === "pending" && current.checkout?.provider === provider &&
       current.checkout.startedAt === row.checkout!.startedAt, "订单状态已改变", 409)
     Object.assign(current.checkout, { sessionId, url })
-  })
+  }, { orderId: row.id })
   return { url }
 }
 
@@ -129,6 +129,6 @@ export async function webhook(provider: string, req: Request, raw: string, env: 
         "会话与订单不匹配", 409)
       execute(s, ctx, "system.pay", { orderId: order.id, currency: "USD", amount: receipt.amount, reference })
     }
-  })
+  }, receipt.type === "refund" ? { reference } : { orderId: receipt.orderId, settlement: true })
   return { ok: true }
 }

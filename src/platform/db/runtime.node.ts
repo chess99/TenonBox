@@ -4,7 +4,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { drizzle as proxy, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
 import { bootstrapPostgres, bootstrapSQLite, createDDL, type EnvMode } from './bootstrap.ts'
-import { checkChanges, hit, prune, sqliteQuery, validate, type Writes } from './runtime.ts'
+import { checkChanges, hit, prune, sqliteQuery, validate, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 import * as sqlite from './schema.sqlite.ts'
 
@@ -14,7 +14,16 @@ export async function openPostgres(pool: Pool, mode: EnvMode) {
   await bootstrapPostgres(pool, mode, postgresDDL)
   const orm = postgres(pool, { schema: pg })
   return {
-    kind: 'postgres' as const,
+    kind: 'postgres' as const, mode,
+    unit<T>(work: (unit: Unit) => Promise<T>) {
+      return orm.transaction(tx => work({
+        rows: async query => (await tx.execute(query)).rows,
+        async apply(writes) {
+          validate(writes)
+          for (const w of writes) checkChanges((await tx.execute(w.query)).rowCount, w.expected)
+        },
+      }), { isolationLevel: 'serializable' })
+    },
     orm: orm as Pick<typeof orm, 'select' | 'query'>,
     transaction: orm.transaction.bind(orm),
     async count(id: string, until: number) {
@@ -56,7 +65,22 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
     return enqueue(db, () => writer.transaction(work, { behavior: 'immediate' }))
   }
   return {
-    kind: 'sqlite' as const,
+    kind: 'sqlite' as const, mode,
+    unit<T>(work: (unit: Unit) => Promise<T>) {
+      return transaction(async () => work({
+        async rows(query) {
+          const stmt = sqliteQuery(query)
+          return db.prepare(stmt.sql).all(...stmt.params)
+        },
+        async apply(writes) {
+          validate(writes)
+          for (const w of writes) {
+            const stmt = sqliteQuery(w.query)
+            checkChanges(Number(db.prepare(stmt.sql).run(...stmt.params).changes), w.expected)
+          }
+        },
+      }))
+    },
     orm: reader as Pick<typeof reader, 'select' | 'query'>,
     transaction,
     async count(id: string, until: number) {

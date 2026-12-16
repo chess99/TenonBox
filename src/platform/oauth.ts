@@ -1,6 +1,6 @@
 import { emailOf, grantRole, issueSession, signup } from './auth.ts'
 import { check, cookie, cookieValue, object, secret, sha, type Settings } from './model.ts'
-import type { Store } from './storage.ts'
+import type { RelationalDb } from './storage.ts'
 
 function configs(env: Settings) {
   return [
@@ -23,7 +23,7 @@ async function request(url: string, auth?: string, body?: URLSearchParams) {
   return response.json() as Promise<unknown>
 }
 
-export async function oauth(store: Store, env: Settings, req: Request) {
+export async function oauth(store: RelationalDb, env: Settings, req: Request) {
   const url = new URL(req.url)
   const match = /^\/api\/auth\/oauth\/(google|github)(\/callback)?$/.exec(url.pathname)
   const config = configs(env).find(c => c.id === match?.[1])
@@ -63,7 +63,7 @@ export async function oauth(store: Store, env: Settings, req: Request) {
     } else check(profile.email_verified === true, '请先验证邮箱')
     const address = emailOf(email)
     const display = String(profile.name || profile.login || address.split('@')[0]).trim().slice(0, 60)
-    const result = await issueSession(store, req, s => {
+    const result = await issueSession(store, req, address, true, undefined, s => {
       const existing = s.users.find(v => v.email === address)
       if (!existing) return signup(s, env, address, display, true)
       // 不自动合并仅以密码预注册、从未验证过邮箱的账户。

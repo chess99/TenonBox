@@ -1,3 +1,6 @@
+import { access } from './db/repo.ts'
+import { read, write, reconcile } from './db/select.ts'
+import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { permissions, roleScopes } from './roles.ts'
 import { visible } from './features.ts'
@@ -6,36 +9,30 @@ import { provider, providers } from '../providers/index.ts'
 import { action, identify, permitted, publicAgent } from './actions.ts'
 import { services as serviceStatus } from './admin.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
-import { check, context, object, read, record, sandbox, throttle, write, type Settings } from './model.ts'
+import { check, context, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsSummary, changeSetting } from './settings.ts'
 import { channels } from './outbox.ts'
 import { oauth, oauthNames } from './oauth.ts'
 import { mcp, openapi } from './protocol.ts'
-import { HttpError, type Store } from './storage.ts'
+import { HttpError, type RelationalDb } from './storage.ts'
 export type { Settings }
 
 // 沙盒允许本地预览找回链接，禁止两个环境复用同一份账户和会话。
-export function isolated(store: Store, env: Settings): Store {
-  const prefix = sandbox(env) ? 'sandbox\n' : 'production\n'
-  return {
-    ...store,
-    policy: sandbox(env) ? undefined : { channels: channels(env), adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase() },
-    async load() {
-      const { version, body } = await store.load()
-      check(!body || body.startsWith(prefix), '数据库环境不匹配，请为沙盒和生产使用不同的数据库', 503)
-      return { version, body: body.slice(prefix.length) }
-    },
-    save(version, body) { return store.save(version, prefix + body) },
-  }
+export function isolated(store: RelationalDb, env: Settings): RelationalDb {
+  return { ...store, policy: sandbox(env) ? undefined : {
+    channels: channels(env), adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase(),
+  } }
 }
 
-async function handle(store: Store, env: Settings, req: Request, address: string): Promise<Response> {
+async function handle(store: RelationalDb, env: Settings, req: Request, address: string): Promise<Response> {
   const deployment = env
   const url = new URL(req.url)
   const path = url.pathname
   if (sandbox(env)) {
     check(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
   }
+  check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
+  await reconcile(store)
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
   if (req.method === 'GET') {
     if (path.startsWith('/api/auth/oauth/')) {
@@ -48,7 +45,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       if (enabled('showcase')) paths.push('/showcase')
       if (enabled('content')) {
         paths.push('/blog', '/cases')
-        for (const post of (await read(store)).domain.posts) paths.push('/blog/' + encodeURIComponent(post.slug))
+        for (const post of await access(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
       const entries = ['/', ...paths.filter(path => path !== product.home)].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>',
@@ -56,14 +53,21 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     }
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {
-      const state = await read(store)
-      const { user, agent } = (await identify(req))(state)
+      const actor = await identify(req)
+      const state = await read(store, q => q.identity(actor))
+      const { user, agent } = actor(state)
       return Response.json(permitted(state, user, agent))
     }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
-    const s = await read(store)
-    const user = sessionUser(s, await sessionDigest(req))
+    const session = await sessionDigest(req)
+    const s = await read(store, async q => {
+      await q.identity({ session }, deployment.TENON_SETTINGS_ENABLED === 'true')
+      const user = sessionUser(q.s, session)
+      if (deployment.TENON_SETTINGS_ENABLED === 'true' && !sandbox(env)) await q.credentials()
+      await q.view(user?.id, user?.role === 'admin', true)
+    })
+    const user = sessionUser(s, session)
     env = await requestSettings(store, deployment, s)
     const services = providers(env)
     const agents = enabled('agents') ? s.agents : []
@@ -103,8 +107,13 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     check(!agent || webhook, '需要浏览器会话', 403)
     check(!sandbox(env), '沙盒不允许调用外部服务', 403)
     const session = await sessionDigest(req)
-    if (!webhook) check(sessionUser(await read(store), session), '请先登录', 401)
-    return provider(req, env, fn => write(store, s => {
+    if (!webhook) check(sessionUser(await read(store, q => q.identity({ session })), session), '请先登录', 401)
+    return provider(req, env, (fn, target) => write(store, async q => {
+      if (!webhook) await q.identity({ session })
+      const user = webhook ? null : sessionUser(q.s, session)
+      check(webhook || user, '请重新登录', 401)
+      await q.provider(user?.id, target)
+    }, s => {
       const user = webhook ? null : sessionUser(s, session)
       check(webhook || user, '请重新登录', 401)
       const result = fn(s.domain, context(s, env, user))
@@ -128,7 +137,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))
 }
 
-export function createApi(db: Store, env: Settings) {
+export function createApi(db: RelationalDb, env: Settings) {
   const store = isolated(db, env)
   return async (req: Request, address = 'local') => {
     let response: Response

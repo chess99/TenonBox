@@ -39,4 +39,4 @@
 
 ## 审批报价
 
-Agent 提交 billing.checkout、billing.renew、billing.pay、billing.refund、submission.create、billing.gift 或会员兑换码创建时，预览和审批记录附带 quote。记录只包含商品编号、名称、周期、积分以及适用的价格和币种。审批通过时，在同一版本事务中按最新状态重新计算报价。报价变化或历史申请缺少快照时整笔回滚并返回 409。审批人应拒绝旧申请并要求重新提交。订单创建后按其快照收款，不受之后的目录更新影响。
+Agent 提交 billing.checkout、billing.renew、billing.pay、billing.refund、submission.create、billing.gift 或会员兑换码创建时，预览和审批记录附带 quote。记录只包含商品编号、名称、周期、积分以及适用的价格和币种。审批通过时，在同一业务事务中按最新状态重新计算报价。报价变化或历史申请缺少快照时整笔回滚并返回 409。审批人应拒绝旧申请并要求重新提交。订单创建后按其快照收款，不受之后的目录更新影响。

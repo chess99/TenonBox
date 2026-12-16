@@ -1,19 +1,23 @@
+import { maintain } from '../../src/platform/db/select.ts'
 import { createApi, isolated, type Settings } from '../../src/platform/api.ts'
 import { localStore } from '../../src/platform/local.ts'
 import { channels, flush } from '../../src/platform/outbox.ts'
-import type { Store } from '../../src/platform/storage.ts'
+import type { RelationalDb } from '../../src/platform/storage.ts'
 
 export const settings: Settings = {
   ...process.env,
   TENON_SANDBOX: process.env.TENON_SANDBOX ?? String(process.env.NODE_ENV === 'development'),
 }
 
-type Instance = { store: Store; handle: ReturnType<typeof createApi> }
+type Instance = { store: RelationalDb; handle: ReturnType<typeof createApi> }
 const cache = globalThis as typeof globalThis & { tenonboxAdapter?: Promise<Instance> }
 
 // 路由入口共享一个连接池和通知定时器。首次访问时才初始化，构建不触及应用数据。
 async function start() {
-  const store = await localStore(process.env)
+  const store = await localStore({ ...process.env, TENON_SANDBOX: settings.TENON_SANDBOX })
+  setInterval(() => {
+    void maintain(store).catch(() => console.error('过期记录清理失败'))
+  }, 60_000).unref()
   if (channels(settings).length) {
     setInterval(() => {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))

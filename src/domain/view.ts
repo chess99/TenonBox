@@ -15,10 +15,10 @@ export function adminView(s: DomainState, ctx: Context) {
     plans: catalog(s, ctx.providers?.cnyPrices),
     orders: s.orders.map(publicOrder),
     tickets: s.tickets, withdrawals: s.withdrawals, submissions: s.submissions, timeline: s.timeline,
-    codes: s.codes.map(({ usedBy, ...code }) => ({ ...code, used: usedBy.length })),
+    codes: s.codes.map(({ usedBy, usedCount, ...code }) => ({ ...code, used: usedCount ?? usedBy.length })),
     funnel: {
-      registered: ctx.users.length,
-      generated: count(s.tasks.filter(t => t.status === "succeeded")),
+      registered: s.registeredCount ?? ctx.users.length,
+      generated: s.generatedCount ?? count(s.tasks.filter(t => t.status === "succeeded")),
       checkout: count(s.orders),
       paid: count(s.orders.filter(o => o.paidAt !== undefined)),
     },

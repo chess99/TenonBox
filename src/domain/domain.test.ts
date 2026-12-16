@@ -20,7 +20,7 @@ function setup() {
   function state(actor: User | null = a) { return view(s, { ...ctx, user: actor }) }
   function order(planId = "spark") { return run(a, "billing.checkout", { planId }) }
   function generate(kind = "image") { return run(a, "ai.create", { kind, prompt: "石榴与山" }) }
-  return { ctx, run, state, order, generate }
+  return { ctx, run, state, order, generate, records: () => s }
 }
 
 test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
@@ -273,8 +273,8 @@ test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款�
   assert.equal(state(b).affiliate.available, 29)
 })
 
-test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", () => {
-  const { ctx, run, order, generate } = setup()
+test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", async t => {
+  const { ctx, run, order, generate, records } = setup()
   run(a, "system.signup")
   const paid = order()
   run(a, "billing.pay", paid)
@@ -285,40 +285,49 @@ test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索",
   run(admin, "billing.refund", refunded)
   ctx.now++
   const pending = order()
-  const lookup = (name: string, args = {}) =>
-    run(admin, name, args) as unknown as { total: number; items: Record<string, unknown>[] }
+  const { sqliteStore } = await import("../platform/local.ts")
+  const { write } = await import("../platform/db/select.ts")
+  const { access } = await import("../platform/db/repo.ts")
+  const { search } = await import("../platform/db/search.ts")
+  const db = await sqliteStore(":memory:")
+  t.after(() => db.close())
+  await write(db, async () => {}, s => { s.users = ctx.users; s.domain = records() })
+  const lookup = (name: string, args = {}) => {
+    const filter = run(admin, name, args)
+    return access(db, repo => search(repo, name, filter))
+  }
   for (const name of ["admin.users", "admin.timeline", "ai.tasks", "billing.orders", "billing.payments", "billing.refunds"]) {
     assert.throws(() => run(a, name, { userId: a.id }), /需要管理员权限/)
     assert.throws(() => run(null, name, { userId: a.id }), /请先登录/)
     assert.throws(() => lookup(name, { userId: a.id, limit: 101 }))
     assert.throws(() => lookup(name, { userId: a.id, offset: -1 }))
   }
-  assert.equal(lookup("admin.users", { query: "@example.org" }).total, 0)
-  const person = lookup("admin.users", { query: a.email.toUpperCase() })
+  assert.equal((await lookup("admin.users", { query: "@example.org" })).total, 0)
+  const person = await lookup("admin.users", { query: a.email.toUpperCase() })
   assert.equal(person.total, 1)
   assert.equal(person.items[0].maskedEmail, "a***@example.org")
   assert.ok(!("email" in person.items[0]))
-  assert.equal(lookup("admin.users", { status: "unverified" }).total, 0)
+  assert.equal((await lookup("admin.users", { status: "unverified" })).total, 0)
   assert.throws(() => lookup("admin.timeline"))
-  assert.ok(lookup("admin.timeline", { userId: a.id }).total > 1)
-  assert.equal(lookup("admin.timeline", { userId: b.id }).total, 0)
-  const tasks = lookup("ai.tasks", { userId: a.id, query: "IMAGE", status: "succeeded" })
+  assert.ok((await lookup("admin.timeline", { userId: a.id })).total > 1)
+  assert.equal((await lookup("admin.timeline", { userId: b.id })).total, 0)
+  const tasks = await lookup("ai.tasks", { userId: a.id, query: "IMAGE", status: "succeeded" })
   assert.equal(tasks.total, 1)
   assert.ok(!("prompt" in tasks.items[0]) && !("output" in tasks.items[0]))
-  assert.equal(lookup("ai.tasks", { query: "石榴" }).total, 0)
-  const page = lookup("billing.orders", { userId: a.id, limit: 1 })
+  assert.equal((await lookup("ai.tasks", { query: "石榴" })).total, 0)
+  const page = await lookup("billing.orders", { userId: a.id, limit: 1 })
   assert.equal(page.total, 3)
   assert.equal(page.items[0].id, pending.orderId)
-  assert.equal(lookup("billing.orders", { offset: 1, limit: 1 }).items[0].id, refunded.orderId)
-  assert.equal(lookup("billing.orders", { offset: 10 }).items.length, 0)
-  assert.equal(lookup("billing.orders", { query: "sandbox:" }).total, 0)
-  const payments = lookup("billing.payments")
+  assert.equal((await lookup("billing.orders", { offset: 1, limit: 1 })).items[0].id, refunded.orderId)
+  assert.equal((await lookup("billing.orders", { offset: 10 })).items.length, 0)
+  assert.equal((await lookup("billing.orders", { query: "sandbox:" })).total, 0)
+  const payments = await lookup("billing.payments")
   assert.equal(payments.total, 2)
   assert.equal(payments.items[0].id, refunded.orderId)
-  assert.equal(lookup("billing.payments", { status: "paid" }).total, 1)
+  assert.equal((await lookup("billing.payments", { status: "paid" })).total, 1)
   assert.throws(() => lookup("billing.payments", { status: "pending" }))
-  assert.equal(lookup("billing.refunds").total, 1)
-  assert.equal(lookup("billing.refunds", { query: paid.orderId }).total, 0)
+  assert.equal((await lookup("billing.refunds")).total, 1)
+  assert.equal((await lookup("billing.refunds", { query: paid.orderId })).total, 0)
   for (const key of ["checkout", "commission", "reference", "invoiceId"]) {
     assert.ok(!payments.items.some(o => key in o))
   }

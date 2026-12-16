@@ -1,6 +1,8 @@
+import { read, write } from './db/select.ts'
+import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
-import { check, context, cookie, cookieValue, day, hex, nameOf, read, record, run, sandbox, secret, sha, throttle, write, type Input, type Settings, type State } from './model.ts'
-import type { Store } from './storage.ts'
+import { check, context, cookie, cookieValue, day, hex, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
+import type { RelationalDb } from './storage.ts'
 import type { User } from '../domain/index.ts'
 
 export function emailOf(value: unknown) {
@@ -31,7 +33,7 @@ export async function verifyPassword(value: unknown, encoded?: string) {
   for (let i = 0; i < result.length; i++) diff |= result.charCodeAt(i) ^ (encoded?.charCodeAt(i) || 0)
   check(diff === 0, '邮箱或密码错误', 401)
 }
-export function sessionUser(s: State, digest: string) {
+export function sessionUser(s: SelectedRecords, digest: string) {
   const session = s.sessions.find(v => v.digest === digest && v.expiresAt > Date.now())
   if (session && s.disabled[session.userId]) return null
   return s.users.find(v => v.id === session?.userId) ?? null
@@ -43,11 +45,11 @@ export async function sessionDigest(req: Request) {
 export function grantRole(user: User, env: Settings) {
   if (user.verified && user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) user.role = 'admin'
 }
-export function signup(s: State, env: Settings, email: string, name: string, verified: boolean, ref?: unknown) {
+export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, ref?: unknown) {
   check(!s.users.some(v => v.email === email), '邮箱已注册', 409)
   const user: User = {
     id: crypto.randomUUID(), name, email, createdAt: Date.now(), verified,
-    role: sandbox(env) && !s.users.length ? 'admin' : 'user',
+    role: sandbox(env) && !s.ownerId ? 'admin' : 'user',
   }
   grantRole(user, env)
   s.users.push(user)
@@ -55,10 +57,10 @@ export function signup(s: State, env: Settings, email: string, name: string, ver
   record(s, user.id, 'auth.register')
   return user
 }
-export async function issueSession(store: Store, req: Request, select: (s: State) => User) {
+export async function issueSession(store: RelationalDb, req: Request, email: string, signupAllowed: boolean, ref: unknown, select: (s: SelectedRecords) => User) {
   const token = secret()
   const digest = await sha(token)
-  const user = await write(store, s => {
+  const user = await write(store, q => q.account(email, signupAllowed, true, ref), s => {
     const user = select(s)
     check(!s.disabled[user.id], '账户已停用', 403)
     s.sessions.unshift({ userId: user.id, digest, expiresAt: Date.now() + day * 14 })
@@ -70,10 +72,14 @@ export async function issueSession(store: Store, req: Request, select: (s: State
   return { user, cookie: cookie(req, 'tenon_session', token, 14 * day / 1000) }
 }
 
-async function deliver(store: Store, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
+async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
   const token = secret()
   const digest = await sha(token)
-  await write(store, s => {
+  await write(store, async q => {
+    await q.users(sql`WHERE id=${user.id}`, true)
+    q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${user.id} AND purpose=${purpose}`)
+  }, s => {
+    check(!s.disabled[user.id], '账户已停用', 403)
     check(password === s.passwords[user.id], '账户信息已变化，请重试', 409)
     s.codes = s.codes.filter(v => v.userId !== user.id || v.purpose !== purpose)
     s.codes.push({ purpose, digest, userId: user.id, expiresAt: Date.now() + 30 * 60_000 })
@@ -94,20 +100,20 @@ async function deliver(store: Store, env: Settings, purpose: 'reset' | 'verify',
   return {}
 }
 
-export async function auth(store: Store, env: Settings, req: Request, name: string, input: Input) {
+export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input) {
   const session = await sessionDigest(req)
   if (name === 'register' || name === 'login' || name === 'forgot') {
     const email = emailOf(input.email)
     await throttle(store, 'email:' + name + ':' + email, name === 'forgot' ? 4 : 12, 600_000)
-    const s = await read(store)
+    const s = await read(store, q => q.account(email))
     const account = s.users.find(v => v.email === email)
     if (name === 'forgot') {
-      const preview = account ? await deliver(store, env, 'reset', account, s.passwords[account.id]) : {}
+      const preview = account && !s.disabled[account.id] ? await deliver(store, env, 'reset', account, s.passwords[account.id]) : {}
       return Response.json({ ok: true, ...preview })
     }
     const signupHash = name === 'register' ? await newPassword(input.password) : undefined
     if (!signupHash) await verifyPassword(input.password, account && s.passwords[account.id])
-    const result = await issueSession(store, req, draft => {
+    const result = await issueSession(store, req, email, !!signupHash, input.ref, draft => {
       if (signupHash) {
         const user = signup(draft, env, email, nameOf(input.name), false, input.ref || undefined)
         draft.passwords[user.id] = signupHash
@@ -120,7 +126,7 @@ export async function auth(store: Store, env: Settings, req: Request, name: stri
     return Response.json({ user: result.user, ...preview }, { headers: { 'set-cookie': result.cookie } })
   }
   if (name === 'logout') {
-    await write(store, s => {
+    await write(store, q => q.identity({ session }), s => {
       const user = sessionUser(s, session)
       if (user) record(s, user.id, 'auth.logout')
       s.sessions = s.sessions.filter(v => v.digest !== session)
@@ -128,7 +134,7 @@ export async function auth(store: Store, env: Settings, req: Request, name: stri
     return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, 'tenon_session', '', 0) } })
   }
   if (name === 'resend') {
-    const s = await read(store)
+    const s = await read(store, q => q.identity({ session }, true))
     const user = sessionUser(s, session)
     check(user, '请先登录', 401)
     check(!user.verified, '邮箱已验证')
@@ -139,8 +145,16 @@ export async function auth(store: Store, env: Settings, req: Request, name: stri
   check(typeof input.token === 'string', '缺少令牌')
   const digest = await sha(input.token)
   const password = name === 'reset' ? await newPassword(input.password) : undefined
-  await write(store, s => {
-    const code = s.codes.find(v => v.digest === digest && v.purpose === name)
+  await write(store, async q => {
+    const [link] = await q.repo.rows(sql`SELECT user_id FROM verification_codes
+      WHERE digest=${digest} AND purpose=${name} AND expires_at>${q.now}`)
+    if (link) {
+      const id = String(link.user_id)
+      await q.users(sql`WHERE id=${id}`, true)
+      await q.security(id)
+    }
+  }, s => {
+    const code = s.codes.find(v => v.digest === digest && v.purpose === name && v.expiresAt > Date.now() && !s.disabled[v.userId])
     check(code, '链接无效或已过期')
     const user = s.users.find(v => v.id === code.userId)!
     if (password) {

@@ -51,6 +51,33 @@ test('SQLite 文件重复初始化、外键、环境隔离和实际表结构', a
   assert.equal(db.prepare('SELECT * FROM tenon_meta').get(), undefined)
 })
 
+test('历史关系库升级保留权限组和待审记录，补齐更新时间和审批归属', async t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  await openSQLite(db, 'sandbox')
+  db.exec(`ALTER TABLE roles DROP COLUMN updated_at;
+    DROP TABLE approvals;
+    CREATE TABLE approvals (
+      id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id), operation TEXT NOT NULL,
+      input_json TEXT NOT NULL, quote_json TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER
+    );
+    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('u','old@example.org','历史用户','user',1,11);
+    INSERT INTO workspaces VALUES ('w','个人','personal','u',11);
+    INSERT INTO workspace_members VALUES ('w','u','owner');
+    INSERT INTO roles VALUES ('r','客服','["ticket.respond"]',2,22);
+    INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
+      VALUES ('a','w','u','助手','hash','["ticket.respond"]',90,30);
+    INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
+      VALUES ('p','a','w','ticket.respond','{}','pending',33)`)
+  for (let i = 0; i < 2; i++) {
+    const upgraded = await openSQLite(db, 'sandbox')
+    assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
+    assert.equal((await upgraded.orm.query.approvals.findFirst())?.userId, 'u')
+    assert.equal((await upgraded.orm.query.approvals.findFirst())?.status, 'pending')
+  }
+})
+
 test('用户邮箱、订单支付凭证和每人每码的领取记录不能重复', async t => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
@@ -126,6 +153,26 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await assert.rejects(openD1(DB, 'sandbox'), status(503))
   assert.equal((await db.orm.select().from(sqlite.tenonMeta).get())?.envMode, 'production')
   await contract(db)
+  await t.test('D1 关系行保留大段中文及代理对，条件竞争、批内异常均回滚', async () => {
+    const parts = ['树'.repeat(349999) + '🍀', '海'.repeat(400000)]
+    const add = parts.map((part, i) => ({
+      query: sql`INSERT INTO app_config VALUES (${String(i)},${JSON.stringify(part)},1)`, expected: 1,
+    }))
+    await db.atomic(add)
+    const update = { query: sql`UPDATE app_config SET updated_at=2 WHERE key='0' AND updated_at=1`, expected: 1 }
+    const outcomes = await Promise.allSettled([db.atomic([update]), db.atomic([update])])
+    assert.equal(outcomes.filter(v => v.status === 'fulfilled').length, 1)
+    const overwrite = { query: sql`UPDATE app_config SET value_json='null' WHERE key='1'`, expected: 1 }
+    await assert.rejects(db.atomic([overwrite, update]))
+    await assert.rejects(db.atomic([overwrite, add[0]]))
+    const rows = []
+    for (const key of ['0', '1']) {
+      const [row] = await db.rows(sql`SELECT value_json,updated_at FROM app_config WHERE key=${key}`)
+      rows.push(row)
+    }
+    assert.equal(rows.map(r => JSON.parse(String(r.value_json))).join(''), parts.join(''))
+    assert.equal(rows[0].updated_at, 2)
+  })
 })
 
 const connectionString = process.env.TEST_POSTGRES_URL

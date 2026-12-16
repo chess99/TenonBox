@@ -1,5 +1,7 @@
-import { hex, object, read, sandbox, write, type Delivery, type Settings } from './model.ts'
-import type { Store } from './storage.ts'
+import { write } from './db/select.ts'
+import { sql } from 'drizzle-orm'
+import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
+import type { RelationalDb } from './storage.ts'
 
 export function channels(env: Settings) {
   const active: string[] = []
@@ -50,14 +52,15 @@ async function send(job: Delivery, env: Settings) {
   return '通知渠道拒绝请求'
 }
 
-export async function flush(store: Store, env: Settings) {
+export async function flush(store: RelationalDb, env: Settings) {
   const active = channels(env)
   if (!active.length) return
-  const due = (v: Delivery) => v.status === 'pending' && v.nextAt <= Date.now() && active.includes(v.channel)
-  if (!(await read(store)).deliveries.some(due)) return
   const lease = crypto.randomUUID()
-  const jobs = await write(store, s => {
-    const list = s.deliveries.filter(due).slice(-4)
+  const jobs = await write(store, async q => {
+    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE status='pending' AND next_at<=${q.now}
+      AND channel IN (${sql.join(active.map(v => sql`${v}`), sql`, `)}) ORDER BY next_at, created_at, id LIMIT 4`)
+  }, s => {
+    const list = s.deliveries
     for (const job of list) {
       job.lease = lease
       job.nextAt = Date.now() + 60_000
@@ -69,7 +72,9 @@ export async function flush(store: Store, env: Settings) {
   const results = await Promise.all(jobs.map(async job => ({
     id: job.id, error: await send(job, env).catch(() => '网络异常或响应无效'),
   })))
-  await write(store, s => {
+  await write(store, async q => {
+    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE lease=${lease}`)
+  }, s => {
     for (const { id, error } of results) {
       const job = s.deliveries.find(v => v.id === id && v.lease === lease)
       if (!job) continue
@@ -79,7 +84,5 @@ export async function flush(store: Store, env: Settings) {
       job.status = !error ? 'sent' : job.attempts >= 5 ? 'failed' : 'pending'
       job.nextAt = job.status === 'pending' ? Date.now() + 60_000 * 2 ** (job.attempts - 1) : 0
     }
-    let retained = 0
-    s.deliveries = s.deliveries.filter(v => v.status !== 'sent' || ++retained <= 100)
   })
 }

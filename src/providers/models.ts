@@ -64,7 +64,7 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
     task.dispatchedAt = ctx.now
     task.provider = provider
     return { task, messages: history(s, task) }
-  })
+  }, { taskId })
   if (!claim) return { taskId }
   let output: string | undefined
   try {
@@ -77,7 +77,7 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
     if (s.tasks.find(t => t.id === taskId)?.status !== "pending") return
     execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "生成服务暂时不可用" })
-  })
+  }, { taskId })
   ensure(output, "生成未完成，预占已释放")
   return { taskId }
 }
@@ -146,7 +146,7 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
     task.dispatchedAt ??= ctx.now
     task.pollingAt = ctx.now
     return { task }
-  })
+  }, { taskId })
   if (!claim.task) return { taskId, pending: !claim.done }
   const { task } = claim
   let predictionId = task.predictionId
@@ -171,7 +171,7 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
     if (pending) current.predictionId = predictionId
     else execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "媒体生成未完成" })
-  })
+  }, { taskId })
   ensure(pending || output, "生成未完成，预占已释放")
   return { taskId, pending }
 }

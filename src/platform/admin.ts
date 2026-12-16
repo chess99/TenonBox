@@ -1,21 +1,19 @@
 import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
 import { providers } from '../providers/index.ts'
-import { check, sandbox, type Input, type Settings, type State } from './model.ts'
+import { check, sandbox, type Input, type Settings, type SelectedRecords } from './model.ts'
 
-export function updateUser(s: State, env: Settings, actor: User, input: Input) {
+export function updateUser(s: SelectedRecords, env: Settings, actor: User, input: Input) {
   check(actor.role === 'admin', '需要管理员权限', 403)
   const user = s.users.find(v => v.id === input.id)
   check(user, '未找到用户', 404)
   check(user.id !== actor.id && user.email !== env.ADMIN_EMAIL?.toLowerCase().trim() &&
-    !(sandbox(env) && user.id === s.users[0].id), '不能修改自己或站点所有者', 403)
+    !(sandbox(env) && user.id === s.ownerId), '不能修改自己或站点所有者', 403)
   check(input.disabled !== undefined || input.role !== undefined, '请选择修改内容')
   if (input.role !== undefined) {
     check(input.role === 'admin' || input.role === 'user', '角色无效')
     check(sandbox(env) || input.role !== 'admin' || user.verified, '请先验证用户邮箱')
     user.role = input.role
-    s.admins = s.admins.filter(v => v !== user.id)
-    if (user.role === 'admin') s.admins.push(user.id)
   }
   if (input.disabled !== undefined) {
     check(typeof input.disabled === 'boolean', '停用状态无效')

@@ -1,21 +1,26 @@
+import { access } from './db/repo.ts'
+import { read, write, Selection } from './db/select.ts'
+import { sql } from 'drizzle-orm'
+import { queries, type Filter } from '../domain/queries.ts'
+import { search } from './db/search.ts'
 import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
 import { approvalQuote, operations, type User } from '../domain/index.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
-import { check, context, day, nameOf, read, record, run, secret, sha, write, type Agent, type Input, type Settings, type State } from './model.ts'
-import type { Store } from './storage.ts'
+import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
+import type { RelationalDb } from './storage.ts'
 
 export type Actor = { user: User; agent?: Agent }
-export function permitted(s: State, user: User, agent?: Agent) {
+export function permitted(s: SelectedRecords, user: User, agent?: Agent) {
   const granted = permissions(s, user, agent)
   return operations.filter(o => available(o.name) && o.role !== 'system' &&
     (o.role === 'user' || user.role === 'admin' || granted.includes(o.name)) &&
     (!agent || agent.scopes.includes(o.name)))
 }
 
-function actionContext(s: State, env: Settings, user: User, agent?: Agent) {
+function actionContext(s: SelectedRecords, env: Settings, user: User, agent?: Agent) {
   return { ...context(s, env, user), permissions: permissions(s, user, agent), machine: !!agent }
 }
 
@@ -25,23 +30,23 @@ export async function identify(req: Request, bearerOnly = false) {
     check(enabled('agents'), '未启用令牌', 403)
     check(authorization?.startsWith('Bearer '), '请提供 API 令牌', 401)
     const digest = await sha(authorization!.slice(7))
-    return (s: State): Actor => {
+    return Object.assign((s: SelectedRecords): Actor => {
       const agent = s.agents.find(v => v.digest === digest && !v.revokedAt && v.expiresAt > Date.now() && !s.disabled[v.userId])
       const user = s.users.find(v => v.id === agent?.userId)
       check(agent && user, '令牌无效或已撤销', 401)
       return { user, agent }
-    }
+    }, { bearer: digest })
   }
   const digest = await sessionDigest(req)
-  return (s: State): Actor => {
+  return Object.assign((s: SelectedRecords): Actor => {
     const user = sessionUser(s, digest)
     check(user, '请先登录', 401)
     return { user }
-  }
+  }, { session: digest })
 }
 export function publicAgent({ digest, ...rest }: Agent) { return rest }
 
-function decide(s: State, env: Settings, input: Input, user: User) {
+function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
   check(user.role === 'admin', '需要管理员权限', 403)
   const item = s.approvals.find(a => a.id === input.id)
   check(item && item.status === 'pending', '申请不存在或已处理', 409)
@@ -50,9 +55,13 @@ function decide(s: State, env: Settings, input: Input, user: User) {
     const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
     const owner = s.users.find(u => u.id === agent?.userId)
     check(agent && owner && permitted(s, owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
+    if (item.quote && ['billing.checkout', 'billing.renew', 'billing.gift', 'redeem.create'].includes(item.operation)) {
+      check(s.domain.catalog?.some(plan => plan.id === item.quote!.planId && plan.enabled),
+        '商品已下架或变更，请重新提交', 409)
+    }
     const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
     const quote = approvalQuote(s.domain, item.operation, item.input, result)
-    // 只在版本事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
+    // 在执行事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
     record(s, owner.id, item.operation, agent.id)
   }
@@ -69,20 +78,26 @@ function canonical(value: unknown): string {
   })
 }
 
-export async function action(store: Store, env: Settings, req: Request, name: string, input: Input, key: unknown, preview: boolean) {
+export async function action(store: RelationalDb, env: Settings, req: Request, name: string, input: Input, key: unknown, preview: boolean) {
   check(available(name), '该模块未启用', 403)
   const identifyActor = await identify(req)
-  const state = await read(store)
-  const actor = identifyActor(state)
   const operation = operations.find(o => o.name === name)
+  if (operation && (preview || !operation.write)) return access(store, async repo => {
+    const q = new Selection(repo, store)
+    await q.identity(identifyActor)
+    const { user, agent } = identifyActor(q.s)
+    check(permitted(q.s, user, agent).includes(operation), '无权执行该操作', 403)
+    await q.action(user.id, name, input)
+    if (!operation.write) q.s.domain = visible(q.s.domain)
+    const raw = run(q.s, actionContext(q.s, env, user, agent), name, input)
+    const result = queries.some(v => v.meta.name === name) ? await search(repo, name, raw as Filter) : raw
+    return preview ? { preview: true, approval: !!agent && operation.approval, result,
+      quote: approvalQuote(q.s.domain, name, input, result) } : result
+  })
+  const state = await read(store, q => q.identity(identifyActor, name === 'account.password'))
+  const actor = identifyActor(state)
   if (operation) {
     check(permitted(state, actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
-    if (preview || !operation.write) {
-      if (!operation.write) state.domain = visible(state.domain)
-      const result = run(state, actionContext(state, env, actor.user, actor.agent), name, input)
-      return preview ? { preview: true, approval: !!actor.agent && operation.approval, result,
-        quote: approvalQuote(state.domain, name, input, result) } : result
-    }
   } else {
     check(!actor.agent, '令牌无权执行此操作', 403)
     check(!preview, '账户操作不支持预览')
@@ -101,11 +116,20 @@ export async function action(store: Store, env: Settings, req: Request, name: st
   const previous = state.passwords[actor.user.id]
   const session = await sessionDigest(req)
   let password: string | undefined
-  if (name === 'account.password' && !state.receipts.some(v => v.key === receiptKey && v.expiresAt > Date.now())) {
+  if (name === 'account.password' && !await access(store, async repo =>
+    (await repo.rows(sql`SELECT 1 FROM idempotency_receipts WHERE key=${receiptKey} AND expires_at>${Date.now()}`)).length)) {
     await verifyPassword(input.password, previous)
     password = await newPassword(input.newPassword)
   }
-  return write(store, s => {
+  return write(store, async q => {
+    await q.identity(identifyActor, name === 'account.password')
+    const { user, agent } = identifyActor(q.s)
+    check(user.id === actor.user.id && agent?.id === actor.agent?.id, '身份已变化', 401)
+    if (operation) check(permitted(q.s, user, agent).includes(operation), '授权已失效', 403)
+    if (name.startsWith('role.') || ['approval.decide', 'user.update', 'delivery.retry'].includes(name))
+      check(user.role === 'admin' && !agent, '需要管理员权限', 403)
+    if (!await q.receipt(receiptKey)) await q.action(user.id, name, input)
+  }, s => {
     const { user, agent } = identifyActor(s)
     if (name.startsWith('role.')) check(user.role === 'admin' && !agent, '仅管理员可修改权限组', 403)
     if (operation) check(permitted(s, user, agent).includes(operation), '授权已失效', 403)

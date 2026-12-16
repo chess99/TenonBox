@@ -2,36 +2,92 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
 import { localStore } from './local.ts'
-import type { Snapshot, Store } from './storage.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { getTableName, sql } from 'drizzle-orm'
+import { getTableConfig } from 'drizzle-orm/sqlite-core'
+import * as schema from './db/schema.sqlite.ts'
+import { bootstrapSQLite, createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
+import { access, columns, insert, type Table } from './db/repo.ts'
+import { sqliteQuery, type RelationalDb, type Row } from './db/runtime.ts'
 
-const signature = Buffer.from('TENONDB1')
-type Archive = Snapshot & { createdAt: number }
-type ArchiveState = { sessions: unknown[]; codes: unknown[]; agents: { revokedAt?: number }[] }
+const signature = Buffer.from('TENONDB2')
+type Archive = { createdAt: number; version: number; mode: EnvMode; tables: Record<string, Row[]> }
+const keys = new Map(Object.entries(schema).map(([key, t]) => [getTableName(t) as string, key as Table]))
+const tables = createDDL(Object.values(schema).map(getTableConfig))
+  .flatMap(ddl => /^CREATE TABLE IF NOT EXISTS "([a-z_]+)"/.exec(ddl)?.slice(1) ?? [])
 
 class ArchiveError extends Error {}
 function ensure(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ArchiveError(message)
 }
 
+// 备份是唯一遍历全部表的路径。按依赖排序，跨方言统一整数和布尔值。
+export function snapshot(db: RelationalDb) {
+  return access(db, async repo => {
+    const data: Record<string, Row[]> = {}
+    for (const table of tables) {
+      const rows = await repo.rows(sql`SELECT * FROM ${sql.identifier(table)}`)
+      const fields = columns(keys.get(table)!)
+      for (const row of rows) for (const c of fields) {
+        if (row[c.name] == null) continue
+        if (c.dataType === 'boolean') row[c.name] = Boolean(row[c.name])
+        if (c.dataType === 'number') row[c.name] = Number(row[c.name])
+      }
+      data[table] = rows
+    }
+    return data
+  })
+}
+
 function inspect(archive: Archive) {
-  const invalid = '快照缺少必需的数据或使用不兼容的格式'
-  ensure(archive && Number.isSafeInteger(archive.createdAt) && archive.createdAt > 0, invalid)
-  ensure(Number.isSafeInteger(archive.version) && archive.version > 0 && typeof archive.body === 'string', invalid)
-  const split = archive.body.indexOf('\n')
-  const mode = archive.body.slice(0, split)
-  ensure(split > 0 && (mode === 'sandbox' || mode === 'production'), invalid)
-  const state = JSON.parse(archive.body.slice(split + 1))
-  ensure(state && state.domain && state.passwords && typeof state.passwords === 'object' && !Array.isArray(state.passwords), invalid)
-  for (const key of ['sessions', 'codes', 'users', 'agents', 'approvals', 'audit', 'receipts']) ensure(Array.isArray(state[key]), invalid)
-  for (const key of ['orders', 'subscriptions', 'batches', 'ledger', 'tasks', 'posts', 'tickets', 'submissions',
-    'referrals', 'codes', 'withdrawals', 'timeline', 'outbox']) ensure(Array.isArray(state.domain[key]), invalid)
-  const users = new Set<string>()
-  for (const user of state.users) {
-    ensure(user && typeof user.email === 'string' && typeof user.id === 'string' && !users.has(user.id), invalid)
-    users.add(user.id)
-  }
-  for (const agent of state.agents) ensure(agent && users.has(agent.userId) && typeof agent.digest === 'string', invalid)
-  return { mode, state: state as ArchiveState }
+  const invalid = '备份数据不完整或引用无效'
+  ensure(archive && Number.isSafeInteger(archive.createdAt) && archive.createdAt > 0 && archive.version === 2, invalid)
+  const { mode, tables: data } = archive
+  ensure((mode === 'sandbox' || mode === 'production') && data && Object.keys(data).length === tables.length, invalid)
+  ensure(data.tenon_meta?.length === 1 && data.tenon_meta[0].id === 1, invalid)
+  ensureEnvMode(mode, data.tenon_meta[0])
+  const db = new DatabaseSync(':memory:')
+  try {
+    bootstrapSQLite(db, mode)
+    db.exec('DELETE FROM tenon_meta')
+    for (const table of tables) {
+      const key = keys.get(table)!
+      const fields = columns(key)
+      ensure(Array.isArray(data[table]), invalid)
+      for (const row of data[table]) {
+        ensure(row && Object.keys(row).length === fields.length, invalid)
+        for (const c of fields) {
+          const value = row[c.name]
+          ensure(value === null ? !c.notNull : typeof value === c.dataType, invalid)
+          if (typeof value === 'number') ensure(Number.isSafeInteger(value), invalid)
+          if (typeof value === 'string' && c.name.endsWith('_json')) JSON.parse(value)
+          if (value != null && c.enumValues) ensure(c.enumValues.includes(String(value)), invalid)
+        }
+        const stmt = sqliteQuery(insert(key, row))
+        db.prepare(stmt.sql).run(...stmt.params)
+      }
+    }
+    for (const table of tables) {
+      const fields = columns(keys.get(table)!)
+      if (fields.some(c => c.name === 'workspace_id') && fields.some(c => c.name === 'user_id') && table !== 'audit_logs')
+        ensure(!db.prepare(`SELECT 1 FROM "${table}" t WHERE NOT EXISTS
+          (SELECT 1 FROM workspace_members m WHERE m.user_id=t.user_id AND m.workspace_id=t.workspace_id) LIMIT 1`).get(), invalid)
+    }
+    for (const query of [
+      "SELECT 1 FROM users u WHERE (SELECT COUNT(*) FROM workspaces w WHERE w.kind='personal' AND w.owner_user_id=u.id)<>1",
+      "SELECT 1 FROM workspaces w WHERE NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=w.id AND m.user_id=w.owner_user_id AND m.role='owner')",
+      'SELECT 1 FROM task_holds h JOIN tasks t ON h.task_id=t.id JOIN credit_batches b ON h.batch_id=b.id WHERE t.workspace_id<>b.workspace_id',
+      'SELECT 1 FROM tasks t WHERE cost<>(SELECT COALESCE(SUM(amount),0) FROM task_holds h WHERE h.task_id=t.id)',
+      'SELECT 1 FROM redeem_codes c WHERE used_count<>(SELECT COUNT(*) FROM redeem_claims r WHERE r.code=c.code)',
+      'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id',
+      'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id',
+      'SELECT 1 FROM submissions s JOIN orders o ON s.order_id=o.id WHERE s.workspace_id<>o.workspace_id',
+      'SELECT 1 FROM orders o JOIN subscriptions s ON o.subscription_id=s.id WHERE s.workspace_id<>o.workspace_id',
+      "SELECT 1 FROM orders o WHERE commission_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id=json_extract(o.commission_json,'$.userId'))",
+    ]) ensure(!db.prepare(query + ' LIMIT 1').get(), invalid)
+  } catch { throw new ArchiveError(invalid) }
+  finally { db.close() }
+  return { mode }
 }
 
 function derive(password: string, salt: Buffer) {
@@ -39,10 +95,10 @@ function derive(password: string, salt: Buffer) {
   return scryptSync(password, salt, 32, { N: 65536, r: 8, p: 1, maxmem: 128 * 1024 * 1024 })
 }
 
-export async function backup(store: Store, password: string) {
-  const snapshot = await store.load()
-  ensure(snapshot.body, '数据库为空，没有可备份的应用数据')
-  const archive: Archive = { ...snapshot, createdAt: Date.now() }
+export async function backup(store: RelationalDb, password: string) {
+  const data = await snapshot(store)
+  ensure(tables.some(t => t !== 'tenon_meta' && t !== 'tenon_limits' && data[t].length), '数据库为空，没有可备份的应用数据')
+  const archive: Archive = { tables: data, version: 2, mode: store.mode, createdAt: Date.now() }
   inspect(archive)
   const salt = randomBytes(16)
   const iv = randomBytes(12)
@@ -68,19 +124,29 @@ export function verify(bytes: Buffer, password: string): Archive {
   return archive
 }
 
-export async function restore(store: Store, archive: Archive, sandbox: boolean, preserveAgents = false) {
-  const { mode, state } = inspect(archive)
-  ensure(mode === (sandbox ? 'sandbox' : 'production'), '恢复环境与快照不一致')
-  const target = await store.load()
-  ensure(target.version === 0 && target.body === '', '目标库已有应用数据，已取消恢复')
-  // 避免旧快照重新激活已注销的会话或已消费的邮件令牌。
-  state.sessions = []
-  state.codes = []
-  if (!preserveAgents) for (const agent of state.agents) agent.revokedAt ??= Date.now()
-  const next = mode + '\n' + JSON.stringify(state)
-  ensure(await store.save(0, next), '恢复时检测到并发写入，目标库未被覆盖')
-  const result = await store.load()
-  ensure(result.version === 1 && result.body === next, '恢复后的数据发生变化，请暂停业务并复查目标库')
+export async function restore(store: RelationalDb, archive: Archive, sandbox: boolean, preserveAgents = false) {
+  const { mode } = inspect(archive)
+  ensure(mode === (sandbox ? 'sandbox' : 'production') && mode === store.mode, '恢复环境与快照不一致')
+  ensure(store.kind !== 'd1', '恢复命令需要本机 SQLite 或 PostgreSQL 连接')
+  await store.unit(async tx => {
+    if (store.kind === 'postgres')
+      await tx.rows(sql`LOCK TABLE ${sql.join(tables.map(t => sql.identifier(t)), sql`, `)} IN ACCESS EXCLUSIVE MODE`)
+    ensureEnvMode(mode, (await tx.rows(sql`SELECT * FROM tenon_meta WHERE id=1`))[0])
+    for (const table of tables) {
+      if (table === 'tenon_meta') continue
+      ensure(!(await tx.rows(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`)).length, '目标库已有数据，已取消恢复')
+    }
+    const now = Date.now()
+    for (const table of tables) {
+      if (['sessions', 'verification_codes', 'tenon_meta'].includes(table)) continue
+      for (const original of archive.tables[table]) {
+        const row = { ...original }
+        if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
+        await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
+      }
+    }
+    await tx.apply([{ query: sql`UPDATE tenon_meta SET updated_at=${now} WHERE id=1`, expected: 1 }])
+  })
 }
 
 async function main([command, path, ...options]: string[]) {
@@ -89,7 +155,7 @@ async function main([command, path, ...options]: string[]) {
   '用法 npm run db -- backup|verify|restore <快照文件> [--preserve-agents]')
   const password = process.env.TENON_BACKUP_PASSWORD || ''
   ensure(password.length >= 16, '请提供至少 16 个字符的 TENON_BACKUP_PASSWORD')
-  let store: Store | undefined
+  let store: RelationalDb | undefined
   try {
     let bytes: Buffer
     if (command === 'backup') {

@@ -20,21 +20,12 @@ async function port() {
 async function run(target) {
   const dir='.data/accept-'+randomUUID()
   const worker=target==='d1'
-  const url=target==='pg'?process.env.TEST_POSTGRES_URL:target==='mysql'?process.env.TEST_MYSQL_URL:''
-  if(target==='mysql'){
-    if(!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname))throw new Error('需要本地空白测试数据库 TEST_MYSQL_URL')
-    const {createConnection}=await import('mysql2/promise')
-    const con=await createConnection({uri:url,serverPublicKey:process.env.MYSQL_SERVER_PUBLIC_KEY})
-    try {
-      const [rows]=await con.query('SHOW TABLES')
-      if(rows.length)throw new Error('MySQL 测试数据库必须为空')
-    } finally {await con.end()}
-  }
+  const url=target==='pg'?process.env.TEST_POSTGRES_URL:''
   if(target==='pg') {
     if(!url) throw new Error('需要提供空白测试数据库 TEST_POSTGRES_URL')
     const pool=new Pool({connectionString:url})
     try {
-      const result=await pool.query("SELECT to_regclass('tenon_state') AS existing")
+      const result=await pool.query("SELECT to_regclass('tenon_meta') AS existing")
       if(result.rows[0].existing) throw new Error('测试数据库已存在应用数据')
     } finally {await pool.end()}
   }
@@ -74,7 +65,7 @@ async function run(target) {
 if(!existsSync('dist/server/platform/node.js'))throw new Error('请先运行 npm run build')
 const targets=process.argv.slice(2)
 for(const name of targets.length?targets:['sqlite','d1']){
-  if(!['d1','pg','mysql','sqlite'].includes(name))throw new Error('未知测试环境 '+name)
+  if(!['d1','pg','sqlite'].includes(name))throw new Error('未知测试环境 '+name)
   console.log('\nTenonBox · '+name)
   await run(name)
 }

@@ -92,7 +92,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   if (inviter && (order.currency ?? "USD") === "USD") {
     const rules = policy(s)
     // 已退款的消费仍占用首购名额，避免退款后重复获取奖励。按实际入账顺序计数。
-    const ordinal = s.orders.filter(o => o.userId === userId && o.paidAt !== undefined &&
+    const ordinal = s.paidCount !== undefined ? s.paidCount + 1 : s.orders.filter(o => o.userId === userId && o.paidAt !== undefined &&
       (o.currency ?? "USD") === "USD").length
     const limit = rules.mode === "first" ? 1 : rules.mode === "firstN" ? rules.firstN : Infinity
     const amount = Math.floor(order.amount * rules.basisPoints / 10000)

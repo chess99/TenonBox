@@ -1,3 +1,7 @@
+import { snapshot } from './backup.ts'
+import { sql } from 'drizzle-orm'
+import { read as select, write } from './db/select.ts'
+import type { RelationalDb } from './storage.ts'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
@@ -5,9 +9,13 @@ import { enabled } from '../product.ts'
 import { createApi, isolated } from './api.ts'
 import { newPassword } from './auth.ts'
 import { sqliteStore } from './local.ts'
-import { read, sha, write, type Settings } from './model.ts'
+import { sha, type Settings } from './model.ts'
 import { requestSettings } from './settings.ts'
 
+const read = (db: RelationalDb) => select(db, async q => {
+  await q.credentials()
+  q.s.audit = await q.repo.list('auditLogs', sql``)
+})
 const origin = 'https://site.invalid'
 const password = 'synthetic.' + crypto.randomUUID()
 const hash = newPassword(password)
@@ -20,15 +28,14 @@ function setup() {
 }
 async function fixture() {
   const env = setup()
-  const db = sqliteStore(':memory:')
+  const db = await sqliteStore(':memory:', 'production')
   const store = isolated(db, env)
   const users = ['owner', 'operator', 'member']
   const digests = await Promise.all(users.map(sha))
   const passwordHash = await hash
-  await write(store, s => {
-    s.admins = ['operator']
+  await write(store, async () => {}, s => {
     users.forEach((id, i) => {
-      s.users.push({ id, name: id, email: id + '@example.org', role: 'user', verified: true, createdAt: 1 })
+      s.users.push({ id, name: id, email: id + '@example.org', role: id === 'operator' ? 'admin' : 'user', verified: true, createdAt: 1 })
       s.sessions.push({ userId: id, digest: digests[i], expiresAt: Date.now() + 100000 })
       s.passwords[id] = passwordHash
     })
@@ -55,7 +62,7 @@ test('管理开关关闭不读取额外数据，只有密码所有者可写固�
   t.mock.method(globalThis, 'fetch', async () => { calls++; throw Error('禁止外联') })
   const field = { id: 'RESEND_API_KEY', value: 'demo-value' }
   const off = { ...env, TENON_SETTINGS_ENABLED: 'false' }
-  await requestSettings({ ...store, async load() { throw Error('禁用时不应读库') } }, off)
+  await requestSettings({ ...db, async unit() { throw Error('禁用时不应读库') } }, off)
   assert.equal((await client(off).set(field)).status, 403)
   assert.equal((await client({ ...env, TENON_SETTINGS_KEY: 'short' }).set(field)).status, 503)
   const { set, send } = client()
@@ -92,7 +99,7 @@ test('独立实例使用最新密钥，幂等写入和审计不泄露敏感值',
   assert.equal(state.admin.settings.fields.find((v: { id: string }) => v.id === id).source, 'database')
   for (const word of [env.TENON_SETTINGS_KEY, password, value, key]) {
     assert(!JSON.stringify(state).includes(word))
-    assert(!(await db.load()).body.includes(word))
+    assert(!JSON.stringify(await snapshot(db)).includes(word))
   }
   assert(!JSON.stringify(state).includes(secret.box))
   assert(!JSON.stringify(state).includes(secret.iv))
@@ -133,21 +140,21 @@ test('主密钥不匹配、密文替换或自定义模型地址不能外发凭�
   assert.equal((await requestSettings(store, custom))[id], undefined)
   assert.equal((await client(setup()).send('state')).status, 503)
   const encrypted = (await read(store)).credentials![id]!
-  await write(store, s => { s.credentials = { GEMINI_API_KEY: encrypted } })
+  await write(store, q => q.credentials(), s => { s.credentials = { GEMINI_API_KEY: encrypted } })
   const broken = await client().send('actions/service.test', 'owner', { id: 'gemini' })
   assert.equal(broken.status, 503)
   assert(!(await broken.text()).includes(value))
   assert.equal(fetchMock.mock.callCount(), 0)
 })
 
-test('上线自查支持 Turso、人民币支付、Replicate，标明数据库凭据未验证', {
+test('上线自查拒绝未迁移驱动，检查人民币支付、Replicate，标明数据库凭据未验证', {
   skip: !enabled('billing') || !enabled('ai'),
 }, () => {
   function doctor(patch: Record<string, string>) {
     const env = {
       SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, APP_URL: origin,
       ADMIN_EMAIL: 'owner@example.org', EMAIL_FROM: 'test@example.org', RESEND_API_KEY: password,
-      TURSO_DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: password,
+      DATABASE_URL: 'postgresql://db.invalid/site',
       CNY_PRICES: '{"spark":123}', ALIPAY_APP_ID: 'demo', ALIPAY_SELLER_ID: 'seller',
       ALIPAY_PRIVATE_KEY: password, ALIPAY_PUBLIC_KEY: password, REPLICATE_API_TOKEN: password,
       REPLICATE_IMAGE_VERSION: 'demo', IMAGE_PUT_URL: origin, IMAGE_WRITE_TOKEN: password,
@@ -160,7 +167,9 @@ test('上线自查支持 Turso、人民币支付、Replicate，标明数据库�
     return JSON.parse(result.stdout)
   }
   assert(doctor({}).ok)
-  assert(!doctor({ TURSO_AUTH_TOKEN: '' }).ok)
+  assert(!doctor({ DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: password }).ok)
+  assert(!doctor({ DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: '' }).ok)
+  assert(!doctor({ DATABASE_URL: 'mysql://db.invalid/site' }).ok)
   assert(!doctor({ TENON_SETTINGS_ENABLED: 'true', TENON_SETTINGS_KEY: 'short' }).ok)
   const report = doctor({ ...setup(), REPLICATE_API_TOKEN: '' })
   assert(!report.ok)

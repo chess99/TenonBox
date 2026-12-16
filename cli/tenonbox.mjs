@@ -130,15 +130,8 @@ function doctor(root, production) {
     const connection = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
     if (connection) {
       const url = URL.canParse(connection) ? new URL(connection) : null
-      const libsql = url && ['libsql:', 'https:', 'http:'].includes(url.protocol)
-      if (libsql) {
-        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-        check('libSQL 地址和授权', url.hostname && !url.username && !url.password && !url.search && !url.hash &&
-          ['', '/'].includes(url.pathname) && (local || url.protocol !== 'http:' && env.TURSO_AUTH_TOKEN))
-      } else {
-        check('数据库连接串', url && ['postgres:', 'postgresql:', 'mysql:'].includes(url.protocol) &&
-          url.hostname && url.pathname.length > 1 && (url.protocol !== 'mysql:' || !url.search && !url.hash))
-      }
+      check('关系数据库连接串', url && ['postgres:', 'postgresql:'].includes(url.protocol) &&
+        url.hostname && url.pathname.length > 1, 'Node 服务支持 PostgreSQL 连接串或本机 SQLite 目录')
     } else {
       const cfg = read(root, 'wrangler.jsonc')?.toString() ?? ''
       const id = cfg.match(/"database_id"\s*:\s*"([\da-f-]{36})"/i)?.[1]

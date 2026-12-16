@@ -1,3 +1,4 @@
+import { maintain } from './db/select.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { channels, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
@@ -5,9 +6,12 @@ import { renderPage } from './seo.ts'
 import { localStore } from './local.ts'
 
 export async function nodeAPI(env: NodeJS.ProcessEnv, dev = false) {
-  const store = await localStore(env)
   const settings: Settings = { ...env, TENON_SANDBOX: env.TENON_SANDBOX ?? String(dev) }
+  const store = await localStore({ ...env, TENON_SANDBOX: settings.TENON_SANDBOX })
   const handle = createApi(store, settings)
+  setInterval(() => {
+    void maintain(store).catch(() => console.error('过期记录清理失败'))
+  }, 60_000).unref()
   if (channels(settings).length) {
     setInterval(() => {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))

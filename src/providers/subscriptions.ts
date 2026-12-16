@@ -11,13 +11,13 @@ export async function recurringEvent(type: unknown, row: Record<string, unknown>
     await mutate(s => {
       const order = s.orders.find(o => o.checkout?.provider === "stripe" && o.checkout.sessionId === string(row.id))
       if (order?.status === "pending") delete order.checkout
-    })
+    }, { sessionId: string(row.id) })
     return
   }
   if (type === "customer.subscription.deleted" || type === "customer.subscription.updated") {
     if (type !== "customer.subscription.deleted" && row.cancel_at_period_end !== true) return
     if (!row.metadata || !object(row.metadata).tenonBinding) return
-    await mutate((s, ctx) => stopAutomatic(s, string(row.id), ctx.now))
+    await mutate((s, ctx) => stopAutomatic(s, string(row.id), ctx.now), { stripeId: string(row.id) })
     return
   }
   if (type !== "invoice.paid" || !row.subscription) return
@@ -46,7 +46,7 @@ export async function recurringEvent(type: unknown, row: Record<string, unknown>
   await mutate((s, ctx) => {
     expire(s, ctx.now)
     payInvoice(s, bill, ctx.now)
-  })
+  }, { orderId: bill.orderId, invoiceId: bill.invoiceId, stripeId: bill.stripeId, settlement: true })
 }
 
 export async function cancel(env: ProviderEnv, mutate: Mutate) {
@@ -54,13 +54,13 @@ export async function cancel(env: ProviderEnv, mutate: Mutate) {
     const sub = s.subscriptions.find(x => x.userId === ctx.user?.id)
     ensure(sub?.stripeId, "没有自动续费订阅", 409)
     return sub.canceledAt === undefined ? sub.stripeId : null
-  })
+  }, { subscription: true })
   if (!id) return {}
   const result = await post("https://api.stripe.com/v1/subscriptions/" + encodeURIComponent(id), {
     Authorization: "Bearer " + env.STRIPE_SECRET_KEY, "Idempotency-Key": "cancel:" + id,
     "Stripe-Version": stripeVersion,
   }, new URLSearchParams({ cancel_at_period_end: "true" }))
   ensure(result.id === id && result.cancel_at_period_end === true)
-  await mutate((s, ctx) => stopAutomatic(s, id, ctx.now))
+  await mutate((s, ctx) => stopAutomatic(s, id, ctx.now), { stripeId: id })
   return {}
 }

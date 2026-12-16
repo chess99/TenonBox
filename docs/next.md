@@ -28,7 +28,7 @@ npm start --prefix adapters/next
 
 - 默认启动脚本仅监听本机。经可信反向代理部署时，由代理覆盖 X-Real-IP 并阻止客户端绕过代理，再设置 TENON_TRUST_PROXY=true 以按该地址限流。默认关闭此选项，应用实例共享 IP 限流配额。
 - 适配器使用常驻 Node.js 24.12 或更新进程，共用数据库适配器、通知定时器和业务事务。适合使用持久卷或外部数据库的 Node 部署。按需冻结进程的平台不能保证定时投递，临时文件系统也不能持久化 SQLite。
-- 部署保留项目根目录、public、根运行时依赖和适配器的生产构建及依赖。默认 Dockerfile 打包的是 Vite + Node 入口。Next.js 使用 webpack 构建，MySQL 驱动由 Node 按需加载。
+- 部署保留项目根目录、public、根运行时依赖和适配器的生产构建及依赖。默认 Dockerfile 打包的是 Vite + Node 入口。Next.js 使用 webpack 构建，数据库连接由共享服务入口按需初始化。
 - `app/[[...route]]/page.tsx` 使用服务端 generateMetadata 生成站点标题、规范地址、索引规则和 Open Graph，文章在无脚本模式提供可读正文。交互界面在浏览器加载，继续使用同一个 TanStack Router。服务端不会把账户状态嵌入 HTML。
 - `app/api/[...path]/route.ts` 直接将请求交给平台 API，保留原始请求体用于回调验签。站点地图、图标和 robots.txt 使用独立路由。公开资源通过固定文件名读取根目录 public。
 

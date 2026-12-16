@@ -3,14 +3,22 @@ import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { createApi, type Settings } from './api.ts'
 import { sqliteStore } from './local.ts'
-import { read, write } from './model.ts'
+import { sql } from 'drizzle-orm'
+import { maintain, read as select, write } from './db/select.ts'
+import type { RelationalDb } from './storage.ts'
+import { snapshot } from './backup.ts'
+
+const read = (db: RelationalDb) => select(db, async q => {
+  await q.view(undefined, true, true)
+  q.s.domain.posts = await q.repo.list('posts', sql``)
+})
 import { isolated } from './api.ts'
 
 const origin = 'https://localhost'
 const person = { email: 'owner@example.org', name: '橙子', password: 'Unique-Password-For-Tests' }
 const other = { ...person, email: 'user@example.org' }
-function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
-  const db = sqliteStore(':memory:')
+async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
+  const db = await sqliteStore(':memory:', env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
   const handle = createApi(db, env)
   const execute = (path: string, data?: object, headers: Record<string, string> = {}) =>
     handle(new Request(origin + '/api/' + path, {
@@ -29,7 +37,7 @@ function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
 }
 
 test('邮箱验证、重置、旧会话与一次性令牌', async () => {
-  const { db, execute, register } = fixture()
+  const { db, execute, register } = await fixture()
   const account = await register()
   const tokenOf = (url: string) => new URL(url, origin).searchParams.get('token')
   const verify = () => execute('auth/verify', { token: tokenOf(account.previewUrl) })
@@ -45,7 +53,7 @@ test('邮箱验证、重置、旧会话与一次性令牌', async () => {
   assert.equal((await (await execute('state', undefined, account.headers)).json()).user, null)
   assert.equal((await execute('auth/login', person)).status, 401)
   assert.equal((await execute('auth/login', { ...person, password })).status, 200)
-  const { body } = await db.load()
+  const body = JSON.stringify(await snapshot(db))
   for (const raw of [person.password, password, token, account.headers.cookie.split('=')[1]]) assert(!body.includes(raw))
   assert.equal((await createApi(db, {})(new Request(origin + '/api/state'))).status, 503)
 })
@@ -57,7 +65,7 @@ test('生产管理员需验证，环境配置变更即时撤销权限，密钥�
     if (input.endsWith('/emails')) url = JSON.parse(String(init.body)).text.split('\n')[1]
     return Response.json({})
   })
-  const { db, register, execute } = fixture(env)
+  const { db, register, execute } = await fixture(env)
   const { headers, user, previewUrl } = await register()
   assert.equal(user.role, 'user')
   assert.equal(previewUrl, undefined)
@@ -70,11 +78,15 @@ test('生产管理员需验证，环境配置变更即时撤销权限，密钥�
   assert(!JSON.stringify(state).includes(env.RESEND_API_KEY))
   assert.equal((await execute('actions/service.test', { id: 'email' }, headers)).status, 200)
   const api = createApi(db, { ...env, ADMIN_EMAIL: other.email })
-  assert.equal((await (await api(new Request(origin + '/api/state', { headers }))).json()).user.role, 'user')
+  assert.equal((await (await api(new Request(origin + '/api/state', { headers }))).json()).user, null)
+  const login = await api(new Request(origin + '/api/auth/login', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(person),
+  }))
+  assert.equal((await login.json()).user.role, 'user')
 })
 
 test('角色变更撤销会话，停用阻止登录，所有者受保护', async () => {
-  const { execute, register } = fixture()
+  const { execute, register } = await fixture()
   const owner = await register()
   const user = await register(other)
   const update = (input: object, headers = owner.headers) => execute('actions/user.update', input, headers)
@@ -90,7 +102,7 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
 })
 
 test('令牌期限、审批时重验、幂等键篡改与并发写入', { skip: !enabled('agents') || !enabled('billing') }, async () => {
-  const { store, execute, register } = fixture()
+  const { store, execute, register } = await fixture()
   const owner = await register()
   const create = (days: number) => execute('actions/agent.create', {
     name: 'ops', expiresInDays: days, scopes: ['credits.grant'],
@@ -105,14 +117,14 @@ test('令牌期限、审批时重验、幂等键篡改与并发写入', { skip: 
   assert(ids[0])
   assert.equal(new Set(ids).size, 1)
   assert.equal((await execute('actions/credits.grant', { ...input, amount: 21 }, headers)).status, 409)
-  await write(store, s => { s.agents[0].expiresAt = Date.now() - 1 })
+  await write(store, async q => { q.s.agents = await q.repo.list("agentTokens", sql``) }, s => { s.agents[0].expiresAt = Date.now() - 1 })
   assert.equal((await send()).status, 401)
   assert.equal((await execute('actions/approval.decide', { id: ids[0], approve: true }, owner.headers)).status, 403)
   assert.equal((await read(store)).approvals[0].status, 'pending')
 })
 
 test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
-  const { execute } = fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', APP_URL: origin })
+  const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', APP_URL: origin })
   const begin = await execute('auth/oauth/google')
   const state = new URL(begin.headers.get('location')!).searchParams.get('state')
   const cookie = begin.headers.get('set-cookie')!.split(';')[0]
@@ -124,10 +136,16 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   const response = await callback(state!)
   assert.equal(response.headers.get('location'), '/')
   assert(response.headers.getSetCookie().some(v => v.startsWith('tenon_session=')))
+  const rows = await snapshot(db)
+  assert.equal(rows.workspaces.length, 1)
+  assert.equal(rows.workspaces[0].kind, 'personal')
+  assert.equal(rows.workspace_members[0].role, 'owner')
+  assert.equal(rows.workspaces[0].owner_user_id, rows.users[0].id)
+  assert.equal(rows.credit_batches[0].workspace_id, rows.workspaces[0].id)
 })
 
 test('跨站写入与邮箱限流', async () => {
-  const { execute } = fixture()
+  const { execute } = await fixture()
   const path = 'auth/forgot'
   assert.equal((await execute(path, other, { origin: 'https://example.org' })).status, 403)
   for (let i = 0; i < 4; i++) assert.equal((await execute(path, other)).status, 200)
@@ -138,7 +156,7 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
   const { flush } = await import('./outbox.ts')
   const { createHmac } = await import('node:crypto')
   const env = { NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'only-test-key' }
-  const { store, register } = fixture(env)
+  const { store, register } = await fixture(env)
   const bodies: string[] = []
   const mock = t.mock.method(globalThis, 'fetch', async (_input: string, init: RequestInit) => {
     const headers = new Headers(init.headers)
@@ -159,7 +177,7 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
   assert.equal(failed.attempts, 1)
   await tick()
   assert.equal(mock.mock.callCount(), 1)
-  await write(store, s => { s.deliveries[0].nextAt = 0 })
+  await write(store, async q => { q.s.deliveries = await q.repo.list("outboxDeliveries", sql``) }, s => { s.deliveries[0].nextAt = 0 })
   await tick()
   assert.equal(mock.mock.callCount(), 2)
   assert.equal(bodies[0], bodies[1])
@@ -167,11 +185,12 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
 })
 
 test('文章首屏元数据和正文转义用户内容', { skip: !enabled('content') }, async () => {
-  const { db, store } = fixture()
+  const { db, store, register } = await fixture()
+  const owner = await register()
   const { renderPage } = await import('./seo.ts')
   const body = '</noscript><script>bad()</script> & "$&"'
-  await write(store, s => s.domain.posts.push({
-    id: 'post', userId: 'owner', createdAt: 1, updatedAt: 1, title: '标题<script>', slug: 'post', body,
+  await write(store, async () => {}, s => s.domain.posts.push({
+    id: 'post', userId: owner.user.id, createdAt: 1, updatedAt: 1, title: '标题<script>', slug: 'post', body,
   }))
   const template = '<title>title</title><meta name="description" content="x"><body></body>'
   const html = await renderPage(template, new URL(origin + '/blog/post'), db, { TENON_SANDBOX: 'true' })
@@ -182,7 +201,7 @@ test('文章首屏元数据和正文转义用户内容', { skip: !enabled('conte
 })
 
 test('Agent 报价预览、审批变价回滚与重提', { skip: !enabled('agents') || !enabled('billing') }, async () => {
-  const { register, execute, store } = fixture()
+  const { register, execute, store } = await fixture()
   const owner = await register()
   const { token } = await (await execute('actions/agent.create',
     { name: '购买助手', scopes: ['billing.checkout'] }, owner.headers)).json()
@@ -206,7 +225,7 @@ test('Agent 报价预览、审批变价回滚与重提', { skip: !enabled('agent
 
 test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放', async () => {
   const { product } = await import('../product.ts')
-  const { register, execute } = fixture()
+  const { register, execute } = await fixture()
   const owner = await register()
   const original = product.features
   try {
@@ -221,7 +240,7 @@ test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放',
 })
 
 test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enabled('agents') || !enabled('billing') }, async () => {
-  const { execute, register } = fixture()
+  const { execute, register } = await fixture()
   const owner = await register()
   const member = await register(other)
   const input = { name: '订单查询', scopes: ['billing.orders'] }
@@ -252,7 +271,7 @@ test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enab
 
 test('运营权限组隔离、并发版本、独立工单与文章权限、账户停用清理',
   { skip: !enabled('support') || !enabled('content') }, async () => {
-    const { register, execute, store } = fixture()
+    const { register, execute, store } = await fixture()
     const owner = await register()
     const staff = await register(other)
     const account = staff.user.id
@@ -310,7 +329,7 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
 
 test('Agent 范围与运营权限取交集，审批执行重验，撤销后重新授予不会复活旧令牌',
   { skip: !enabled('agents') || !enabled('content') || !enabled('billing') }, async () => {
-    const { register, execute, store } = fixture()
+    const { register, execute, store } = await fixture()
     const owner = await register()
     const staff = await register(other)
     const manage = async (op: string, data: object) => {
@@ -362,3 +381,43 @@ test('Agent 范围与运营权限取交集，审批执行重验，撤销后重�
     assert.equal((await execute('actions/billing.orders', {}, staff.headers)).status, 403)
     assert.deepEqual((await read(store)).roles, [])
   })
+
+test('关系存储仅保留改密慢哈希，幂等重试不重复执行', async t => {
+  const { db, execute, register } = await fixture()
+  t.after(() => db.close())
+  const account = await register()
+  const headers = { ...account.headers, 'idempotency-key': 'rotate-password' }
+  const input = { password: person.password, newPassword: crypto.randomUUID() }
+  for (let i = 0; i < 2; i++) assert.equal((await execute('actions/account.password', input, headers)).status, 200)
+  assert.equal((await execute('actions/account.password', { ...input, newPassword: crypto.randomUUID() }, headers)).status, 409)
+  const rows = await snapshot(db)
+  assert.equal(rows.idempotency_receipts.length, 1)
+  assert.match(String(rows.idempotency_receipts[0].hash), /^v1\$[a-f0-9]{64}\$[a-f0-9]{64}$/)
+  assert.equal(rows.verification_codes.length, 0)
+  assert(!JSON.stringify(rows).includes(input.newPassword))
+})
+
+test('生产超时只释放一次，过期批次不再返还，其他工作区不受影响', async t => {
+  const { db, register, execute } = await fixture({ OPENAI_API_KEY: 'fake' })
+  t.after(() => db.close())
+  const owner = await register()
+  const member = await register(other)
+  for (const { headers } of [owner, member]) {
+    const response = await execute('actions/ai.create', { kind: 'text', prompt: '超时检查' }, headers)
+    assert.equal(response.status, 200)
+  }
+  const id = owner.user.id
+  await db.atomic([
+    { query: sql`UPDATE tasks SET created_at=1 WHERE user_id=${id}`, expected: 1 },
+    { query: sql`UPDATE credit_batches SET expires_at=2 WHERE user_id=${id}`, expected: 1 },
+  ])
+  await Promise.all([maintain(db), maintain(db)])
+  const rows = await snapshot(db)
+  assert.equal(rows.tasks.find(r => r.user_id === id)?.status, 'failed')
+  assert.equal(rows.tasks.find(r => r.user_id !== id)?.status, 'pending')
+  assert.equal(rows.credit_ledger.filter(r => r.type === 'release').length, 1)
+  assert.equal(rows.credit_ledger.find(r => r.type === 'release')?.amount, 0)
+  assert.equal(rows.credit_ledger.find(r => r.type === 'expire')?.amount, -29)
+  for (const row of [...rows.credit_ledger, ...rows.tasks, ...rows.inbox_messages, ...rows.timeline_events])
+    assert.equal(rows.workspaces.find(w => w.id === row.workspace_id)?.owner_user_id, row.user_id)
+})

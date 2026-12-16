@@ -64,7 +64,7 @@ export const verificationCodes = sqliteTable('verification_codes', {
 
 export const roles = sqliteTable('roles', {
   id: id(), name: text('name').notNull(), scopesJson: text('scopes_json').notNull(),
-  revision: integer('revision').notNull(), createdAt: created(),
+  revision: integer('revision').notNull(), createdAt: created(), updatedAt: time('updated_at'),
 }, t => [uniqueIndex('roles_name').on(t.name)])
 
 export const userRoles = sqliteTable('user_roles', {
@@ -78,6 +78,7 @@ export const agentTokens = sqliteTable('agent_tokens', {
 
 export const approvals = sqliteTable('approvals', {
   id: id(), agentId: text('agent_id').notNull().references(() => agentTokens.id), workspaceId: workspace(),
+  userId: text('user_id').references(() => users.id),
   operation: text('operation').notNull(), inputJson: text('input_json').notNull(), quoteJson: text('quote_json'),
   status: text('status', { enum: ['pending', 'approved', 'rejected'] }).notNull(),
   createdAt: created(), decidedAt: time('decided_at'),

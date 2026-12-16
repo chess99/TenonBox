@@ -75,6 +75,15 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
     throw new HttpError(503, '数据库结构版本不匹配')
 }
 
+// 兼容已初始化的第一版关系表，旧审批归属从令牌回填。
+const additions = [
+  ['roles', 'updated_at', 'BIGINT', 'created_at'],
+  ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'],
+] as const
+function extend([table, field, type, source]: typeof additions[number]) {
+  return [`ALTER TABLE ${table} ADD COLUMN ${field} ${type}`, `UPDATE ${table} SET ${field}=${source}`]
+}
+
 export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;')
   db.exec('BEGIN IMMEDIATE')
@@ -83,6 +92,11 @@ export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
     db.prepare(seed).run(mode, version, Date.now())
     ensureEnvMode(mode, db.prepare(read).get())
     for (const statement of sqliteDDL) db.exec(statement)
+    for (const addition of additions) {
+      const [table, field] = addition
+      if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').get(table, field))
+        for (const stmt of extend(addition)) db.exec(stmt)
+    }
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
@@ -99,6 +113,11 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     await client.query(pgSeed, [mode, version, Date.now()])
     ensureEnvMode(mode, (await client.query(read)).rows[0])
     await client.query(ddl.join(';\n'))
+    for (const addition of additions) {
+      const [table, field] = addition
+      const existing = await client.query('SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2', [table, field])
+      if (!existing.rowCount) for (const stmt of extend(addition)) await client.query(stmt)
+    }
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK')
@@ -113,4 +132,12 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
   await db.batch(sqliteDDL.map(statement => db.prepare(statement)))
+  for (const addition of additions) {
+    const [table, field] = addition
+    const exists = () => db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`).bind(field).first()
+    if (!await exists()) {
+      try { await db.batch(extend(addition).map(stmt => db.prepare(stmt))) }
+      catch (error) { if (!await exists()) throw error }
+    }
+  }
 }

@@ -107,7 +107,7 @@ export const catalogActions = [
     }),
   operation("user", "credits.redeem", "兑换积分或限时会员", { code: str() }, {}, (s, { user, now }, a) => {
     const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))
-    check(row.expiresAt > now && row.usedBy.length < row.limit, "兑换码已失效", 409)
+    check(row.expiresAt > now && (row.usedCount ?? row.usedBy.length) < row.limit, "兑换码已失效", 409)
     check(!row.usedBy.includes(user.id), "已使用该兑换码", 409)
     if (row.planId) {
       check(row.memberDays && row.planName, "兑换码权益不完整", 409)
@@ -117,6 +117,7 @@ export const catalogActions = [
       log(s, user.id, now, `成功兑换 ${row.amount} 点积分`, "兑换成功")
     }
     row.usedBy.push(user.id)
+    if (row.usedCount !== undefined) row.usedCount++
   }),
 ]
 

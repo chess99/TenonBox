@@ -1,11 +1,12 @@
+import { read, write } from './db/select.ts'
 import { enabled } from '../product.ts'
 import type { User } from '../domain/index.ts'
 import { sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import {
-  check, day, hex, read, record, sandbox, throttle, write,
-  type Input, type Settings, type State,
+  check, day, hex, record, sandbox, throttle,
+  type Input, type Settings, type SelectedRecords,
 } from './model.ts'
-import { HttpError, type Store } from './storage.ts'
+import { HttpError, type RelationalDb } from './storage.ts'
 
 // 只接受固定服务凭据。地址、账户身份、OAuth、回调来源和数据库配置由部署环境控制。
 const fields = [
@@ -34,12 +35,12 @@ function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
     (module === 'email' || enabled(module)) && !(id === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
 }
-function isOwner(s: State, env: Settings, user: User | null): user is User {
+function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
   return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&
     user.email === env.ADMIN_EMAIL?.trim().toLowerCase() && !!s.passwords[user.id]
 }
 
-export function settingsSummary(s: State, env: Settings, user: User | null) {
+export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null) {
   if (!on(env) || !isOwner(s, env, user)) return undefined
   return {
     fields: active(env).map(([id, service, label]) => ({
@@ -89,10 +90,10 @@ async function open(key: CryptoKey, id: Field, entry: Sealed) {
 }
 
 // 每次请求从数据库加载一份独立快照。任何解密错误都中止本请求，不使用陈旧值。
-export async function requestSettings(store: Store, deployment: Settings, state?: State): Promise<Settings> {
+export async function requestSettings(store: RelationalDb, deployment: Settings, state?: SelectedRecords): Promise<Settings> {
   if (!on(deployment)) return deployment
   const { key } = await derive(deployment)
-  const { credentials } = state ?? await read(store)
+  const { credentials } = state ?? await read(store, q => q.credentials())
   if (!credentials) return deployment
   const resolved = { ...deployment }
   try {
@@ -104,11 +105,14 @@ export async function requestSettings(store: Store, deployment: Settings, state?
   return resolved
 }
 
-export async function changeSetting(store: Store, env: Settings, req: Request, input: Input) {
+export async function changeSetting(store: RelationalDb, env: Settings, req: Request, input: Input) {
   check(on(env) && !req.headers.has('authorization') && new URL(req.url).protocol === 'https:',
     '未开放凭据管理', 403)
   const session = await sessionDigest(req)
-  const state = await read(store)
+  const state = await read(store, async q => {
+    await q.identity({ session }, true)
+    if (typeof input.id === 'string') await q.credentials(input.id)
+  })
   const owner = sessionUser(state, session)
   check(isOwner(state, env, owner), '需要站点所有者登录', 403)
   const id = active(env).find(([key]) => key === input.id)?.[0]
@@ -127,7 +131,11 @@ export async function changeSetting(store: Store, env: Settings, req: Request, i
   const receipt = await sign(['key', owner.id, token])
   const fingerprint = await sign(['payload', receipt, id, value])
   const encrypted = remove ? null : await seal(key, id, value as string)
-  return write(store, s => {
+  return write(store, async q => {
+    await q.identity({ session }, true)
+    await q.credentials(id)
+    await q.receipt(receipt)
+  }, s => {
     const current = sessionUser(s, session)
     check(isOwner(s, env, current) && current.id === owner.id && s.passwords[current.id] === previous,
       '授权已变化，请重新登录', 403)

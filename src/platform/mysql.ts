@@ -1,5 +1,6 @@
 import { createPublicKey } from 'node:crypto'
-import { cas, prune, select, type Store } from './storage.ts'
+// 仅用于驱动协议测试，业务入口不选择此驱动。
+const prune = 'DELETE FROM tenon_limits WHERE until_ms < ?'
 
 // 使用所需的最小驱动接口。省略可选依赖时，其他数据库仍可编译和运行。
 interface Session {
@@ -16,13 +17,12 @@ export interface Pool {
 }
 
 const init = [
-  'CREATE TABLE IF NOT EXISTS tenon_state (id INT PRIMARY KEY, version INT UNSIGNED NOT NULL, body LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
-  "INSERT INTO tenon_state (id,version,body) VALUES (1,0,'') ON DUPLICATE KEY UPDATE id=id",
+  'CREATE TABLE IF NOT EXISTS app_config (config_key VARCHAR(128) PRIMARY KEY, value_json TEXT NOT NULL, updated_at BIGINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
   'CREATE TABLE IF NOT EXISTS tenon_limits (id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY, hits BIGINT UNSIGNED NOT NULL, until_ms BIGINT NOT NULL) ENGINE=InnoDB',
 ]
 const increment = 'INSERT INTO tenon_limits (id,hits,until_ms) VALUES (?,1,?) ON DUPLICATE KEY UPDATE hits=hits+1'
 
-export async function mysqlDriver(db: Pool): Promise<Store> {
+export async function mysqlDriver(db: Pool) {
   try {
     for (const sql of init) await db.execute(sql)
   } catch (error) {
@@ -30,16 +30,15 @@ export async function mysqlDriver(db: Pool): Promise<Store> {
     throw error
   }
   return {
-    async load() {
-      const [rows] = await db.execute(select)
-      const { version, body } = (rows as { version: number; body: string }[])[0]
-      return { version, body }
-    },
-    async save(version, body) {
-      const [result] = await db.execute(cas, [body, version])
+    async create(key: string, value: string) {
+      const [result] = await db.execute('INSERT IGNORE INTO app_config (config_key,value_json,updated_at) VALUES (?,?,1)', [key, value])
       return (result as { affectedRows: number }).affectedRows === 1
     },
-    async count(key, until) {
+    async get(key: string) {
+      const [rows] = await db.execute('SELECT value_json FROM app_config WHERE config_key=?', [key])
+      return (rows as { value_json: string }[])[0]?.value_json
+    },
+    async count(key: string, until: number) {
       if (Math.random() < 0.03) await db.execute(prune, [Date.now()])
       // MySQL 不支持这里用 RETURNING。持有同一连接和写锁，直到读出本次递增的值。
       const client = await db.getConnection()

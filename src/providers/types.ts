@@ -1,6 +1,11 @@
 import { hasStorage } from "./storage.ts"
 import type { Context, DomainState } from "../domain/index.ts"
-export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T) => Promise<T>
+export type Target =
+  | { taskId: unknown }
+  | { orderId: unknown; settlement?: boolean; invoiceId?: string; stripeId?: string }
+  | { reference: string } | { sessionId: string } | { checkoutKey: string }
+  | { subscription: true } | { stripeId: string }
+export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T, target: Target) => Promise<T>
 export type ProviderEnv = Partial<Record<
   "APP_URL" | "FAL_KEY" | "KIE_API_KEY" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |
   "GEMINI_API_KEY" | "GEMINI_MODEL" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_AUTO_RENEW" |

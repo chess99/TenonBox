@@ -2,7 +2,7 @@ import type { CredentialVault } from './settings.ts'
 import type { RoleGroup } from './roles.ts'
 import { providers, type ProviderEnv } from '../providers/index.ts'
 import { execute, initial, type Context, type User } from '../domain/index.ts'
-import { HttpError, transaction, type Store } from './storage.ts'
+import { HttpError, type RelationalDb } from './storage.ts'
 
 export type Input = Record<string, unknown>
 export type Settings = ProviderEnv & {
@@ -27,13 +27,14 @@ export type Delivery = {
   id: string; operation: string; createdAt: number; channel: string
   status: 'pending' | 'failed' | 'sent'; attempts: number; nextAt: number; lastError?: string; lease?: string
 }
-export type State = {
+// 仅包含本次操作选择的记录及待新增的实体。未查询的集合保持为空。
+export type SelectedRecords = {
   credentials?: CredentialVault
   roles: RoleGroup[]
   deliveries: Delivery[]
   domain: ReturnType<typeof initial>
   users: User[]
-  admins: string[]
+  ownerId?: string
   disabled: Record<string, number>
   passwords: Record<string, string>
   sessions: Session[]
@@ -44,62 +45,16 @@ export type State = {
   receipts: Receipt[]
 }
 
-export function empty(): State {
-  return { roles: [], deliveries: [], domain: initial(), users: [], admins: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
+export function emptyRecords(): SelectedRecords {
+  return { roles: [], deliveries: [], domain: initial(), users: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
 }
 export function sandbox(env: Settings) { return env.TENON_SANDBOX === 'true' }
-export function context(s: State, env: Settings, user: User | null): Context {
+export function context(s: SelectedRecords, env: Settings, user: User | null): Context {
   return { user, users: s.users, now: Date.now(), sandbox: sandbox(env), providers: providers(env) }
 }
 
-function applyPolicy(s: State, store: Store) {
-  s.roles ??= []
-  s.deliveries ??= []
-  s.admins ??= []
-  s.disabled ??= {}
-  for (const agent of s.agents) agent.expiresAt ??= agent.createdAt + 90 * day
-  // 管理邮箱变更后，原管理员的现有会话和令牌在下一次请求即失去管理员权限。
-  if (store.policy) for (const user of s.users) {
-    user.role = user.verified && (user.email === store.policy.adminEmail || s.admins.includes(user.id)) ? 'admin' : 'user'
-  }
-  return s
-}
-export async function read(store: Store): Promise<State> {
-  const { body } = await store.load()
-  return applyPolicy(body ? JSON.parse(body) : empty(), store)
-}
-export function write<T>(store: Store, change: (s: State) => T) {
-  return transaction(store, empty, s => {
-    const now = Date.now()
-    s.sessions = s.sessions.filter(v => v.expiresAt > now)
-    s.codes = s.codes.filter(v => v.expiresAt > now)
-    s.receipts = s.receipts.filter(v => v.expiresAt > now)
-    const channels = store.policy?.channels
-    const previous = s.audit[0]?.id
-    const orders = channels?.length ? new Map(s.domain.orders.map(o => [o.id, o.status])) : null
-    const result = change(applyPolicy(s, store))
-    if (channels?.length && orders) {
-      const enqueue = (operation: string) => {
-        for (const channel of channels) s.deliveries.unshift({
-          id: crypto.randomUUID(), channel, operation, createdAt: now, status: 'pending', attempts: 0, nextAt: now,
-        })
-      }
-      for (const event of s.audit) {
-        if (event.id === previous) break
-        if (['auth.register', 'ticket.open', 'affiliate.withdraw', 'submission.create'].includes(event.operation))
-          enqueue(event.operation)
-      }
-      for (const order of s.domain.orders) {
-        if (orders.get(order.id) !== order.status && order.status !== 'pending') enqueue('order.' + order.status)
-      }
-    }
-    return result
-  })
-}
-
-export function record(s: State, userId: string, operation: string, agentId?: string, roleChange?: Input) {
+export function record(s: SelectedRecords, userId: string, operation: string, agentId?: string, roleChange?: Input) {
   s.audit.unshift({ id: crypto.randomUUID(), userId, operation, agentId, roleChange, createdAt: Date.now() })
-  if (s.audit.length > 1000) s.audit.length = 1000
 }
 
 export function check(ok: unknown, message: string, status = 400): asserts ok {
@@ -112,7 +67,7 @@ export function nameOf(name: unknown) {
   check(typeof name === 'string' && name.trim().length && name.trim().length <= 60, '名称应为 1 至 60 个字符')
   return name.trim()
 }
-export function run(s: State, ctx: Context, name: string, input: Input) {
+export function run(s: SelectedRecords, ctx: Context, name: string, input: Input) {
   try { return execute(s.domain, ctx, name, input) ?? {} }
   catch (error) {
     if (!(error instanceof Error) || error instanceof TypeError) throw error
@@ -137,7 +92,7 @@ export async function sha(text: string) {
   return hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
 }
 
-export async function throttle(store: Store, scope: string, max: number, ms = 60_000) {
+export async function throttle(store: RelationalDb, scope: string, max: number, ms = 60_000) {
   const until = (Math.floor(Date.now() / ms) + 1) * ms
   const count = await store.count(await sha(scope + ':' + until), until)
   check(count <= max, '请求过于频繁，请稍后再试', 429)

@@ -1,6 +1,6 @@
 import { delegable, operations, type User } from '../domain/index.ts'
 import { available } from './features.ts'
-import { check, nameOf, sandbox, type Agent, type Input, type Settings, type State } from './model.ts'
+import { check, nameOf, sandbox, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
 
 export type RoleGroup = {
   id: string
@@ -17,7 +17,7 @@ export function roleScopes() {
     .map(({ name, description }) => ({ name, description }))
 }
 
-function combined(s: State, id: string) {
+function combined(s: SelectedRecords, id: string) {
   const names = new Set<string>()
   for (const role of s.roles) {
     if (role.memberIds.includes(id)) for (const name of role.scopes) if (delegable.has(name)) names.add(name)
@@ -25,13 +25,13 @@ function combined(s: State, id: string) {
   return names
 }
 
-export function permissions(s: State, user: User | null, agent?: Agent) {
+export function permissions(s: SelectedRecords, user: User | null, agent?: Agent) {
   if (!user || s.disabled[user.id]) return []
   const names = user.role === 'admin' ? roleScopes().map(o => o.name) : Array.from(combined(s, user.id))
   return names.filter(name => available(name) && (!agent || agent.scopes.includes(name)))
 }
 
-export function revokeMemberships(s: State, userId: string) {
+export function revokeMemberships(s: SelectedRecords, userId: string) {
   for (const role of s.roles) {
     if (!role.memberIds.includes(userId)) continue
     role.memberIds = role.memberIds.filter(id => id !== userId)
@@ -41,7 +41,7 @@ export function revokeMemberships(s: State, userId: string) {
 }
 
 // 已存在的令牌只保留授权变更前后共同拥有的权限。重新授权不能复活旧请求。
-function narrow(s: State, id: string, previous: Set<string>, now: number) {
+function narrow(s: SelectedRecords, id: string, previous: Set<string>, now: number) {
   const current = combined(s, id)
   const allowed = (name: string) => !delegable.has(name) || (previous.has(name) && current.has(name))
   const agents = new Set<string>()
@@ -66,7 +66,7 @@ function validateScopes(input: unknown) {
   return [...input] as string[]
 }
 
-export function changeRole(s: State, env: Settings, actor: User, action: string, input: Input) {
+export function changeRole(s: SelectedRecords, env: Settings, actor: User, action: string, input: Input) {
   check(actor.role === 'admin', '需要管理员权限', 403)
   const saving = action === 'role.save', assigning = action === 'role.assign'
   check(saving || assigning || action === 'role.revoke', '未找到权限组操作', 404)

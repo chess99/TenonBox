@@ -1,9 +1,10 @@
+import { read } from './db/select.ts'
 import { product } from '../product.ts'
 import { available } from './features.ts'
 import { operations } from '../domain/index.ts'
 import { action, identify, permitted } from './actions.ts'
-import { object, read, type Input, type Settings } from './model.ts'
-import { HttpError, type Store } from './storage.ts'
+import { object, type Input, type Settings } from './model.ts'
+import { HttpError, type RelationalDb } from './storage.ts'
 
 export function openapi() {
   const paths = Object.fromEntries(operations.filter(v => available(v.name) && v.role !== 'system').map(v => [
@@ -25,9 +26,10 @@ export function openapi() {
   })
 }
 
-export async function mcp(store: Store, env: Settings, req: Request, input: Input) {
-  const state = await read(store)
-  const { user, agent } = (await identify(req, true))(state)
+export async function mcp(store: RelationalDb, env: Settings, req: Request, input: Input) {
+  const actor = await identify(req, true)
+  const state = await read(store, q => q.identity(actor))
+  const { user, agent } = actor(state)
   const { id, method, params } = input
   const reply = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result })
   const fail = (code: number, message: string) => Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
