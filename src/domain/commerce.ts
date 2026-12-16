@@ -1,7 +1,7 @@
-import { check, day, log, mine, owned, requireItem } from "./model.ts"
-import { catalog, checkQuote, policy, settings } from "./catalog.ts"
+import { check, log, mine, owned, requireItem } from "./model.ts"
+import { catalog, checkQuote } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
-import { grant, reclaim } from "./credits.ts"
+import { fulfill } from "./fulfillment.ts"
 
 export function subscription(s: DomainState, userId: string, now: number) {
   const current = s.subscriptions.find(sub => sub.userId === userId)
@@ -9,14 +9,6 @@ export function subscription(s: DomainState, userId: string, now: number) {
   const status = current.expiresAt <= now ? "expired" : current.canceledAt !== undefined ? "canceled" : "active"
   const { stripeId, ...data } = current
   return { ...data, status, automatic: !!stripeId, cancelRequested: current.canceledAt !== undefined }
-}
-
-// UTC 自然月，月末订阅在较短月份落到当月最后一天，下一周期恢复锚点日期。
-function periodEnd(start: number, months: number, anchor: number) {
-  const dt = new Date(start)
-  dt.setUTCMonth(dt.getUTCMonth() + months + 1, 0)
-  dt.setUTCDate(Math.min(dt.getUTCDate(), new Date(anchor).getUTCDate()))
-  return dt.getTime()
 }
 
 export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
@@ -49,81 +41,16 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
   return row
 }
 
-export function createSubmission(s: DomainState, userId: string, now: number,
-                                 info: { title: string; body: string; url: string }, cnyPrice?: number) {
-  const order: Order = { ...owned(userId, now), amount: settings(s).submissionPrice, currency: "USD", cnyPrice, planId: "submission",
-    credits: 0, interval: "once", status: "pending" }
-  s.orders.unshift(order)
-  const entry = { ...owned(userId, now), ...info, orderId: order.id, status: "unpaid" as const }
-  s.submissions.unshift(entry)
-  log(s, userId, now, "创建展示申请")
-  return { id: entry.id, orderId: order.id }
-}
-
-function activate(s: DomainState, order: Order, now: number) {
-  const { userId, planId } = order
-  let sub = s.subscriptions.find(x => x.userId === userId)
-  if (sub && sub.expiresAt > now) {
-    check(sub.id === order.subscriptionId && order.periodStart === sub.expiresAt, "订阅周期已变化", 409)
-  } else {
-    sub = { ...owned(userId, now), planId, expiresAt: now }
-    s.subscriptions.unshift(sub)
-  }
-  order.subscriptionId = sub.id
-  order.periodStart = sub.expiresAt
-  order.periodEnd = periodEnd(order.periodStart, order.interval === "month" ? 1 : 12, sub.createdAt)
-  sub.expiresAt = order.periodEnd
-  delete sub.canceledAt
-}
-
 export function pay(s: DomainState, order: Order, now: number, reference: string) {
   if (order.reference === reference) return {}
   check(order.status === "pending", "订单已结算", 409)
   check(!s.orders.some(o => o.reference === reference), "支付凭证已使用", 409)
-  if (order.interval !== "once" && !order.invoiceId) activate(s, order, now)
-  const { id, userId, credits } = order
   order.paidAt = now
   order.status = "paid"
   order.reference = reference
-  if (credits) grant(s, userId, now, credits, "订单到账", order.periodEnd, id)
-  const entry = s.submissions.find(e => e.orderId === id)
-  if (entry) entry.status = "pending"
-  const inviter = s.referrals.find(r => r.userId === userId)?.invitedBy
-  if (inviter && (order.currency ?? "USD") === "USD") {
-    const rules = policy(s)
-    // 已退款的消费仍占用首购名额，避免退款后重复获取奖励。按实际入账顺序计数。
-    const ordinal = s.paidCount !== undefined ? s.paidCount + 1 : s.orders.filter(o => o.userId === userId && o.paidAt !== undefined &&
-      (o.currency ?? "USD") === "USD").length
-    const limit = rules.mode === "first" ? 1 : rules.mode === "firstN" ? rules.firstN : Infinity
-    const amount = Math.floor(order.amount * rules.basisPoints / 10000)
-    if (ordinal <= limit && amount) {
-      order.commission = { userId: inviter, amount, availableAt: now + rules.freezeDays * day }
-      log(s, inviter, now, rules.freezeDays ? `推广佣金将在 ${rules.freezeDays} 天后解冻` :
-        "受邀用户已付款，推广佣金已到账", "推广奖励")
-    }
-  }
-  log(s, userId, now, entry ? "展示申请已提交审核" : `订单已支付，到账 ${credits} 点`, "支付成功")
+  fulfill("paid", s, order, now)
+  s.events.push("order.paid")
   return {}
-}
-
-function commissionTotals(s: DomainState, userId: string, now: number) {
-  const invited = s.referrals.filter(r => r.invitedBy === userId).length
-  let earned = 0, frozen = 0, pending = 0, paid = 0
-  for (const { status, commission } of s.orders) {
-    if (status !== "paid" || commission?.userId !== userId) continue
-    if ((commission.availableAt ?? 0) > now) frozen += commission.amount
-    else earned += commission.amount
-  }
-  for (const w of mine(s.withdrawals, userId)) {
-    if (w.status === "pending") pending += w.amount
-    if (w.status === "paid") paid += w.amount
-  }
-  return { invited, paid, pending, frozen, earned }
-}
-
-export function affiliate(s: DomainState, userId: string, now: number) {
-  const { earned, ...totals } = s.affiliateTotals ?? commissionTotals(s, userId, now)
-  return { ...totals, policy: policy(s), available: earned - totals.pending - totals.paid }
 }
 
 export function refund(s: DomainState, order: Order, now: number) {
@@ -131,31 +58,8 @@ export function refund(s: DomainState, order: Order, now: number) {
   check(order.status === "paid", "仅已支付订单可退款", 409)
   order.status = "refunded"
   order.refundedAt = now
-  reclaim(s, order.id, now)
-  const entry = s.submissions.find(e => e.orderId === order.id)
-  if (entry) entry.status = "rejected"
-  if (order.subscriptionId) {
-    const sub = requireItem(s.subscriptions.find(x => x.id === order.subscriptionId))
-    const periods = s.orders.filter(o => o.subscriptionId === sub.id && o.status === "paid")
-    sub.expiresAt = periods.reduce((end, o) => Math.max(end, o.periodEnd!), sub.createdAt)
-    for (const pending of s.orders) {
-      if (pending.subscriptionId === sub.id && pending.status === "pending") pending.periodStart = sub.expiresAt
-    }
-  }
-  if (order.commission) {
-    const { userId } = order.commission
-    // 待支付申请按从新到旧撤销，已支付差额由今后的佣金冲抵。
-    let { available } = affiliate(s, userId, now)
-    for (const w of mine(s.withdrawals, userId)) {
-      if (available >= 0) break
-      if (w.status !== "pending") continue
-      w.status = "rejected"
-      available += w.amount
-      log(s, userId, now, "退款后佣金不足，提现申请已撤销", "提现状态变更")
-    }
-    log(s, userId, now, "受邀用户订单已退款，相关佣金已撤回", "佣金调整")
-  }
-  log(s, order.userId, now, entry ? "展示申请已退回并退款" : "订单已退款，相关积分已扣回", "退款完成")
+  fulfill("refunded", s, order, now)
+  s.events.push("order.refunded")
   return {}
 }
 

@@ -55,6 +55,7 @@ export function signup(s: SelectedRecords, env: Settings, email: string, name: s
   s.users.push(user)
   run(s, context(s, env, user), 'system.signup', { ref: enabled('affiliate') ? ref : undefined })
   record(s, user.id, 'auth.register')
+  s.domain.events.push('auth.register')
   return user
 }
 export async function issueSession(store: RelationalDb, req: Request, email: string, signupAllowed: boolean, ref: unknown, select: (s: SelectedRecords) => User) {

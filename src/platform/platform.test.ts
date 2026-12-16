@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { createApi, type Settings } from './api.ts'
 import { sqliteStore } from './local.ts'
+import { record } from './model.ts'
+import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
 import { maintain, read as select, write } from './db/select.ts'
 import type { RelationalDb } from './storage.ts'
@@ -30,7 +32,7 @@ async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
       headers: { origin, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID(), ...headers },
       body: data && JSON.stringify(data),
     }))
-  const register = async (data = person) => {
+  const register = async (data: typeof person & { ref?: string } = person) => {
     const result = await execute('auth/register', data)
     assert.equal(result.status, 200)
     const cookie = result.headers.get('set-cookie')!
@@ -186,6 +188,53 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
   assert.equal(mock.mock.callCount(), 2)
   assert.equal(bodies[0], bodies[1])
   assert.equal((await read(store)).deliveries[0].status, 'sent')
+})
+
+test('显式事件按渠道入队，审计、预演、幂等重放和回滚均不追加投递', {
+  skip: !enabled('support') || !enabled('showcase') || !enabled('affiliate'),
+}, async t => {
+  const { db, store, register, execute } = await fixture({
+    NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'test', WECOM_WEBHOOK_URL: 'https://example.invalid',
+  })
+  t.after(() => db.close())
+  const parent = await register()
+  const state = async (headers: Record<string, string>) => (await execute('state', undefined, headers)).json()
+  const ref = (await state(parent.headers)).data.referralCode
+  const buyer = await register({ ...other, ref })
+  const deliveries = async () => (await read(store)).deliveries
+  const ticket = { subject: '测试', body: '正文' }
+  const headers = { ...buyer.headers, 'idempotency-key': crypto.randomUUID() }
+  assert.equal((await execute('actions/ticket.open', ticket, { ...headers, 'x-preview': 'true' })).status, 200)
+  await write(store, async () => {}, s => record(s, buyer.user.id, 'ticket.open'))
+  assert.equal((await deliveries()).length, 4)
+  for (let i = 0; i < 2; i++) assert.equal((await execute('actions/ticket.open', ticket, headers)).status, 200)
+  const { orderId } = await (await execute('actions/submission.create',
+    { title: '展示', body: '简介', url: 'https://example.org' }, buyer.headers)).json()
+  assert.ok(orderId)
+  const settle = (phase: 'paid' | 'refunded', abort = false) => write(store, q => q.settlement(sql`id=${orderId}`), s => {
+    const order = s.domain.orders[0]
+    if (phase === 'paid') pay(s.domain, order, Date.now(), 'receipt')
+    else refund(s.domain, order, Date.now())
+    if (abort) throw Error('取消结算')
+    return s.domain.events
+  })
+  await assert.rejects(settle('paid', true), /取消结算/)
+  assert.equal((await read(store)).domain.orders[0].status, 'pending')
+  assert.equal((await deliveries()).length, 8)
+  assert.deepEqual(await settle('paid'), [])
+  await settle('paid')
+  assert.equal((await execute('actions/affiliate.withdraw', { amount: 100, account: 'test' }, parent.headers)).status, 200)
+  await assert.rejects(settle('refunded', true), /取消结算/)
+  assert.equal((await read(store)).domain.orders[0].status, 'paid')
+  await settle('refunded')
+  await settle('refunded')
+  await settle('paid')
+  const rows = await deliveries()
+  for (const channel of ['webhook', 'wecom']) {
+    assert.deepEqual(rows.filter(d => d.channel === channel).map(d => d.operation).sort(),
+      ['affiliate.withdraw', 'auth.register', 'auth.register', 'order.paid', 'order.refunded', 'submission.create', 'ticket.open'])
+  }
+  assert.ok(!('events' in (await state(buyer.headers)).data))
 })
 
 test('文章首屏元数据和正文转义用户内容', { skip: !enabled('content') }, async () => {

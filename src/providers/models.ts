@@ -1,7 +1,7 @@
 import { storeMedia } from "./storage.ts"
 import { history } from "../domain/generation.ts"
 import { execute } from "../domain/index.ts"
-import type { Task } from "../domain/model.ts"
+import { taskTimedOut, type Context, type DomainState, type Task } from "../domain/model.ts"
 import { ensure, first, https, object, post, string } from "./http.ts"
 import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
 import { isOpenRouter, providers, type Mutate, type ProviderEnv } from "./types.ts"
@@ -43,6 +43,13 @@ async function generate(env: ProviderEnv, task: Task, model: string, messages: R
   return string(object(first(reply.choices).message).content)
 }
 
+// 领取和回写都检查时限，防止迟到的结果延长预占或在超时后扣款。
+function finishOverdue(s: DomainState, ctx: Context, task: Task) {
+  if (!taskTimedOut(task, ctx.now)) return false
+  execute(s, { ...ctx, user: null }, "system.finish", { taskId: task.id, success: false, error: "等待生成超时" })
+  return true
+}
+
 export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<string, unknown>) {
   const { provider, taskId } = data
   if (provider === "replicate" || provider === "fal" || provider === "kie") return predict(env, mutate, taskId, provider)
@@ -56,11 +63,8 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
     ensure(task.kind === "text" || (task.kind === "image" && provider === "openai" && enabled.images),
       "此模型不支持该任务", 400)
     ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
-    if (task.dispatchedAt !== undefined) {
-      ensure(ctx.now - task.dispatchedAt > 300000, "该任务正在生成", 409)
-      execute(s, { ...ctx, user: null }, "system.finish", { taskId, success: false, error: "上次生成已超时" })
-      return null
-    }
+    if (finishOverdue(s, ctx, task)) return null
+    ensure(task.dispatchedAt === undefined, "该任务正在生成", 409)
     task.dispatchedAt = ctx.now
     task.provider = provider
     return { task, messages: history(s, task) }
@@ -74,7 +78,8 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
     // 不持久化供应商原始错误，里面可能包含密钥、用户输入或暂存链接。
   }
   await mutate((s, ctx) => {
-    if (s.tasks.find(t => t.id === taskId)?.status !== "pending") return
+    const current = s.tasks.find(t => t.id === taskId)
+    if (current?.status !== "pending" || finishOverdue(s, ctx, current)) return
     execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "生成服务暂时不可用" })
   }, { taskId })
@@ -135,11 +140,7 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
     ensure(provider === "replicate" ? enabled.replicate.includes(task.kind)
       : task.kind === "image" && enabled.imageProviders.includes(provider), "模型未启用", 400)
     ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
-    const timeout = task.predictionId ? 3_600_000 : 300_000
-    if (task.dispatchedAt !== undefined && ctx.now - task.dispatchedAt > timeout) {
-      execute(s, { ...ctx, user: null }, "system.finish", { taskId, success: false, error: "等待生成超时" })
-      return { done: true } as const
-    }
+    if (finishOverdue(s, ctx, task)) return { done: true } as const
     if ((task.dispatchedAt !== undefined && !task.predictionId) ||
         (task.pollingAt !== undefined && ctx.now - task.pollingAt < 90_000)) return { done: false } as const
     task.provider = provider
@@ -164,14 +165,16 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
   } catch {
     // 不泄露上游鉴权信息、文件签名或用户内容。终态异常统一释放预占。
   }
-  await mutate((s, ctx) => {
+  const stillPending = await mutate((s, ctx) => {
     const current = s.tasks.find(t => t.id === taskId)
-    if (current?.status !== "pending" || current.pollingAt !== task.pollingAt) return
+    if (current?.status !== "pending" || finishOverdue(s, ctx, current)) return false
+    if (current.pollingAt !== task.pollingAt) return true
     delete current.pollingAt
     if (pending) current.predictionId = predictionId
     else execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "媒体生成未完成" })
+    return pending
   }, { taskId })
   ensure(pending || output, "生成未完成，预占已释放")
-  return { taskId, pending }
+  return { taskId, pending: stillPending }
 }

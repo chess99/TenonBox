@@ -75,6 +75,14 @@ export type Task = Owned & {
   predictionId?: string
   pollingAt?: number
 }
+// 已派发但缺少可查询编号时，缩短等待时间且不再派发。
+export const dispatchTimeout = 300_000
+export const taskTimeout = 3_600_000
+export function taskTimedOut(task: Task, now: number) {
+  const limit = task.dispatchedAt !== undefined && !task.predictionId ? dispatchTimeout : taskTimeout
+  return now - (task.dispatchedAt ?? task.createdAt) > limit
+}
+
 type Entry = Owned & {
   amount: number
   type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund"
@@ -84,7 +92,10 @@ type Entry = Owned & {
 type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
 }
+export type DomainEvent = "order.paid" | "order.refunded" | "auth.register" | "ticket.open" | "affiliate.withdraw" | "submission.create"
 export type DomainState = {
+  // 每次写事务单独收集，提交时转换为各渠道的投递记录。
+  events: DomainEvent[]
   // 写事务只加载当前工作区的账本合计，当次流水在此基础上累加。
   openingBalance?: number
   paidCount?: number
@@ -134,7 +145,7 @@ export type DomainState = {
 
 export function initial(): DomainState {
   return {
-    orders: [], subscriptions: [], batches: [], ledger: [], tasks: [], posts: [], tickets: [],
+    events: [], orders: [], subscriptions: [], batches: [], ledger: [], tasks: [], posts: [], tickets: [],
     submissions: [], referrals: [], codes: [], withdrawals: [], timeline: [], outbox: [],
   }
 }

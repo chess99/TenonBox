@@ -2,6 +2,12 @@ import test, { type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import { execute, initial, view, type Context, type User } from "../domain/index.ts"
+import { sqliteStore } from "../platform/local.ts"
+import { signup } from "../platform/auth.ts"
+import { maintain, write } from "../platform/db/select.ts"
+import { snapshot } from "../platform/backup.ts"
+import { runModel } from "./models.ts"
+import type { Mutate } from "./types.ts"
 import { signedPut } from "./storage.ts"
 import { provider, providers, type ProviderEnv } from "./index.ts"
 
@@ -117,6 +123,93 @@ test("PayPal 先验证通知再捕获，重试不重复扣款", async t => {
   await hook()
   assert.equal(count, 1)
   assert.equal(state().balance, 130)
+})
+
+test("派发后回写中断不重复计费，维护按首次派发时间释放两类预占", async t => {
+  const db = await sqliteStore(":memory:", "production")
+  t.after(() => db.close())
+  const settings = { ...env, FAL_KEY: "test", KIE_API_KEY: "test", REPLICATE_API_TOKEN: "test", REPLICATE_IMAGE_VERSION: "v" }
+  const start = Date.now()
+  let now = start
+  t.mock.method(Date, "now", () => now)
+  const owner = await write(db, q => q.account(user.email, true), s => signup(s, settings, user.email, user.name, true))
+  const context = () => ({ user: owner, users: [owner], sandbox: false, now, providers: providers(settings) })
+  const mutate: Mutate = (fn, target) => write(db, q => q.provider(owner.id, target), s => fn(s.domain, context()))
+  const create = async (provider: string) => {
+    const kind = provider === "openai" ? "text" : "image"
+    const { taskId } = await write(db, q => q.wallet(owner.id), s =>
+      execute(s.domain, context(), "ai.create", { kind, prompt: "山" }) as { taskId: string })
+    return { taskId, provider }
+  }
+  const fetch = t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) =>
+    Response.json(options.method === "POST" ? {
+      id: "job", request_id: "job", code: 200, data: { taskId: "job" }, choices: [{ message: { content: "结果" } }],
+    } : { request_id: "job", status: "IN_PROGRESS" }))
+  const interrupted = []
+  for (const provider of ["fal", "kie", "replicate", "openai"]) {
+    const task = await create(provider)
+    interrupted.push(task)
+    let writes = 0
+    const crash: Mutate = async (fn, target) => {
+      if (++writes === 2) throw Error("模拟回写中断")
+      return mutate(fn, target)
+    }
+    await assert.rejects(runModel(settings, crash, task), /模拟回写中断/)
+  }
+  const queued = await create("fal")
+  await runModel(settings, mutate, queued)
+  const rows = (await snapshot(db)).tasks
+  for (const task of interrupted) {
+    const saved = rows.find(r => r.id === task.taskId)!
+    assert.equal(saved.dispatched_at, start)
+    assert.equal(saved.provider, task.provider)
+    assert.equal(saved.prediction_id, null)
+  }
+  assert.equal(rows.find(r => r.id === queued.taskId)?.prediction_id, "job")
+  now += 300_000 // 轮询租约已过，派发锁仍然有效。
+  await maintain(db)
+  for (const task of interrupted) {
+    const retry = runModel(settings, mutate, task)
+    if (task.provider === "openai") await assert.rejects(retry, /正在生成/)
+    else assert.deepEqual(await retry, { taskId: task.taskId, pending: true })
+  }
+  assert.equal(fetch.mock.callCount(), 5)
+  now++
+  await Promise.all([maintain(db), maintain(db)])
+  const after = await snapshot(db)
+  assert.equal(after.tasks.filter(r => r.status === "failed").length, 4)
+  assert.equal(after.credit_ledger.filter(r => r.type === "release").length, 4)
+  assert.equal(after.credit_batches[0].remaining, 26)
+  for (const task of interrupted) await runModel(settings, mutate, task)
+  now = start + 3_600_000
+  await maintain(db)
+  assert.deepEqual(await runModel(settings, mutate, queued), { taskId: queued.taskId, pending: true })
+  assert.equal(fetch.mock.callCount(), 6)
+  assert.equal(fetch.mock.calls[5].arguments[1]?.method ?? "GET", "GET")
+  now++
+  await maintain(db)
+  await maintain(db)
+  const final = await snapshot(db)
+  assert.equal(final.tasks.filter(r => r.status === "failed").length, 5)
+  assert.equal(final.credit_ledger.filter(r => r.type === "release").length, 5)
+  assert.equal(final.credit_batches[0].remaining, 30)
+})
+
+test("超时的首次领取和迟到的预测编号都不能延长预占", async t => {
+  const { run, send, ctx, mock, state } = setup(t, () => {
+    ctx.now += 300_001
+    return { request_id: "late" }
+  }, false, { FAL_KEY: "test" })
+  const task = () => ({ ...run("ai.create", { kind: "image", prompt: "山" }), provider: "fal" })
+  const old = task()
+  ctx.now += 3_600_001
+  await send("ai/run", old)
+  assert.equal(mock.mock.callCount(), 0)
+  assert.equal((await (await send("ai/run", task())).json()).pending, false)
+  assert.equal(mock.mock.callCount(), 1)
+  assert.equal(state().balance, 30)
+  assert.equal(state().reserved, 0)
+  assert.ok(state().tasks.every(task => task.status === "failed"))
 })
 
 test("模型领取并发、密钥脱敏、失败恢复和图像持久化", async t => {

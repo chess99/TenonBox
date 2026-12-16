@@ -10,6 +10,23 @@
 - billing.checkout 与 billing.renew 可额外传 expectedPrice、expectedCredits、expectedCnyPrice 校验页面报价，人民币未开通可传 0。服务端只按当前在售商品建单。订阅已有相同待支付订单时沿用该订单快照，如与传入预期不符则返回 409。账单中的 price 对应 order.amount，币种以 order.currency 为准，订单含 credits、interval、可选 planName。下架或改价不修改既有订单、已生成的兑换码或 Stripe 自动续费合约。手动续费按新报价创建下一单。
 - 未设置目录时继续提供原有的 spark、studio-month、studio-year。老订单保留原金额和积分，缺少币种的按 USD 处理。商品价格和积分只在服务器目录中维护，UI 从 data.plans 读取。无 CNY 单独配置时使用部署时的默认人民币价表。
 
+## 支付履约
+
+`commerce.ts` 在确认凭证、订单状态与幂等性后更新订单，再调用 `fulfill`。同一笔支付或退款重放时直接返回。自动续费沿用已验证的发票账期，每张新发票对应一笔订单。
+
+`src/domain/fulfillment.ts` 按登记顺序同步调用以下处理器。任何一步抛错，订单、权益、流水和待投递通知随事务一起回滚。
+
+| 处理器 | 支付时 | 全额退款时 |
+| --- | --- | --- |
+| 订阅 | 确定手动订阅账期，保留发票指定的账期 | 按剩余已付订单重算到期日，调整待付续费的起始日 |
+| 积分 | 按订单发放积分，订阅积分沿用账期结束日 | 取消关联预占，追缴该订单的积分 |
+| 投稿 | 将关联申请转为待审核 | 退回申请并停止展示 |
+| 联盟佣金 | 按入账顺序和当时策略计提 | 撤回佣金，按需撤销待提现申请 |
+
+新增权益时，在应用启动时调用一次 `registerFulfillment({ id, paid, refunded })`。编号须唯一。两个方法都接收 `(s, order, now)`，先按订单判断是否适用，只同步修改当前事务草稿。测试结束后可调用注册返回的移除函数。每个运行实例都要加载相同的注册配置。
+
+事务可能重试。处理器所需的已有记录须由 `Selection.settlement` 加载，新增表还须接入持久化映射。发信、调用外部服务等操作放到提交后的投递阶段。
+
 ## 兑换和赠送
 
 - 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。redeem.list 返回的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。

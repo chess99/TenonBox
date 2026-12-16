@@ -1,9 +1,10 @@
 import { queries } from "./queries.ts"
-import { catalogActions, expected } from "./catalog.ts"
+import { catalogActions, expected, settings } from "./catalog.ts"
 import { generation, sandboxChat } from "./generation.ts"
-import { affiliate, checkout, createSubmission, pay, refund, subscription } from "./commerce.ts"
+import { checkout, pay, refund, subscription } from "./commerce.ts"
+import { affiliate } from "./fulfillment.ts"
 import { expire, settle } from "./credits.ts"
-import { check, log, mine, owned, requireItem } from "./model.ts"
+import { check, log, mine, owned, requireItem, taskTimedOut } from "./model.ts"
 import type { Context, DomainState, Order } from "./model.ts"
 import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
 import { adminView, publicOrder, workspace } from "./view.ts"
@@ -95,6 +96,7 @@ const actions = [
       check(a.amount <= account.available, "可提现佣金不足", 409)
       const w = { ...owned(user.id, now), ...a, status: "pending" as const }
       s.withdrawals.unshift(w)
+      s.events.push("affiliate.withdraw")
       log(s, user.id, now, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),
@@ -107,7 +109,16 @@ const actions = [
   }),
 
   operation("user", "submission.create", "创建付费展示订单", { title: str(150), url: str(2048), body: str(4000) }, {},
-    (s, { user, now, providers }, a) => createSubmission(s, user.id, now, { ...a, url: webUrl(a.url) }, providers?.cnyPrices?.submission), sensitive),
+    (s, { user, now, providers }, a) => {
+      const order: Order = { ...owned(user.id, now), amount: settings(s).submissionPrice, currency: "USD",
+        cnyPrice: providers?.cnyPrices?.submission, planId: "submission", credits: 0, interval: "once", status: "pending" }
+      const entry = { ...owned(user.id, now), ...a, url: webUrl(a.url), orderId: order.id, status: "unpaid" as const }
+      s.orders.unshift(order)
+      s.submissions.unshift(entry)
+      log(s, user.id, now, "创建展示申请")
+      s.events.push("submission.create")
+      return { id: entry.id, orderId: order.id }
+    }, sensitive),
   operation("admin", "submission.review", "通过展示申请或沙盒退款", { id, approve }, {}, (s, ctx, a) => {
     const entry = requireItem(s.submissions.find(e => e.id === a.id))
     check(entry.status === "pending", "该申请不在待审状态", 409)
@@ -128,8 +139,7 @@ export function execute(s: DomainState, ctx: Context, name: string, input: Recor
     expire(s, ctx.now)
     if (!ctx.sandbox) {
       for (const task of s.tasks) {
-        const timeout = task.dispatchedAt === undefined || task.predictionId ? 3_600_000 : 300_000
-        if (task.status === "pending" && ctx.now - (task.dispatchedAt ?? task.createdAt) > timeout &&
+        if (task.status === "pending" && taskTimedOut(task, ctx.now) &&
             !(name === "system.finish" && input.taskId === task.id)) {
           settle(s, task, ctx.now, false, "等待生成超时")
         }

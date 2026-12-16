@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { execute, initial, view, type Context, type User } from "./index.ts"
 import { day } from "./model.ts"
+import { registerFulfillment } from "./fulfillment.ts"
 
 const start = Date.UTC(2028, 0, 31)
 function user(id: string): User {
@@ -43,6 +44,49 @@ test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
   run(null, "system.refund", first)
   run(null, "system.pay", payment)
   assert.equal(state().balance, 0)
+})
+
+test("新增付费兑换码与默认履约一起提交、回滚，重放不重复执行", t => {
+  const { run, order, state, records } = setup()
+  const item = order("studio-month")
+  const payment = { ...item, reference: "receipt", currency: "USD", amount: 1900 }
+  let fail = true
+  const remove = registerFulfillment({
+    id: "bonus-code",
+    paid(s, order) {
+      assert.equal(s.batches[0].expiresAt, order.periodEnd)
+      s.codes.push({ code: order.id, amount: 10, limit: 1, expiresAt: order.periodEnd!, usedBy: [] })
+      if (fail) throw Error("发码失败")
+    },
+    refunded(s, order) {
+      assert.equal(s.codes.pop()?.code, order.id)
+      if (fail) throw Error("撤码失败")
+    },
+  })
+  t.after(remove)
+  assert.throws(() => run(null, "system.pay", payment), /发码失败/)
+  assert.equal(state().orders[0].status, "pending")
+  assert.equal(state().subscription, null)
+  assert.equal(state().balance, 0)
+  assert.deepEqual(records().codes, [])
+  assert.deepEqual(records().events, [])
+  fail = false
+  run(null, "system.pay", payment)
+  run(null, "system.pay", payment)
+  assert.equal(records().codes.length, 1)
+  assert.equal(state().balance, 300)
+  fail = true
+  assert.throws(() => run(null, "system.refund", item), /撤码失败/)
+  assert.equal(records().codes.length, 1)
+  assert.equal(state().orders[0].status, "paid")
+  assert.equal(state().balance, 300)
+  assert.deepEqual(records().events, ["order.paid"])
+  fail = false
+  run(null, "system.refund", item)
+  run(null, "system.refund", item)
+  assert.deepEqual(records().codes, [])
+  assert.equal(state().balance, 0)
+  assert.deepEqual(records().events, ["order.paid", "order.refunded"])
 })
 
 test("复用订单、工作区及单笔查询都排除支付会话和内部字段", () => {

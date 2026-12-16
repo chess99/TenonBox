@@ -1,6 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts'
-import { historySize, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
+import { dispatchTimeout, historySize, taskTimeout, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
 import { expire, settle } from '../../domain/credits.ts'
 import { catalog } from '../../domain/catalog.ts'
@@ -17,7 +17,8 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
 const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map(r => [r.id, r])).values()]
 const overdue = (now: number) => sql`status='pending' AND COALESCE(dispatched_at, created_at) <
-  CAST(${now} AS BIGINT) - CASE WHEN dispatched_at IS NULL OR prediction_id IS NOT NULL THEN 3600000 ELSE 300000 END`
+  CASE WHEN dispatched_at IS NOT NULL AND COALESCE(prediction_id, '') = ''
+    THEN CAST(${now - dispatchTimeout} AS BIGINT) ELSE CAST(${now - taskTimeout} AS BIGINT) END`
 const personal = (id: string) => sql`SELECT w.id,w.version FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
   WHERE w.kind='personal' AND w.owner_user_id=${id} AND m.user_id=w.owner_user_id AND m.role='owner'`
 
@@ -510,7 +511,6 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
     const { s, now } = q
     const before = project(s, now)
     const users = new Set(s.users.map(u => u.id))
-    const orders = new Map(s.domain.orders.map(o => [o.id, o.status]))
     const result = change(s)
     const spaces = new Changes()
     for (const user of s.users) {
@@ -521,16 +521,11 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
       spaces.add('workspaceMembers', { workspaceId: id, userId: user.id, role: 'owner' })
       if (!s.ownerId && !s.domain.catalog) s.domain.catalog = catalog(s.domain)
     }
-    for (const channel of db.policy?.channels ?? []) {
-      const enqueue = (operation: string) => s.deliveries.push({
-        id: crypto.randomUUID(), operation, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
-      })
-      for (const event of s.audit) {
-        if (['auth.register', 'ticket.open', 'affiliate.withdraw', 'submission.create'].includes(event.operation))
-          enqueue(event.operation)
-      }
-      for (const order of s.domain.orders) {
-        if (orders.get(order.id) !== order.status && order.status !== 'pending') enqueue('order.' + order.status)
+    for (const operation of s.domain.events.splice(0)) {
+      for (const channel of db.policy?.channels ?? []) {
+        s.deliveries.push({
+          id: crypto.randomUUID(), operation, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
+        })
       }
     }
     const after = project(s, now)

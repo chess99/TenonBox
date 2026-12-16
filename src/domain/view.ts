@@ -1,4 +1,5 @@
-import { affiliate, subscription } from "./commerce.ts"
+import { subscription } from "./commerce.ts"
+import { affiliate } from "./fulfillment.ts"
 import { wallet } from "./credits.ts"
 import { catalog, membership, settings } from "./catalog.ts"
 import { costs, historySize, mine } from "./model.ts"

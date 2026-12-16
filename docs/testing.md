@@ -25,6 +25,12 @@ npx wrangler deploy --dry-run --outdir .data/worker
 
 CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.test.ts` 与 `concurrency.test.ts` 各自创建随机 schema，连接池限定 `search_path` 并核对 `current_schema()`。两组用例均在 `finally` 中执行 `DROP SCHEMA … CASCADE`。单测后检查 `public` 仍为空，再运行 `node tests/matrix.mjs sqlite pg d1`。
 
+## 履约、通知和派发恢复回归
+
+- `src/domain/domain.test.ts` 注册随订阅发放兑换码的处理器。在发码和撤码时分别注入异常，核对订单、订阅、积分和兑换码一起回滚。重放成功回执只产生一次履约。
+- `src/platform/platform.test.ts` 使用内存数据库和两个通知渠道，逐项核对六类事件。预演、单独写审计、重复幂等键、重复回执及结算失败都不得增加投递记录。另用模拟网络验证签名和重投编号。
+- `src/providers/providers.test.ts` 在内存数据库启用正式模式，以模拟网络完成派发，在第二次写事务前中断。推进时钟至 300 秒和 3600 秒，再分别多走 1 毫秒，核对派发次数、轮询方法、失败状态、释放流水与积分批次。重复维护不得再次退回积分。
+
 ## 订单、文章和个人历史回归
 
 - `src/platform/platform.test.ts` 先创建待付月单，再连续创建 105 笔一次性订单。再次订阅须复用原订单，按编号查询、分页末页和支付状态一致。跨账户读取须返回 404。
