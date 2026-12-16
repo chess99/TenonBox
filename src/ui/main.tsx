@@ -201,7 +201,7 @@ async function request(path: string, data?: object) {
   if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { status: res.status })
   return json
 }
-function App() {
+export function App() {
   const path = useLocation({ select: (l) => (l.pathname === '/' ? product.home : l.pathname) })
   const navigate = useNavigate()
   const [state, set] = useState<State>(),
@@ -337,13 +337,17 @@ function App() {
     </Context.Provider>
   )
 }
-const root = createRootRoute({ component: App })
-const router = createRouter({
-  routeTree: root.addChildren([
-    createRoute({ getParentRoute: () => root, path: '$' }),
-    createRoute({ getParentRoute: () => root, path: '/' }),
-  ]),
-})
+function browserRouter() {
+  const root = createRootRoute({ component: App })
+  return createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: '$' }),
+      createRoute({ getParentRoute: () => root, path: '/' }),
+    ]),
+  })
+}
+
 export function TenonApp() {
+  const [router] = useState(browserRouter)
   return <RouterProvider router={router} />
 }

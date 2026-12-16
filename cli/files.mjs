@@ -2,9 +2,12 @@
 const files = {
   '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
   cli: 'tenonbox.mjs files.mjs',
-  docs: 'next.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
+  docs: 'start.md next.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
   public: 'tenon.svg social.svg robots.txt',
   scripts: 'dev.ts',
+  'adapters/shared': 'server.ts verify.mjs',
+  'adapters/start': '.gitignore package.json package-lock.json tsconfig.json vite.config.ts serve.mjs verify.mjs playwright.config.ts',
+  'adapters/start/src': 'meta.ts router.tsx routes/__root.tsx routes/$.tsx routes/api.$.ts routes/sitemap[.]xml.ts',
   'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
   'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   src: 'product.ts product.json',

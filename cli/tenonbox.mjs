@@ -56,10 +56,11 @@ function put(root, name, value, before) {
 function sourceFiles(root, framework) {
   const data = new Map()
   for (const name of allowed) {
-    const adapter = name.startsWith('adapters/next/') || name === 'docs/next.md'
-    if (adapter && framework !== 'next') continue
+    const adapter = name.startsWith('adapters/') ? name.split('/')[1] :
+      name === 'docs/start.md' ? 'start' : name === 'docs/next.md' ? 'next' : null
+    if (adapter && adapter !== framework && !(adapter === 'shared' && framework !== 'vite')) continue
     const input = read(root, name)
-    if (input === null && adapter) fail('发行源缺少 Next.js 适配器文件 ' + name)
+    if (input === null && adapter) fail('发行源缺少适配器文件 ' + name)
     if (input === null) continue
     if (name === 'wrangler.jsonc') {
       const settings = JSON.parse(input.toString())
@@ -147,7 +148,7 @@ function run(argv) {
   if (!command || command === '--help') return {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
     commands: ['doctor [--production]', 'add <功能...>', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--framework vite|next', '--json', '--dry-run'],
+    options: ['--dir <目标项目>', '--framework vite|next|start', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
@@ -169,8 +170,8 @@ function run(argv) {
   const old = original && JSON.parse(original)
   if (!create && (old?.format !== 1 || !old.files)) fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
   const framework = opts['--framework'] || old?.framework || 'vite'
-  if (!['vite', 'next'].includes(framework)) fail('仅支持 vite 或 next')
-  if (old?.framework === 'next' && framework !== 'next') fail('升级不会自动删除已有 Next.js 适配器')
+  if (!['vite', 'next', 'start'].includes(framework)) fail('仅支持 vite、next 或 start')
+  if (old?.framework && old.framework !== 'vite' && framework !== old.framework) fail('升级不会自动切换已有框架适配器')
   const data = sourceFiles(source, framework)
   const version = JSON.parse(data.get('package.json')).version
   if (create) {
