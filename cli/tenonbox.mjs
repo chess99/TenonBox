@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { distribution } from './files.mjs'
+import { distribution, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import { assemble, json } from './assemble.mjs'
 import { providers } from '../src/providers/types.ts'
@@ -73,7 +73,7 @@ function sourceFiles(root, framework, selected) {
   if (JSON.parse(data.get('package.json')).name !== 'tenonbox') fail('无法识别发行源')
   // 生成前检查常见的误提交密钥。品牌配置和数据库绑定不从源项目复用。
   for (const [name, content] of data) {
-    if (/-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:sk_live_|sk-proj-|ghp_)[a-zA-Z0-9_-]{20,}/.test(content.toString()))
+    if (secretPattern.test(content.toString()))
       fail('文件疑似含有私密凭据 ' + name)
   }
   return data

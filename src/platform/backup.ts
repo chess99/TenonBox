@@ -5,47 +5,111 @@ import { localStore } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { getTableName, sql } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
+import { tableOwners } from '../../cli/modules.mjs'
 import * as schema from './db/schema.sqlite.ts'
+import { reconcileModules } from './db/select.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
 import { createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
 import { access, columns, insert, type Table } from './db/repo.ts'
-import { sqliteQuery, type RelationalDb, type Row } from './db/runtime.ts'
+import { sqliteQuery, type Reader, type RelationalDb, type Row } from './db/runtime.ts'
 
 const signature = Buffer.from('TENONDB2')
-type Archive = { createdAt: number; version: number; mode: EnvMode; tables: Record<string, Row[]> }
+type Scope = 'all' | 'installed'
+type Data = Record<string, Row[]>
+type Archive = { createdAt: number; version: number; mode: EnvMode; tables: Data; scope?: Scope; retained?: Data }
 const keys = new Map(Object.entries(schema).map(([key, t]) => [getTableName(t) as string, key as Table]))
 const tables = createDDL(Object.values(schema).map(getTableConfig))
-  .flatMap(ddl => /^CREATE TABLE IF NOT EXISTS "([a-z_]+)"/.exec(ddl)?.slice(1) ?? [])
+  .flatMap(ddl => /^CREATE TABLE IF NOT EXISTS "([^"]+)"/.exec(ddl)?.slice(1) ?? [])
 
 class ArchiveError extends Error {}
 function ensure(condition: unknown, message: string): asserts condition {
   if (!condition) throw new ArchiveError(message)
 }
 
-// 备份是唯一遍历全部表的路径。按依赖排序，跨方言统一整数和布尔值。
-export function snapshot(db: RelationalDb) {
-  return access(db, async repo => {
-    const data: Record<string, Row[]> = {}
-    for (const table of tables) {
-      const rows = await repo.rows(sql`SELECT * FROM ${sql.identifier(table)}`)
-      const fields = columns(keys.get(table)!)
-      for (const row of rows) for (const c of fields) {
-        if (row[c.name] == null) continue
-        if (c.dataType === 'boolean') row[c.name] = Boolean(row[c.name])
-        if (c.dataType === 'number') row[c.name] = Number(row[c.name])
-      }
-      data[table] = rows
+async function discover(rows: Reader, pg: boolean) {
+  const found = await rows(pg
+    ? sql`SELECT table_name AS name FROM information_schema.tables
+        WHERE table_schema=current_schema() AND table_type='BASE TABLE' ORDER BY table_name`
+    : sql`SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name`)
+  const names = found.map(row => String(row.name))
+  const extras = names.filter(name => !keys.has(name))
+  return { names, retained: extras.filter(name => tableOwners.has(name)), unmanaged: extras.filter(name => !tableOwners.has(name)) }
+}
+
+export function inspectDbTables(store: RelationalDb) {
+  return access(store, async repo => {
+    const { names } = await discover(repo.rows, repo.pg)
+    const installedTables: Record<string, number> = Object.create(null)
+    const retainedTables: Record<string, { module: string; rows: number }> = Object.create(null)
+    const unmanagedTables: Record<string, number> = Object.create(null)
+    for (const name of names) {
+      // 自定义表名来自数据库目录，双引号也须作为标识符的一部分处理。
+      const identifier = sql.raw('"' + name.replaceAll('"', '""') + '"')
+      const [row] = await repo.rows(sql`SELECT COUNT(*) AS n FROM ${identifier}`)
+      const count = Number(row.n)
+      if (keys.has(name)) installedTables[name] = count
+      else if (tableOwners.has(name)) retainedTables[name] = { module: tableOwners.get(name)!, rows: count }
+      else unmanagedTables[name] = count
     }
-    return data
+    const [meta] = await repo.rows(sql`SELECT env_mode, schema_version FROM tenon_meta WHERE id=1`)
+    return { mode: store.mode, kind: store.kind, envMode: meta.env_mode, schemaVersion: meta.schema_version,
+      installedTables, retainedTables, unmanagedTables }
   })
 }
 
+// SQLite 的布尔列和 PostgreSQL 的 bigint 在原始查询中分别返回整数和字符串。
+function normalize(table: string, rows: Row[]) {
+  const fields = columns(keys.get(table)!)
+  for (const row of rows) for (const c of fields) {
+    const value = row[c.name]
+    if (c.dataType === 'boolean' && (value === 0 || value === 1)) row[c.name] = Boolean(value)
+    if (c.dataType === 'number' && typeof value === 'string' && /^-?\d+$/.test(value)) row[c.name] = Number(value)
+  }
+  return rows
+}
+
+async function readTables(rows: Reader, names: string[]) {
+  const data: Data = Object.create(null)
+  for (const name of names) {
+    const records = await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
+    data[name] = keys.has(name) ? normalize(name, records) : records
+  }
+  return data
+}
+
+export function snapshot(db: RelationalDb) {
+  return access(db, repo => readTables(repo.rows, tables))
+}
+
+const invalid = '备份数据不完整或引用无效'
+function plain(value: unknown): value is Row {
+  return !!value && typeof value === 'object' && [null, Object.prototype].includes(Object.getPrototypeOf(value))
+}
+
+// 只有已安装的表可进入恢复 SQL。先并入重新安装的历史表，再统一执行结构和关系校验。
 function inspect(archive: Archive) {
-  const invalid = '备份数据不完整或引用无效'
   ensure(archive && Number.isSafeInteger(archive.createdAt) && archive.createdAt > 0 && archive.version === 2, invalid)
-  const { mode, tables: data } = archive
-  ensure((mode === 'sandbox' || mode === 'production') && data && Object.keys(data).length === tables.length, invalid)
-  ensure(data.tenon_meta?.length === 1 && data.tenon_meta[0].id === 1, invalid)
+  const { mode, scope, retained } = archive
+  ensure((mode === 'sandbox' || mode === 'production') && plain(archive.tables), invalid)
+  ensure(scope === undefined || scope === 'all' || scope === 'installed', invalid)
+  ensure(retained === undefined || (scope !== 'installed' && plain(retained)), invalid)
+  const data = { ...archive.tables }
+  const skippedRetainedTables: string[] = []
+  for (const [name, rows] of Object.entries(retained ?? {})) {
+    ensure(tableOwners.has(name) && Array.isArray(rows) && rows.every(row => plain(row) &&
+      Object.values(row).every(v => v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isSafeInteger(v))), invalid)
+    if (!keys.has(name)) {
+      if (rows.length) skippedRetainedTables.push(name)
+      continue
+    }
+    if (Object.hasOwn(data, name)) {
+      ensure(Array.isArray(data[name]) && (!rows.length || !data[name].length), invalid)
+      if (!rows.length) continue
+    }
+    data[name] = normalize(name, rows.map(row => ({ ...row })))
+  }
+  ensure(Object.keys(data).length === tables.length && tables.every(t => Array.isArray(data[t])), invalid)
+  ensure(data.tenon_meta.length === 1 && data.tenon_meta[0]?.id === 1, invalid)
   ensureEnvMode(mode, data.tenon_meta[0])
   const db = new DatabaseSync(':memory:')
   try {
@@ -54,14 +118,13 @@ function inspect(archive: Archive) {
     for (const table of tables) {
       const key = keys.get(table)!
       const fields = columns(key)
-      ensure(Array.isArray(data[table]), invalid)
       for (const row of data[table]) {
         // 早期关系快照没有工作区版本。仅补缺列，显式空值或非法版本仍须拒绝。
         if (row && table === 'workspaces') {
           if (!Object.hasOwn(row, 'version')) row.version = 0
           ensure(Number.isSafeInteger(row.version) && Number(row.version) >= 0, invalid)
         }
-        ensure(row && Object.keys(row).length === fields.length, invalid)
+        ensure(plain(row) && Object.keys(row).length === fields.length, invalid)
         for (const c of fields) {
           const value = row[c.name]
           ensure(value === null ? !c.notNull : typeof value === c.dataType, invalid)
@@ -93,7 +156,7 @@ function inspect(archive: Archive) {
     ]) ensure(!db.prepare(query + ' LIMIT 1').get(), invalid)
   } catch { throw new ArchiveError(invalid) }
   finally { db.close() }
-  return { mode }
+  return { mode, data, skippedRetainedTables }
 }
 
 function derive(password: string, salt: Buffer) {
@@ -101,10 +164,16 @@ function derive(password: string, salt: Buffer) {
   return scryptSync(password, salt, 32, { N: 65536, r: 8, p: 1, maxmem: 128 * 1024 * 1024 })
 }
 
-export async function backup(store: RelationalDb, password: string) {
-  const data = await snapshot(store)
-  ensure(tables.some(t => t !== 'tenon_meta' && t !== 'tenon_limits' && data[t].length), '数据库为空，没有可备份的应用数据')
-  const archive: Archive = { tables: data, version: 2, mode: store.mode, createdAt: Date.now() }
+async function backupWithReport(store: RelationalDb, password: string, scope: Scope) {
+  const { archive, skippedRetainedTables, unmanagedTables } = await access(store, async repo => {
+    const { retained, unmanaged } = await discover(repo.rows, repo.pg)
+    const data = await readTables(repo.rows, tables)
+    const archive: Archive = { tables: data, version: 2, mode: store.mode, createdAt: Date.now(), scope }
+    if (scope === 'all') archive.retained = await readTables(repo.rows, retained)
+    return { archive, skippedRetainedTables: scope === 'installed' ? retained : [], unmanagedTables: unmanaged }
+  })
+  ensure(tables.some(t => t !== 'tenon_meta' && t !== 'tenon_limits' && archive.tables[t].length) ||
+    Object.values(archive.retained ?? {}).some(rows => rows.length), '数据库为空，没有可备份的应用数据')
   inspect(archive)
   const salt = randomBytes(16)
   const iv = randomBytes(12)
@@ -112,7 +181,12 @@ export async function backup(store: RelationalDb, password: string) {
   const header = Buffer.concat([signature, salt, iv])
   cipher.setAAD(header)
   const body = Buffer.concat([cipher.update(JSON.stringify(archive)), cipher.final()])
-  return Buffer.concat([header, cipher.getAuthTag(), body])
+  const bytes = Buffer.concat([header, cipher.getAuthTag(), body])
+  return { bytes, skippedRetainedTables, unmanagedTables }
+}
+
+export async function backup(store: RelationalDb, password: string, options: { scope?: Scope } = {}) {
+  return (await backupWithReport(store, password, options.scope ?? 'all')).bytes
 }
 
 export function verify(bytes: Buffer, password: string): Archive {
@@ -130,22 +204,32 @@ export function verify(bytes: Buffer, password: string): Archive {
   return archive
 }
 
-export async function restore(store: RelationalDb, archive: Archive, sandbox: boolean, preserveAgents = false) {
-  const { mode } = inspect(archive)
+export async function restore(store: RelationalDb, archive: Archive, sandbox: boolean, preserveAgents = false,
+                              options: { skipRetained?: boolean } = {}) {
+  const { mode, data, skippedRetainedTables } = inspect(archive)
+  if (skippedRetainedTables.length && !options.skipRetained) {
+    const names = skippedRetainedTables.map(name => tableOwners.get(name) + ': ' + name)
+    throw new ArchiveError('备份包含未安装模块的历史表（' + names.join('，') + '），请先安装对应模块或使用 --skip-retained')
+  }
   ensure(mode === (sandbox ? 'sandbox' : 'production') && mode === store.mode, '恢复环境与快照不一致')
   ensure(store.kind !== 'd1', '恢复命令需要本机 SQLite 或 PostgreSQL 连接')
   await store.unit(async tx => {
+    const { retained } = await discover(tx.rows, store.kind === 'postgres')
+    const managed = [...tables, ...retained]
     if (store.kind === 'postgres')
-      await tx.rows(sql`LOCK TABLE ${sql.join(tables.map(t => sql.identifier(t)), sql`, `)} IN ACCESS EXCLUSIVE MODE`)
+      await tx.rows(sql`LOCK TABLE ${sql.join(managed.map(t => sql.identifier(t)), sql`, `)} IN ACCESS EXCLUSIVE MODE`)
     ensureEnvMode(mode, (await tx.rows(sql`SELECT * FROM tenon_meta WHERE id=1`))[0])
-    for (const table of tables) {
+    for (const table of managed) {
       if (table === 'tenon_meta') continue
       ensure(!(await tx.rows(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`)).length, '目标库已有数据，已取消恢复')
     }
     const now = Date.now()
     for (const table of tables) {
       if (['sessions', 'verification_codes', 'tenon_meta'].includes(table)) continue
-      for (const original of archive.tables[table]) {
+      for (const original of data[table]) {
+        // 未恢复商品时不能留下已初始化标记，否则以后安装计费模块会得到空目录。
+        if (table === 'app_config' && original.key === 'module:billing:seeded' &&
+            !keys.has('plans') && archive.retained?.plans?.length !== 0) continue
         const row = { ...original }
         if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
         await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
@@ -153,17 +237,33 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
     }
     await tx.apply([{ query: sql`UPDATE tenon_meta SET updated_at=${now} WHERE id=1`, expected: 1 }])
   })
+  return { skippedRetainedTables }
 }
 
 async function main([command, path, ...options]: string[]) {
-  ensure(['backup', 'verify', 'restore'].includes(command) && path &&
-    (!options.length || (command === 'restore' && options.length === 1 && options[0] === '--preserve-agents')),
-  '用法 npm run db -- backup|verify|restore <快照文件> [--preserve-agents]')
-  const password = process.env.TENON_BACKUP_PASSWORD || ''
-  ensure(password.length >= 16, '请提供至少 16 个字符的 TENON_BACKUP_PASSWORD')
+  const usage = '用法 npm run db -- inspect | reconcile | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
+  const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
+    if (command === 'inspect' || command === 'reconcile') {
+      ensure(path === undefined, usage)
+      store = await localStore(process.env)
+      return output(command === 'inspect' ? await inspectDbTables(store) : await reconcileModules(store))
+    }
+    ensure(path && !path.startsWith('--'), usage)
+    let scope: Scope = 'all'
+    if (command === 'backup') {
+      if (options.length) {
+        ensure(options.length === 2 && options[0] === '--scope' && (options[1] === 'all' || options[1] === 'installed'), usage)
+        scope = options[1]
+      }
+    } else if (command === 'restore') {
+      ensure(new Set(options).size === options.length && options.every(opt => ['--preserve-agents', '--skip-retained'].includes(opt)), usage)
+    } else ensure(command === 'verify' && !options.length, usage)
+    const password = process.env.TENON_BACKUP_PASSWORD || ''
+    ensure(password.length >= 16, '请提供至少 16 个字符的 TENON_BACKUP_PASSWORD')
     let bytes: Buffer
+    let report: { skippedRetainedTables?: string[]; unmanagedTables?: string[] } = {}
     if (command === 'backup') {
       const parent = await realpath(dirname(resolve(path)))
       for (const dir of ['public', 'dist/client', 'src']) {
@@ -171,18 +271,23 @@ async function main([command, path, ...options]: string[]) {
         ensure(parent !== root && !parent.startsWith(root + sep), '禁止将备份保存到公开资源或源代码目录')
       }
       store = await localStore(process.env)
-      bytes = await backup(store, password)
+      const result = await backupWithReport(store, password, scope)
+      bytes = result.bytes
+      report = { skippedRetainedTables: result.skippedRetainedTables, unmanagedTables: result.unmanagedTables }
       await writeFile(path, bytes, { mode: 0o600, flag: 'wx', flush: true })
     } else bytes = await readFile(path)
     const archive = verify(bytes, password)
-    const { mode } = inspect(archive)
+    const { mode } = archive
     if (command === 'restore') {
       const sandbox = process.env.TENON_SANDBOX === 'true'
       ensure(mode === (sandbox ? 'sandbox' : 'production'), '恢复环境与快照不一致')
       store = await localStore(process.env)
-      await restore(store, archive, sandbox, options.includes('--preserve-agents'))
+      report = await restore(store, archive, sandbox, options.includes('--preserve-agents'),
+        { skipRetained: options.includes('--skip-retained') })
     }
-    console.log(JSON.stringify({ ok: true, command, mode, sourceVersion: archive.version, createdAt: archive.createdAt }))
+    const retainedTables = Object.fromEntries(Object.entries(archive.retained ?? {}).map(([name, rows]) => [name, rows.length]))
+    output({ mode, sourceVersion: archive.version, createdAt: archive.createdAt,
+      scope: archive.scope ?? 'installed', retainedTables, ...report })
   } finally { await store?.close?.() }
 }
 

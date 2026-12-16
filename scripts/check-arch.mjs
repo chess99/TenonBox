@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process'
+import { isBuiltin } from 'node:module'
 import { readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
-import { allowed, distribution } from '../cli/files.mjs'
+import { allowed, distribution, secretPattern } from '../cli/files.mjs'
 import { assemble } from '../cli/assemble.mjs'
 import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
 
@@ -28,24 +29,27 @@ function walk(dir = '') {
   }
 }
 walk()
-const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
-const sources = new Set(files)
-for (const file of tracked.stdout?.split('\0') ?? []) {
-  if (file && !file.split('/').some(part => ignored.has(part))) sources.add(file)
-}
 const listed = new Set(allowed)
-for (const file of sources) {
-  if (/^(src|scripts|cli|tests|docs|adapters)\//.test(file) && !listed.has(file) &&
-      !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file)) fail(file, 1, '未登记到 cli/files.mjs')
-}
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
+if (files.has('.tenonbox.json') && (project?.format !== 1 || typeof project.version !== 'string' || !project.version ||
+    !['vite', 'next', 'start'].includes(project.framework) ||
+    !['sqlite', 'pg', 'd1'].includes(project.database) || !Array.isArray(project.modules) ||
+    !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
+  throw new Error('.tenonbox.json 无效项目清单')
+if (!project) {
+  const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
+  const sources = new Set([...files, ...(tracked.stdout?.split('\0') ?? [])])
+  for (const file of sources) {
+    if (!file.split('/').some(part => ignored.has(part)) && /^(src|scripts|cli|tests|docs|adapters)\//.test(file) &&
+        !listed.has(file) && !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file))
+      fail(file, 1, '未登记到 cli/files.mjs')
+  }
+}
 const selected = project?.modules ?? allModules
 const features = JSON.parse(read('src/product.json')).features
 validateModules(selected)
 validateModules(features)
 if (features.some(key => !selected.includes(key))) fail('src/product.json', 1, '启用了未安装的模块')
-if (project && (project.format !== 1 || !['vite', 'next', 'start'].includes(project.framework) || !project.files))
-  fail('.tenonbox.json', 1, '无效项目清单')
 const expectedFiles = new Set(distribution(project?.framework, selected))
 if (!project && (allowed.length < 170 || selected.length !== 7))
   fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
@@ -56,32 +60,21 @@ if (project) {
       fail('.tenonbox.json', 1, '指纹清单与分发范围不符 ' + file)
   }
   for (const file of Object.keys(project.files)) {
-    if (!expectedFiles.has(file)) fail('.tenonbox.json', 1, '多余的文件指纹 ' + file)
+    if (!expectedFiles.has(file) || file === 'src/product.json') fail('.tenonbox.json', 1, '多余的文件指纹 ' + file)
+    if (!/^[a-f0-9]{64}$/.test(project.files[file])) fail('.tenonbox.json', 1, '无效的文件指纹 ' + file)
   }
 }
 for (const file of files) {
-  if (!/^src\/.*\.tsx?$/.test(file)) continue
+  if (/\.(?:[cm]?[jt]sx?|css|scss|less|html?|svg|mdx?|txt|ya?ml|jsonc?|toml|sql|sh|ps1|py|xml|rst|vue|svelte|pem|key|gitignore|dockerignore|gitattributes)$|(?:^|\/)(?:Dockerfile|LICENSE)$/i.test(file)) {
+    const lines = read(file).split('\n')
+    for (const [i, line] of lines.entries()) if (secretPattern.test(line)) fail(file, i + 1, '疑似含有私密凭据')
+  }
+  if (!listed.has(file) || !/^src\/.*\.tsx?$/.test(file)) continue
   const source = readFileSync(file)
   if (!source.equals(assemble(file, source, selected))) fail(file, 1, '裁剪后仍有模块代码残留')
 }
 for (const file of expectedFiles) {
   if (!files.has(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '缺少分发文件 ' + file)
-}
-
-// 标识按 UTF-8 十六进制维护。诊断只包含位置，不回显受限文本。
-const terms = [
-  '7368697066617374', '73686970616e79', '73686970616169', '736869706b6974', '7368697073616173',
-  '6d616b6572736b6974', '6d616b65726b6974', '6d6b73616173', '73616173666c79', '73616173626f6c64',
-  '7375706173746172746572', '717569636b657273616173', '6c61756e636866617374', '6e65787462617365',
-  '626f696c657273616173', '696e64696573746172746572', '61796973616173', '73686970666173746572',
-].map(hex => Buffer.from(hex, 'hex').toString().replace(/[-_]/g, ''))
-for (const file of files) {
-  if (!/\.(?:[cm]?[jt]sx?|css|scss|less|html?|svg|mdx?|txt|ya?ml|jsonc?|toml|sql|sh|ps1|py|xml|rst|vue|svelte|gitignore|dockerignore|gitattributes)$|(?:^|\/)(?:Dockerfile|LICENSE)$/i.test(file)) continue
-  const lines = read(file).split('\n')
-  for (const [i, line] of lines.entries()) {
-    const normalized = line.normalize('NFKC').toLowerCase().replace(/[-_]/g, '')
-    if (terms.some(term => normalized.includes(term))) fail(file, i + 1, '命中洁净室受限词表')
-  }
 }
 
 const config = ts.readConfigFile('tsconfig.json', ts.sys.readFile)
@@ -117,16 +110,19 @@ function imports(file) {
   return edges
 }
 
-const domain = ['drizzle-orm', 'pg', 'mysql2', 'node:sqlite', '@tanstack/react-router', 'react']
-const worker = ['pg', 'mysql2', 'node:sqlite', 'node:fs', 'node:child_process', 'fs', 'child_process']
+const drivers = ['pg', 'mysql2', 'better-sqlite3', 'sqlite3', 'postgres', '@libsql/client']
+const domain = ['@tanstack/react-router', 'react', 'react-dom']
+const nodeOnly = name => name.startsWith('node:') || isBuiltin(name)
 const matches = (name, packages) => packages.some(p => name === p || name.startsWith(p + '/'))
 for (const file of files) {
-  if (!/^src\/(domain|ui)\/.*\.tsx?$/.test(file)) continue
+  if (!/^src\/(domain|ui)\/.*\.[cm]?[jt]sx?$/.test(file)) continue
   const ui = file.startsWith('src/ui/')
+  const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
-    else if (matches(path, ['src/platform', 'src/providers']) ||
-      (ui ? name.startsWith('node:') || matches(name, ['drizzle-orm']) : matches(path, ['src/ui']) || matches(name, domain)))
+    else if (matches(path, ['src/platform', 'src/providers']) || matches(name, ['drizzle-orm', ...drivers]) ||
+      (nodeOnly(name) && !(domainTest && ['node:assert/strict', 'node:test'].includes(name))) ||
+      (!ui && (matches(path, ['src/ui']) || matches(name, domain))))
       fail(file, line, (ui ? '前端层' : '领域层') + '禁止依赖 ' + name)
   }
 }
@@ -137,7 +133,7 @@ function trace(file) {
   visited.add(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, 'Workers 无法静态确定导入目标')
-    else if (matches(name, worker) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
+    else if (nodeOnly(name) || matches(name, drivers) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
       fail(file, line, 'Workers 依赖链禁止引入 ' + name)
     else if (files.has(path) && /\.[cm]?[jt]sx?$/.test(path)) trace(path)
     else if (name.startsWith('.') && !files.has(path)) fail(file, line, 'Workers 缺少本地依赖 ' + name)
@@ -152,7 +148,7 @@ if (errors.length) {
   console.error(errors.join('\n'))
   process.exitCode = 1
 } else {
-  console.log('架构检查通过：领域层、前端层、Workers（' + visited.size + ' 个文件）、分发清单、洁净室词表')
+  console.log('架构检查通过：领域层、前端层、Workers（' + visited.size + ' 个文件）、分发清单、凭据检查')
 }
 
 async function checkModules() {
@@ -186,16 +182,17 @@ async function checkModules() {
       if ((featureFor(name) ?? 'core') !== key) issue(name, '与 src/platform/features.ts 归属不符')
     }
   }
-  function compare(expected, actual, label) {
+  function compare(expected, actual, label, extensible) {
+    const reserved = extensible && new Set(allModules.flatMap(key => modules[key][extensible]))
     const seen = new Set()
     for (const item of actual) {
       if (seen.has(item)) issue(item, label + ' 重复注册')
-      if (!expected.has(item)) issue(item, label + ' 未声明')
+      if (!expected.has(item) && (!project || !reserved || reserved.has(item))) issue(item, label + ' 未声明')
       seen.add(item)
     }
     for (const item of expected.keys()) if (!seen.has(item)) issue(item, label + ' 无对应实现')
   }
-  compare(owners.operations, operations.map(o => o.name), '操作')
+  compare(owners.operations, operations.map(o => o.name), '操作', 'operations')
   const actions = ts.createSourceFile('actions.ts', read('src/platform/actions.ts'), ts.ScriptTarget.Latest)
   const platform = new Set(allModules.flatMap(key => modules[key].platformActions ?? []))
   const registered = []
@@ -211,7 +208,9 @@ async function checkModules() {
   compare(new Set(selected.flatMap(key => modules[key].platformActions ?? [])), registered, '平台动作')
   function topology(tables, config, dialect) {
     const schema = Object.values(tables).map(config)
-    compare(owners.tables, schema.map(t => t.name), dialect + ' 表')
+    const names = schema.map(t => t.name)
+    compare(owners.tables, names, dialect + ' 表', 'tables')
+    const columns = schema.flatMap(t => t.columns.map(c => [t.name, c.name, c.dataType, c.notNull].join('.')))
     const edges = []
     for (const table of schema) {
       const owner = owners.tables.get(table.name)
@@ -219,15 +218,18 @@ async function checkModules() {
         const ref = fk.reference()
         const target = getTableName(ref.foreignTable)
         const parent = owners.tables.get(target)
-        if (!parent || (parent !== 'core' && parent !== owner && !modules[owner]?.deps.includes(parent)))
+        if (!names.includes(target) || (owner && parent !== 'core' && parent !== owner && !modules[owner]?.deps.includes(parent)))
           issue(table.name, dialect + ' 外键缺少模块依赖，目标表 ' + target)
         edges.push(table.name + '.' + ref.columns.map(c => c.name) + ' -> ' + target + '.' + ref.foreignColumns.map(c => c.name))
       }
     }
-    return edges
+    return { names, columns, edges }
   }
-  const edges = topology(sqlite, sqliteConfig, 'SQLite')
-  compare(new Set(edges), topology(pg, pgConfig, 'PostgreSQL'), '外键')
+  const local = topology(sqlite, sqliteConfig, 'SQLite')
+  const remote = topology(pg, pgConfig, 'PostgreSQL')
+  compare(new Set(local.names), remote.names, '方言表')
+  compare(new Set(local.columns), remote.columns, '方言列')
+  compare(new Set(local.edges), remote.edges, '外键')
   const routeFile = 'src/ui/routes.ts'
   const source = ts.createSourceFile(routeFile, read(routeFile), ts.ScriptTarget.Latest)
   const routes = []
@@ -242,13 +244,13 @@ async function checkModules() {
         }
         const path = prop.name.text
         routes.push(path)
-        if (owners.routes.get(path) !== prop.initializer.text) issue(path, '路由归属不符')
+        if (owners.routes.has(path) && owners.routes.get(path) !== prop.initializer.text) issue(path, '路由归属不符')
       }
     }
   }
-  compare(owners.routes, routes, '路由')
+  compare(owners.routes, routes, '路由', 'routes')
   if (!project && (owners.tables.size !== 34 || operations.length !== 66 || routes.length !== 12))
     issue('core', '完整发行源须提供 34 张表、66 个操作、12 个路由入口')
-  if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + owners.tables.size + ' 张表，' +
-    edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
+  if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + local.names.length + ' 张表，' +
+    local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

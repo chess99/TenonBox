@@ -605,7 +605,10 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
       q.spaces.set(user.id, id)
       spaces.add('workspaces', { id, name: user.name, kind: 'personal', ownerUserId: user.id, createdAt: user.createdAt })
       spaces.add('workspaceMembers', { workspaceId: id, userId: user.id, role: 'owner' })
-      if (!s.ownerId && !s.domain.catalog) s.domain.catalog = catalog(s.domain) // @only billing
+      // @module billing
+      if (!s.ownerId && !s.domain.catalog && enabled('billing') && await prepareCatalog(repo, now))
+        s.domain.catalog = catalog(s.domain)
+      // @end
     }
     for (const { eventType, userId, aggregateId, occurredAt } of s.domain.events.splice(0)) {
       if (!db.policy?.channels.length) continue
@@ -640,8 +643,63 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
   }, scope)
 }
 
+// @module billing
+// 注册和旧库补齐共用同一标记。已有商品或管理员清空过的目录都保持原样。
+async function prepareCatalog(repo: Repo, now: number) {
+  const key = 'module:billing:seeded'
+  const [state] = await repo.rows(sql`SELECT EXISTS(SELECT 1 FROM plans) AS populated,
+    EXISTS(SELECT 1 FROM app_config WHERE key=${key}) AS marked`)
+  if (state.marked) return false
+  repo.writes.push({ query: insert('appConfig', { key, value_json: 'true', updated_at: now }), expected: 1 })
+  return !state.populated
+}
+// @end
+
+// isolated 会按请求包装连接，atomic 在同一数据库实例上保持不变。显式补齐始终重新检查。
+const reconciled = new WeakMap<RelationalDb['atomic'], string>()
+const moduleSet = () => [enabled('billing'), enabled('affiliate')].join(',')
+export async function reconcileModules(db: RelationalDb) {
+  const empty = { billingSeeded: false, referralsBackfilled: 0 }
+  const features = moduleSet()
+  reconciled.delete(db.atomic)
+  if (!enabled('billing') && !enabled('affiliate')) return empty
+  if (db.kind === 'd1' && !(await db.rows(sql`SELECT 1 FROM users LIMIT 1`)).length) return empty
+  const result = await access(db, async repo => {
+    if (!(await repo.rows(sql`SELECT 1 FROM users LIMIT 1`)).length) return
+    const summary = { ...empty }
+    const now = Date.now()
+    // @module billing
+    if (enabled('billing') && await prepareCatalog(repo, now)) {
+      const plans = new Changes()
+      catalog(emptyRecords().domain).forEach((plan, sortOrder) => plans.add('plans', { ...plan, sortOrder }))
+      repo.writes.push(...new Changes().diff(plans, now, new Map()))
+      summary.billingSeeded = true
+    }
+    // @end
+    // @module affiliate
+    if (enabled('affiliate')) {
+      // 邀请码按用户唯一，个人工作区仅用于确认归属，referrals 表没有 workspace_id。
+      const missing = await repo.rows(sql`SELECT u.id FROM users u
+        JOIN workspaces w ON w.owner_user_id=u.id AND w.kind='personal'
+        WHERE NOT EXISTS (SELECT 1 FROM referrals r WHERE r.user_id=u.id)`)
+      for (const user of missing) {
+        const code = crypto.randomUUID().replaceAll('-', '').toUpperCase().slice(0, 16)
+        repo.writes.push({ query: insert('referrals', {
+          id: crypto.randomUUID(), user_id: user.id, code, invited_by: null, created_at: now,
+        }), expected: 1 })
+      }
+      summary.referralsBackfilled = missing.length
+    }
+    // @end
+    return summary
+  }, { global: true })
+  if (result) reconciled.set(db.atomic, features)
+  return result ?? empty
+}
+
 // 按环境管理的管理员与手工授权分开。配置轮换时清理旧所有者的所有入口。
 export async function reconcile(db: RelationalDb) {
+  if (reconciled.get(db.atomic) !== moduleSet()) await reconcileModules(db)
   if (!db.policy) return
   const email = db.policy.adminEmail ?? ''
   // 常规请求只查询当前配置，发生轮换时在全局事务内重新判定。

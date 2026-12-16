@@ -1,5 +1,7 @@
 import { allModules, modules } from './modules.mjs'
 
+export const secretPattern = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:sk_live_|sk-proj-|ghp_)[a-zA-Z0-9_-]{20,}/
+
 // 正向清单。新模块须显式登记，所有源文件和目标路径都经逐级检查。
 const files = {
   '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',

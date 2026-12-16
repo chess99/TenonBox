@@ -93,6 +93,8 @@ export const modules = {
 }
 
 export const allModules = Object.keys(modules)
+/** @type {ReadonlyMap<string, string>} */
+export const tableOwners = new Map(allModules.flatMap(key => modules[key].tables.map(table => [table, key])))
 
 export function validateModules(names) {
   if (!Array.isArray(names) || names.some(key => !allModules.includes(key)) || new Set(names).size !== names.length)

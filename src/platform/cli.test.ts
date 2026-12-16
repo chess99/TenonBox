@@ -39,35 +39,55 @@ test('架构门禁对齐两套方言的 34 张表、全部操作和查询', () =
 test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接引入 Node 驱动', t => {
   const root = temporaryRoot(t)
   assert(run('create', root, '--preset', 'studio').ok)
+  const put = (file: string, ...lines: string[]) => writeFileSync(join(root, file), lines.join('\n'))
+  const read = (file: string) => readFileSync(join(root, file), 'utf8')
+  put('src/ui/ReviewPage.tsx', 'export const ReviewPage = () => <main />')
+  put('src/domain/custom.ts', 'export const review = true')
+  put('docs/custom.md', '# 本地扩展')
+  put('tests/custom.spec.ts', 'export {}')
+  for (const dialect of ['sqlite', 'pg']) {
+    const file = 'src/platform/db/schema.' + dialect + '.ts'
+    put(file, read(file), `export const reviews = ${dialect}Table('reviews', { id: id(), userId: user() })`)
+  }
+  put('src/domain/index.ts', read('src/domain/index.ts').replace('...community,',
+    '...community, operation("user", "review.list", "查看评价", {}, {}, () => []),'))
+  put('src/ui/routes.ts', read('src/ui/routes.ts').replace("'/chat':", "'/reviews': 'ai', '/chat':"))
   const clean = checkArch(root)
   assert.equal(clean.status, 0, clean.stderr)
+  assert.match(clean.stdout, /35 张表.*67 个操作，13 个路由入口/)
+  const pg = 'src/platform/db/schema.pg.ts'
+  const schema = read(pg)
+  put(pg, schema.replace("pgTable('reviews', { id: id(), userId: user()", "pgTable('reviews', { id: id()"))
   const manifest = join(root, 'cli/modules.mjs')
   const original = readFileSync(manifest, 'utf8')
   writeFileSync(manifest, original.replace("'posts'", "'absent'").replace("'post.list'", "'post.missing'")
     .replace("deps: ['billing']", 'deps: []'))
   const drift = checkArch(root)
   assert.equal(drift.status, 1)
-  assert.match(drift.stderr, /SQLite 表 未声明 posts/)
-  assert.match(drift.stderr, /操作 未声明 post\.list/)
+  assert.match(drift.stderr, /SQLite 表 无对应实现 absent/)
+  assert.match(drift.stderr, /操作 无对应实现 post\.missing/)
+  assert.match(drift.stderr, /方言列 无对应实现 reviews\.user_id/)
   assert.match(drift.stderr, /外键缺少模块依赖.*credit_batches/)
   writeFileSync(manifest, original)
+  put(pg, schema)
 
-  const put = (file: string, ...lines: string[]) => writeFileSync(join(root, file), lines.join('\n'))
-  put('src/domain/domain.test.ts', '// import "pg"', 'export type { X } from "../ui/common"',
+  put('src/domain/custom.ts', '// import "pg"', 'export type { X } from "../ui/common"',
     'void import("../platform/local.ts")', 'import "drizzle-orm/sqlite-core"', 'import "react/jsx-runtime"')
-  put('src/ui/Chat.tsx', 'import type { X } from "../providers/types"', 'void import("node:fs/promises")')
+  put('src/ui/BadPage.tsx', 'import type { X } from "../providers/types"', 'void import("node:fs/promises")')
   put('src/platform/worker.ts', 'export * from "./roles"')
   put('src/platform/roles.ts', 'void import("./auth.js")')
   put('src/platform/auth.ts', 'import "./roles.ts"', 'void import("mysql2/promise")')
   put('src/platform/db/runtime.ts', 'import type { X } from "./runtime.node.ts"')
-  put('docs/unlisted.md', 'test', Buffer.from('73686970616e79', 'hex').toString().toUpperCase())
+  put('docs/custom.md', '# 本地扩展', 'ghp_' + 'a'.repeat(32))
   rmSync(join(root, 'docs/testing.md'))
   const bad = checkArch(root)
   assert.equal(bad.status, 1)
-  for (const location of ['domain.test.ts:2', 'domain.test.ts:3', 'domain.test.ts:4', 'domain.test.ts:5',
-    'Chat.tsx:1', 'Chat.tsx:2', 'auth.ts:2 Workers', 'runtime.ts:1 Workers', 'docs/unlisted.md:1 未登记',
-    'docs/unlisted.md:2 命中', '缺少分发文件 docs/testing.md']) assert.ok(bad.stderr.includes(location), bad.stderr)
-  assert.ok(!bad.stderr.includes('domain.test.ts:1 '))
+  for (const location of ['custom.ts:2', 'custom.ts:3', 'custom.ts:4', 'custom.ts:5',
+    'BadPage.tsx:1', 'BadPage.tsx:2', 'auth.ts:2 Workers', 'runtime.ts:1 Workers',
+    'docs/custom.md:2 疑似含有私密凭据', '缺少分发文件 docs/testing.md']) assert.ok(bad.stderr.includes(location), bad.stderr)
+  assert.doesNotMatch(bad.stderr, /custom\.ts:1 |未登记到|a{32}/)
+  rmSync(join(root, '.tenonbox.json'))
+  assert.match(checkArch(root).stderr, /ReviewPage\.tsx:1 未登记到 cli\/files\.mjs/)
 })
 
 test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写入', t => {
@@ -130,6 +150,70 @@ test('生成时解析依赖、拒绝相互冲突的选择和无效数据库', t 
   assert.deepEqual(result.modules, ['billing', 'ai'])
   assert.equal(result.config.home, '/')
   assert.equal(JSON.parse(readFileSync(join(root, '.tenonbox.json'), 'utf8')).database, 'd1')
+})
+
+test('最小项目加装模块后可补齐旧账户，移除后的快照默认保护历史表并支持重新安装恢复', t => {
+  const root = temporaryRoot(t)
+  assert(run('create', root, '--preset', 'minimal').ok)
+  const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_BACKUP_PASSWORD: crypto.randomUUID(),
+    TENON_DATA_DIR: join(root, '.data', 'source') }
+  function db(...args: string[]) {
+    const result = spawnSync(process.execPath, ['src/platform/backup.ts', ...args], {
+      cwd: root, env, encoding: 'utf8', windowsHide: true,
+    })
+    const report = JSON.parse(result.stdout || result.stderr.split('\n').find(line => line.startsWith('{')) || 'null')
+    assert.ok(report, result.stderr)
+    assert.equal(report.ok, result.status === 0)
+    return report
+  }
+  const open = () => new DatabaseSync(join(env.TENON_DATA_DIR, 'tenon.sqlite'))
+  assert.equal(db('inspect').installedTables.users, 0)
+  const source = open()
+  source.exec(`INSERT INTO users (id,email,name,role,verified,created_at) VALUES ('u','u@example.org','用户','user',1,1);
+    INSERT INTO workspaces (id,name,kind,owner_user_id,created_at) VALUES ('w','个人','personal','u',1);
+    INSERT INTO workspace_members VALUES ('w','u','owner');
+    CREATE TABLE "local""notes" (note TEXT);
+    INSERT INTO "local""notes" VALUES ('私有记录')`)
+  source.close()
+  const add = () => assert(run('add', 'affiliate', '--dir', root, '--source', '.').ok)
+  add()
+  assert.deepEqual(db('reconcile'), { ok: true, command: 'reconcile', billingSeeded: true, referralsBackfilled: 1 })
+  assert.deepEqual(db('reconcile'), { ok: true, command: 'reconcile', billingSeeded: false, referralsBackfilled: 0 })
+  const before = open()
+  const referral = before.prepare('SELECT * FROM referrals').get()
+  before.close()
+  assert(run('remove', 'affiliate', 'billing', '--dir', root).ok)
+  const info = db('inspect')
+  assert.deepEqual([info.kind, info.mode, info.envMode, info.schemaVersion], ['sqlite', 'sandbox', 'sandbox', 1])
+  assert.deepEqual(info.retainedTables.plans, { module: 'billing', rows: 3 })
+  assert.deepEqual(info.retainedTables.referrals, { module: 'affiliate', rows: 1 })
+  assert.deepEqual(info.unmanagedTables, { 'local"notes': 1 })
+  const full = db('backup', 'all.tenon')
+  assert.equal(full.scope, 'all')
+  assert.equal(full.retainedTables.plans, 3)
+  assert.equal(full.retainedTables.referrals, 1)
+  assert.deepEqual(full.unmanagedTables, ['local"notes'])
+  assert.deepEqual(db('verify', 'all.tenon').retainedTables, full.retainedTables)
+  const partial = db('backup', 'core.tenon', '--scope', 'installed')
+  assert.equal(partial.scope, 'installed')
+  assert.deepEqual(partial.retainedTables, {})
+  assert.deepEqual(partial.skippedRetainedTables.sort(), Object.keys(info.retainedTables).sort())
+  assert.equal(db('verify', 'core.tenon').scope, 'installed')
+  env.TENON_DATA_DIR = join(root, '.data', 'partial')
+  assert.match(db('restore', 'all.tenon').error, /billing: plans.*affiliate: referrals.*--skip-retained/)
+  assert.equal(db('inspect').installedTables.users, 0)
+  assert.deepEqual(db('restore', 'all.tenon', '--skip-retained', '--preserve-agents').skippedRetainedTables,
+    ['plans', 'referrals'])
+  assert.equal(db('inspect').installedTables.users, 1)
+  add()
+  assert.equal(db('reconcile').billingSeeded, true)
+  env.TENON_DATA_DIR = join(root, '.data', 'restored')
+  assert.deepEqual(db('restore', 'all.tenon').skippedRetainedTables, [])
+  const restored = open()
+  try {
+    assert.deepEqual(restored.prepare('SELECT * FROM referrals').get(), referral)
+    assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM plans WHERE enabled=1').get()?.n, 3)
+  } finally { restored.close() }
 })
 
 test('开关保留安装范围，离线移除和恢复文章模块保留原库与历史记录', t => {

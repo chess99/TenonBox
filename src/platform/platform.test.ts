@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { enabled } from '../product.ts'
+import { enabled, product } from '../product.ts'
 import { createApi, type Settings } from './api.ts'
 import { sqliteStore } from './local.ts'
 import { record } from './model.ts'
 import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
-import { maintain, read as select, write } from './db/select.ts'
+import { maintain, reconcileModules, read as select, write } from './db/select.ts'
 import type { RelationalDb } from './storage.ts'
 import { a, b, admin, setup } from '../domain/fixtures.ts'
 import { access } from './db/repo.ts'
 import { search } from './db/search.ts'
-import { snapshot } from './backup.ts'
+import { backup, restore, snapshot, verify } from './backup.ts'
 
 const read = (db: RelationalDb) => select(db, async q => {
   await q.roles(sql`1=1`)
@@ -44,6 +44,85 @@ async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
   }
   return { db, execute, register, store: isolated(db, env) }
 }
+
+test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', async t => {
+  for (const env of [{ TENON_SANDBOX: 'true' }, { TENON_SANDBOX: 'false' }]) {
+    const { db, execute } = await fixture(env)
+    t.after(() => db.close())
+    assert.equal((await execute('state')).status, 200)
+    await db.atomic([
+      { query: sql`INSERT INTO users (id,email,name,role,verified,created_at)
+          VALUES ('imported','imported@example.org','导入用户','user',1,1)`, expected: 1 },
+      { query: sql`INSERT INTO workspaces (id,name,kind,owner_user_id,created_at)
+          VALUES ('personal','个人','personal','imported',1)`, expected: 1 },
+      { query: sql`INSERT INTO workspace_members VALUES ('personal','imported','owner')`, expected: 1 },
+    ])
+    assert.equal((await execute('state')).status, 200)
+    const { plans, referrals } = await snapshot(db)
+    assert.equal(plans.length, 3)
+    assert.equal(referrals[0].user_id, 'imported')
+    assert.match(String(referrals[0].code), /^[A-F0-9]{16}$/)
+  }
+})
+
+test('已有账户启用计费和推广后补齐商品与邀请码，重试保留定制和主动清空的目录', async t => {
+  const { db, execute, register } = await fixture()
+  const features = product.features
+  t.after(async () => { product.features = features; await db.close() })
+  const idle = { billingSeeded: false, referralsBackfilled: 0 }
+  assert.equal((await execute('state')).status, 200)
+  assert.deepEqual(await reconcileModules(db), idle)
+  await assert.rejects(backup(db, crypto.randomUUID()), /数据库为空/)
+  product.features = []
+  const { headers } = await register()
+  await register(other)
+  const old = await snapshot(db)
+  assert.deepEqual([old.plans, old.referrals, old.app_config], [[], [], []])
+  product.features = ['billing', 'affiliate']
+  const results = await Promise.all([reconcileModules(db), reconcileModules(db)])
+  assert.deepEqual(results, [{ billingSeeded: true, referralsBackfilled: 2 }, idle])
+  const data = await snapshot(db)
+  assert.deepEqual(data.plans.map(p => p.sort_order).sort(), [0, 1, 2])
+  assert.equal(new Set(data.referrals.map(r => r.code)).size, 2)
+  assert(data.referrals.every(r => /^[A-F0-9]{16}$/.test(String(r.code)) && r.invited_by === null))
+  assert.equal((await execute('actions/billing.checkout', { planId: 'spark' }, headers)).status, 200)
+  await db.atomic([
+    { query: sql`DELETE FROM app_config WHERE key='module:billing:seeded'`, expected: 1 },
+    { query: sql`UPDATE plans SET price=987 WHERE id='spark'`, expected: 1 },
+    { query: sql`DELETE FROM plans WHERE id <> 'spark'`, expected: 2 },
+  ])
+  assert.deepEqual(await reconcileModules(db), idle)
+  const custom = await snapshot(db)
+  assert.deepEqual(custom.plans.map(p => p.price), [987])
+  assert.deepEqual(custom.referrals, data.referrals)
+  assert.equal(custom.app_config.find(c => c.key === 'module:billing:seeded')?.value_json, 'true')
+  await db.atomic([{ query: sql`DELETE FROM plans`, expected: 1 }])
+  assert.deepEqual(await reconcileModules(db), idle)
+  assert.deepEqual((await snapshot(db)).plans, [])
+})
+
+test('旧版快照兼容，历史表只允许受管行，重新安装后复核类型和归属', async t => {
+  const { db, register } = await fixture()
+  const target = await sqliteStore(':memory:')
+  t.after(async () => { await db.close(); await target.close() })
+  await register()
+  const password = crypto.randomUUID()
+  const archive = verify(await backup(db, password), password)
+  delete archive.scope
+  delete archive.retained
+  const invalid = (retained: typeof archive.tables) =>
+    assert.rejects(restore(target, { ...archive, retained }, true, false, { skipRetained: true }), /备份数据/)
+  await invalid({ unknown: [] })
+  await invalid({ users: [] })
+  await invalid({ referrals: [{ code: {} }] })
+  await invalid({ referrals: archive.tables.referrals })
+  const referrals = archive.tables.referrals
+  archive.tables.referrals = []
+  await invalid({ referrals: [{ ...referrals[0], user_id: 'missing' }] })
+  archive.tables.referrals = referrals
+  await restore(target, archive, true)
+  assert.deepEqual((await snapshot(target)).referrals.map(row => ({ ...row })), referrals)
+})
 
 test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原始作品', {
   skip: !enabled('ai') || !enabled('billing'),
