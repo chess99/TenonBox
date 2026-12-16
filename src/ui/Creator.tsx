@@ -367,7 +367,12 @@ export function Creator() {
           <small>
             {user
               ? t('可用 ' + data.balance + ' 积分', data.balance + ' credits available')
-              : t('注册即送 30 积分', 'Get 30 credits when you sign up')}
+              : data.signupCredits > 0
+                ? t(
+                    '注册即送 ' + data.signupCredits + ' 积分',
+                    'Get ' + data.signupCredits + ' credits when you sign up',
+                  )
+                : t('登录后生成', 'Sign in to generate')}
           </small>
         </div>
       </aside>

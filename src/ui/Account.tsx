@@ -7,7 +7,7 @@ import { Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, va
 export function Auth() {
   const {
     t,
-    state: { oauth },
+    state: { oauth, data },
     path,
     run,
     go,
@@ -37,8 +37,13 @@ export function Auth() {
     <div className="auth card stack">
       <img src="/tenon.svg" alt="" width="42" />
       <h1>{title}</h1>
-      {register && enabled('billing') && (
-        <p>{t('注册即送 30 积分，有效期 30 天。', 'Get 30 credits, valid for 30 days.')}</p>
+      {register && enabled('billing') && data.signupCredits > 0 && (
+        <p>
+          {t(
+            `注册即送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,
+            `Get ${data.signupCredits} credits, valid for ${data.signupDays} days.`,
+          )}
+        </p>
       )}
       {message ? (
         <>
@@ -322,11 +327,38 @@ function Rewards() {
     },
     run,
   } = useUi()
+  const { mode, basisPoints, firstN, minimum, freezeDays } = a.policy
+  const eligible =
+    mode === 'all'
+      ? t('全部美元订单', 'all USD orders')
+      : mode === 'first'
+        ? t('首笔美元订单', 'the first USD order')
+        : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
   const invite = location.origin + '/register?ref=' + encodeURIComponent(referralCode)
   return (
     <Layout title={t('邀请奖励', 'Referrals')}>
       <div className="card stack">
-        <h2>{t('邀请好友，获得美元订单金额的 20%', 'Earn 20% on USD referrals')}</h2>
+        <h2>
+          {t('邀请好友，获得 ' + basisPoints / 100 + '% 佣金', 'Earn ' + basisPoints / 100 + '% on referrals')}
+        </h2>
+        <p>
+          {t(
+            '适用于每位受邀用户的' +
+              eligible +
+              '。冻结期 ' +
+              freezeDays +
+              ' 天，满 ' +
+              money(minimum) +
+              ' 可提现。',
+            'Applies to ' +
+              eligible +
+              ' per referral. Funds are held for ' +
+              freezeDays +
+              ' days. Minimum payout ' +
+              money(minimum) +
+              '.',
+          )}
+        </p>
         <div className="row">
           <code>{invite}</code>
           <Copy value={invite} />
@@ -337,6 +369,9 @@ function Rewards() {
           </span>
           <span>
             {t('可提现', 'Available')} {money(a.available)}
+          </span>
+          <span>
+            {t('冻结中', 'On hold')} {money(a.frozen)}
           </span>
           <span>
             {t('处理中', 'Pending')} {money(a.pending)}
@@ -359,9 +394,9 @@ function Rewards() {
         </label>
         <label>
           {t('金额（美元）', 'Amount (USD)')}
-          <input type="number" name="amount" min="1" max={a.available / 100} step=".01" required />
+          <input type="number" name="amount" min={minimum / 100} max={a.available / 100} step=".01" required />
         </label>
-        <Send disabled={a.available < 100}>{t('申请提现', 'Request payout')}</Send>
+        <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
       </form>
       {withdrawals.map((w) => (
         <div className="card row" key={w.id}>

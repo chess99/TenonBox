@@ -23,10 +23,23 @@ export type Task = {
   createdAt: number
   cost: number
 }
-export type Plan = { id: string; name: string; price: number; credits: number; interval: string }
-type Entry = { id: string; userId: string; status: string; createdAt: number }
+export type Plan = {
+  enabled: boolean
+  cnyPrice?: number
+  id: string
+  name: string
+  price: number
+  credits: number
+  interval: string
+}
+export type Entry = { id: string; userId: string; status: string; createdAt: number }
 export type Order = Entry & {
   amount: number
+  paidAt?: number
+  refundedAt?: number
+  planName?: string
+  credits: number
+  interval: string
   currency?: 'USD' | 'CNY'
   paymentProvider?: string
   cnyPrice?: number
@@ -72,11 +85,23 @@ export type State = {
     services?: { id: string; name: string; configured: boolean; testable: boolean }[]
     users: User[]
     agents: Agent[]
-    approvals: (Entry & { agentId: string; operation: string; input: unknown })[]
+    approvals: (Entry & { agentId: string; operation: string; input: unknown; quote?: object })[]
     audit: (Entry & { operation: string; agentId?: string })[]
   }
   data: Lists & {
     plans: Plan[]
+    signupCredits: number
+    signupDays: number
+    membership: {
+      id: string
+      planId: string
+      name: string
+      credits: number
+      createdAt: number
+      expiresAt: number
+      status: string
+      source: 'gift' | 'code'
+    } | null
     balance: number
     reserved: number
     subscription: {
@@ -92,12 +117,28 @@ export type State = {
     costs: Record<Task['kind'], number>
     posts: { category?: string; id: string; title: string; body: string; slug: string; createdAt: number }[]
     referralCode: string
-    affiliate: { invited: number; available: number; pending: number; paid: number }
+    affiliate: {
+      frozen: number
+      policy: { basisPoints: number; mode: string; firstN: number; freezeDays: number; minimum: number }
+      invited: number
+      available: number
+      pending: number
+      paid: number
+    }
     submissionPrice: number
     showcase: Submission[]
     notifications: (Entry & { title: string; body: string; read: boolean })[]
     admin?: Lists & {
-      codes: { code: string; amount: number; used: number; limit: number; expiresAt: number }[]
+      plans: Plan[]
+      codes: {
+        planId?: string
+        memberDays?: number
+        code: string
+        amount: number
+        used: number
+        limit: number
+        expiresAt: number
+      }[]
       funnel: Record<string, number>
     }
   }
@@ -111,6 +152,7 @@ export type Result = {
   orderId?: string
   taskId?: string
   code?: string
+  codes?: string[]
   previewUrl?: string
 }
 type Ui = {
@@ -136,6 +178,11 @@ export const money = (n: number, currency?: 'USD' | 'CNY') =>
 export const date = (time: number) => new Date(time).toLocaleDateString(document.documentElement.lang)
 export const stamp = (time: number) => new Date(time).toLocaleString(document.documentElement.lang)
 export const statusNames: Record<string, string> = {
+  verified: '已验证',
+  disabled: '已停用',
+  user: '普通用户',
+  admin: '管理员',
+  unverified: '未验证',
   sent: '已送达',
   unpaid: '待付款',
   pending: '待处理',

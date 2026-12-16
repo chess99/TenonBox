@@ -125,3 +125,26 @@ test('中文文章、分类、搜索及无脚本元数据',async({page,request,b
     await fit(page)
   }
 })
+
+test('管理员发布套餐，定价页同步，移动后台不溢出',async({page,baseURL})=>{
+  const session=await page.request.post('/api/auth/login',{headers:{Origin:baseURL!},
+    data:{email:'operator@example.org',password:adminPassword}})
+  expect(session.ok()).toBeTruthy()
+  await page.goto('/admin?section=catalog')
+  await page.getByRole('button',{name:'新增套餐'}).click()
+  const dialog=page.getByRole('dialog')
+  for(const [key,value] of Object.entries({name:'小批量印刷',id:'mini-print',credits:'20',price:'2.99'})){
+    await dialog.locator('input[name="'+key+'"]').fill(value)
+  }
+  await dialog.getByRole('button',{name:'保存套餐'}).click()
+  await expect(dialog).toBeHidden()
+  await page.goto('/pricing')
+  await expect(page.getByText('小批量印刷',{exact:true})).toBeVisible()
+  await expect(page.getByText('$2.99',{exact:true})).toBeVisible()
+  await page.setViewportSize({width:360,height:780})
+  for(const tab of ['overview','catalog','users','tasks','orders','codes','approvals']){
+    await page.goto('/admin?section='+tab)
+    await expect(page.locator('h1').first()).toBeVisible()
+    await fit(page)
+  }
+})

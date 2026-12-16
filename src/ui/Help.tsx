@@ -7,7 +7,7 @@ import { Empty, Layout, useUi } from './common'
 export function Help() {
   const {
     t,
-    state: { sandbox },
+    state: { sandbox, data },
   } = useUi()
   const [query, search] = useState(''),
     [active, select] = useState('')
@@ -80,8 +80,12 @@ export function Help() {
         [
           t('积分有有效期吗？', 'Do credits expire?'),
           t(
-            '注册赠送的积分有效期为 30 天，单次购买的积分长期有效。订阅积分按已支付周期计算。前往账单与积分查看可用余额和明细。',
-            'Signup credits last 30 days. One-time packs do not expire. Subscription credits follow the paid period. Billing shows your balance and activity.',
+            '注册赠送的积分有效期为 ' +
+              data.signupDays +
+              ' 天，单次购买的积分长期有效。订阅积分按已支付周期计算。前往账单与积分查看可用余额和明细。',
+            'Signup credits last ' +
+              data.signupDays +
+              ' days. One-time packs do not expire. Subscription credits follow the paid period. Billing shows your balance and activity.',
           ),
         ],
         ...(enabled('ai')

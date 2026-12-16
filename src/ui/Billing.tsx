@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { enabled as feature } from '../product'
 import { Link } from '@tanstack/react-router'
 import { Check, Coins } from 'lucide-react'
-import { Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values } from './common'
+import { Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values, type Plan } from './common'
+
+function expected(plan: Plan) {
+  return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }
+}
 
 const domestic = (key: string) => key === 'wechat' || key === 'alipay'
 function price(usd: number, cny?: number, showUsd = true) {
@@ -20,20 +24,23 @@ export function Pricing() {
     busy,
   } = useUi()
   const usd = sandbox || providers.payments.some((key) => !domestic(key))
-  const cny = !sandbox && providers.payments.some(domestic) ? providers.cnyPrices ?? {} : {}
+  const cny =
+    !sandbox && providers.payments.some(domestic)
+      ? Object.fromEntries(data.plans.filter((p) => p.cnyPrice).map((p) => [p.id, p.cnyPrice]))
+      : {}
   const enabled = usd || Object.keys(cny).length > 0
   return (
     <Layout title={t('定价', 'Pricing')}>
-      {feature('ai') ? (
-        <p>
-          {t(
-            '新账户赠送 30 积分，有效期 30 天。每张海报消耗 4 积分。',
-            'New accounts get 30 credits for 30 days. Each poster costs 4 credits.',
+      <p>
+        {data.signupCredits > 0 &&
+          t(
+            `新账户赠送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,
+            `New accounts get ${data.signupCredits} credits for ${data.signupDays} days. `,
           )}
-        </p>
-      ) : (
-        <p>{t('新账户赠送 30 积分，有效期 30 天。', 'New accounts get 30 credits for 30 days.')}</p>
-      )}
+        {feature('ai') &&
+          t(`每张海报消耗 ${data.costs.image} 积分。`, `Each poster costs ${data.costs.image} credits.`)}
+      </p>
+      {!data.plans.length && <Empty>{t('暂无在售套餐', 'No plans are currently available')}</Empty>}
       {sandbox && (
         <small>{t('沙盒环境仅模拟支付，不会实际扣款。', 'Payments are simulated in this sandbox.')}</small>
       )}
@@ -56,7 +63,10 @@ export function Pricing() {
             <span>
               <Check />{' '}
               {feature('ai')
-                ? t('可生成 ' + p.credits / 4 + ' 张海报', 'Up to ' + p.credits / 4 + ' posters')
+                ? t(
+                    '可生成 ' + Math.floor(p.credits / data.costs.image) + ' 张海报',
+                    'Up to ' + Math.floor(p.credits / data.costs.image) + ' posters',
+                  )
                 : p.interval === 'once'
                   ? t('长期有效', 'No expiration')
                   : providers.stripeAuto
@@ -66,7 +76,9 @@ export function Pricing() {
             <button
               disabled={busy || (!usd && !cny[p.id])}
               className={p.interval === 'month' ? 'primary' : 'dark'}
-              onClick={() => (user ? run('billing.checkout', { planId: p.id }, (r) => pay(r.orderId!)) : login())}
+              onClick={() =>
+                user ? run('billing.checkout', { planId: p.id, ...expected(p) }, (r) => pay(r.orderId!)) : login()
+              }
             >
               {p.interval === 'once'
                 ? t('购买积分', 'Buy credits')
@@ -79,10 +91,7 @@ export function Pricing() {
       </div>
       <small>
         {feature('ai') &&
-          t(
-            '积分可用于海报、文案、音乐与视频创作。',
-            'Credits cover posters, writing, music and video.',
-          )}
+          t('积分可用于海报、文案、音乐与视频创作。', 'Credits cover posters, writing, music and video.')}
       </small>
     </Layout>
   )
@@ -112,19 +121,33 @@ export function Checkout({ id }: { id: string }) {
     return () => clearTimeout(timer)
   }, [qr, order, refresh])
   if (!order) return null
-  const channels = providers.payments.filter((key) =>
-    (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice))
+  const channels = providers.payments.filter(
+    (key) => (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice),
+  )
   const hasDomestic = !sandbox && channels.some(domestic)
   const mode = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'h5' : 'pc'
-  const repeat = order.planId.startsWith('studio-')
-  const period = order.planId === 'studio-month' ? t('按月', 'monthly') : t('按年', 'yearly')
+  const repeat = order.interval !== 'once'
+  const period = order.interval === 'month' ? t('按月', 'monthly') : t('按年', 'yearly')
   return (
     <Modal title={t('确认订单', 'Checkout')} close={() => pay('')}>
       <div className="row">
-        <b>{order.planId}</b>
-        <h2>{hasDomestic
-          ? price(order.amount, order.cnyPrice, channels.some((key) => !domestic(key)))
-          : money(order.amount, order.currency)}</h2>
+        <div>
+          <b>{order.planName ?? order.planId}</b>
+          {order.credits > 0 && (
+            <small>
+              {order.credits} {t('积分', 'credits')}
+            </small>
+          )}
+        </div>
+        <h2>
+          {hasDomestic
+            ? price(
+                order.amount,
+                order.cnyPrice,
+                channels.some((key) => !domestic(key)),
+              )
+            : money(order.amount, order.currency)}
+        </h2>
       </div>
       <small>{id}</small>
       {sandbox ? (
@@ -146,9 +169,15 @@ export function Checkout({ id }: { id: string }) {
         </>
       ) : qr ? (
         <>
-          <img src={qr} alt={t('微信支付二维码', 'WeChat Pay QR code')} width={245}
-            style={{ alignSelf: 'center', maxWidth: '100%' }} />
-          <p>{t('请用微信扫码支付，完成后此页会自动更新。', 'Scan with WeChat. This page updates after payment.')}</p>
+          <img
+            src={qr}
+            alt={t('微信支付二维码', 'WeChat Pay QR code')}
+            width={245}
+            style={{ alignSelf: 'center', maxWidth: '100%' }}
+          />
+          <p>
+            {t('请用微信扫码支付，完成后此页会自动更新。', 'Scan with WeChat. This page updates after payment.')}
+          </p>
           <button onClick={refresh}>{t('刷新支付状态', 'Check payment status')}</button>
         </>
       ) : channels.length ? (
@@ -158,21 +187,27 @@ export function Checkout({ id }: { id: string }) {
             key={key}
             disabled={busy}
             onClick={() =>
-              run('payments/' + key + '/session', {
-                orderId: id, ...(domestic(key) && { expectedAmount: order.cnyPrice, mode }),
-              }, (r) => {
-                if (r.qr) setQR(r.qr)
-                else if (r.url && key === 'wechat') {
-                  const link = document.createElement('a')
-                  link.referrerPolicy = 'origin'
-                  link.href = r.url
-                  link.click()
-                } else if (r.url) location.assign(r.url)
-              })
+              run(
+                'payments/' + key + '/session',
+                {
+                  orderId: id,
+                  ...(domestic(key) && { expectedAmount: order.cnyPrice, mode }),
+                },
+                (r) => {
+                  if (r.qr) setQR(r.qr)
+                  else if (r.url && key === 'wechat') {
+                    const link = document.createElement('a')
+                    link.referrerPolicy = 'origin'
+                    link.href = r.url
+                    link.click()
+                  } else if (r.url) location.assign(r.url)
+                },
+              )
             }
           >
             {key === 'alipay' ? t('支付宝', 'Alipay') : key === 'wechat' ? t('微信支付', 'WeChat Pay') : key}
-            {' · '}{domestic(key) ? money(order.cnyPrice!, 'CNY') : money(order.amount)}
+            {' · '}
+            {domestic(key) ? money(order.cnyPrice!, 'CNY') : money(order.amount)}
             {repeat &&
               (key === 'stripe' && providers.stripeAuto && !order.manualRenewal
                 ? t(' · ' + period + '自动续费', ' · Renews ' + period)
@@ -189,7 +224,7 @@ export function Checkout({ id }: { id: string }) {
 export function Billing() {
   const {
     state: {
-      data: { ledger, orders, subscription: s, balance, reserved },
+      data: { plans, membership, ledger, orders, subscription: s, balance, reserved },
       providers,
       sandbox,
     },
@@ -198,6 +233,7 @@ export function Billing() {
     pay,
     refresh,
   } = useUi()
+  const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
       title={t('账单与积分', 'Billing')}
@@ -226,7 +262,7 @@ export function Billing() {
           {s ? (
             <>
               <div className="row">
-                {s.planId}
+                {renewing?.name ?? s.planId}
                 <Status value={s.status} />
               </div>
               <span>
@@ -235,10 +271,10 @@ export function Billing() {
               <div className="group">
                 {(!s.automatic || (s.status === 'expired' && s.cancelRequested)) && (
                   <button
-                    disabled={!sandbox && !providers.payments.length}
-                    onClick={() => run('billing.renew', {}, (r) => pay(r.orderId!))}
+                    disabled={!renewing || (!sandbox && !providers.payments.length)}
+                    onClick={() => renewing && run('billing.renew', expected(renewing), (r) => pay(r.orderId!))}
                   >
-                    {t('续订', 'Renew')}
+                    {renewing ? t('续订', 'Renew') : t('套餐已下架', 'Plan retired')}
                   </button>
                 )}
                 {s.automatic ? (
@@ -279,6 +315,27 @@ export function Billing() {
           )}
         </div>
       </div>
+      {membership && (
+        <article className="card stack">
+          <div className="row">
+            <h2>
+              {membership.name} ·{' '}
+              {membership.source === 'gift'
+                ? t('赠送会员', 'Gift membership')
+                : t('兑换会员', 'Redeemed membership')}
+            </h2>
+            <Status value={membership.status} />
+          </div>
+          <div className="row">
+            <span>
+              {t('本次发放', 'Latest grant')} {membership.credits} {t('积分', 'credits')}
+            </span>
+            <span>
+              {t('有效期至', 'Valid until')} {stamp(membership.expiresAt)}
+            </span>
+          </div>
+        </article>
+      )}
       <div className="row">
         <h2>{t('订单', 'Orders')}</h2>
         <button onClick={refresh}>{t('刷新', 'Refresh')}</button>
@@ -289,9 +346,14 @@ export function Billing() {
             <div className="row" key={o.id}>
               <div>
                 <b>
-                  {o.planId} · {o.paymentProvider || sandbox ? money(o.amount, o.currency)
-                    : price(o.amount, providers.payments.some(domestic) ? o.cnyPrice : undefined,
-                      providers.payments.some((key) => !domestic(key)))}
+                  {o.planName ?? o.planId} ·{' '}
+                  {o.paymentProvider || sandbox
+                    ? money(o.amount, o.currency)
+                    : price(
+                        o.amount,
+                        providers.payments.some(domestic) ? o.cnyPrice : undefined,
+                        providers.payments.some((key) => !domestic(key)),
+                      )}
                 </b>
                 <small>
                   {stamp(o.createdAt)} · {o.id}
