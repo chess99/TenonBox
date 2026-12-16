@@ -22,15 +22,16 @@ const actions = [
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "admin.read", "读取全站业务数据", {}, {}, adminView, { read: true }),
   operation("user", "billing.checkout", "创建订单", { planId: str(32, plans.map(p => p.id)) }, {},
-    (s, { user, now }, a) => checkout(s, user.id, now, a.planId), sensitive),
+    (s, { user, now, providers }, a) => checkout(s, user.id, now, a.planId, false, providers?.cnyPrices?.[a.planId]), sensitive),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
     return pay(s, order, ctx.now, "sandbox:" + order.id)
   }, sensitive),
   operation("system", "system.pay", "验证支付后入账",
-    { orderId, amount: int(), currency: str(3, ["USD"]), reference: str(256) }, {}, (s, { now }, a) => {
+    { orderId, amount: int(100_000_000), currency: str(3, ["USD", "CNY"]), reference: str(256) }, {}, (s, { now }, a) => {
       const order = requireItem(s.orders.find(o => o.id === a.orderId))
+      check(a.currency === (order.currency ?? "USD"), "支付币种不符", 409)
       check(a.amount === order.amount, "支付金额不符", 409)
       return pay(s, order, now, a.reference)
     }),
@@ -41,10 +42,10 @@ const actions = [
     sub.canceledAt = now
     log(s, user.id, now, "订阅将在本期结束时终止", "已取消续费")
   }, sensitive),
-  operation("user", "billing.renew", "创建续费订单", {}, {}, (s, { user, now }) => {
+  operation("user", "billing.renew", "创建续费订单", {}, {}, (s, { user, now, providers }) => {
     const sub = subscription(s, user.id, now)
     check(sub, "暂无订阅", 409)
-    return checkout(s, user.id, now, sub.planId, true)
+    return checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices?.[sub.planId])
   }, sensitive),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
@@ -87,7 +88,7 @@ const actions = [
   }),
 
   operation("user", "submission.create", "创建付费展示订单", { title: str(150), url: str(2048), body: str(4000) }, {},
-    (s, { user, now }, a) => createSubmission(s, user.id, now, { ...a, url: webUrl(a.url) }), sensitive),
+    (s, { user, now, providers }, a) => createSubmission(s, user.id, now, { ...a, url: webUrl(a.url) }, providers?.cnyPrices?.submission), sensitive),
   operation("admin", "submission.review", "通过展示申请或沙盒退款", { id, approve }, {}, (s, ctx, a) => {
     const entry = requireItem(s.submissions.find(e => e.id === a.id))
     check(entry.status === "pending", "该申请不在待审状态", 409)

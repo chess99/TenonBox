@@ -6,7 +6,7 @@ import { conversations } from "./generation.ts"
 import { render } from "./render.ts"
 
 function publicOrder({ reference, commission, checkout, invoiceId, ...order }: Order) {
-  return { ...order, manualRenewal: !!order.subscriptionId && order.status === "pending" }
+  return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider, manualRenewal: !!order.subscriptionId && order.status === "pending" }
 }
 export function adminView(s: DomainState, ctx: Context) {
   const count = (items: { userId: string }[]) => new Set(items.map(i => i.userId)).size

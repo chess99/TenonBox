@@ -1,3 +1,4 @@
+import { domestic } from "./domestic.ts"
 import { cancel } from "./subscriptions.ts"
 import { HttpError } from "../platform/storage.ts"
 import { ensure, object } from "./http.ts"
@@ -6,7 +7,7 @@ import { checkout, webhook } from "./payments.ts"
 import { providers, type Mutate, type ProviderEnv } from "./types.ts"
 export { providers, type ProviderEnv } from "./types.ts"
 
-export async function provider(req: Request, env: ProviderEnv, mutate: Mutate): Promise<Response> {
+export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, ip = "unknown"): Promise<Response> {
   try {
     const path = new URL(req.url).pathname
     const raw = await req.text()
@@ -16,8 +17,11 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate): 
       ensure(env.STRIPE_SECRET_KEY, "Stripe 未启用", 404)
       return Response.json(await cancel(env, mutate))
     }
-    const match = path.match(/^\/api\/payments\/(stripe|creem|paypal)\/(session|webhook)$/)
+    const match = path.match(/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/(session|webhook)$/)
     ensure(match && providers(env).payments.includes(match[1]), "支付渠道未启用", 404)
+    if (match[1] === "alipay" || match[1] === "wechat") {
+      return await domestic(req, raw, env, mutate, match[1], match[2] === "webhook", ip)
+    }
     const result = match[2] === "session"
       ? await checkout(match[1], env, mutate, object(JSON.parse(raw)).orderId)
       : await webhook(match[1], req, raw, env, mutate)

@@ -18,10 +18,10 @@ function periodEnd(start: number, months: number, anchor: number) {
   return dt.getTime()
 }
 
-export function checkout(s: DomainState, userId: string, now: number, planId: string, renew = false) {
+export function checkout(s: DomainState, userId: string, now: number, planId: string, renew = false, cnyPrice?: number) {
   const plan = requireItem(plans.find(p => p.id === planId))
   const row: Order = {
-    ...owned(userId, now), planId, credits: plan.credits, amount: plan.price,
+    ...owned(userId, now), planId, credits: plan.credits, amount: plan.price, currency: "USD", cnyPrice,
     interval: plan.interval, status: "pending",
   }
   if (plan.interval !== "once") {
@@ -46,8 +46,8 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
 }
 
 export function createSubmission(s: DomainState, userId: string, now: number,
-                                 info: { title: string; body: string; url: string }) {
-  const order: Order = { ...owned(userId, now), amount: submissionPrice, planId: "submission",
+                                 info: { title: string; body: string; url: string }, cnyPrice?: number) {
+  const order: Order = { ...owned(userId, now), amount: submissionPrice, currency: "USD", cnyPrice, planId: "submission",
     credits: 0, interval: "once", status: "pending" }
   s.orders.unshift(order)
   const entry = { ...owned(userId, now), ...info, orderId: order.id, status: "unpaid" as const }
@@ -85,7 +85,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   const entry = s.submissions.find(e => e.orderId === id)
   if (entry) entry.status = "pending"
   const inviter = s.referrals.find(r => r.userId === userId)?.invitedBy
-  if (inviter) {
+  if (inviter && (order.currency ?? "USD") === "USD") {
     order.commission = { userId: inviter, amount: Math.floor(order.amount / 5) }
     log(s, inviter, now, "受邀用户已付款，推广佣金已到账", "推广奖励")
   }

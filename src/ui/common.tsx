@@ -25,7 +25,14 @@ export type Task = {
 }
 export type Plan = { id: string; name: string; price: number; credits: number; interval: string }
 type Entry = { id: string; userId: string; status: string; createdAt: number }
-export type Order = Entry & { amount: number; planId: string; manualRenewal?: boolean }
+export type Order = Entry & {
+  amount: number
+  currency?: 'USD' | 'CNY'
+  paymentProvider?: string
+  cnyPrice?: number
+  planId: string
+  manualRenewal?: boolean
+}
 export type Ticket = Entry & { subject: string; messages: { userId: string; createdAt: number; body: string }[] }
 type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
 type Submission = Entry & { title: string; url: string; body: string; orderId: string }
@@ -39,7 +46,14 @@ type Lists = {
   timeline: Timeline[]
 }
 export type State = {
-  providers: { payments: string[]; stripeAuto: boolean; replicate?: string[]; models: string[]; images: boolean }
+  providers: {
+    cnyPrices?: Record<string, number>
+    payments: string[]
+    stripeAuto: boolean
+    replicate?: string[]
+    models: string[]
+    images: boolean
+  }
   user: User | null
   sandbox: boolean
   oauth: string[]
@@ -76,7 +90,7 @@ export type State = {
     ledger: (Entry & { amount: number; reason: string; type: string })[]
     tasks: Task[]
     costs: Record<Task['kind'], number>
-    posts: { id: string; title: string; body: string; slug: string; createdAt: number }[]
+    posts: { category?: string; id: string; title: string; body: string; slug: string; createdAt: number }[]
     referralCode: string
     affiliate: { invited: number; available: number; pending: number; paid: number }
     submissionPrice: number
@@ -90,6 +104,7 @@ export type State = {
 }
 export type Result = {
   id?: string
+  qr?: string
   pending?: boolean
   url?: string
   token?: string
@@ -116,7 +131,8 @@ type Ui = {
 }
 export const Context = createContext<Ui | null>(null)
 export const useUi = () => useContext(Context)!
-export const money = (n: number) => '$' + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
+export const money = (n: number, currency?: 'USD' | 'CNY') =>
+  (currency === 'CNY' ? '¥' : '$') + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
 export const date = (time: number) => new Date(time).toLocaleDateString(document.documentElement.lang)
 export const stamp = (time: number) => new Date(time).toLocaleString(document.documentElement.lang)
 export const statusNames: Record<string, string> = {

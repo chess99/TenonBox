@@ -9,7 +9,23 @@ export type ProviderEnv = Partial<Record<
   "IMAGE_PUBLIC_URL" | "CREEM_PRODUCTS" | "S3_ENDPOINT" | "S3_REGION" | "S3_BUCKET" |
   "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY" | "S3_PUBLIC_URL" | "S3_SESSION_TOKEN" |
   "REPLICATE_API_TOKEN" | "REPLICATE_IMAGE_VERSION" | "REPLICATE_MUSIC_VERSION" |
-  "REPLICATE_VIDEO_VERSION", string>>
+  "REPLICATE_VIDEO_VERSION" | "CNY_PRICES" | "ALIPAY_APP_ID" | "ALIPAY_SELLER_ID" |
+  "ALIPAY_PRIVATE_KEY" | "ALIPAY_PUBLIC_KEY" | "WECHAT_APP_ID" | "WECHAT_MCH_ID" |
+  "WECHAT_PRIVATE_KEY" | "WECHAT_CERT_SERIAL" | "WECHAT_PUBLIC_KEY_ID" |
+  "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>>
+
+function prices(raw?: string) {
+  const result: Record<string, number> = {}
+  if (!raw) return result
+  try {
+    const price = JSON.parse(raw)
+    for (const plan of ["spark", "studio-month", "studio-year", "submission"]) {
+      const value = price?.[plan]
+      if (Number.isSafeInteger(value) && value >= 1 && value <= 100_000_000) result[plan] = value
+    }
+  } catch { return {} }
+  return result
+}
 
 export function providers(env: ProviderEnv) {
   const payments: string[] = []
@@ -19,6 +35,14 @@ export function providers(env: ProviderEnv) {
   if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET) payments.push("stripe")
   if (env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID) payments.push("paypal")
   if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && env.CREEM_PRODUCTS) payments.push("creem")
+  const cnyPrices = prices(env.CNY_PRICES)
+  if (Object.keys(cnyPrices).length && env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
+    if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
+      payments.push("alipay")
+    if (env.WECHAT_APP_ID && env.WECHAT_MCH_ID && env.WECHAT_PRIVATE_KEY && env.WECHAT_CERT_SERIAL &&
+      env.WECHAT_PUBLIC_KEY_ID && env.WECHAT_PUBLIC_KEY && env.WECHAT_API_V3_KEY?.length === 32)
+      payments.push("wechat")
+  }
   const images = Boolean(env.OPENAI_API_KEY && hasStorage(env))
   const replicate: string[] = []
   if (hasStorage(env) && env.REPLICATE_API_TOKEN) {
@@ -26,5 +50,5 @@ export function providers(env: ProviderEnv) {
     if (env.REPLICATE_MUSIC_VERSION) replicate.push("music")
     if (env.REPLICATE_VIDEO_VERSION) replicate.push("video")
   }
-  return { payments, models, images, replicate, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
+  return { payments, models, images, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

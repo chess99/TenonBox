@@ -64,6 +64,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     const agents = enabled('agents') ? s.agents : []
     return Response.json({
       product, user, sandbox: sandbox(env), oauth: oauthNames(env), providers: {
+        cnyPrices: enabled('billing') && !sandbox(env) ? services.cnyPrices : {},
         stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
         models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
@@ -100,7 +101,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       const result = fn(s.domain, context(s, env, user))
       record(s, user?.id ?? 'system', path)
       return result
-    }))
+    }), address)
   }
   const body = await req.text()
   check(body.length <= 256 * 1024, '请求体过大', 413)

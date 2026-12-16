@@ -6,7 +6,7 @@ export type User = {
   verified: boolean
   createdAt: number
 }
-export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; providers?: { models: string[]; images: boolean; replicate?: string[] } }
+export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; providers?: { models: string[]; images: boolean; replicate?: string[]; cnyPrices?: Record<string, number> } }
 export const plans = [
   { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
@@ -19,13 +19,15 @@ type Owned = { id: string; userId: string; createdAt: number }
 export type Order = Owned & {
   planId: string
   amount: number
+  currency?: "USD" | "CNY"
+  cnyPrice?: number
   credits: number
   interval: "once" | "month" | "year"
   status: "pending" | "paid" | "refunded"
   paidAt?: number
   refundedAt?: number
   reference?: string
-  checkout?: { provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string }
+  checkout?: { provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
   subscriptionId?: string
   invoiceId?: string
   periodStart?: number

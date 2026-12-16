@@ -1,7 +1,14 @@
+import { useEffect, useState } from 'react'
 import { enabled as feature } from '../product'
 import { Link } from '@tanstack/react-router'
 import { Check, Coins } from 'lucide-react'
 import { Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values } from './common'
+
+const domestic = (key: string) => key === 'wechat' || key === 'alipay'
+function price(usd: number, cny?: number, showUsd = true) {
+  if (!cny) return money(usd)
+  return (showUsd ? money(usd) + ' / ' : '') + money(cny, 'CNY')
+}
 
 export function Pricing() {
   const {
@@ -12,7 +19,9 @@ export function Pricing() {
     login,
     busy,
   } = useUi()
-  const enabled = sandbox || providers.payments.length > 0
+  const usd = sandbox || providers.payments.some((key) => !domestic(key))
+  const cny = !sandbox && providers.payments.some(domestic) ? providers.cnyPrices ?? {} : {}
+  const enabled = usd || Object.keys(cny).length > 0
   return (
     <Layout title={t('定价', 'Pricing')}>
       {feature('ai') ? (
@@ -34,7 +43,7 @@ export function Pricing() {
           <section key={p.id} className={'stack card ' + (p.interval === 'month' ? 'featured' : '')}>
             <h2>{p.name}</h2>
             <div>
-              <strong>{money(p.price)}</strong>{' '}
+              <strong>{price(p.price, cny[p.id], usd)}</strong>{' '}
               {p.interval === 'once'
                 ? t('一次性', 'once')
                 : p.interval === 'month'
@@ -55,7 +64,7 @@ export function Pricing() {
                     : t('到期手动续订', 'Renew manually')}
             </span>
             <button
-              disabled={busy || !enabled}
+              disabled={busy || (!usd && !cny[p.id])}
               className={p.interval === 'month' ? 'primary' : 'dark'}
               onClick={() => (user ? run('billing.checkout', { planId: p.id }, (r) => pay(r.orderId!)) : login())}
             >
@@ -71,8 +80,8 @@ export function Pricing() {
       <small>
         {feature('ai') &&
           t(
-            '费用以美元结算。积分可用于海报、文案、音乐与视频创作。',
-            'Prices in USD. Credits cover posters, writing, music and video.',
+            '积分可用于海报、文案、音乐与视频创作。',
+            'Credits cover posters, writing, music and video.',
           )}
       </small>
     </Layout>
@@ -87,16 +96,35 @@ export function Checkout({ id }: { id: string }) {
     busy,
     t,
     notify,
+    refresh,
   } = useUi()
+  const [qr, setQR] = useState('')
   const order = data.orders.find((o) => o.id === id)
+  useEffect(() => {
+    if (!qr || !order) return
+    if (order.status !== 'pending') {
+      pay('')
+      go(order.planId === 'submission' ? '/showcase' : '/billing')
+      notify(order.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'))
+      return
+    }
+    const timer = setTimeout(() => void refresh(), 4000)
+    return () => clearTimeout(timer)
+  }, [qr, order, refresh])
   if (!order) return null
+  const channels = providers.payments.filter((key) =>
+    (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice))
+  const hasDomestic = !sandbox && channels.some(domestic)
+  const mode = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'h5' : 'pc'
   const repeat = order.planId.startsWith('studio-')
   const period = order.planId === 'studio-month' ? t('按月', 'monthly') : t('按年', 'yearly')
   return (
     <Modal title={t('确认订单', 'Checkout')} close={() => pay('')}>
       <div className="row">
         <b>{order.planId}</b>
-        <h2>{money(order.amount)}</h2>
+        <h2>{hasDomestic
+          ? price(order.amount, order.cnyPrice, channels.some((key) => !domestic(key)))
+          : money(order.amount, order.currency)}</h2>
       </div>
       <small>{id}</small>
       {sandbox ? (
@@ -116,19 +144,35 @@ export function Checkout({ id }: { id: string }) {
             {t('确认支付', 'Confirm payment')} {money(order.amount)}
           </button>
         </>
-      ) : providers.payments.length ? (
-        providers.payments.map((key) => (
+      ) : qr ? (
+        <>
+          <img src={qr} alt={t('微信支付二维码', 'WeChat Pay QR code')} width={245}
+            style={{ alignSelf: 'center', maxWidth: '100%' }} />
+          <p>{t('请用微信扫码支付，完成后此页会自动更新。', 'Scan with WeChat. This page updates after payment.')}</p>
+          <button onClick={refresh}>{t('刷新支付状态', 'Check payment status')}</button>
+        </>
+      ) : channels.length ? (
+        channels.map((key) => (
           <button
             className="primary"
             key={key}
             disabled={busy}
             onClick={() =>
-              run('payments/' + key + '/session', { orderId: id }, (r) => {
-                if (r.url) location.assign(r.url)
+              run('payments/' + key + '/session', {
+                orderId: id, ...(domestic(key) && { expectedAmount: order.cnyPrice, mode }),
+              }, (r) => {
+                if (r.qr) setQR(r.qr)
+                else if (r.url && key === 'wechat') {
+                  const link = document.createElement('a')
+                  link.referrerPolicy = 'origin'
+                  link.href = r.url
+                  link.click()
+                } else if (r.url) location.assign(r.url)
               })
             }
           >
-            {t('前往支付', 'Pay with')} · {key}
+            {key === 'alipay' ? t('支付宝', 'Alipay') : key === 'wechat' ? t('微信支付', 'WeChat Pay') : key}
+            {' · '}{domestic(key) ? money(order.cnyPrice!, 'CNY') : money(order.amount)}
             {repeat &&
               (key === 'stripe' && providers.stripeAuto && !order.manualRenewal
                 ? t(' · ' + period + '自动续费', ' · Renews ' + period)
@@ -245,7 +289,9 @@ export function Billing() {
             <div className="row" key={o.id}>
               <div>
                 <b>
-                  {o.planId} · {money(o.amount)}
+                  {o.planId} · {o.paymentProvider || sandbox ? money(o.amount, o.currency)
+                    : price(o.amount, providers.payments.some(domestic) ? o.cnyPrice : undefined,
+                      providers.payments.some((key) => !domestic(key)))}
                 </b>
                 <small>
                   {stamp(o.createdAt)} · {o.id}
