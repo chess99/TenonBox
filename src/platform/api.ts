@@ -1,3 +1,5 @@
+import { media, mediaType } from '../domain/render.ts'
+import type { Task } from '../domain/model.ts'
 import { article, search } from './db/search.ts'
 import { access } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
@@ -78,6 +80,28 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(post, '文章不存在', 404)
       return Response.json(post)
     }
+    const file = /^\/api\/tasks\/([\w-]+)\/media\.(svg|wav)$/.exec(path)
+    if (file && sandbox(env) && enabled('ai')) {
+      check(!req.headers.has('authorization'), '需要浏览器会话', 403)
+      const session = await sessionDigest(req)
+      const s = await read(store, async q => {
+        await q.identity({ session })
+        const user = sessionUser(q.s, session)
+        check(user, '请先登录', 401)
+        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${file[1]}
+          AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`)
+      }, { workspaces: [] })
+      const task = s.domain.tasks[0]
+      check(task && mediaType(task) === file[2], '作品不存在', 404)
+      const headers = new Headers({
+        'content-type': file[2] === 'wav' ? 'audio/wav' : 'image/svg+xml; charset=utf-8',
+        'cache-control': 'private, max-age=3600', vary: 'Cookie, Authorization',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      })
+      if (url.searchParams.get('download') === '1')
+        headers.set('content-disposition', `attachment; filename="${task.id}.${file[2]}"`)
+      return new Response(media(task), { headers })
+    }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -94,6 +118,15 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     env = await requestSettings(store, deployment, s)
     const services = providers(env)
     const agents = enabled('agents') ? s.agents : []
+    const data = view(visible(s.domain), context(s, env, user))
+    // 浏览器首屏已包含用户身份。逐项归属及流水关联编号由 my.* 分页查询提供。
+    const summary = {
+      tasks: data.tasks.map(({ userId, finishedAt, style, ...item }) =>
+        item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
+      ledger: data.ledger.map(({ userId, sourceId, ...item }) => item),
+      notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
+      timeline: data.timeline.map(({ userId, ...item }) => item),
+    }
     return Response.json({
       product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), providers: {
         cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
@@ -102,7 +135,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
         models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
       },
-      data: { ...view(visible(s.domain), context(s, env, user)), ...(!enabled('billing') && { plans: [] }) },
+      data: { ...data, ...summary, ...(!enabled('billing') && { plans: [] }) },
       agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
       ...(user?.role === 'admin' && {
         admin: {
@@ -169,7 +202,7 @@ export function createApi(db: RelationalDb, env: Settings) {
       if (!known) console.error('请求处理失败', error instanceof Error ? error.name : 'unknown')
       response = Response.json({ error: known ? error.message : '服务暂时不可用' }, { status: known ? Number(error.status) : 500 })
     }
-    response.headers.set('cache-control', 'no-store')
+    if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'no-store')
     response.headers.set('x-content-type-options', 'nosniff')
     return response
   }

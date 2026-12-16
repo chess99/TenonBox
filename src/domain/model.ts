@@ -92,8 +92,21 @@ type Entry = Owned & {
 type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
 }
-export type DomainEvent = "order.paid" | "order.refunded" | "auth.register" | "ticket.open" | "affiliate.withdraw" | "submission.create"
+export function taskResult({ id, status, error }: Task) {
+  return { taskId: id, status, pending: status === "pending", ...(status === "failed" && error && { error }) }
+}
+
+export type DomainEvent = {
+  userId: string
+  aggregateId: string
+  occurredAt: number
+  eventType: "order.paid" | "order.refunded" | "auth.register" | "ticket.open" | "affiliate.withdraw" | "submission.create"
+}
+export type ConversationSummary = {
+  id: string; title: string; turnCount: number; createdAt: number; updatedAt: number
+}
 export type DomainState = {
+  conversationSummaries?: { userId: string; items: ConversationSummary[] }
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。
   events: DomainEvent[]
   // 写事务只加载当前工作区的账本合计，当次流水在此基础上累加。

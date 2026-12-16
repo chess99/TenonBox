@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUp, Coins, Feather, Lightbulb, MessageSquare, Plus, Trash2 } from 'lucide-react'
-import { Busy, Copy, Modal, date, useUi } from './common'
+import { historySize } from '../domain/model'
+import { Busy, Copy, Modal, Retry, date, useHistoryPage, useRemote, useUi, type Task } from './common'
 import { Finish } from './Creator'
+
+type Thread = { id: string; title: string; total: number; turns: Task[] }
 
 export function Chat() {
   const {
@@ -12,15 +15,22 @@ export function Chat() {
     busy,
     login,
   } = useUi()
-  const history = data.conversations ?? []
+  const history = useHistoryPage('conversations', t('最近对话', 'Recent chats'))
   const [id, select] = useState(sessionStorage.getItem('chat-id') || '')
-  const active = history.find((c) => c.id === id)
+  const thread = useRemote<Thread>(user && id ? 'actions/my.conversation' : '', { id, limit: historySize }, data)
+  const active = thread.value
+  const [past, prepend] = useState<{ thread: Thread; turns: Task[] }>()
+  const [loading, load] = useState<{ thread: Thread; offset: number }>()
+  const turns = active && past?.thread === active ? past.turns : active?.turns ?? []
+  const earlier = useRemote<Thread>(active && loading?.thread === active ? 'actions/my.conversation' : '',
+    { id, limit: historySize, offset: loading?.offset }, data)
   const [prompt, set] = useState(sessionStorage.getItem('chat-draft') || '')
   const [provider, model] = useState(providers?.models[0])
   const [remove, confirm] = useState(false)
   const [sending, submit] = useState(false)
   const feed = useRef<HTMLDivElement>(null)
-  const pending = active?.turns.at(-1)?.status === 'pending'
+  const pending = (user && id && !active) || active?.turns.at(-1)?.status === 'pending'
+  const anchor = useRef<number | null>(null)
   const enabled = sandbox || provider
   const low = user && data.balance < data.costs.text
   const choose = (next: string) => {
@@ -30,9 +40,27 @@ export function Chat() {
     sessionStorage.removeItem('chat-draft')
   }
   useEffect(() => {
+    if (thread.error?.status === 404) {
+      sessionStorage.removeItem('chat-id')
+      select('')
+    }
+  }, [thread.error])
+  useLayoutEffect(() => {
+    if (!active || !earlier.value || !feed.current) return
+    if (earlier.value.total !== active.total) {
+      load(undefined)
+      thread.reload()
+      return
+    }
+    anchor.current = feed.current.scrollHeight - feed.current.scrollTop
+    prepend({ thread: active, turns: [...earlier.value.turns, ...turns] })
+    load(undefined)
+  }, [earlier.value])
+  useLayoutEffect(() => {
     const el = feed.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [active, sending])
+    if (el && active) el.scrollTop = el.scrollHeight - (anchor.current ?? 0)
+    anchor.current = null
+  }, [active, past, sending])
   async function send() {
     if (!prompt.trim() || busy || pending || sending || low || !enabled) return
     if (!user) {
@@ -43,6 +71,7 @@ export function Chat() {
     submit(true)
     let taskId: string | undefined
     await run('ai.chat', { id: active?.id, prompt: prompt.trim() }, (r) => {
+      history.first()
       choose(r.id!)
       taskId = r.taskId
     })
@@ -63,8 +92,8 @@ export function Chat() {
           <Plus />
           {t('新建对话', 'New chat')}
         </button>
-        {history.length > 0 && <small>{t('最近对话', 'Recent chats')}</small>}
-        {history.map((c) => (
+        {history.items.length > 0 && <small>{t('最近对话', 'Recent chats')}</small>}
+        {history.items.map((c) => (
           <button
             key={c.id}
             className={c.id === id ? 'chosen' : ''}
@@ -75,6 +104,7 @@ export function Chat() {
             <span>{c.title}</span>
           </button>
         ))}
+        {history.pager}
       </aside>
       <section className="chat-room">
         <div className="row">
@@ -91,8 +121,15 @@ export function Chat() {
           )}
         </div>
         <div className="feed" ref={feed} aria-live="polite">
+          {active && turns.length < active.total && (
+            earlier.error ? <Retry {...earlier} /> :
+              <button className="earlier" disabled={loading?.thread === active || sending}
+                onClick={() => load({ thread: active, offset: turns.length })}>
+                {loading?.thread === active ? <Busy /> : t('加载更早消息', 'Load earlier messages')}
+              </button>
+          )}
           {active ? (
-            active.turns.map((turn) => (
+            turns.map((turn) => (
               <div key={turn.id} className="turn stack">
                 <div className="bubble prose">{turn.prompt}</div>
                 {turn.status === 'pending' ? (
@@ -116,7 +153,7 @@ export function Chat() {
                 )}
               </div>
             ))
-          ) : (
+          ) : thread.error ? <Retry {...thread} /> : user && id ? <Busy /> : (
             <div className="start stack">
               <img width="48" src="/tenon.svg" alt="" />
               <h2>{t('从一个想法开始', 'Start with an idea')}</h2>

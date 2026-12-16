@@ -22,6 +22,7 @@ const member = (token) => {
     })
     const value = res.headers.get('set-cookie')
     if (value) cookie = value.split(';')[0]
+    if (options.media) return res
     const data = await res.json()
     if (options.reject) {
       assert(res.status >= 400 && res.status < 500, path + ' 应被拒绝，实际 ' + res.status)
@@ -108,14 +109,22 @@ test('TenonBox • 本机独立验收', async t => {
     const first = await start()
     assert.equal((await read()).reserved,4)
     assert.equal((await read()).balance,26)
-    await buyer.do('ai.finish',{taskId:first.taskId,success:false})
+    assert.deepEqual(await buyer.do('ai.finish',{taskId:first.taskId,success:false}),
+      {taskId:first.taskId,status:'failed',pending:false,error:'生成失败'})
     assert.equal((await read()).balance,30)
     const next = await start()
-    await buyer.do('ai.finish',{taskId:next.taskId,success:true})
+    assert.deepEqual(await buyer.do('ai.finish',{taskId:next.taskId,success:true}),
+      {taskId:next.taskId,status:'succeeded',pending:false})
     const data = await read()
     assert.equal(data.balance,26)
     assert.equal(data.reserved,0)
-    assert.match(data.tasks.find(x=>x.id===next.taskId).output,/^data:image\/svg\+xml/)
+    const file = data.tasks.find(x=>x.id===next.taskId).output
+    assert.equal(file, `/api/tasks/${next.taskId}/media.svg`)
+    const download = await buyer.request(file.slice(5), undefined, {media:true})
+    assert.equal(download.status, 200)
+    assert.match(download.headers.get('content-type'), /^image\/svg\+xml/)
+    assert.match(await download.text(), /^<svg/)
+    assert.equal((await admin.request(file.slice(5), undefined, {media:true})).status, 404)
     assert(!(await visitor.state()).data.tasks?.length)
   })
   await t.test('订阅开通与取消后保留本期权益',async () => {
@@ -141,9 +150,18 @@ test('TenonBox • 本机独立验收', async t => {
     const detail=await visitor.request('posts/first-'+run)
     assert.equal(detail.body,'第一次印刷的故事')
     assert.equal((await buyer.do('post.get',{slug:detail.slug})).body,detail.body)
+    const workspace=await buyer.do('workspace.read')
+    const state=await read()
+    const compact={
+      tasks:({userId,finishedAt,style,...item})=>item.kind==='image'||style!=='alpine:3:4'?{...item,style}:item,
+      ledger:({userId,sourceId,...item})=>item,
+      notifications:({id,read,title,createdAt})=>({id,read,title,createdAt}),
+      timeline:({userId,...item})=>item,
+    }
     for(const key of ['orders','tickets','ledger','tasks','notifications','timeline','submissions','withdrawals']){
       const history=await buyer.do('my.'+key)
-      assert.deepEqual(history.items,(await read())[key])
+      assert.deepEqual(history.items,workspace[key])
+      assert.deepEqual(compact[key]?history.items.map(compact[key]):history.items,state[key])
       await buyer.do('my.'+key,{userId:owner.id},reject)
       await visitor.do('my.'+key,{},reject)
     }
@@ -251,6 +269,32 @@ test('TenonBox • 本机独立验收', async t => {
     await buyer.do('ticket.list',{},reject)
     await admin.do('approval.decide',{id:reply.approvalId,approve:true},reject)
     assert.equal((await read()).tickets[0].messages.length,2)
+  })
+  await t.test('个人会话与访问令牌按页读取，首轮稳定且仅本人可见',async()=>{
+    const client=member()
+    await client.signup('pages')
+    const first=await client.do('ai.chat',{prompt:'第一轮'})
+    await client.do('ai.finish',{taskId:first.taskId,success:true})
+    const second=await client.do('ai.chat',{id:first.id,prompt:'第二轮'})
+    await client.do('ai.finish',{taskId:second.taskId,success:true})
+    const list=await client.do('my.conversations')
+    assert.equal(list.total,1)
+    assert.equal(list.items[0].turnCount,2)
+    assert.equal(list.items[0].title,'第一轮')
+    assert.deepEqual((await client.state()).data.conversations,list.items)
+    const earlier=await client.do('my.conversation',{id:first.id,limit:1,offset:1})
+    assert.equal(earlier.total,2)
+    assert.equal(earlier.turns[0].id,first.taskId)
+    await admin.do('my.conversation',{id:first.id},reject)
+    const key=await client.do('agent.create',{name:'分页',scopes:['my.agents']})
+    const keys=await client.do('my.agents',{status:'active'})
+    assert.equal(keys.total,1)
+    assert.equal(keys.items[0].id,key.id)
+    assert(!('digest' in keys.items[0]))
+    await client.do('agent.revoke',{id:key.id})
+    await member(key.token).do('my.agents',{},reject)
+    await client.do('ai.deleteChat',{id:first.id})
+    assert.equal((await client.do('my.conversations')).total,0)
   })
   await t.test('不同幂等键并发支付、跨批预占和退款负余额追缴',async () => {
     await admin.do('billing.settings',{signupCredits:0,signupDays:30,submissionPrice:500})

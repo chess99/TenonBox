@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream'
 import { maintain } from './db/select.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { channels, flush } from './outbox.ts'
@@ -48,7 +49,8 @@ export async function nodeAPI(env: NodeJS.ProcessEnv, dev = false) {
       })
       if (response.headers.has('set-cookie')) res.setHeader('set-cookie', response.headers.getSetCookie())
       res.writeHead(response.status)
-      res.end(Buffer.from(await response.arrayBuffer()))
+      if (response.body) await response.body.pipeTo(Writable.toWeb(res))
+      else res.end()
     } catch {
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: '服务异常' }))

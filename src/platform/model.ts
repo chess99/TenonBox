@@ -23,7 +23,11 @@ type Approval = {
 }
 type Audit = { roleChange?: Input; id: string; userId: string; operation: string; agentId?: string; createdAt: number }
 type Receipt = { key: string; hash: string; result: unknown; expiresAt: number }
+export type EventPayload = {
+  eventId: string; eventType: string; workspaceId: string; aggregateId: string; occurredAt: number; version: 1
+}
 export type Delivery = {
+  payload?: EventPayload
   id: string; operation: string; createdAt: number; channel: string
   status: 'pending' | 'failed' | 'sent'; attempts: number; nextAt: number; lastError?: string; lease?: string
 }

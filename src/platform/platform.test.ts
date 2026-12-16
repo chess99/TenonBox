@@ -42,6 +42,176 @@ async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
   return { db, execute, register, store: isolated(db, env) }
 }
 
+test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原始作品', {
+  skip: !enabled('ai') || !enabled('billing'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const { headers } = member
+  assert.equal((await execute('actions/credits.grant', { userId: member.user.id, amount: 150 }, owner.headers)).status, 200)
+  const generate = async (kind: string, prompt: string, session = headers) => {
+    const { taskId } = await (await execute('actions/ai.create', { kind, prompt }, session)).json()
+    assert.ok(taskId)
+    const res = await execute('actions/ai.finish', { taskId, success: true }, session)
+    assert.equal(res.status, 200)
+    assert.deepEqual(await res.json(), { taskId, status: 'succeeded', pending: false })
+    return taskId
+  }
+  let id = ''
+  for (let i = 1; i <= 20; i++) id = await generate('music', '清晨的乐曲 ' + i)
+  const state = await execute('state', undefined, headers)
+  const raw = await state.text()
+  t.diagnostic(`20 首沙盒音乐 /api/state ${Buffer.byteLength(raw)} bytes`)
+  assert.equal(state.status, 200)
+  assert(!raw.includes('data:audio/wav;base64'))
+  const { data } = JSON.parse(raw)
+  assert.equal(data.tasks.length, 20)
+  const path = 'tasks/' + id + '/media.wav'
+  assert.equal(data.tasks[0].output, '/api/' + path)
+  const page = await (await execute('actions/my.tasks', {}, headers)).json()
+  assert.deepEqual(page.items.map((v: { output: string }) => v.output), data.tasks.map((v: { output: string }) => v.output))
+  const wav = await execute(path, undefined, headers)
+  assert.equal(wav.status, 200)
+  assert.equal(wav.headers.get('content-type'), 'audio/wav')
+  assert.equal(wav.headers.get('cache-control'), 'private, max-age=3600')
+  assert.equal(wav.headers.get('x-content-type-options'), 'nosniff')
+  const bytes = Buffer.from(await wav.arrayBuffer())
+  assert.equal(bytes.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(bytes.toString('ascii', 8, 12), 'WAVE')
+  assert.equal(bytes.readUInt32LE(4), bytes.length - 8)
+  assert.equal((await execute(path, undefined, owner.headers)).status, 404)
+  assert.equal((await execute(path)).status, 401)
+  assert.equal((await execute(path, undefined, { ...headers, authorization: 'Bearer test' })).status, 403)
+  assert.equal((await execute(path.replace('.wav', '.svg'), undefined, headers)).status, 404)
+  const pending = await (await execute('actions/ai.create', { kind: 'music', prompt: '等待' }, headers)).json()
+  assert.equal((await execute('tasks/' + pending.taskId + '/media.wav', undefined, headers)).status, 404)
+  await execute('actions/ai.finish', { taskId: pending.taskId, success: false }, headers)
+  assert.equal((await execute('tasks/' + pending.taskId + '/media.wav', undefined, headers)).status, 404)
+  for (const kind of ['image', 'video']) {
+    const taskId = await generate(kind, '<script>试验')
+    const svg = await execute('tasks/' + taskId + '/media.svg?download=1', undefined, headers)
+    assert.equal(svg.headers.get('content-type'), 'image/svg+xml; charset=utf-8')
+    assert.match(svg.headers.get('content-disposition')!, /attachment; filename="[^"]+\.svg"/)
+    const body = await svg.text()
+    assert.match(body, /^<svg/)
+    assert(!body.includes('<script>'))
+    if (kind === 'video') assert.match(body, /animateTransform/)
+  }
+  assert(Buffer.byteLength(raw) < 16 * 1024)
+  assert.equal((await execute('actions/credits.grant', { userId: owner.user.id, amount: 150 }, owner.headers)).status, 200)
+  for (let i = 1; i <= 20; i++) await generate('music', '清晨的乐曲 ' + i, owner.headers)
+  const admin = await execute('state', undefined, owner.headers)
+  const body = await admin.text()
+  assert.equal(JSON.parse(body).data.tasks.length, 20)
+  t.diagnostic(`管理员 20 首沙盒音乐 /api/state ${Buffer.byteLength(body)} bytes`)
+  assert(Buffer.byteLength(body) < 16 * 1024)
+})
+
+test('101 轮对话保留首轮标题，101 个对话均可分页，隔离账户与作用域', {
+  skip: !enabled('ai') || !enabled('billing'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const { headers } = member
+  const userId = member.user.id
+  const query = async (name: string, input: object) => {
+    const response = await execute('actions/' + name, input, headers)
+    assert.equal(response.status, 200, name)
+    return response.json()
+  }
+  assert.equal((await execute('actions/credits.grant', { userId, amount: 101 }, owner.headers)).status, 200)
+  let id: string | undefined
+  const title = '山谷来信 · 第一轮' + '春日'.repeat(22)
+  for (let i = 1; i <= 101; i++) {
+    const turn = await query('ai.chat', { id, prompt: i === 1 ? title : '第' + i + '轮' })
+    id ??= turn.id
+    assert.equal(turn.id, id)
+    await query('ai.finish', { taskId: turn.taskId, success: true })
+  }
+  const preview = (await (await execute('state', undefined, headers)).json()).data.conversations[0]
+  assert.equal(preview.title, title)
+  assert(!('turns' in preview))
+  const list = await query('my.conversations', {})
+  assert.equal(list.total, 1)
+  const chat = list.items[0]
+  assert.equal(chat.title, title)
+  assert.equal(chat.turnCount, 101)
+  assert.deepEqual(preview, chat)
+  const recent = await query('my.conversation', { id, limit: 100 })
+  const first = await query('my.conversation', { id, offset: 100, limit: 10 })
+  assert.equal(recent.total, 101)
+  assert.equal(recent.turns.length, 100)
+  assert.equal(recent.turns[0].prompt, '第2轮')
+  assert.equal(recent.turns.at(-1).prompt, '第101轮')
+  assert.equal(recent.title, title)
+  assert.equal(first.title, title)
+  assert.equal(first.turns.length, 1)
+  assert.equal(first.turns[0].prompt, title)
+  assert.equal(first.turns[0].createdAt, chat.createdAt)
+  assert.equal(recent.turns.at(-1).createdAt, chat.updatedAt)
+  assert.deepEqual((await query('my.conversation', { id, offset: 101 })).turns, [])
+  assert.equal((await execute('actions/my.conversation', { id }, owner.headers)).status, 404)
+  assert.equal((await execute('actions/my.conversation', { id })).status, 401)
+  assert.equal((await execute('actions/my.conversations', { userId }, owner.headers)).status, 400)
+  if (enabled('agents')) {
+    const { token } = await query('agent.create', { name: '只读标题', scopes: ['my.conversations'] })
+    const machine = { authorization: 'Bearer ' + token }
+    assert.equal((await execute('actions/my.conversations', {}, machine)).status, 200)
+    assert.equal((await execute('actions/my.conversation', { id }, machine)).status, 403)
+  }
+  await write(db, async () => {}, s => {
+    for (let i = 0; i < 100; i++) s.domain.tasks.push({
+      id: crypto.randomUUID(), conversationId: crypto.randomUUID(), userId, createdAt: chat.updatedAt + 1,
+      kind: 'text', style: 'chat', prompt: '新会话' + i, output: '回复', cost: 1, status: 'succeeded', holds: [],
+    })
+  })
+  const page = await query('my.conversations', { limit: 100 })
+  assert.equal(page.total, 101)
+  assert.equal(new Set(page.items.map((v: { id: string }) => v.id)).size, 100)
+  assert.deepEqual((await query('my.conversations', { offset: 100 })).items, [chat])
+  t.diagnostic('101 轮首条与标题一致，101 个会话末页可查')
+})
+
+test('101 个本人令牌可分页筛选，最早令牌撤销立即生效', { skip: !enabled('agents') }, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const { headers } = member
+  const create = async (name: string) => {
+    const res = await execute('actions/agent.create', { name, scopes: ['my.agents'] }, headers)
+    assert.equal(res.status, 200)
+    return res.json()
+  }
+  const first = await create('最早')
+  for (let i = 0; i < 100; i++) await create('令牌' + i)
+  const list = async (input: object) => (await execute('actions/my.agents', input, headers)).json()
+  const more = await list({ status: 'active', limit: 100 })
+  assert.equal(more.total, 101)
+  assert.equal(more.items.length, 100)
+  const last = await list({ status: 'active', offset: 100 })
+  assert.equal(last.items.length, 1)
+  assert.equal(last.items[0].id, first.id)
+  for (const key of ['token', 'digest', 'email']) assert(!(key in last.items[0]))
+  assert.equal((await execute('actions/my.agents', {})).status, 401)
+  assert.equal((await execute('actions/my.agents', { userId: member.user.id }, owner.headers)).status, 400)
+  assert.equal((await (await execute('actions/my.agents', {}, owner.headers)).json()).total, 0)
+  const machine = { authorization: 'Bearer ' + first.token }
+  const access = () => execute('actions/my.agents', {}, machine)
+  assert.equal((await access()).status, 200)
+  assert.equal((await execute('actions/agent.revoke', { id: first.id }, machine)).status, 403)
+  assert.equal((await execute('actions/agent.revoke', { id: last.items[0].id }, headers)).status, 200)
+  assert.equal((await access()).status, 401)
+  assert.equal((await list({ status: 'revoked' })).items[0].id, first.id)
+  assert.equal((await list({ status: 'active' })).total, 100)
+  await write(db, async q => {
+    q.s.agents = await q.repo.list('agentTokens', sql`WHERE id=${more.items[0].id}`)
+  }, s => { s.agents[0].expiresAt = Date.now() - 1 })
+  assert.equal((await list({ status: 'expired' })).total, 1)
+  t.diagnostic('101 个有效令牌末页定位最早令牌，撤销后请求返回 401')
+})
+
 test('邮箱验证、重置、旧会话与一次性令牌', async () => {
   const { db, execute, register } = await fixture()
   const account = await register()
@@ -170,15 +340,22 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
     const timestamp = headers.get('x-tenon-timestamp')
     const expected = createHmac('sha256', env.NOTIFY_SECRET).update(timestamp + '.' + body).digest('hex')
     assert.equal(headers.get('x-tenon-signature'), 'sha256=' + expected)
-    assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['createdAt', 'id', 'operation'])
+    assert.deepEqual(Object.keys(JSON.parse(body)).sort(),
+      ['aggregateId', 'eventId', 'eventType', 'occurredAt', 'version', 'workspaceId'])
     bodies.push(body)
     return new Response(null, { status: bodies.length === 1 ? 503 : 204 })
   })
-  await register()
+  const { user } = await register()
   const tick = () => flush(store, env)
   await Promise.all([tick(), tick(), tick()])
   assert.equal(mock.mock.callCount(), 1)
   const failed = (await read(store)).deliveries[0]
+  const saved = await snapshot(store)
+  const payload = JSON.parse(String(saved.outbox_deliveries[0].payload_json))
+  assert.ok(payload.eventId)
+  assert.deepEqual(payload, { eventId: payload.eventId, eventType: 'auth.register', workspaceId: saved.workspaces[0].id,
+    aggregateId: user.id, occurredAt: user.createdAt, version: 1 })
+  assert.deepEqual(JSON.parse(bodies[0]), payload)
   assert.equal(failed.lastError, 'HTTP 503')
   assert.equal(failed.attempts, 1)
   await tick()
@@ -187,6 +364,24 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
   await tick()
   assert.equal(mock.mock.callCount(), 2)
   assert.equal(bodies[0], bodies[1])
+  assert.equal((await read(store)).deliveries[0].status, 'sent')
+})
+
+test('升级前的空载荷投递仍使用原编号和签名正文', async t => {
+  const { flush } = await import('./outbox.ts')
+  const env = { NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'test' }
+  const { db, store } = await fixture(env)
+  t.after(() => db.close())
+  const legacy = { id: crypto.randomUUID(), operation: 'ticket.open', createdAt: Date.now() }
+  await write(store, async () => {}, s => s.deliveries.push({
+    ...legacy, channel: 'webhook', attempts: 0, status: 'pending', nextAt: 0,
+  }))
+  const mock = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(options.body)), legacy)
+    return new Response(null, { status: 204 })
+  })
+  await flush(store, env)
+  assert.equal(mock.mock.callCount(), 1)
   assert.equal((await read(store)).deliveries[0].status, 'sent')
 })
 
@@ -230,6 +425,23 @@ test('显式事件按渠道入队，审计、预演、幂等重放和回滚均�
   await settle('refunded')
   await settle('paid')
   const rows = await deliveries()
+  const saved = await snapshot(db)
+  const events = new Map(rows.map(row => [row.payload!.eventId, row.payload!]))
+  assert.equal(events.size, 7)
+  const entities = new Map([
+    ['affiliate.withdraw', saved.withdrawals[0]], ['submission.create', saved.submissions[0]],
+    ['ticket.open', saved.tickets[0]], ['order.paid', saved.orders[0]], ['order.refunded', saved.orders[0]],
+  ])
+  for (const row of rows) {
+    const event = row.payload!
+    assert.equal(event.eventType, row.operation)
+    assert.deepEqual(event, events.get(event.eventId))
+    const entity = entities.get(row.operation)
+    if (entity) {
+      assert.equal(event.workspaceId, entity.workspace_id)
+      assert.equal(event.aggregateId, entity.id)
+    }
+  }
   for (const channel of ['webhook', 'wecom']) {
     assert.deepEqual(rows.filter(d => d.channel === channel).map(d => d.operation).sort(),
       ['affiliate.withdraw', 'auth.register', 'auth.register', 'order.paid', 'order.refunded', 'submission.create', 'ticket.open'])

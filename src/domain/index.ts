@@ -4,7 +4,7 @@ import { generation, sandboxChat } from "./generation.ts"
 import { checkout, pay, refund, subscription } from "./commerce.ts"
 import { affiliate } from "./fulfillment.ts"
 import { expire, settle } from "./credits.ts"
-import { check, log, mine, owned, requireItem, taskTimedOut } from "./model.ts"
+import { check, log, mine, owned, requireItem, taskResult, taskTimedOut } from "./model.ts"
 import type { Context, DomainState, Order } from "./model.ts"
 import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
 import { adminView, publicOrder, workspace } from "./view.ts"
@@ -78,6 +78,7 @@ const actions = [
     const task = requireItem(mine(s.tasks, ctx.user.id).find(t => t.id === a.taskId))
     if (task.conversationId && a.success) task.output = sandboxChat(s, task)
     settle(s, task, ctx.now, a.success)
+    return taskResult(task)
   }),
   operation("system", "system.finish", "登记生成结果", { taskId, success: bool },
     { output: str(32000), error: str(500) }, (s, { now }, a) => {
@@ -96,7 +97,7 @@ const actions = [
       check(a.amount <= account.available, "可提现佣金不足", 409)
       const w = { ...owned(user.id, now), ...a, status: "pending" as const }
       s.withdrawals.unshift(w)
-      s.events.push("affiliate.withdraw")
+      s.events.push({ eventType: "affiliate.withdraw", userId: user.id, aggregateId: w.id, occurredAt: now })
       log(s, user.id, now, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),
@@ -116,7 +117,7 @@ const actions = [
       s.orders.unshift(order)
       s.submissions.unshift(entry)
       log(s, user.id, now, "创建展示申请")
-      s.events.push("submission.create")
+      s.events.push({ eventType: "submission.create", userId: user.id, aggregateId: entry.id, occurredAt: now })
       return { id: entry.id, orderId: order.id }
     }, sensitive),
   operation("admin", "submission.review", "通过展示申请或沙盒退款", { id, approve }, {}, (s, ctx, a) => {

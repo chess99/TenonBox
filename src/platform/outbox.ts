@@ -21,7 +21,12 @@ async function send(job: Delivery, env: Settings) {
   let body = ''
   if (channel === 'webhook') {
     endpoint = env.NOTIFY_WEBHOOK_URL!
-    body = JSON.stringify({ id, operation, createdAt })
+    // 旧队列只保存了空对象，重试沿用旧协议。新事件按白名单签名并投递。
+    const event = job.payload
+    body = JSON.stringify(event?.version === 1 ? {
+      eventId: event.eventId, eventType: event.eventType, workspaceId: event.workspaceId,
+      aggregateId: event.aggregateId, occurredAt: event.occurredAt, version: 1,
+    } : { id, operation, createdAt })
     const encode = new TextEncoder()
     const key = await crypto.subtle.importKey('raw', encode.encode(env.NOTIFY_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
     const timestamp = String(Math.floor(Date.now() / 1000))

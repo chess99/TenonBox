@@ -229,11 +229,12 @@ export function App() {
     try {
       const result = await request(name.includes('/') ? name : 'actions/' + name, params)
       await refresh()
-      if (name === 'ai.finish' && 'success' in params && !params.success)
-        notify(t('任务已失败，预占积分已释放', 'Task failed. Reserved credits released.'))
-      else if (!then && !result.pending && (name === 'ai.finish' || name === 'ai/run'))
-        notify(t('已保存到作品库', 'Saved to library'))
-      else if (!then && !result.pending) notify(t('操作成功', 'Done'))
+      if (name === 'ai.finish' || name === 'ai/run') {
+        if (result.status === 'failed')
+          notify(t(result.error || '任务已失败，预占积分已释放',
+            result.error === '等待生成超时' ? 'Task timed out. Reserved credits released.' : 'Task failed. Reserved credits released.'))
+        else if (!then && result.status === 'succeeded') notify(t('已保存到作品库', 'Saved to library'))
+      } else if (!then && !result.pending) notify(t('操作成功', 'Done'))
       then?.(result)
     } catch (err) {
       if (name === 'ai/run' || (err as { status: number }).status === 401) await refresh()

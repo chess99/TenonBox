@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { enabled } from '../product'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
-import { useHistoryPage, Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
+import { historySize } from '../domain/model'
+import { Busy, Pager, Retry, useRemote, type Agent, useHistoryPage, Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
 
 export function Auth() {
   const {
@@ -256,10 +257,18 @@ function Inbox() {
 
 function Keys() {
   const {
-    state: { agents },
+    state,
     t,
     run,
   } = useUi()
+  const [page, turn] = useState(0)
+  const [status, filter] = useState('')
+  const result = useRemote<{ items: Agent[]; total: number }>('actions/my.agents',
+    { status: status || undefined, limit: historySize, offset: page * historySize }, state)
+  const agents = result.value?.items
+  useEffect(() => {
+    if (page && agents && !agents.length) turn(page - 1)
+  }, [agents, page])
   const [ops, set] = useState<{ name: string; approval?: boolean }[]>([]),
     [token, reveal] = useState('')
   useEffect(() => {
@@ -278,6 +287,8 @@ function Keys() {
           const scopes = new FormData(form).getAll('scope')
           void run('agent.create', { name, scopes, expiresInDays: +days }, (r) => {
             form.reset()
+            filter('')
+            turn(0)
             reveal(r.token!)
           })
         }}
@@ -304,6 +315,19 @@ function Keys() {
         </div>
         <Send disabled={!ops.length}>{t('创建令牌', 'Create key')}</Send>
       </form>
+      <div className="row">
+        <h2>{t('我的令牌', 'My keys')}</h2>
+        <select aria-label={t('令牌状态', 'Key status')} value={status} onChange={e => {
+          filter(e.target.value)
+          turn(0)
+        }}>
+          <option value="">{t('全部状态', 'All statuses')}</option>
+          <option value="active">{t('生效中', 'Active')}</option>
+          <option value="revoked">{t('已撤销', 'Revoked')}</option>
+          <option value="expired">{t('已过期', 'Expired')}</option>
+        </select>
+      </div>
+      {result.error ? <Retry {...result} /> : !agents ? <Busy /> : !agents.length && <Empty />}
       {agents?.map((agent) => (
         <div className="card" key={agent.id}>
           <div className="row">
@@ -322,12 +346,14 @@ function Keys() {
           </div>
           {agent.expiresAt && (
             <small>
-              {t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
+              {agent.expiresAt <= Date.now() ? t('已过期', 'Expired') : t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
             </small>
           )}
           <small>{agent.scopes.join(' · ')}</small>
         </div>
       ))}
+      <Pager label={t('访问令牌', 'API keys')} page={page} turn={turn}
+        more={(page + 1) * historySize < (result.value?.total ?? 0)} loading={!agents && !result.error} />
       {token && (
         <Modal title={t('令牌仅显示一次', 'Shown only once')} close={() => reveal('')}>
           <code>{token}</code>

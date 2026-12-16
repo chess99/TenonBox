@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { historySize } from '../domain/model'
+import { historySize, type ConversationSummary } from '../domain/model'
 import { visible } from './routes'
 import { Link } from '@tanstack/react-router'
 import { Check, Clipboard, LoaderCircle, X } from 'lucide-react'
@@ -17,7 +17,7 @@ export type Task = {
   kind: 'image' | 'text' | 'music' | 'video'
   provider?: string
   prompt: string
-  style: string
+  style?: string
   status: string
   output?: string
   error?: string
@@ -56,9 +56,10 @@ export type Post = { category?: string; id: string; title: string; slug: string;
 export type Summary = Post & { excerpt: string }
 export type ArticleData = Post & { body: string; related: Summary[] }
 type Lists = {
-  ledger: (Entry & { amount: number; reason: string; type: string })[]
+  conversations: ConversationSummary[]
+  ledger: { id: string; createdAt: number; amount: number; reason: string; type: string }[]
   tasks: Task[]
-  notifications: (Entry & { title: string; body: string; read: boolean })[]
+  notifications: { id: string; createdAt: number; title: string; body?: string; read: boolean }[]
   orders: Order[]
   tickets: Ticket[]
   submissions: Submission[]
@@ -130,7 +131,6 @@ export type State = {
       status: string
       expiresAt: number
     } | null
-    conversations?: { id: string; title: string; updatedAt: number; turns: Task[] }[]
     hasMore: Record<keyof Lists, boolean>
     costs: Record<Task['kind'], number>
     referralCode: string
@@ -162,6 +162,8 @@ export type Result = {
   id?: string
   qr?: string
   pending?: boolean
+  status?: string
+  error?: string
   url?: string
   token?: string
   orderId?: string
@@ -384,7 +386,7 @@ export function useHistoryPage<K extends keyof Lists>(key: K, label: string) {
   const { state } = useUi()
   const [page, turn] = useState(0)
   const initial = state.data[key]
-  const fetchPage = page > 0 || (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
+  const fetchPage = page > 0 || key === 'notifications' || (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
   const size = historySize
   const result = useRemote<{ items: Lists[K]; total: number }>(
     fetchPage ? 'actions/my.' + key : '', { limit: size, offset: page * size }, state,

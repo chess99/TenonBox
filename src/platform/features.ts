@@ -2,6 +2,7 @@ import { enabled, type Feature } from '../product.ts'
 import type { DomainState } from '../domain/index.ts'
 
 const modules = new Map<string, Feature>([
+  ['my.conversations', 'ai'], ['my.conversation', 'ai'], ['my.agents', 'agents'],
   ['my.orders', 'billing'], ['my.ledger', 'billing'], ['my.tasks', 'ai'], ['my.tickets', 'support'],
   ['my.submissions', 'showcase'], ['my.withdrawals', 'affiliate'],
   ['billing', 'billing'], ['credits', 'billing'], ['redeem', 'billing'], ['ai', 'ai'],
@@ -18,6 +19,7 @@ export function visible(state: DomainState): DomainState {
   const visible = { ...state }
   if (!enabled('ai')) {
     visible.tasks = []
+    delete visible.conversationSummaries
     if (visible.walletTotals) visible.walletTotals = { ...visible.walletTotals, reserved: 0 }
   }
   if (visible.summary) {

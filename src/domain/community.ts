@@ -70,7 +70,7 @@ export const community = [
       messages: [{ userId: user.id, createdAt: now, body: a.body }],
     }
     s.tickets.unshift(row)
-    s.events.push("ticket.open")
+    s.events.push({ eventType: "ticket.open", userId: user.id, aggregateId: row.id, occurredAt: now })
     log(s, user.id, now, "已提交工单")
     return { id: row.id }
   }),

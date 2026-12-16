@@ -3,12 +3,12 @@
 与 contract.md 一致。个人工作区列表在 state.data 下，最新的排在最前，工单内的 messages 按对话先后排列。以下为补充字段和行为。id、userId、orderId 等一律为字符串。订单金额按 currency 以分计，未指定时为 USD。国内收款使用独立人民币报价，见 [支付渠道](domestic.md)。
 
 - plans 默认含 spark（一次性 $9，100 点），studio-month（月 $19，300 点），studio-year（年 $190，3600 点）。注册赠 30 点，有效期 30 天。balance 为可用，reserved 为预占。ledger 追加字段 type 为 grant、reserve、consume、release、expire、refund，amount 为可用变动，reason 为中文。orders.status 为 pending、paid、refunded，含 userId。subscription.status 为 active、canceled、expired。billing.checkout 和 billing.renew 返回 {orderId,order}，billing.order {orderId} 查询本人订单状态，cancel 停止续费，权益到期保留。billing.pay / billing.refund 仅沙盒。billing.pay 同键重试返回原结果，使用新键确认已结算订单返回 409。管理员 credits.grant 可附 reason。
-- costs 为 {image:4,text:1,music:6,video:10}。tasks.status 为 pending、succeeded、failed，含 style、可选 error。style 如 alpine:3:4。沙盒前端按需触发 ai.finish。输出为图片 SVG、音乐 WAV、视频动态 SVG 的 data URL 或纯文本，真实服务允许 HTTPS 链接。
+- costs 为 {image:4,text:1,music:6,video:10}。tasks.status 为 pending、succeeded、failed，可附带 style 和 error。style 如 alpine:3:4。沙盒前端按需触发 ai.finish。非文本作品按需从本人媒体接口读取，图片为 SVG、音乐为 WAV、视频为动态 SVG。文本直接展示，真实服务的媒体保留 HTTPS 链接。
 - post.list 查询已发布文章摘要，post.get {slug} 读取正文。post.publish {id?,title,slug,body,category?} 支持编辑，post.remove {id} 下架。tickets 为本人，status 为 open、closed，附 userId、createdAt。ticket.close {id}，作者和管理员均可回复或关闭。
 - referralCode 为个人邀请码，注册时 ref 传入。credits.redeem {code}。管理员 redeem.create {amount,limit,days} 返回 {code}，limit 为总次数，每人限一次，days 为有效天数。
 - affiliate 为 {invited,available,pending,paid}，符合条件的美元订单默认按实付金额的 20% 计算佣金，withdrawals 为 [{id,userId,amount,account,status,createdAt}]，affiliate.withdraw {amount,account} 最低 100 分。管理员 affiliate.decide {id,approve:boolean} 确认已线下支付或驳回，status 为 pending、paid、rejected。
 - submissionPrice 为 500。submission.create {title,url,body} 返回 {id,orderId}，走订单支付。submissions 为本人提交 [{id,userId,title,url,body,orderId,status,createdAt}]，status 为 unpaid、pending、approved、rejected。showcase 为公开已通过 [{id,title,url,body,createdAt}]。管理员 submission.review {id,approve:boolean}，沙盒驳回自动退款。提交订单 planId 为 submission。
-- timeline 为 [{id,userId,body,createdAt}]，notifications 为 [{id,title,body,createdAt,read:boolean}]，notification.read {} 全部标为已读。state.data.admin 仅管理员可见，包含 plans、funnel 和 overview。全站明细通过[分页操作](commerce.md)查询。
+- 首屏 timeline 为 [{id,body,createdAt}]，notifications 为 [{id,title,createdAt,read:boolean}]，my.notifications 返回通知正文，notification.read {} 全部标为已读。state.data.admin 仅管理员可见，包含 plans、funnel 和 overview。全站明细通过[分页操作](commerce.md)查询。
 - Agent 可调用 workspace.read {} 读取本人视图，管理员另可调用 admin.read {}。system.* 为服务端专用，含 signup {ref?}、pay {orderId,amount,currency:'USD',reference}、refund {orderId}、finish {taskId,success:boolean,output?,error?}。用户 API key 由平台负责。
 
 ## 结算边界
@@ -24,7 +24,7 @@
 
 `write()` 排空本次事件，为每个已启用的渠道各写一条 `outbox_deliveries`，与业务数据原子提交。未配置渠道时直接清空。事件数组不写入业务表，也不进入 `GET /api/state`。单独写审计记录不会触发通知。预演和待审批操作只在副本上运行，审批执行成功后才提交事件。
 
-投递在事务外进行。中断后可能重投，接收方可按投递编号去重。站内收件箱 `DomainState.outbox` 独立写入 `inbox_messages`。
+投递在事务外进行。同一事件在不同渠道共享 eventId，投递租约和重试次数按渠道独立管理。中断后可能重投，接收方按 eventId 去重。站内收件箱 `DomainState.outbox` 独立写入 `inbox_messages`。
 
 ## 生成任务恢复
 
@@ -41,7 +41,7 @@
 ## 对话与历史
 
 - ai.chat {prompt,id?} 创建或继续对话，返回 {id,taskId}。每轮预占 1 点，沙盒通过 ai.finish 完成，正式服务与其他生成任务共用 POST /api/ai/run。仅允许同一会话单轮在途。
-- data.conversations 只包含本人会话，按最近提问时间倒序排列。每项包含 id、title、createdAt、updatedAt 和按先后排列的 turns。每一轮保留 prompt、output、status 等任务字段。对话与创作任务分开展示。上下文只传递本会话最近成功的 12 轮，连同当前请求最多 48000 个 UTF-16 代码单元。切换模型会把相关上下文传给所选模型服务商。沙盒使用本地规则回应，无外部推理。
+- data.conversations 只包含本人会话，按最近提问时间倒序排列。首屏只返回最近 20 个会话的摘要。my.conversations 分页读取摘要，my.conversation 分页读取 turns。标题取首轮 prompt，与当前轮次页无关。每一轮保留 prompt、output、status 等任务字段。对话与创作任务分开展示。上下文只传递本会话最近成功的 12 轮，连同当前请求最多 48000 个 UTF-16 代码单元。切换模型会把相关上下文传给所选模型服务商。沙盒使用本地规则回应，无外部推理。
 - ai.deleteChat {id} 删除本人已结束会话的消息和输出，不改变已结算的积分账本。Agent 调用删除需审批。服务商保留政策、平台安全日志和备份独立于此操作。历史任务无需迁移，未含 conversationId 的记录继续归入作品库。
 
 文章可选填 category，首尾空白自动清理，最多 40 个 UTF-16 代码单元。编辑时未填写或传空白会清除原分类。

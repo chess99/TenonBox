@@ -171,7 +171,7 @@ test("派发后回写中断不重复计费，维护按首次派发时间释放�
   for (const task of interrupted) {
     const retry = runModel(settings, mutate, task)
     if (task.provider === "openai") await assert.rejects(retry, /正在生成/)
-    else assert.deepEqual(await retry, { taskId: task.taskId, pending: true })
+    else assert.deepEqual(await retry, { taskId: task.taskId, status: "pending", pending: true })
   }
   assert.equal(fetch.mock.callCount(), 5)
   now++
@@ -180,10 +180,11 @@ test("派发后回写中断不重复计费，维护按首次派发时间释放�
   assert.equal(after.tasks.filter(r => r.status === "failed").length, 4)
   assert.equal(after.credit_ledger.filter(r => r.type === "release").length, 4)
   assert.equal(after.credit_batches[0].remaining, 26)
-  for (const task of interrupted) await runModel(settings, mutate, task)
+  for (const task of interrupted) assert.deepEqual(await runModel(settings, mutate, task),
+    { taskId: task.taskId, status: "failed", pending: false, error: "等待生成超时" })
   now = start + 3_600_000
   await maintain(db)
-  assert.deepEqual(await runModel(settings, mutate, queued), { taskId: queued.taskId, pending: true })
+  assert.deepEqual(await runModel(settings, mutate, queued), { taskId: queued.taskId, status: "pending", pending: true })
   assert.equal(fetch.mock.callCount(), 6)
   assert.equal(fetch.mock.calls[5].arguments[1]?.method ?? "GET", "GET")
   now++
@@ -200,16 +201,38 @@ test("超时的首次领取和迟到的预测编号都不能延长预占", async
     ctx.now += 300_001
     return { request_id: "late" }
   }, false, { FAL_KEY: "test" })
-  const task = () => ({ ...run("ai.create", { kind: "image", prompt: "山" }), provider: "fal" })
+  const task = () => ({ taskId: run("ai.create", { kind: "image", prompt: "山" }).taskId, provider: "fal" })
   const old = task()
   ctx.now += 3_600_001
-  await send("ai/run", old)
+  const timeout = async (input: typeof old) => assert.deepEqual(await (await send("ai/run", input)).json(),
+    { taskId: input.taskId, status: "failed", pending: false, error: "等待生成超时" })
+  await timeout(old)
   assert.equal(mock.mock.callCount(), 0)
-  assert.equal((await (await send("ai/run", task())).json()).pending, false)
+  await timeout(task())
   assert.equal(mock.mock.callCount(), 1)
   assert.equal(state().balance, 30)
   assert.equal(state().reserved, 0)
   assert.ok(state().tasks.every(task => task.status === "failed"))
+})
+
+test("同步生成领取前和结果回写时超时均返回失败，只释放一次预占", async t => {
+  const { run, send, ctx, state, mock } = setup(t, () => {
+    ctx.now += 300_001
+    return { choices: [{ message: { content: "迟到的结果" } }] }
+  })
+  for (const expired of [true, false]) {
+    const { taskId } = run("ai.create", { kind: "text", prompt: "标题" })
+    if (expired) ctx.now += 3_600_001
+    for (let i = 0; i < 2; i++) {
+      const result = await (await send("ai/run", { taskId, provider: "openai" })).json()
+      assert.deepEqual(result, { taskId, status: "failed", pending: false, error: "等待生成超时" })
+    }
+    assert.equal(state().balance, 30)
+    assert.equal(state().reserved, 0)
+    assert.equal(state().tasks[0].output, undefined)
+    assert.equal(state().ledger.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
+  }
+  assert.equal(mock.mock.callCount(), 1)
 })
 
 test("模型领取并发、密钥脱敏、失败恢复和图像持久化", async t => {
@@ -228,10 +251,12 @@ test("模型领取并发、密钥脱敏、失败恢复和图像持久化", async
   const task = create()
   const answers = await Promise.allSettled([ask(task), ask(task)])
   assert.equal(answers.filter(a => a.status === "fulfilled").length, 1)
-  await ask(task)
+  assert.deepEqual(await (await ask(task)).json(), { taskId: task.taskId, status: "succeeded", pending: false })
   assert.equal(mock.mock.callCount(), 1)
   assert.equal(state().tasks[0].output, "早上好")
-  await assert.rejects(ask(create(), "gemini"), /预占已释放/)
+  const bad = create()
+  assert.deepEqual(await (await ask(bad, "gemini")).json(),
+    { taskId: bad.taskId, status: "failed", pending: false, error: "生成服务暂时不可用" })
   assert.equal(state().balance, 29)
   assert.ok(!JSON.stringify(state()).includes("my-gemini"))
   assert.equal(state().reserved, 0)
@@ -328,7 +353,9 @@ test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", a
     { role: "model", parts: [{ text: "第一轮回复" }] },
     { role: "user", parts: [{ text: "继续" }] },
   ])
-  assert.equal(state().conversations[0].turns.at(-1)!.output, "收到")
+  const chat = state().conversations[0]
+  assert(chat.turns)
+  assert.equal(chat.turns.at(-1)!.output, "收到")
 })
 
 test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外域下载和超时回退", async t => {
@@ -369,12 +396,12 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   invalid = true
   const bad = create()
   await poll(bad)
-  await assert.rejects(poll(bad))
+  assert.deepEqual(await poll(bad), { taskId: bad.taskId, status: "failed", pending: false, error: "媒体生成未完成" })
   assert.equal(state().balance, 20)
   const late = create()
   await poll(late)
   ctx.now += 3_600_100
-  await poll(late)
+  assert.deepEqual(await poll(late), { taskId: late.taskId, status: "failed", pending: false, error: "等待生成超时" })
   assert.equal(state().reserved, 0)
   assert.equal(state().balance, 20)
 })
@@ -391,7 +418,9 @@ test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端�
   }, false, extra)
   const { taskId } = run("ai.chat", { prompt: "你好" })
   await send("ai/run", { taskId, provider: "openai" })
-  assert.equal(state().conversations[0].turns[0].output, "已生成")
+  const chat = state().conversations[0]
+  assert(chat.turns)
+  assert.equal(chat.turns[0].output, "已生成")
   assert.throws(() => run("ai.create", { kind: "image", prompt: "图像" }))
 })
 
@@ -477,7 +506,8 @@ for (const provider of ["fal", "kie"]) {
       const task = run("ai.create", { kind: "image", prompt: "松树" })
       const ask = () => send("ai/run", { ...task, provider })
       if (scenario !== "rejected") await ask()
-      await assert.rejects(ask(), /预占已释放/)
+      assert.deepEqual(await (await ask()).json(),
+        { taskId: task.taskId, status: "failed", pending: false, error: "媒体生成未完成" })
       assert.equal(state().tasks[0].status, "failed")
       assert.equal(state().balance, 30)
       assert.equal(state().reserved, 0)

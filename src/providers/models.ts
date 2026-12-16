@@ -1,7 +1,7 @@
 import { storeMedia } from "./storage.ts"
 import { history } from "../domain/generation.ts"
 import { execute } from "../domain/index.ts"
-import { taskTimedOut, type Context, type DomainState, type Task } from "../domain/model.ts"
+import { taskResult, taskTimedOut, type Context, type DomainState, type Task } from "../domain/model.ts"
 import { ensure, first, https, object, post, string } from "./http.ts"
 import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
 import { isOpenRouter, providers, type Mutate, type ProviderEnv } from "./types.ts"
@@ -59,17 +59,17 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
   const claim = await mutate((s, ctx) => {
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
     ensure(task, "任务不存在", 404)
-    if (task.status !== "pending") return null
+    if (task.status !== "pending") return { result: taskResult(task) }
     ensure(task.kind === "text" || (task.kind === "image" && provider === "openai" && enabled.images),
       "此模型不支持该任务", 400)
     ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
-    if (finishOverdue(s, ctx, task)) return null
+    if (finishOverdue(s, ctx, task)) return { result: taskResult(task) }
     ensure(task.dispatchedAt === undefined, "该任务正在生成", 409)
     task.dispatchedAt = ctx.now
     task.provider = provider
     return { task, messages: history(s, task) }
   }, { taskId })
-  if (!claim) return { taskId }
+  if (claim.result) return claim.result
   let output: string | undefined
   try {
     const result = (await generate(env, claim.task, provider, claim.messages)).trim()
@@ -77,14 +77,14 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
   } catch {
     // 不持久化供应商原始错误，里面可能包含密钥、用户输入或暂存链接。
   }
-  await mutate((s, ctx) => {
-    const current = s.tasks.find(t => t.id === taskId)
-    if (current?.status !== "pending" || finishOverdue(s, ctx, current)) return
+  return mutate((s, ctx) => {
+    const current = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
+    ensure(current, "任务不存在", 404)
+    if (current.status !== "pending" || finishOverdue(s, ctx, current)) return taskResult(current)
     execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "生成服务暂时不可用" })
+    return taskResult(current)
   }, { taskId })
-  ensure(output, "生成未完成，预占已释放")
-  return { taskId }
 }
 
 async function fetchOutput(env: ProviderEnv, provider: Queue, task: Task, output: unknown) {
@@ -135,20 +135,20 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
   const claim = await mutate((s, ctx) => {
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
     ensure(task, "任务不存在", 404)
-    if (task.status !== "pending") return { done: true } as const
+    if (task.status !== "pending") return { result: taskResult(task) }
     const enabled = providers(env)
     ensure(provider === "replicate" ? enabled.replicate.includes(task.kind)
       : task.kind === "image" && enabled.imageProviders.includes(provider), "模型未启用", 400)
     ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
-    if (finishOverdue(s, ctx, task)) return { done: true } as const
+    if (finishOverdue(s, ctx, task)) return { result: taskResult(task) }
     if ((task.dispatchedAt !== undefined && !task.predictionId) ||
-        (task.pollingAt !== undefined && ctx.now - task.pollingAt < 90_000)) return { done: false } as const
+        (task.pollingAt !== undefined && ctx.now - task.pollingAt < 90_000)) return { result: taskResult(task) }
     task.provider = provider
     task.dispatchedAt ??= ctx.now
     task.pollingAt = ctx.now
     return { task }
   }, { taskId })
-  if (!claim.task) return { taskId, pending: !claim.done }
+  if (claim.result) return claim.result
   const { task } = claim
   let predictionId = task.predictionId
   let pending = false
@@ -165,16 +165,15 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
   } catch {
     // 不泄露上游鉴权信息、文件签名或用户内容。终态异常统一释放预占。
   }
-  const stillPending = await mutate((s, ctx) => {
-    const current = s.tasks.find(t => t.id === taskId)
-    if (current?.status !== "pending" || finishOverdue(s, ctx, current)) return false
-    if (current.pollingAt !== task.pollingAt) return true
+  return mutate((s, ctx) => {
+    const current = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
+    ensure(current, "任务不存在", 404)
+    if (current.status !== "pending" || finishOverdue(s, ctx, current) || current.pollingAt !== task.pollingAt)
+      return taskResult(current)
     delete current.pollingAt
     if (pending) current.predictionId = predictionId
     else execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "媒体生成未完成" })
-    return pending
+    return taskResult(current)
   }, { taskId })
-  ensure(pending || output, "生成未完成，预占已释放")
-  return { taskId, pending: stillPending }
 }

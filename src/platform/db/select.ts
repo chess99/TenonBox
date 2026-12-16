@@ -6,7 +6,7 @@ import { expire, settle } from '../../domain/credits.ts'
 import { catalog } from '../../domain/catalog.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
-import { historyRows, historySource, roleFields, taskFields } from './search.ts'
+import { conversationRows, historyRows, historySource, roleFields } from './search.ts'
 import { access, Changes, columns, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
@@ -178,14 +178,19 @@ export class Selection {
     this.s.domain.tasks = rows
   }
 
-  async wallet(id: string, options: { task?: string; chat?: string; order?: string } = {}) {
+  async wallet(id: string, options: { task?: string; chat?: string; deleteChat?: boolean; order?: string } = {}) {
     const w = await this.space(id)
     const d = this.s.domain
     const conditions = this.db.mode === 'production' ? [overdue(this.now)] : []
     if (options.task) conditions.push(sql`id=${options.task} OR id IN (SELECT id FROM tasks WHERE workspace_id=${w}
       AND status='succeeded' AND conversation_id IN (SELECT conversation_id FROM tasks WHERE id=${options.task}
         AND workspace_id=${w}) ${newest} LIMIT 12)`)
-    if (options.chat) conditions.push(sql`conversation_id=${options.chat}`)
+    // 续写只需确认归属和在途轮次。删除时才加载完整对话及其预占明细。
+    if (options.chat) {
+      const chat = sql`workspace_id=${w} AND user_id=${id} AND conversation_id=${options.chat}`
+      conditions.push(options.deleteChat ? chat : sql`(${chat} AND status='pending') OR
+        id=(SELECT id FROM tasks WHERE ${chat} ${newest} LIMIT 1)`)
+    }
     if (options.order) conditions.push(sql`status='pending' AND id IN (SELECT task_id FROM task_holds
       WHERE batch_id IN (SELECT id FROM credit_batches WHERE order_id=${options.order}))`)
     const where = sql`workspace_id=${w} AND (${sql.join(conditions, sql` OR `)})`
@@ -266,7 +271,8 @@ export class Selection {
     if (name.startsWith('role.') || ['user.update', 'billing.plan', 'billing.settings', 'affiliate.configure',
       'redeem.create', 'post.publish', 'post.remove', 'delivery.retry'].includes(name)) await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
-    if (['ai.create', 'ai.finish', 'ai.chat', 'ai.deleteChat'].includes(name)) return this.wallet(id, { task: text(input.taskId), chat: item })
+    if (['ai.create', 'ai.finish', 'ai.chat', 'ai.deleteChat'].includes(name))
+      return this.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
     if (name === 'billing.plan' || name === 'billing.gift' || (name === 'redeem.create' && input.planId))
       await this.plan(name === 'billing.plan' ? item : text(input.planId))
     switch (name) {
@@ -433,13 +439,13 @@ export class Selection {
     d.outbox = await first('notifications')
     d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`)
     d.tasks = await first('tasks')
-    d.tasks.push(...await repo.list<Task>('tasks', sql`${mine} AND conversation_id IS NOT NULL ${newest} LIMIT 100`, taskFields))
+    d.conversationSummaries = { userId: id, items: await conversationRows(repo, w, id, historySize + 1) }
     d.orders = await first('orders')
     d.tickets = await first('tickets')
     d.withdrawals = await first('withdrawals')
     d.timeline = await first('timeline')
     d.ownSubmissions = await first('submissions')
-    if (platform) s.agents = await repo.list('agentTokens', sql`${mine} ${newest} LIMIT 100`,
+    if (platform) s.agents = await repo.list('agentTokens', sql`${mine} AND user_id=${id} ${newest} LIMIT ${historySize}`,
       sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
   }
 }
@@ -521,10 +527,13 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
       spaces.add('workspaceMembers', { workspaceId: id, userId: user.id, role: 'owner' })
       if (!s.ownerId && !s.domain.catalog) s.domain.catalog = catalog(s.domain)
     }
-    for (const operation of s.domain.events.splice(0)) {
-      for (const channel of db.policy?.channels ?? []) {
+    for (const { eventType, userId, aggregateId, occurredAt } of s.domain.events.splice(0)) {
+      if (!db.policy?.channels.length) continue
+      const payload = { eventId: crypto.randomUUID(), eventType, workspaceId: await q.space(userId),
+        aggregateId, occurredAt, version: 1 as const }
+      for (const channel of db.policy.channels) {
         s.deliveries.push({
-          id: crypto.randomUUID(), operation, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
+          id: crypto.randomUUID(), operation: eventType, payload, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
         })
       }
     }

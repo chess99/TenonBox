@@ -60,7 +60,7 @@ try{
    for(const [feature,op] of Object.entries(actions)){
      assert.equal(ops.some(x=>x.name===op),features.includes(feature),name+' - '+op)
    }
-   for(const [feature,keys] of Object.entries({ai:['tasks'],billing:['orders','ledger'],support:['tickets'],
+   for(const [feature,keys] of Object.entries({ai:['tasks','conversations','conversation'],agents:['agents'],billing:['orders','ledger'],support:['tickets'],
      affiliate:['withdrawals'],showcase:['submissions']})){
      for(const key of keys)assert.equal(ops.some(x=>x.name==='my.'+key),features.includes(feature))
    }

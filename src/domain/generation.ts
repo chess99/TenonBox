@@ -34,7 +34,7 @@ export function conversations(tasks: Task[]) {
   }
   return Array.from(groups, ([id, group]) => {
     const turns = group.reverse().map(render)
-    return { id, title: Array.from(turns[0].prompt).slice(0, 40).join(""), createdAt: turns[0].createdAt,
+    return { id, title: turns[0].prompt, turnCount: turns.length, createdAt: turns[0].createdAt,
       updatedAt: turns[turns.length - 1].createdAt, turns }
   })
 }

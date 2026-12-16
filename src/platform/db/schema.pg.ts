@@ -162,7 +162,8 @@ export const tasks = pgTable('tasks', {
   output: text('output'), error: text('error'), conversationId: text('conversation_id'),
   provider: text('provider'), predictionId: text('prediction_id'), createdAt: created(),
   dispatchedAt: time('dispatched_at'), pollingAt: time('polling_at'), finishedAt: time('finished_at'),
-}, t => [index('tasks_workspace_created').on(t.workspaceId, t.createdAt), index('tasks_status_created').on(t.status, t.createdAt)])
+}, t => [index('tasks_workspace_created').on(t.workspaceId, t.createdAt), index('tasks_status_created').on(t.status, t.createdAt),
+  index('tasks_conversation').on(t.workspaceId, t.userId, t.conversationId, t.createdAt, t.id)])
 
 export const taskHolds = pgTable('task_holds', {
   taskId: text('task_id').notNull().references(() => tasks.id),

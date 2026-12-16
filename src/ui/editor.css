@@ -401,6 +401,20 @@
   background: var(--paper);
   color: var(--ink);
 }
+.chat-history .pager {
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 6px 0;
+}
+.chat-history .pager small,
+.chat-history .pager button {
+  padding: 6px;
+  white-space: nowrap;
+}
+.feed .earlier {
+  align-self: center;
+  flex-shrink: 0;
+}
 .chat-room {
   background: var(--paper);
   min-width: 0;

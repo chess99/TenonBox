@@ -1,8 +1,10 @@
-import { image } from "../ui/art.ts"
+import { image } from "./art.ts"
 import type { Task } from "./model.ts"
 
-function svg(source: string) {
-  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(source)))
+function seedOf(prompt: string) {
+  let seed = 7
+  for (const c of prompt) seed = Math.imul(seed ^ c.codePointAt(0)!, 16777619) >>> 0
+  return seed
 }
 
 // 3 秒单声道 PCM 乐句，提示词决定五声音阶的琶音顺序。
@@ -34,9 +36,7 @@ function chime(seed: number) {
       data.setInt16(44 + 2 * (beat * length / 8 + i), sample * 18000, true)
     }
   }
-  let binary = ""
-  for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096))
-  return "data:audio/wav;base64," + btoa(binary)
+  return bytes
 }
 
 function orbit(seed: number) {
@@ -47,22 +47,33 @@ function orbit(seed: number) {
       <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="${8 + i * .6}s" repeatCount="indefinite"/>
     </ellipse></g>`
   })
-  return svg(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
-    <rect width="960" height="600" fill="#19182b"/><g transform="translate(480 300)">${rings.join("")}</g></svg>`)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+    <rect width="960" height="600" fill="#19182b"/><g transform="translate(480 300)">${rings.join("")}</g></svg>`
 }
 
-// 沙盒只持久化参数，读取时重建作品。外部生成服务的结果优先。
+export function mediaType(task: Task) {
+  if (task.status !== "succeeded" || task.output !== undefined || task.provider || task.conversationId) return
+  if (task.kind === "music") return "wav"
+  if (task.kind === "image" || task.kind === "video") return "svg"
+}
+
+export function media(task: Task) {
+  if (task.kind === "image") return image(task.prompt, task.style)
+  const seed = seedOf(task.prompt)
+  return task.kind === "video" ? orbit(seed) : chime(seed)
+}
+
+// 列表只投影地址。沙盒文本直接展示，外部服务已保存的结果原样返回。
 export function render(task: Task) {
   const { holds, dispatchedAt, predictionId, pollingAt, ...publicTask } = task
   if (task.status !== "succeeded" || task.output !== undefined) return publicTask
-  let seed = 7
-  for (const c of task.prompt) seed = Math.imul(seed ^ c.codePointAt(0)!, 16777619) >>> 0
-  const { prompt, kind, style } = task
+  const ext = mediaType(task)
+  if (ext) publicTask.output = `/api/tasks/${task.id}/media.${ext}`
+  if (task.kind !== "text") return publicTask
+  const { prompt } = task
+  const seed = seedOf(prompt)
   const place = ["雾里的车站", "山顶的旧书店", "临海的栈桥", "雨后的庭院"][seed % 4]
   const light = ["一盏橘色的灯", "窗沿的一线月光", "云层间的金边", "水面摇晃的光斑"][(seed >> 4) & 3]
-  if (kind === "image") publicTask.output = svg(image(prompt, style))
-  if (kind === "video") publicTask.output = orbit(seed)
-  if (kind === "music") publicTask.output = chime(seed)
-  if (kind === "text") publicTask.output = `《${prompt}》\n\n傍晚，我在${place}停下脚步。\n${light}，把这一天折成一张薄薄的明信片。\n地址栏里，我只写下了你的名字。`
+  publicTask.output = `《${prompt}》\n\n傍晚，我在${place}停下脚步。\n${light}，把这一天折成一张薄薄的明信片。\n地址栏里，我只写下了你的名字。`
   return publicTask
 }

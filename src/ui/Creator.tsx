@@ -64,8 +64,10 @@ function save(d: Draft) {
 }
 function DownloadLink({ task }: { task: Task }) {
   const { t } = useUi()
+  const local = task.output?.startsWith('/api/tasks/')
   const href =
-    task.kind === 'text' ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(task.output ?? '') : task.output
+    task.kind === 'text' ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(task.output ?? '') :
+      local ? task.output + '?download=1' : task.output
   return (
     <a
       className="button dark"
@@ -76,9 +78,9 @@ function DownloadLink({ task }: { task: Task }) {
         '.' +
         {
           text: 'txt',
-          image: task.output?.startsWith('data:') ? 'svg' : 'png',
-          video: task.output?.startsWith('data:') ? 'svg' : 'mp4',
-          music: task.output?.startsWith('data:') ? 'wav' : 'mp3',
+          image: local ? 'svg' : 'png',
+          video: local ? 'svg' : 'mp4',
+          music: local ? 'wav' : 'mp3',
         }[task.kind]
       }
       href={href}
@@ -98,8 +100,8 @@ function Output({ task }: { task: Task }) {
         {task.output}
       </div>
     )
-  if (task.kind === 'music') return <audio src={task.output} controls />
-  if (task.kind === 'video' && !task.output?.startsWith('data:image/')) return <video src={task.output} controls />
+  if (task.kind === 'music') return <audio src={task.output} controls preload="none" />
+  if (task.kind === 'video' && !task.output?.startsWith('/api/tasks/')) return <video src={task.output} controls />
   return <img src={task.output} alt={task.prompt} />
 }
 function mediaProviders(kind: Task['kind'], providers: State['providers']) {
@@ -462,7 +464,7 @@ export function Studio() {
             return (
               <button key={item.id} className="card stack" onClick={() => set(item.id)}>
                 <div className="thumb">
-                  {item.kind === 'image' && item.output ? <img src={item.output} alt="" /> : <Symbol size={32} />}
+                  {item.kind === 'image' && item.output ? <img loading="lazy" src={item.output} alt="" /> : <Symbol size={32} />}
                 </div>
                 <b>{item.prompt.split('\n')[0]}</b>
                 <div className="row">

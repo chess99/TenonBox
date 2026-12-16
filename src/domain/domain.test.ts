@@ -80,13 +80,14 @@ test("新增付费兑换码与默认履约一起提交、回滚，重放不重�
   assert.equal(records().codes.length, 1)
   assert.equal(state().orders[0].status, "paid")
   assert.equal(state().balance, 300)
-  assert.deepEqual(records().events, ["order.paid"])
+  const paid = { eventType: "order.paid", userId: a.id, aggregateId: item.orderId, occurredAt: start }
+  assert.deepEqual(records().events, [paid])
   fail = false
   run(null, "system.refund", item)
   run(null, "system.refund", item)
   assert.deepEqual(records().codes, [])
   assert.equal(state().balance, 0)
-  assert.deepEqual(records().events, ["order.paid", "order.refunded"])
+  assert.deepEqual(records().events, [paid, { ...paid, eventType: "order.refunded" }])
 })
 
 test("复用订单、工作区及单笔查询都排除支付会话和内部字段", () => {
@@ -137,7 +138,7 @@ test("多批次预占、到期、失败恢复、重复处理和剩余额度竞�
   run(a, "ai.finish", { ...second, success: true })
   assert.throws(() => run(a, "ai.finish", { ...second, success: false }))
   assert.equal(state().reserved, 0)
-  assert.match(state().tasks[0].output!, /^data:image\/svg/)
+  assert.equal(state().tasks[0].output, `/api/tasks/${second.taskId}/media.svg`)
 })
 
 test("已用积分追缴、取消在途预占、后续发放抵扣以及负债归零", () => {
@@ -213,7 +214,9 @@ test("对话上下文按用户隔离，删除后不保留消息，积分账本�
   assert.throws(() => run(admin, "ai.deleteChat", { id }))
   const next = run(a, "ai.chat", { id, prompt: "上一句说了什么" })
   run(a, "ai.finish", { taskId: next.taskId, success: true })
-  assert.equal(state().conversations[0].turns[1].output, "我的书店叫海风")
+  const chat = state().conversations[0]
+  assert(chat.turns)
+  assert.equal(chat.turns[1].output, "我的书店叫海风")
   assert.equal(state().tasks.length, 0)
   assert.equal(state(admin).conversations.length, 0)
   assert.equal(state().balance, 28)

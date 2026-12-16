@@ -2,11 +2,12 @@ import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
-import { historyPage, search } from './db/search.ts'
+import { conversationPage, historyPage, search } from './db/search.ts'
 import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
+import { historySize } from '../domain/model.ts'
 import { catalog } from '../domain/catalog.ts'
 import { approvalQuote, operations, type User } from '../domain/index.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
@@ -96,6 +97,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const history = historyKeys.find(key => name === 'my.' + key)
     if (history) {
       result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
+    } else if (name === 'my.conversations' || name === 'my.conversation') {
+      result = await conversationPage(repo, await q.space(user.id), user.id, raw as Filter)
+    } else if (name === 'my.agents') {
+      result = await search(repo, 'agent.list', { limit: historySize, ...raw as Filter, userId: user.id }, false, await q.space(user.id))
     } else if (queries.some(v => v.meta.name === name)) {
       const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
       if (name === 'billing.plans') {

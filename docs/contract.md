@@ -7,6 +7,8 @@
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
 | `GET /api/state` | 浏览器 | 当前用户、站点公开配置、个人历史首屏及管理员概要 |
+| `GET /api/tasks/:id/media.svg`、`GET /api/tasks/:id/media.wav` | 本人浏览器会话 | 沙盒成功任务的矢量图、动态图或音频，支持 `?download=1` |
+| `POST /api/ai/run` | 本人浏览器会话 | 正式环境领取或查询任务，返回当前状态 |
 | `GET /api/posts` | 访客或登录用户 | 搜索已发布文章，返回摘要页和分类 |
 | `GET /api/posts/:slug` | 访客或登录用户 | 返回单篇正文及同分类文章摘要 |
 | `GET /api/operations` | 会话或 Bearer 令牌 | 当前身份在已启用模块中可用的操作及 JSON Schema |
@@ -33,6 +35,7 @@
 | orders | `my.orders` | 本人订单，与 `billing.order` 使用相同投影 |
 | ledger | `my.ledger` | 积分流水，含已到期但尚未落账的扣减 |
 | tasks | `my.tasks` | 作品任务和可用结果，排除对话轮次 |
+| conversations | `my.conversations` | 本人对话摘要，按最近一轮的创建时间和会话编号倒序 |
 | tickets | `my.tickets` | 本页工单及按时间正序排列的完整消息。首屏每单仅附最新 3 条，有更早消息时标记 `hasEarlier: true` |
 | notifications | `my.notifications` | 站内通知和已读状态 |
 | timeline | `my.timeline` | 个人操作记录 |
@@ -40,6 +43,22 @@
 | submissions | `my.submissions` | 本人投稿及关联订单编号 |
 
 上述只读操作无需审批或幂等键。个人历史与订单详情仅限当前账户的个人工作区，管理员也遵循相同限制。接口不接受自选用户或工作区编号。令牌需逐项授权，关闭模块后对应操作不可用。
+
+浏览器首屏的 `tasks`、`ledger`、`notifications`、`timeline` 省略重复的 `userId`。作品还省略完成时间及非图片的默认画幅，积分流水省略关联编号，通知仅含编号、标题、时间和已读状态。对应的 `my.*` 操作和 `workspace.read` 返回完整记录。通知正文在打开收件箱时读取。
+
+### 对话与令牌
+
+- `my.conversations {limit?,offset?}` 返回 `{items,total}`。每项含 `id、title、turnCount、createdAt、updatedAt`。标题取最早一轮的完整提问，同毫秒按轮次编号升序确定首轮。
+- `my.conversation {id,limit?,offset?}` 返回 `{id,title,total,turns}`。从最新一轮算起跳过 `offset` 轮，再将页内轮次按时间和编号升序排列。首次请求省略偏移量，读取更早消息时传入已加载的轮数。不存在或不属于本人的会话返回 404。
+- `my.agents {status?,limit?,offset?}` 返回 `{items,total}`，每项包含编号、归属人编号、名称、授权范围、创建时间、过期时间和可选撤销时间。状态可选 `active`、`revoked`、`expired`，已撤销优先。响应不含令牌明文和摘要。浏览器用 `agent.revoke {id}` 撤销令牌，后续请求立即失效。
+
+三项操作均为只读，沿用上述分页范围和工作区限制。令牌需分别获得相应查询权限。
+
+### 作品与生成状态
+
+沙盒图片和视频的 `output` 指向 SVG，音乐指向 WAV。读取媒体须使用本人会话，未登录返回 401，令牌请求返回 403，归属、状态或扩展名不匹配返回 404。媒体使用私有缓存，有效期一小时，按会话隔离。文本直接返回，外部媒体保留 HTTPS 地址。
+
+`ai.finish` 与 `POST /api/ai/run` 的任务结果为 `{taskId,status,pending,error?}`。仅 `succeeded` 表示作品可用。`pending` 表示等待中，`failed` 表示已失败，预占已结算。HTTP 成功也可能携带失败终态，客户端应读取 `status`。
 
 ## 读取工作区
 

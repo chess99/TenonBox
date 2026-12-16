@@ -10,7 +10,7 @@ export type HistoryKey = keyof typeof history
 export const historyKeys = Object.keys(history) as HistoryKey[]
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { id?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -18,6 +18,10 @@ function query(name: string, description: string, states: string[]) {
     (_s, _ctx, args) => args, read)
 }
 export const queries = [
+  operation("user", "my.conversations", "查询本人对话列表", {}, range, (_s, _ctx, args) => args, read),
+  operation("user", "my.conversation", "查询本人对话轮次", { id: str() }, range, (_s, _ctx, args) => args, read),
+  operation("user", "my.agents", "查询本人访问令牌", {}, { ...range, status: str(10, ["active", "revoked", "expired"]) },
+    (_s, _ctx, args) => args, read),
   ...historyKeys.map(key => operation("user", "my." + key, "查询本人" + history[key], {}, range,
     (_s, _ctx, args) => args, read)),
   operation("admin", "admin.accounts", "查询账户详情及权限组成员关系", {},

@@ -16,7 +16,7 @@ const skip = !full && '需要积分、生成与邀请模块'
 const parallel = <T>(n: number, start: (i: number) => Promise<T>) =>
   Promise.all(Array.from({ length: n }, (_, i) => start(i)))
 
-async function stress(t: TestContext, db: RelationalDb) {
+async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<typeof createApi>[]) {
   let batches = 0, metaReads = 0
   let beforeBatch: (() => Promise<void>) | undefined
   const api = createApi(db.kind !== 'd1' ? db : {
@@ -40,7 +40,7 @@ async function stress(t: TestContext, db: RelationalDb) {
   async function register(ref?: string) {
     const email = crypto.randomUUID() + '@example.org'
     const headers = { origin, 'content-type': 'application/json', cookie: '' }
-    const request = (path: string, input?: object) => api(new Request(origin + '/api/' + path, {
+    const request = (path: string, input?: object, handle = api) => handle(new Request(origin + '/api/' + path, {
       headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
       method: input ? 'POST' : 'GET', body: JSON.stringify(input),
     }), email)
@@ -48,7 +48,7 @@ async function stress(t: TestContext, db: RelationalDb) {
     assert.equal(res.status, 200)
     const id: string = (await res.json()).user.id
     headers.cookie = res.headers.get('set-cookie')!.split(';')[0]
-    const send = (name: string, input: object) => request('actions/' + name, input)
+    const send = (name: string, input: object, handle = api) => request('actions/' + name, input, handle)
     return {
       id, send,
       async ok(name: string, input: object) {
@@ -75,14 +75,14 @@ async function stress(t: TestContext, db: RelationalDb) {
   await admin.ok('billing.settings', { signupCredits: 0, signupDays: 30, submissionPrice: 500 })
   if (db.kind === 'd1') assert.notEqual(await stamp(), initial)
   const job = { kind: 'image', prompt: '星空' }
-  await t.test('50 并发预占同一钱包', async t => {
+  async function reserve(t: TestContext, handles: ReturnType<typeof createApi>[]) {
     const client = await register()
     await admin.ok('credits.grant', { userId: client.id, amount: 40 })
     const start = performance.now()
-    const responses = await parallel(50, () => client.send('ai.create', job))
+    const responses = await parallel(50, i => client.send('ai.create', job, handles[i % handles.length]))
     const ms = Math.round(performance.now() - start)
     await outcomes(responses, 10, '积分不足')
-    t.diagnostic(`${db.kind} 50 并发 ${ms} ms，成功 10，积分不足 409 × 40`)
+    t.diagnostic(`${db.kind} ${handles.length} 实例 50 并发 ${ms} ms，成功 10，积分不足 409 × 40`)
     const data = await client.state()
     assert.equal(data.balance, 0)
     assert.equal(data.reserved, 40)
@@ -93,7 +93,9 @@ async function stress(t: TestContext, db: RelationalDb) {
       (SELECT SUM(amount) FROM task_holds h JOIN tasks t ON t.id=h.task_id WHERE t.user_id=${client.id}) AS held,
       (SELECT COUNT(*) FROM tasks WHERE user_id=${client.id} AND status='pending') AS tasks`)
     assert.deepEqual([wallet.net, wallet.remaining, wallet.minimum, wallet.held, wallet.tasks].map(Number), [0, 0, 0, 40, 10])
-  })
+  }
+  await t.test('50 并发预占同一钱包', t => reserve(t, [api]))
+  if (instances) await t.test('8 个独立实例共用 D1，50 并发预占同一钱包', t => reserve(t, instances))
 
   const buyer = await register((await admin.state()).referralCode)
   const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
@@ -246,7 +248,11 @@ test('本地 D1 高并发一致性', { skip }, async t => {
   const { getPlatformProxy } = await import('wrangler')
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
   t.after(() => proxy.dispose())
-  await stress(t, await openD1(proxy.env.DB, 'sandbox'))
+  // 每次 openD1 都构造独立的 atomic 函数，避免实例间共用进程内队列。
+  const stores = []
+  for (let i = 0; i < 8; i++) stores.push(await openD1(proxy.env.DB, 'sandbox'))
+  assert.equal(new Set(stores.map(s => s.atomic)).size, 8)
+  await stress(t, stores[0], stores.map(s => createApi(s, { TENON_SANDBOX: 'true' })))
 })
 const connectionString = process.env.TEST_POSTGRES_URL
 test('PostgreSQL 高并发一致性', { skip: skip || (!connectionString && '未设置 TEST_POSTGRES_URL') }, async t => {

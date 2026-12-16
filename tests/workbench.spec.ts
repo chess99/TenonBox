@@ -357,3 +357,105 @@ test('扫码支付通过单笔订单轮询，入账后刷新工作区',async({pa
   await expect(page).toHaveURL(/\/billing/)
   await expect(page.locator('a.balance')).toContainText('130')
 })
+
+test('历史会话与令牌翻页、加载更早消息和撤销旧令牌',async({page,baseURL})=>{
+  // 大批量建历史数据使用独立沙盒，避免与其他浏览器场景共享同一地址的限流窗口。
+  const {sqliteStore}=await import('../src/platform/local.ts')
+  const {createApi}=await import('../src/platform/api.ts')
+  const db=await sqliteStore(':memory:')
+  const api=createApi(db,{TENON_SANDBOX:'true'})
+  page.once('close',()=>db.close())
+  await page.route('**/api/**',async route=>{
+    const req=route.request()
+    const response=await api(new Request(req.url(),{
+      method:req.method(),headers:await req.allHeaders(),body:req.postDataBuffer()??undefined,
+    }))
+    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+  })
+  const post=(path:string,data:object,cookie='')=>api(new Request(baseURL+'/api/'+path,{
+    method:'POST',headers:{origin:baseURL!,cookie,'content-type':'application/json','Idempotency-Key':randomUUID()},
+    body:JSON.stringify(data),
+  }))
+  const signup=await post('auth/register',{name:'读者',email:'history@example.org',password:randomUUID()})
+  expect(signup.status).toBe(200)
+  const cookie=signup.headers.get('set-cookie')!.split(';')[0]
+  const [name,value]=cookie.split('=')
+  await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
+  const action=async(name:string,data:object)=>{
+    const res=await post('actions/'+name,data,cookie)
+    expect(res.status,name).toBe(200)
+    return res.json()
+  }
+  const {orderId}=await action('billing.checkout',{planId:'spark'})
+  await action('billing.pay',{orderId})
+  let id:string|undefined
+  for(let i=0;i<21;i++){
+    const turn=await action('ai.chat',{id,prompt:i?'继续 '+i:'春日序章'})
+    id=turn.id
+    await action('ai.finish',{taskId:turn.taskId,success:true})
+  }
+  for(let i=0;i<101;i++)await action('agent.create',{name:'钥匙 '+i,scopes:['workspace.read']})
+  for(let i=0;i<20;i++)await action('ai.chat',{prompt:'随笔 '+i})
+  await page.goto('/chat')
+  await page.locator('.chat-history .pager').getByText('下一页').click()
+  await page.locator('.chat-history').getByText('春日序章').click()
+  await expect(page.locator('.feed article')).toHaveCount(20)
+  await expect(page.locator('.feed .bubble').first()).toHaveText('继续 1')
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('English').click()
+  await page.setViewportSize({width:375,height:810})
+  await page.getByRole('button',{name:'Load earlier messages'}).click()
+  await expect(page.locator('.feed article')).toHaveCount(21)
+  await expect(page.locator('.feed .bubble').first()).toHaveText('春日序章')
+  await fit(page)
+  await page.reload()
+  await expect(page.locator('.chat-room h1')).toHaveText('春日序章')
+  await page.goto('/keys')
+  await page.getByLabel('Key status').selectOption('active')
+  const keys=page.getByRole('navigation',{name:'API keys'})
+  for(let i=0;i<5;i++)await keys.getByText('Next').click()
+  const key=page.locator('.card').filter({hasText:'钥匙 0'})
+  page.once('dialog',dialog=>dialog.accept())
+  await key.getByRole('button',{name:'Revoke'}).click()
+  await expect(key).toHaveCount(0)
+  await expect(keys.getByText('Page 5')).toBeAttached()
+  await page.getByLabel('Key status').selectOption('revoked')
+  await expect(key).toContainText('Revoked')
+  await fit(page)
+})
+
+test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  const signup=await page.request.post('/api/auth/register',{headers,
+    data:{name:'乐手',email:'media@example.org',password:randomUUID()}})
+  expect(signup.ok()).toBeTruthy()
+  const action=async(name:string,data:object)=>{
+    const res=await page.request.post('/api/actions/'+name,{
+      headers:{...headers,'Idempotency-Key':randomUUID()},data})
+    expect(res.status(),name).toBe(200)
+    return res.json()
+  }
+  await action('ai.create',{kind:'music',prompt:'暮色'})
+  await page.goto('/studio')
+  await page.getByTitle('English').click()
+  await page.getByText('暮色').click()
+  await page.getByRole('button',{name:'Simulate failure'}).click()
+  await expect(page.locator('.toast').first()).toContainText('Task failed')
+  await expect(page.getByText('Saved to library')).toHaveCount(0)
+  for(const [kind,ext] of [['music','wav'],['text','txt'],['video','svg']]){
+    const {taskId}=await action('ai.create',{kind,prompt:'春日作品 '+kind})
+    await action('ai.finish',{taskId,success:true})
+    await page.goto('/studio')
+    await page.getByText('春日作品 '+kind).click()
+    const dialog=page.getByRole('dialog')
+    if(kind==='music')await expect(dialog.locator('audio')).toHaveAttribute('src',/media\.wav$/)
+    if(kind==='video')await expect(dialog.locator('img')).toHaveAttribute('src',/media\.svg$/)
+    const download=page.waitForEvent('download')
+    await dialog.locator('a[download]').click()
+    const file=await download
+    expect(file.suggestedFilename().endsWith('.'+ext)).toBeTruthy()
+    const body=await readFile(await file.path())
+    if(kind==='music')expect(body.toString('ascii',0,4)).toBe('RIFF')
+    else expect(body.toString()).toContain(kind==='video'?'<animateTransform':'春日作品 text')
+  }
+})

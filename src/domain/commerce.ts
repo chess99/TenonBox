@@ -49,7 +49,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   order.status = "paid"
   order.reference = reference
   fulfill("paid", s, order, now)
-  s.events.push("order.paid")
+  s.events.push({ eventType: "order.paid", userId: order.userId, aggregateId: order.id, occurredAt: now })
   return {}
 }
 
@@ -59,7 +59,7 @@ export function refund(s: DomainState, order: Order, now: number) {
   order.status = "refunded"
   order.refundedAt = now
   fulfill("refunded", s, order, now)
-  s.events.push("order.refunded")
+  s.events.push({ eventType: "order.refunded", userId: order.userId, aggregateId: order.id, occurredAt: now })
   return {}
 }
 
