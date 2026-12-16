@@ -8,7 +8,7 @@ const files = {
   'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
   'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   src: 'product.ts product.json',
-  'src/domain': 'catalog.ts commerce.ts community.ts credits.ts generation.ts domain.test.ts index.ts model.ts operation.ts render.ts view.ts',
+  'src/domain': 'catalog.ts commerce.ts community.ts credits.ts generation.ts domain.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
   'src/platform': 'backup.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts seo.ts storage.ts worker.ts platform.test.ts storage.test.ts cli.test.ts',
   'src/providers': 'http.ts index.ts models.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts providers.test.ts',
   'src/ui': 'Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',

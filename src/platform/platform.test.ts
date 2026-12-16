@@ -219,3 +219,33 @@ test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放',
       { userId: owner.user.id, planId: 'studio-month', memberDays: 7 }, owner.headers)).status, 403)
   } finally { product.features = original }
 })
+
+test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enabled('agents') || !enabled('billing') }, async () => {
+  const { execute, register } = fixture()
+  const owner = await register()
+  const member = await register(other)
+  const input = { name: '订单查询', scopes: ['billing.orders'] }
+  assert.equal((await execute('actions/agent.create', input, member.headers)).status, 400)
+  const { token } = await (await execute('actions/agent.create', input, owner.headers)).json()
+  const headers = { authorization: 'Bearer ' + token }
+  const call = async (method: string, params = {}) => {
+    const response = await execute('mcp', { jsonrpc: '2.0', id: 1, method, params }, headers)
+    return (await response.json()).result
+  }
+  const { tools } = await call('tools/list')
+  assert.equal(tools.length, 1)
+  assert.equal(tools[0].name, 'billing.orders')
+  assert.equal(tools[0].annotations.readOnlyHint, true)
+  const checkout = await execute('actions/billing.checkout', { planId: 'spark' }, member.headers)
+  const { orderId } = await checkout.json()
+  await execute('actions/billing.pay', { orderId }, member.headers)
+  const result = await call('tools/call', { name: 'billing.orders', arguments: { userId: member.user.id } })
+  assert.equal(result.structuredContent.total, 1)
+  assert.equal(result.structuredContent.items[0].id, orderId)
+  assert.ok(!JSON.stringify(result).includes('sandbox:'))
+  assert.ok(!JSON.stringify(result).includes(member.user.email))
+  for (const name of ['admin.read', 'admin.users', 'billing.refunds', 'billing.refund']) {
+    const denied = await call('tools/call', { name, arguments: {} })
+    assert.equal(denied.isError, true)
+  }
+})

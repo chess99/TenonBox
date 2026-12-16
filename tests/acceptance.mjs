@@ -159,8 +159,11 @@ test('TenonBox • 本机独立验收', async t => {
     const paid=await read()
     assert.equal(paid.orders.find(x=>x.id===orderId).amount,200)
     assert.equal(paid.balance,previous+4)
-    const {token}=await admin.do('agent.create',{name:'member',scopes:['billing.gift']})
+    const {token}=await admin.do('agent.create',{name:'member',scopes:['billing.gift','billing.orders']})
     const delegate=member(token)
+    const page=await delegate.do('billing.orders',{userId:user.id,limit:1})
+    assert.equal(page.items.length,1)
+    assert(!('reference' in page.items[0])&&!('checkout' in page.items[0]))
     await delegate.do('admin.read',{},reject)
     const gift={userId:user.id,planId:'studio-month',memberDays:5}
     const proposal=await delegate.do('billing.gift',gift)

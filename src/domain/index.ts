@@ -1,3 +1,4 @@
+import { queries } from "./queries.ts"
 import { catalogActions, expected } from "./catalog.ts"
 import { generation, sandboxChat } from "./generation.ts"
 import { affiliate, checkout, createSubmission, pay, refund, subscription } from "./commerce.ts"
@@ -20,6 +21,7 @@ const approve = bool
 const sensitive = { approval: true }
 
 const actions = [
+  ...queries,
   ...community,
   ...catalogActions,
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
