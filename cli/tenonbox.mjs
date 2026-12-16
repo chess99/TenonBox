@@ -53,10 +53,13 @@ function put(root, name, value, before) {
   } finally { if (stat(tmp)) unlinkSync(tmp) }
 }
 
-function sourceFiles(root) {
+function sourceFiles(root, framework) {
   const data = new Map()
   for (const name of allowed) {
+    const adapter = name.startsWith('adapters/next/') || name === 'docs/next.md'
+    if (adapter && framework !== 'next') continue
     const input = read(root, name)
+    if (input === null && adapter) fail('发行源缺少 Next.js 适配器文件 ' + name)
     if (input === null) continue
     if (name === 'wrangler.jsonc') {
       const settings = JSON.parse(input.toString())
@@ -133,7 +136,7 @@ function run(argv) {
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]
     if (['--json', '--dry-run', '--production'].includes(key)) opts[key] = true
-    else if (['--source', '--dir', '--preset'].includes(key)) {
+    else if (['--source', '--dir', '--preset', '--framework'].includes(key)) {
       const value = argv[++i]
       if (!value || value.startsWith('--')) fail('参数缺少值 ' + key)
       opts[key] = value
@@ -144,7 +147,7 @@ function run(argv) {
   if (!command || command === '--help') return {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
     commands: ['doctor [--production]', 'add <功能...>', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--json', '--dry-run'],
+    options: ['--dir <目标项目>', '--framework vite|next', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
@@ -162,11 +165,14 @@ function run(argv) {
   if (create && stat(root) && readdirSync(root).length) fail('请使用空目录')
   const source = safe(resolve(opts['--source'] || fileURLToPath(new URL('..', import.meta.url))))
   if (source === root) fail('请通过 --source 指定另一份可信发行源')
-  const data = sourceFiles(source)
-  const version = JSON.parse(data.get('package.json')).version
   const original = read(root, manifest)
   const old = original && JSON.parse(original)
   if (!create && (old?.format !== 1 || !old.files)) fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
+  const framework = opts['--framework'] || old?.framework || 'vite'
+  if (!['vite', 'next'].includes(framework)) fail('仅支持 vite 或 next')
+  if (old?.framework === 'next' && framework !== 'next') fail('升级不会自动删除已有 Next.js 适配器')
+  const data = sourceFiles(source, framework)
+  const version = JSON.parse(data.get('package.json')).version
   if (create) {
     const preset = opts['--preset'] || 'studio'
     if (!Object.hasOwn(presets, preset)) fail('未知产品预设 ' + preset)
@@ -192,9 +198,9 @@ function run(argv) {
   const ok = plan.conflicts.length === 0
   if (!dryRun && ok) {
     for (const args of writes) put(root, ...args)
-    put(root, manifest, json({ format: 1, version, files }), original)
+    put(root, manifest, json({ format: 1, version, framework, files }), original)
   }
-  return { ok, command, root, version, dryRun, plan }
+  return { ok, command, root, version, framework, dryRun, plan }
 }
 
 try {

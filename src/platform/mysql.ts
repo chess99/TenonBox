@@ -69,7 +69,7 @@ export async function mysqlStore(url: URL, ca?: string, pem?: string) {
   }
   if (url.search || url.hash || url.pathname.length < 2) throw new Error('MySQL 连接串需指定数据库且不支持附加参数')
   const driver = 'mysql2/promise'
-  const { createPool } = await import(driver).catch(() => {
+  const { createPool } = await import(/* webpackIgnore: true */ driver).catch(() => {
     throw new Error('未安装 MySQL 驱动，请使用 npm ci --include=optional')
   }) as { createPool(options: object): Pool }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)

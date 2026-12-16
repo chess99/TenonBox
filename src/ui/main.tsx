@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
 import {
   Link,
   RouterProvider,
@@ -345,4 +344,6 @@ const router = createRouter({
     createRoute({ getParentRoute: () => root, path: '/' }),
   ]),
 })
-createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />)
+export function TenonApp() {
+  return <RouterProvider router={router} />
+}

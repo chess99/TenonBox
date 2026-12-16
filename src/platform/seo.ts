@@ -11,7 +11,7 @@ const titles = new Map([
   ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
 ])
 
-export async function renderPage(template: string, url: URL, store: Store, env: Settings) {
+export async function pageInfo(url: URL, store: Store, env: Settings) {
   const route = url.pathname === '/' ? product.home : url.pathname
   const article = enabled('content') && route.startsWith('/blog/')
     ? (await read(isolated(store, env))).domain.posts.find(p => route === '/blog/' + encodeURIComponent(p.slug))
@@ -20,11 +20,20 @@ export async function renderPage(template: string, url: URL, store: Store, env: 
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [product.brand, product.brandZh].filter(Boolean).join(' ')
-  const heading = escape(publicPage ? title + ' · ' + brand : brand)
-  const description = escape(article?.body.slice(0, 150) || (route === '/' && enabled('ai')
-    ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : '')))
+  const heading = publicPage ? title + ' · ' + brand : brand
+  const description = article?.body.slice(0, 150) || (route === '/' && enabled('ai')
+    ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : ''))
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
-  const canonical = escape(origin + (route === product.home ? '/' : route))
+  const canonical = origin + (route === product.home ? '/' : route)
+  return { article, origin, heading, description, canonical, publicPage }
+}
+
+export async function renderPage(template: string, url: URL, store: Store, env: Settings) {
+  const info = await pageInfo(url, store, env)
+  const { article, origin, publicPage } = info
+  const heading = escape(info.heading)
+  const description = escape(info.description)
+  const canonical = escape(info.canonical)
   const meta = [
     '<meta name="description" content="' + description + '" />',
     '<meta name="robots" content="' + (publicPage ? 'index,follow' : 'noindex,nofollow') + '" />',
