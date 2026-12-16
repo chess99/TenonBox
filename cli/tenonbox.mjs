@@ -4,6 +4,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allowed } from './files.mjs'
+import { providers } from '../src/providers/types.ts'
 
 const presets = {
   minimal: ['/docs', []],
@@ -56,8 +57,7 @@ function put(root, name, value, before) {
 function sourceFiles(root, framework) {
   const data = new Map()
   for (const name of allowed) {
-    const adapter = name.startsWith('adapters/') ? name.split('/')[1] :
-      name === 'docs/start.md' ? 'start' : name === 'docs/next.md' ? 'next' : null
+    const adapter = name.startsWith('adapters/') ? name.split('/')[1] : null
     if (adapter && adapter !== framework && !(adapter === 'shared' && framework !== 'vite')) continue
     const input = read(root, name)
     if (input === null && adapter) fail('发行源缺少适配器文件 ' + name)
@@ -109,7 +109,7 @@ function changeFeatures(config, action, names) {
 function doctor(root, production) {
   const env = process.env
   const checks = []
-  const check = (name, ok) => checks.push({ name, ok: !!ok })
+  const check = (name, ok, note) => checks.push({ name, ok: !!ok, ...(note && { note }) })
   const [major, minor] = process.versions.node.split('.').map(Number)
   check('Node.js 24.12+', major > 24 || major === 24 && minor >= 12)
   check('依赖锁文件', read(root, 'package-lock.json'))
@@ -121,12 +121,38 @@ function doctor(root, production) {
     check('关闭本地沙盒', env.TENON_SANDBOX !== 'true')
     check('HTTPS 公开地址 APP_URL', URL.canParse(env.APP_URL) && new URL(env.APP_URL).protocol === 'https:')
     check('管理员邮箱 ADMIN_EMAIL', /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(env.ADMIN_EMAIL ?? ''))
-    check('邮件发送配置', env.RESEND_API_KEY && env.EMAIL_FROM)
-    check('持久化配置', env.DATABASE_URL || env.TENON_DATA_DIR || !String(read(root, 'wrangler.jsonc')).includes('00000000-0000-0000-0000-000000000000'))
-    if (config.features.includes('billing')) check('收款与回调凭据',
-      env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET || env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && env.CREEM_PRODUCTS ||
-      env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID)
-    if (config.features.includes('ai')) check('模型服务凭据', env.OPENAI_API_KEY || env.GEMINI_API_KEY)
+    const managed = env.TENON_SETTINGS_ENABLED === 'true'
+    check('凭据管理开关', [undefined, 'true', 'false'].includes(env.TENON_SETTINGS_ENABLED))
+    if (managed) check('凭据主密钥格式', /^[0-9a-f]{64}$/i.test(env.TENON_SETTINGS_KEY ?? ''),
+      '未读取数据库或验证主密钥能否解密已有凭据')
+    const serviceCheck = (name, ok) => check(name, ok, !ok && managed ? '环境配置不完整，数据库中的凭据尚未验证' : undefined)
+    serviceCheck('邮件发送配置', env.RESEND_API_KEY && env.EMAIL_FROM)
+    const connection = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+    if (connection) {
+      const url = URL.canParse(connection) ? new URL(connection) : null
+      const libsql = url && ['libsql:', 'https:', 'http:'].includes(url.protocol)
+      if (libsql) {
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+        check('libSQL 地址和授权', url.hostname && !url.username && !url.password && !url.search && !url.hash &&
+          ['', '/'].includes(url.pathname) && (local || url.protocol !== 'http:' && env.TURSO_AUTH_TOKEN))
+      } else {
+        check('数据库连接串', url && ['postgres:', 'postgresql:', 'mysql:'].includes(url.protocol) &&
+          url.hostname && url.pathname.length > 1 && (url.protocol !== 'mysql:' || !url.search && !url.hash))
+      }
+    } else {
+      const cfg = read(root, 'wrangler.jsonc')?.toString() ?? ''
+      const id = cfg.match(/"database_id"\s*:\s*"([\da-f-]{36})"/i)?.[1]
+      check('持久化配置', env.TENON_DATA_DIR && env.TENON_DATA_DIR !== ':memory:' ||
+        id && id !== '00000000-0000-0000-0000-000000000000')
+    }
+    const services = providers(env)
+    if (config.features.includes('billing')) {
+      check('关闭支付测试模式', env.PAYMENT_TEST_MODE !== 'true')
+      serviceCheck('收款与回调凭据', services.payments.length > 0)
+    }
+    if (config.features.includes('ai')) {
+      serviceCheck('模型服务凭据', services.models.length || services.replicate.length || services.imageProviders?.length)
+    }
   }
   return { ok: checks.every(v => v.ok), checks }
 }

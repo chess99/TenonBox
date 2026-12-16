@@ -2,7 +2,7 @@
 const files = {
   '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
   cli: 'tenonbox.mjs files.mjs',
-  docs: 'start.md next.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
+  docs: 'settings.md start.md next.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
   public: 'tenon.svg social.svg robots.txt',
   scripts: 'dev.ts',
   'adapters/shared': 'server.ts verify.mjs',
@@ -12,9 +12,9 @@ const files = {
   'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   src: 'product.ts product.json',
   'src/domain': 'catalog.ts commerce.ts community.ts credits.ts generation.ts domain.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
-  'src/platform': 'backup.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts storage.ts worker.ts platform.test.ts storage.test.ts cli.test.ts',
+  'src/platform': 'backup.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts worker.ts platform.test.ts storage.test.ts cli.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts providers.test.ts',
-  'src/ui': 'Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
+  'src/ui': 'SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
   tests: 'acceptance.mjs matrix.mjs presets.mjs workbench.spec.ts',
 }
 export const allowed = Object.entries(files).flatMap(([dir, names]) =>

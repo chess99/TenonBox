@@ -7,6 +7,7 @@ import { action, identify, permitted, publicAgent } from './actions.ts'
 import { services as serviceStatus } from './admin.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, object, read, record, sandbox, throttle, write, type Settings } from './model.ts'
+import { requestSettings, settingsSummary, changeSetting } from './settings.ts'
 import { channels } from './outbox.ts'
 import { oauth, oauthNames } from './oauth.ts'
 import { mcp, openapi } from './protocol.ts'
@@ -29,6 +30,7 @@ export function isolated(store: Store, env: Settings): Store {
 }
 
 async function handle(store: Store, env: Settings, req: Request, address: string): Promise<Response> {
+  const deployment = env
   const url = new URL(req.url)
   const path = url.pathname
   if (sandbox(env)) {
@@ -62,6 +64,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const s = await read(store)
     const user = sessionUser(s, await sessionDigest(req))
+    env = await requestSettings(store, deployment, s)
     const services = providers(env)
     const agents = enabled('agents') ? s.agents : []
     return Response.json({
@@ -76,6 +79,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
       ...(user?.role === 'admin' && {
         admin: {
+          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
           roles: s.roles, roleScopes: roleScopes(),
           users: s.users.map(user => ({ ...user, disabledAt: s.disabled[user.id] })),
           deliveries: s.deliveries.map(({ lease, ...job }) => job),
@@ -93,6 +97,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
   }
   const identity = path.startsWith('/api/auth/')
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
+  env = await requestSettings(store, deployment)
   if (path.startsWith('/api/payments/') || path === '/api/ai/run') {
     check(enabled(path === '/api/ai/run' ? 'ai' : 'billing'), '该模块未启用', 403)
     check(!agent || webhook, '需要浏览器会话', 403)
@@ -112,6 +117,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
   let input: unknown
   try { input = JSON.parse(body) } catch { throw new HttpError(400, '请求体无法解析') }
   check(object(input), '请提交 JSON 对象')
+  if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
     check(!agent, '身份接口不接受令牌', 403)
     return auth(store, env, req, path.slice('/api/auth/'.length), input)

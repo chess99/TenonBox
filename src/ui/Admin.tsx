@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { enabled, type Feature } from '../product'
 import { Tickets } from './Account'
+import { SiteSettings } from './SiteSettings'
 import { Roles, TeamUsers, TeamHistory, TeamTickets, canVisit } from './Roles'
 import { AdminList } from './AdminList'
 import { Catalog, Codes, Commission } from './AdminCommerce'
@@ -470,12 +471,15 @@ export function Admin() {
         ['agents', t('令牌', 'Agents'), KeyRound, 'agents'],
         ['audit', t('审计', 'Audit'), HistoryIcon],
         ['services', t('服务', 'Services'), Settings2],
+        ['settings', t('服务配置', 'Configuration'), KeyRound],
         ['deliveries', t('通知投递', 'Deliveries'), Mail],
       ],
     ],
   ]
   const allowed = ([key, , , feature]: MenuItem) =>
-    (!feature || enabled(feature)) && (admin ? key !== 'timeline' : canVisit(key, permissions))
+    (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
+    (!feature || enabled(feature)) &&
+    (admin ? key !== 'timeline' : canVisit(key, permissions))
   const choices = groups.flatMap(([, items]) => items).filter(allowed)
   if (!choices.length) return null
   const [id, title] = choices.find((item) => item[0] === selected) ?? choices[0]
@@ -512,6 +516,9 @@ export function Admin() {
       break
     case 'timeline':
       body = <TeamHistory />
+      break
+    case 'settings':
+      body = <SiteSettings />
       break
     case 'roles':
       body = <Roles />

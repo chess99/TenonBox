@@ -74,6 +74,7 @@ export type State = {
   oauth: string[]
   agents: Agent[]
   admin?: {
+    settings?: { fields: import('./SiteSettings').SiteField[] }
     roles?: import('./Roles').Role[]
     roleScopes?: { name: string; description: string }[]
     deliveries?: {

@@ -84,7 +84,7 @@ async function deliver(store: Store, env: Settings, purpose: 'reset' | 'verify',
   const subject = purpose === 'reset' ? '重置 ' + product.brand + ' 密码' : '验证 ' + product.brand + ' 邮箱'
   try {
     const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST', signal: AbortSignal.timeout(8000),
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.RESEND_API_KEY },
       body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject,
         text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, env.APP_URL) }),

@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { test } from 'node:test'
+import { enabled } from '../product.ts'
+import { createApi, isolated } from './api.ts'
+import { newPassword } from './auth.ts'
+import { sqliteStore } from './local.ts'
+import { read, sha, write, type Settings } from './model.ts'
+import { requestSettings } from './settings.ts'
+
+const origin = 'https://site.invalid'
+const password = 'synthetic.' + crypto.randomUUID()
+const hash = newPassword(password)
+function setup() {
+  return {
+    APP_URL: origin, ADMIN_EMAIL: 'owner@example.org',
+    TENON_SETTINGS_ENABLED: 'true',
+    TENON_SETTINGS_KEY: crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
+  }
+}
+async function fixture() {
+  const env = setup()
+  const db = sqliteStore(':memory:')
+  const store = isolated(db, env)
+  const users = ['owner', 'operator', 'member']
+  const digests = await Promise.all(users.map(sha))
+  const passwordHash = await hash
+  await write(store, s => {
+    s.admins = ['operator']
+    users.forEach((id, i) => {
+      s.users.push({ id, name: id, email: id + '@example.org', role: 'user', verified: true, createdAt: 1 })
+      s.sessions.push({ userId: id, digest: digests[i], expiresAt: Date.now() + 100000 })
+      s.passwords[id] = passwordHash
+    })
+  })
+  function client(config: Settings = env) {
+    const api = createApi(db, config)
+    const send = (path: string, user = 'owner', input?: object, extra: Record<string, string> = {}) =>
+      api(new Request(origin + '/api/' + path, {
+        method: input ? 'POST' : 'GET',
+        headers: { origin, cookie: 'tenon_session=' + user, 'content-type': 'application/json',
+          'idempotency-key': crypto.randomUUID(), ...extra },
+        body: input ? JSON.stringify(input) : undefined,
+      }))
+    return { send, set: (payload: object, user?: string, headers?: Record<string, string>) =>
+      send('admin/settings', user, { password, ...payload }, headers) }
+  }
+  return { env, store, db, client }
+}
+
+test('管理开关关闭不读取额外数据，只有密码所有者可写固定字段', async t => {
+  const { env, store, db, client } = await fixture()
+  t.after(async () => db.close?.())
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => { calls++; throw Error('禁止外联') })
+  const field = { id: 'RESEND_API_KEY', value: 'demo-value' }
+  const off = { ...env, TENON_SETTINGS_ENABLED: 'false' }
+  await requestSettings({ ...store, async load() { throw Error('禁用时不应读库') } }, off)
+  assert.equal((await client(off).set(field)).status, 403)
+  assert.equal((await client({ ...env, TENON_SETTINGS_KEY: 'short' }).set(field)).status, 503)
+  const { set, send } = client()
+  for (const who of ['operator', 'member', 'visitor']) {
+    assert.equal((await set(field, who)).status, 403)
+    assert.equal((await (await send('state', who)).json()).admin?.settings, undefined)
+  }
+  assert.equal((await set(field, 'owner', { authorization: 'Bearer demo' })).status, 403)
+  assert.equal((await set(field, 'owner', { origin: 'https://other.invalid' })).status, 403)
+  assert.equal((await set({ ...field, password: 'not-the-owner' })).status, 401)
+  for (const id of ['OPENAI_BASE_URL', 'ADMIN_EMAIL', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', '__proto__'])
+    assert.equal((await set({ ...field, id })).status, 403)
+  assert.equal((await set({ ...field, url: 'https://other.invalid' })).status, 400)
+  assert.equal((await set({ ...field, value: 'header\r\nforged' })).status, 400)
+  assert.equal(calls, 0)
+  assert(!(await read(store)).credentials)
+})
+
+test('独立实例使用最新密钥，幂等写入和审计不泄露敏感值', async t => {
+  const { env, db, store, client } = await fixture()
+  t.after(async () => db.close?.())
+  const writer = client()
+  const reader = client({ ...env })
+  const id = 'RESEND_API_KEY'
+  const value = crypto.randomUUID()
+  const key = crypto.randomUUID()
+  const requestKey = { 'idempotency-key': key }
+  const results = await Promise.all([1, 2].map(() => writer.set({ id, value }, 'owner', requestKey)))
+  for (const response of results) assert.deepEqual(await response.json(), { ok: true })
+  assert.equal((await writer.set({ id, remove: true }, 'owner', requestKey)).status, 409)
+  const secret = (await read(store)).credentials![id]!
+  assert.equal((await read(store)).audit.filter(v => v.operation === 'settings.save.' + id).length, 1)
+  const state = await (await reader.send('state')).json()
+  assert.equal(state.admin.settings.fields.find((v: { id: string }) => v.id === id).source, 'database')
+  for (const word of [env.TENON_SETTINGS_KEY, password, value, key]) {
+    assert(!JSON.stringify(state).includes(word))
+    assert(!(await db.load()).body.includes(word))
+  }
+  assert(!JSON.stringify(state).includes(secret.box))
+  assert(!JSON.stringify(state).includes(secret.iv))
+  const next = crypto.randomUUID()
+  assert.equal((await writer.set({ id, value: next })).status, 200)
+  assert.notEqual((await read(store)).credentials![id]!.iv, secret.iv)
+  assert.equal((await requestSettings(store, env))[id], next)
+  const locked = client({ ...env, RESEND_API_KEY: value })
+  assert.equal((await locked.set({ id, remove: true })).status, 403)
+  assert.equal((await locked.set({ id, value: next })).status, 403)
+  const auth: string[] = []
+  t.mock.method(globalThis, 'fetch', async (address: string, init: RequestInit) => {
+    assert.equal(address, 'https://api.resend.com/domains')
+    assert.equal(init.redirect, 'error')
+    auth.push(new Headers(init.headers).get('authorization')!)
+    return new Response(null, { status: 200 })
+  })
+  // 为只读连接检查补齐发件人配置。所有网络调用都被模拟。
+  const config = { ...env, EMAIL_FROM: 'test@example.org' }
+  for (const candidate of [config, { ...config, RESEND_API_KEY: value }]) {
+    const response = await client(candidate).send('actions/service.test', 'owner', { id: 'email' })
+    assert.deepEqual(await response.json(), { ok: true })
+  }
+  assert.deepEqual(auth, ['Bearer ' + next, 'Bearer ' + value])
+  assert.equal((await writer.set({ id, remove: true })).status, 200)
+  assert.equal((await requestSettings(store, env))[id], undefined)
+})
+
+test('主密钥不匹配、密文替换或自定义模型地址不能外发凭据', { skip: !enabled('ai') }, async t => {
+  const { env, db, store, client } = await fixture()
+  t.after(async () => db.close?.())
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw Error('禁止外联') })
+  const id = 'OPENAI_API_KEY'
+  const value = crypto.randomUUID()
+  assert.equal((await client().set({ id, value })).status, 200)
+  const custom = { ...env, OPENAI_BASE_URL: 'https://custom.invalid/api/' }
+  assert.equal((await client(custom).set({ id, value })).status, 403)
+  assert.equal((await requestSettings(store, custom))[id], undefined)
+  assert.equal((await client(setup()).send('state')).status, 503)
+  const encrypted = (await read(store)).credentials![id]!
+  await write(store, s => { s.credentials = { GEMINI_API_KEY: encrypted } })
+  const broken = await client().send('actions/service.test', 'owner', { id: 'gemini' })
+  assert.equal(broken.status, 503)
+  assert(!(await broken.text()).includes(value))
+  assert.equal(fetchMock.mock.callCount(), 0)
+})
+
+test('上线自查支持 Turso、人民币支付、Replicate，标明数据库凭据未验证', {
+  skip: !enabled('billing') || !enabled('ai'),
+}, () => {
+  function doctor(patch: Record<string, string>) {
+    const env = {
+      SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, APP_URL: origin,
+      ADMIN_EMAIL: 'owner@example.org', EMAIL_FROM: 'test@example.org', RESEND_API_KEY: password,
+      TURSO_DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: password,
+      CNY_PRICES: '{"spark":123}', ALIPAY_APP_ID: 'demo', ALIPAY_SELLER_ID: 'seller',
+      ALIPAY_PRIVATE_KEY: password, ALIPAY_PUBLIC_KEY: password, REPLICATE_API_TOKEN: password,
+      REPLICATE_IMAGE_VERSION: 'demo', IMAGE_PUT_URL: origin, IMAGE_WRITE_TOKEN: password,
+      IMAGE_PUBLIC_URL: origin, ...patch,
+    }
+    const result = spawnSync(process.execPath, ['cli/tenonbox.mjs', 'doctor', '--production', '--json'], {
+      env, encoding: 'utf8', windowsHide: true,
+    })
+    assert(!result.stdout.includes(password))
+    return JSON.parse(result.stdout)
+  }
+  assert(doctor({}).ok)
+  assert(!doctor({ TURSO_AUTH_TOKEN: '' }).ok)
+  assert(!doctor({ TENON_SETTINGS_ENABLED: 'true', TENON_SETTINGS_KEY: 'short' }).ok)
+  const report = doctor({ ...setup(), REPLICATE_API_TOKEN: '' })
+  assert(!report.ok)
+  assert(JSON.stringify(report).includes('数据库中的凭据尚未验证'))
+  assert(doctor({ ALIPAY_APP_ID: '', WECHAT_APP_ID: 'demo', WECHAT_MCH_ID: 'demo',
+    WECHAT_PRIVATE_KEY: password, WECHAT_CERT_SERIAL: '123', WECHAT_PUBLIC_KEY_ID: 'demo',
+    WECHAT_PUBLIC_KEY: password, WECHAT_API_V3_KEY: 'x'.repeat(32) }).ok)
+})

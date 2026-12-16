@@ -18,7 +18,7 @@
 
 本机沙盒只用于隔离环境。首个注册用户自动成为管理员，找回密码接口会向调用方直接返回重置链接。不要把沙盒通过代理暴露给其他人。使用独立的 TENON_DATA_DIR 或 DATABASE_URL 切换环境。生产部署不得开启 TENON_SANDBOX。Node 限速以套接字地址为准，经过反向代理的客户端共享代理地址配额，建议在代理层另配限速。
 
-Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。准备正式环境时先为站点创建 D1，将 wrangler.jsonc 内的 database_id 替换为该库编号。在 Workers 变量与密钥中配置 APP_URL、ADMIN_EMAIL、邮件和所需服务商，切勿添加沙盒开关。可用 `npx wrangler deploy --dry-run --outdir .data/worker` 先检查构建绑定，发布命令为 `npm run worker:deploy`。密钥使用 Workers Secrets 或运行时环境变量，避免放入源码、产品配置或公开的 VITE_ 变量。后台只展示配置状态，部分服务支持只读连通性检查，受限密钥可能没有相应读取权限。
+Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。准备正式环境时先为站点创建 D1，将 wrangler.jsonc 内的 database_id 替换为该库编号。在 Workers 变量与密钥中配置 APP_URL、ADMIN_EMAIL、邮件和所需服务商，切勿添加沙盒开关。可用 `npx wrangler deploy --dry-run --outdir .data/worker` 先检查构建绑定，发布命令为 `npm run worker:deploy`。密钥使用 Workers Secrets 或运行时环境变量，避免放入源码、产品配置或公开的 VITE_ 变量。默认后台只展示配置状态，站点所有者可单独启用[后台凭据管理](settings.md)。部分服务支持只读连通性检查，受限密钥可能没有相应读取权限。
 
 ## 身份与管理
 

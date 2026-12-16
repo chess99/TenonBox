@@ -1,0 +1,148 @@
+import { enabled } from '../product.ts'
+import type { User } from '../domain/index.ts'
+import { sessionDigest, sessionUser, verifyPassword } from './auth.ts'
+import {
+  check, day, hex, read, record, sandbox, throttle, write,
+  type Input, type Settings, type State,
+} from './model.ts'
+import { HttpError, type Store } from './storage.ts'
+
+// 只接受固定服务凭据。地址、账户身份、OAuth、回调来源和数据库配置由部署环境控制。
+const fields = [
+  ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
+  ['STRIPE_WEBHOOK_SECRET', 'Stripe', '回调签名密钥', 'billing'],
+  ['CREEM_API_KEY', 'Creem', 'API 密钥', 'billing'],
+  ['CREEM_WEBHOOK_SECRET', 'Creem', '回调签名密钥', 'billing'],
+  ['PAYPAL_CLIENT_ID', 'PayPal', '客户端 ID', 'billing'],
+  ['PAYPAL_CLIENT_SECRET', 'PayPal', '客户端密钥', 'billing'],
+  ['PAYPAL_WEBHOOK_ID', 'PayPal', '回调 ID', 'billing'],
+  ['OPENAI_API_KEY', 'OpenAI', 'API 密钥', 'ai'],
+  ['GEMINI_API_KEY', 'Gemini', 'API 密钥', 'ai'],
+  ['FAL_KEY', 'fal', 'API 密钥', 'ai'],
+  ['KIE_API_KEY', 'Kie', 'API 密钥', 'ai'],
+  ['REPLICATE_API_TOKEN', 'Replicate', 'API 令牌', 'ai'],
+  ['RESEND_API_KEY', 'Resend', 'API 密钥', 'email'],
+] as const
+type Field = typeof fields[number][0]
+type Sealed = { iv: string; box: string }
+export type CredentialVault = Partial<Record<Field, Sealed>>
+
+function on(env: Settings) {
+  return !sandbox(env) && env.TENON_SETTINGS_ENABLED === 'true'
+}
+function active(env: Settings) {
+  return fields.filter(([id, , , module]) =>
+    (module === 'email' || enabled(module)) && !(id === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
+}
+function isOwner(s: State, env: Settings, user: User | null): user is User {
+  return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&
+    user.email === env.ADMIN_EMAIL?.trim().toLowerCase() && !!s.passwords[user.id]
+}
+
+export function settingsSummary(s: State, env: Settings, user: User | null) {
+  if (!on(env) || !isOwner(s, env, user)) return undefined
+  return {
+    fields: active(env).map(([id, service, label]) => ({
+      id, service, label,
+      source: env[id] !== undefined ? 'environment' : s.credentials?.[id] ? 'database' : 'unset',
+      configured: env[id] !== undefined ? !!env[id] : !!s.credentials?.[id],
+    })),
+  }
+}
+
+const encode = (text: string) => new TextEncoder().encode(text)
+const decode = (text: string) => {
+  if (!/^(?:[\da-f]{2})+$/i.test(text)) throw new Error('encoding')
+  return Uint8Array.from(text.match(/../g)!, v => parseInt(v, 16))
+}
+const aad = (id: Field) => encode('tenonbox:settings:v1:' + id)
+
+async function derive(env: Settings) {
+  const raw = env.TENON_SETTINGS_KEY
+  check(raw && /^[\da-f]{64}$/i.test(raw) && env.APP_URL?.startsWith('https://') && env.ADMIN_EMAIL?.trim(),
+    '凭据管理的部署配置不完整', 503)
+  const root = await crypto.subtle.importKey('raw', decode(raw), 'HKDF', false, ['deriveKey'])
+  const params = (scope: string) => ({
+    name: 'HKDF', hash: 'SHA-256', salt: encode('tenonbox:settings:v1'), info: encode(scope),
+  })
+  const key = await crypto.subtle.deriveKey(params('seal'), root,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  async function sign(parts: unknown[]) {
+    const mac = await crypto.subtle.deriveKey(params('receipt'), root,
+      { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
+    return hex(await crypto.subtle.sign('HMAC', mac, encode(JSON.stringify(parts))))
+  }
+  return { key, sign }
+}
+
+async function seal(key: CryptoKey, id: Field, value: string): Promise<Sealed> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const box = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(id) }, key, encode(value))
+  return { iv: hex(iv.buffer), box: hex(box) }
+}
+
+async function open(key: CryptoKey, id: Field, entry: Sealed) {
+  const plain = await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: decode(entry.iv), additionalData: aad(id),
+  }, key, decode(entry.box))
+  return new TextDecoder('utf-8', { fatal: true }).decode(plain)
+}
+
+// 每次请求从数据库加载一份独立快照。任何解密错误都中止本请求，不使用陈旧值。
+export async function requestSettings(store: Store, deployment: Settings, state?: State): Promise<Settings> {
+  if (!on(deployment)) return deployment
+  const { key } = await derive(deployment)
+  const { credentials } = state ?? await read(store)
+  if (!credentials) return deployment
+  const resolved = { ...deployment }
+  try {
+    for (const [id] of active(deployment)) {
+      if (deployment[id] !== undefined || !Object.hasOwn(credentials, id)) continue
+      resolved[id] = await open(key, id, credentials[id]!)
+    }
+  } catch { throw new HttpError(503, '服务凭据无法解密，请检查部署配置') }
+  return resolved
+}
+
+export async function changeSetting(store: Store, env: Settings, req: Request, input: Input) {
+  check(on(env) && !req.headers.has('authorization') && new URL(req.url).protocol === 'https:',
+    '未开放凭据管理', 403)
+  const session = await sessionDigest(req)
+  const state = await read(store)
+  const owner = sessionUser(state, session)
+  check(isOwner(state, env, owner), '需要站点所有者登录', 403)
+  const id = active(env).find(([key]) => key === input.id)?.[0]
+  check(id && env[id] === undefined, '此项不可在后台修改', 403)
+  const remove = input.remove === true
+  const names = ['id', 'password', remove ? 'remove' : 'value']
+  check(Object.keys(input).every(k => names.includes(k)), '请求字段无效')
+  const value = remove ? null : input.value
+  check(remove || (typeof value === 'string' && /^[!-~]{8,2048}$/.test(value)), '凭据应为 8 至 2048 个可见 ASCII 字符')
+  const token = req.headers.get('idempotency-key')
+  check(token && /^[!-~]{1,128}$/.test(token), '缺少有效的幂等键')
+  await throttle(store, 'settings:' + owner.id, 15, 600000)
+  const previous = state.passwords[owner.id]
+  await verifyPassword(input.password, previous)
+  const { key, sign } = await derive(env)
+  const receipt = await sign(['key', owner.id, token])
+  const fingerprint = await sign(['payload', receipt, id, value])
+  const encrypted = remove ? null : await seal(key, id, value as string)
+  return write(store, s => {
+    const current = sessionUser(s, session)
+    check(isOwner(s, env, current) && current.id === owner.id && s.passwords[current.id] === previous,
+      '授权已变化，请重新登录', 403)
+    const existing = s.receipts.find(v => v.key === receipt)
+    if (existing) {
+      check(existing.hash === fingerprint, '幂等键已被其他请求使用', 409)
+      return { ok: true }
+    }
+    // 并发更换同一个字段时拒绝覆盖另一位操作者刚提交的值。
+    check(state.credentials?.[id]?.box === s.credentials?.[id]?.box, '凭据已变化，请刷新后重试', 409)
+    s.credentials ??= {}
+    if (encrypted) s.credentials[id] = encrypted
+    else delete s.credentials[id]
+    record(s, current.id, (remove ? 'settings.remove.' : 'settings.save.') + id)
+    s.receipts.push({ key: receipt, hash: fingerprint, result: { ok: true }, expiresAt: Date.now() + day })
+    return { ok: true }
+  })
+}

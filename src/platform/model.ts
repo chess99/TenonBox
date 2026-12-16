@@ -1,3 +1,4 @@
+import type { CredentialVault } from './settings.ts'
 import type { RoleGroup } from './roles.ts'
 import { providers, type ProviderEnv } from '../providers/index.ts'
 import { execute, initial, type Context, type User } from '../domain/index.ts'
@@ -12,6 +13,7 @@ export type Settings = ProviderEnv & {
   FEISHU_WEBHOOK_URL?: string; WECOM_WEBHOOK_URL?: string
   TELEGRAM_BOT_TOKEN?: string; TELEGRAM_CHAT_ID?: string
   RESEND_API_KEY?: string; EMAIL_FROM?: string
+  TENON_SETTINGS_ENABLED?: string; TENON_SETTINGS_KEY?: string
 }
 export type Session = { userId: string; digest: string; expiresAt: number }
 export type Agent = { id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
@@ -26,6 +28,7 @@ export type Delivery = {
   status: 'pending' | 'failed' | 'sent'; attempts: number; nextAt: number; lastError?: string; lease?: string
 }
 export type State = {
+  credentials?: CredentialVault
   roles: RoleGroup[]
   deliveries: Delivery[]
   domain: ReturnType<typeof initial>
