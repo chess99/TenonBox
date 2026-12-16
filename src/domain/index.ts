@@ -1,12 +1,14 @@
+import { catalogActions, expected } from "./catalog.ts"
 import { generation, sandboxChat } from "./generation.ts"
 import { affiliate, checkout, createSubmission, pay, refund, subscription } from "./commerce.ts"
 import { expire, settle } from "./credits.ts"
-import { check, log, mine, owned, plans, requireItem } from "./model.ts"
+import { check, log, mine, owned, requireItem } from "./model.ts"
 import type { Context, DomainState } from "./model.ts"
 import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
 import { adminView, workspace } from "./view.ts"
 import { community } from "./community.ts"
 
+export { approvalQuote, effectivePrices } from "./catalog.ts"
 export { initial } from "./model.ts"
 export type { Context, DomainState, User } from "./model.ts"
 export { view } from "./view.ts"
@@ -19,10 +21,11 @@ const sensitive = { approval: true }
 
 const actions = [
   ...community,
+  ...catalogActions,
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "admin.read", "读取全站业务数据", {}, {}, adminView, { read: true }),
-  operation("user", "billing.checkout", "创建订单", { planId: str(32, plans.map(p => p.id)) }, {},
-    (s, { user, now, providers }, a) => checkout(s, user.id, now, a.planId, false, providers?.cnyPrices?.[a.planId]), sensitive),
+  operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,
+    (s, { user, now, providers }, a) => checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a), sensitive),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
@@ -42,10 +45,10 @@ const actions = [
     sub.canceledAt = now
     log(s, user.id, now, "订阅将在本期结束时终止", "已取消续费")
   }, sensitive),
-  operation("user", "billing.renew", "创建续费订单", {}, {}, (s, { user, now, providers }) => {
+  operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
     const sub = subscription(s, user.id, now)
     check(sub, "暂无订阅", 409)
-    return checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices?.[sub.planId])
+    return checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a)
   }, sensitive),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
@@ -72,8 +75,10 @@ const actions = [
     }),
 
   operation("user", "affiliate.withdraw", "申请佣金提现，金额为美元分",
-    { amount: int(10_000_000, 100), account: str(200) }, {}, (s, { user, now }, a) => {
-      check(a.amount <= affiliate(s, user.id).available, "可提现佣金不足", 409)
+    { amount: int(10_000_000), account: str(200) }, {}, (s, { user, now }, a) => {
+      const account = affiliate(s, user.id, now)
+      check(a.amount >= account.policy.minimum, "低于起提金额", 409)
+      check(a.amount <= account.available, "可提现佣金不足", 409)
       const w = { ...owned(user.id, now), ...a, status: "pending" as const }
       s.withdrawals.unshift(w)
       log(s, user.id, now, "提现申请已提交", "等待审核")
@@ -82,7 +87,7 @@ const actions = [
   operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, {}, (s, { now }, a) => {
     const w = requireItem(s.withdrawals.find(x => x.id === a.id))
     check(w.status === "pending", "申请已处理", 409)
-    if (a.approve) check(affiliate(s, w.userId).available >= 0, "可提现佣金不足", 409)
+    if (a.approve) check(affiliate(s, w.userId, now).available >= 0, "可提现佣金不足", 409)
     w.status = a.approve ? "paid" : "rejected"
     log(s, w.userId, now, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
   }),

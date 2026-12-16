@@ -1,6 +1,6 @@
 import { enabled, product } from '../product.ts'
 import { visible } from './features.ts'
-import { view } from '../domain/index.ts'
+import { effectivePrices, view } from '../domain/index.ts'
 import { provider, providers } from '../providers/index.ts'
 import { action, identify, permitted, publicAgent } from './actions.ts'
 import { services as serviceStatus } from './admin.ts'
@@ -64,7 +64,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     const agents = enabled('agents') ? s.agents : []
     return Response.json({
       product, user, sandbox: sandbox(env), oauth: oauthNames(env), providers: {
-        cnyPrices: enabled('billing') && !sandbox(env) ? services.cnyPrices : {},
+        cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
         stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
         models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,

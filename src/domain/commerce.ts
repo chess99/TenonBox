@@ -1,4 +1,5 @@
-import { check, log, mine, owned, plans, requireItem, submissionPrice } from "./model.ts"
+import { check, day, log, mine, owned, requireItem } from "./model.ts"
+import { catalog, checkQuote, policy, settings } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
 import { grant, reclaim } from "./credits.ts"
 
@@ -18,10 +19,11 @@ function periodEnd(start: number, months: number, anchor: number) {
   return dt.getTime()
 }
 
-export function checkout(s: DomainState, userId: string, now: number, planId: string, renew = false, cnyPrice?: number) {
-  const plan = requireItem(plans.find(p => p.id === planId))
+export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
+                         prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1]) {
+  const plan = requireItem(catalog(s, prices).find(p => p.id === planId && p.enabled))
   const row: Order = {
-    ...owned(userId, now), planId, credits: plan.credits, amount: plan.price, currency: "USD", cnyPrice,
+    ...owned(userId, now), planId, planName: plan.name, credits: plan.credits, amount: plan.price, currency: "USD", cnyPrice: plan.cnyPrice,
     interval: plan.interval, status: "pending",
   }
   if (plan.interval !== "once") {
@@ -30,6 +32,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
     const pending = mine(s.orders, userId).find(o => o.interval !== "once" && o.status === "pending")
     if (pending) {
       check(pending.planId === planId, "已有其他订阅订单待支付", 409)
+      checkQuote(pending, expected)
       return { orderId: pending.id }
     }
     if (sub && sub.expiresAt > now) {
@@ -40,6 +43,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
       row.periodStart = sub.expiresAt
     }
   }
+  checkQuote(row, expected)
   s.orders.unshift(row)
   log(s, userId, now, `创建 ${plan.name} 订单`)
   return { orderId: row.id }
@@ -47,7 +51,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
 
 export function createSubmission(s: DomainState, userId: string, now: number,
                                  info: { title: string; body: string; url: string }, cnyPrice?: number) {
-  const order: Order = { ...owned(userId, now), amount: submissionPrice, currency: "USD", cnyPrice, planId: "submission",
+  const order: Order = { ...owned(userId, now), amount: settings(s).submissionPrice, currency: "USD", cnyPrice, planId: "submission",
     credits: 0, interval: "once", status: "pending" }
   s.orders.unshift(order)
   const entry = { ...owned(userId, now), ...info, orderId: order.id, status: "unpaid" as const }
@@ -86,23 +90,35 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   if (entry) entry.status = "pending"
   const inviter = s.referrals.find(r => r.userId === userId)?.invitedBy
   if (inviter && (order.currency ?? "USD") === "USD") {
-    order.commission = { userId: inviter, amount: Math.floor(order.amount / 5) }
-    log(s, inviter, now, "受邀用户已付款，推广佣金已到账", "推广奖励")
+    const rules = policy(s)
+    // 已退款的消费仍占用首购名额，避免退款后重复获取奖励。按实际入账顺序计数。
+    const ordinal = s.orders.filter(o => o.userId === userId && o.paidAt !== undefined &&
+      (o.currency ?? "USD") === "USD").length
+    const limit = rules.mode === "first" ? 1 : rules.mode === "firstN" ? rules.firstN : Infinity
+    const amount = Math.floor(order.amount * rules.basisPoints / 10000)
+    if (ordinal <= limit && amount) {
+      order.commission = { userId: inviter, amount, availableAt: now + rules.freezeDays * day }
+      log(s, inviter, now, rules.freezeDays ? `推广佣金将在 ${rules.freezeDays} 天后解冻` :
+        "受邀用户已付款，推广佣金已到账", "推广奖励")
+    }
   }
   log(s, userId, now, entry ? "展示申请已提交审核" : `订单已支付，到账 ${credits} 点`, "支付成功")
   return {}
 }
 
-export function affiliate(s: DomainState, userId: string) {
+export function affiliate(s: DomainState, userId: string, now: number) {
   const invited = s.referrals.filter(r => r.invitedBy === userId).length
-  const earned = s.orders.reduce((n, o) =>
-    o.status === "paid" && o.commission?.userId === userId ? n + o.commission.amount : n, 0)
-  let pending = 0, paid = 0
+  let earned = 0, frozen = 0, pending = 0, paid = 0
+  for (const { status, commission } of s.orders) {
+    if (status !== "paid" || commission?.userId !== userId) continue
+    if ((commission.availableAt ?? 0) > now) frozen += commission.amount
+    else earned += commission.amount
+  }
   for (const w of mine(s.withdrawals, userId)) {
     if (w.status === "pending") pending += w.amount
     if (w.status === "paid") paid += w.amount
   }
-  return { invited, paid, pending, available: earned - pending - paid }
+  return { invited, paid, pending, frozen, policy: policy(s), available: earned - pending - paid }
 }
 
 export function refund(s: DomainState, order: Order, now: number) {
@@ -124,7 +140,7 @@ export function refund(s: DomainState, order: Order, now: number) {
   if (order.commission) {
     const { userId } = order.commission
     // 待支付申请按从新到旧撤销，已支付差额由今后的佣金冲抵。
-    let { available } = affiliate(s, userId)
+    let { available } = affiliate(s, userId, now)
     for (const w of mine(s.withdrawals, userId)) {
       if (available >= 0) break
       if (w.status !== "pending") continue
@@ -178,7 +194,7 @@ export function payInvoice(s: DomainState, bill: Invoice, now: number) {
     check(sub && sub.id === first.subscriptionId, "首期支付尚未确认", 409)
     check(!s.orders.some(o => o.subscriptionId === first.subscriptionId && o.periodStart! < bill.end && o.periodEnd! > bill.start),
       "订阅账期重叠", 409)
-    order = { ...owned(userId, now), planId, interval, amount, credits, status: "pending" }
+    order = { ...owned(userId, now), planId, planName: first.planName, interval, amount, credits, status: "pending" }
     s.orders.unshift(order)
     sub.expiresAt = Math.max(sub.expiresAt, bill.end)
   }

@@ -15,7 +15,7 @@ export type Settings = ProviderEnv & {
 export type Session = { userId: string; digest: string; expiresAt: number }
 export type Agent = { id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
 type Approval = {
-  id: string; agentId: string; operation: string; input: Input; createdAt: number
+  id: string; agentId: string; operation: string; input: Input; createdAt: number; quote?: Input
   status: 'pending' | 'approved' | 'rejected'; decidedAt?: number
 }
 type Audit = { id: string; userId: string; operation: string; agentId?: string; createdAt: number }

@@ -169,3 +169,106 @@ test("文章分类可选、可清空，最长 40 字符", () => {
   assert.deepEqual(run(admin, "post.publish", { ...post, id: result.id, category: " " }), { id: result.id })
   assert.equal(state(null).posts[0].category, undefined)
 })
+
+test("商品目录独立报价，服务端防改价、待付款快照、停卖与旧订单兼容", () => {
+  const { run, state, ctx } = setup()
+  ctx.providers = { images: false, models: [], cnyPrices: { spark: 6200 } }
+  assert.equal(state().plans[0].cnyPrice, 6200)
+  const plan = { id: "new-month", name: "标准", interval: "month", enabled: true,
+    credits: 77, price: 1099, cnyPrice: 6900 }
+  assert.throws(() => run(a, "billing.plan", plan))
+  assert.throws(() => run(admin, "billing.plan", { ...plan, id: "submission" }))
+  assert.throws(() => run(admin, "billing.plan", { ...plan, price: -1 }))
+  run(admin, "billing.plan", plan)
+  const params = { planId: plan.id, expectedPrice: 1099, expectedCredits: 77, expectedCnyPrice: 6900 }
+  assert.throws(() => run(a, "billing.checkout", { ...params, expectedPrice: 1 }))
+  assert.throws(() => run(a, "billing.checkout", { ...params, expectedCredits: 1 }))
+  assert.throws(() => run(a, "billing.checkout", { ...params, expectedCnyPrice: 1 }))
+  const order = run(a, "billing.checkout", params)
+  run(admin, "billing.plan", { ...plan, price: 899, credits: 55 })
+  assert.throws(() => run(a, "billing.checkout", { planId: plan.id, expectedPrice: 899 }))
+  assert.throws(() => run(admin, "billing.plan", { ...plan, interval: "once" }))
+  run(admin, "billing.plan", { ...plan, enabled: false })
+  assert.equal(state().plans.find(x => x.id === plan.id), undefined)
+  assert.equal(state(admin).admin!.plans.find(x => x.id === plan.id)?.enabled, false)
+  assert.throws(() => run(b, "billing.checkout", { planId: plan.id }))
+  run(a, "billing.pay", order)
+  assert.equal(state().balance, 77)
+  assert.equal(state().orders[0].amount, 1099)
+  assert.throws(() => run(a, "billing.renew"))
+  run(admin, "billing.settings", { signupCredits: 5, signupDays: 2, submissionPrice: 890 })
+  run(b, "system.signup")
+  assert.equal(state(b).balance, 5)
+  ctx.now += 2 * day
+  assert.equal(state(b).balance, 0)
+  run(b, "submission.create", { title: "甲", body: "乙", url: "https://example.org" })
+  assert.equal(state(b).orders[0].amount, 890)
+})
+
+test("会员批次快照、兑换时限、失效边界和不影响付费会员", () => {
+  const { run, state, ctx, order } = setup()
+  run(a, "billing.pay", order("studio-year"))
+  const paid = state().subscription
+  const planId = "studio-month"
+  const input = { planId, memberDays: 2, limit: 2, count: 3, days: 1 }
+  assert.throws(() => run(admin, "redeem.create", { ...input, count: 101 }))
+  assert.throws(() => run(admin, "redeem.create", { ...input, amount: 1000 }))
+  assert.throws(() => run(admin, "redeem.create", { ...input, planId: "spark" }))
+  assert.throws(() => run(a, "billing.gift", { userId: a.id, planId, memberDays: 3 }))
+  run(admin, "billing.gift", { userId: a.id, planId, memberDays: 1 })
+  const codes = run(admin, "redeem.create", input).codes as unknown as string[]
+  assert.equal(new Set(codes).size, 3)
+  run(admin, "billing.plan", { id: planId, name: "停卖", credits: 500, price: 700, interval: "month", enabled: false })
+  const redeem = (who: User, code: string) => run(who, "credits.redeem", { code })
+  redeem(a, codes[0])
+  redeem(b, codes[0])
+  assert.throws(() => redeem(a, codes[0]))
+  assert.throws(() => redeem(admin, codes[0]))
+  assert.throws(() => run(admin, "billing.gift", { planId: "studio-year", memberDays: 2, userId: a.id }))
+  assert.equal(state().membership?.expiresAt, start + 3 * day)
+  assert.equal(state().balance, 4200)
+  assert.deepEqual(state().subscription, paid)
+  assert.equal(state().orders.length, 1)
+  ctx.now += day
+  assert.throws(() => redeem(b, codes[1]))
+  assert.equal(state().balance, 3900)
+  ctx.now += day
+  assert.equal(state(b).balance, 0)
+  assert.equal(state(b).membership?.status, "expired")
+  ctx.now += day
+  assert.equal(state().balance, 3600)
+})
+
+test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款不恢复首购名额", () => {
+  const { run, state, order, ctx } = setup()
+  run(b, "system.signup")
+  run(a, "system.signup", { ref: state(b).referralCode })
+  const rules = { basisPoints: 1999, mode: "first", firstN: 2, freezeDays: 2, minimum: 150 }
+  assert.throws(() => run(admin, "affiliate.configure", { ...rules, freezeDays: -1 }))
+  assert.throws(() => run(a, "affiliate.configure", rules))
+  run(admin, "affiliate.configure", rules)
+  function buy() {
+    const ref = order()
+    run(a, "billing.pay", ref)
+    return ref
+  }
+  const first = buy()
+  assert.equal(state(b).affiliate.frozen, 179)
+  run(admin, "billing.refund", first)
+  buy()
+  assert.equal(state(b).affiliate.frozen, 0)
+  run(admin, "affiliate.configure", { ...rules, firstN: 3, mode: "firstN" })
+  buy()
+  buy()
+  assert.equal(state(b).affiliate.frozen, 179)
+  run(admin, "affiliate.configure", { ...rules, mode: "all", freezeDays: 0, basisPoints: 0 })
+  buy()
+  ctx.now += 2 * day - 1
+  const withdraw = (amount: number) => run(b, "affiliate.withdraw", { amount, account: "bank" })
+  assert.throws(() => withdraw(179))
+  ctx.now++
+  assert.equal(state(b).affiliate.available, 179)
+  assert.throws(() => withdraw(149))
+  withdraw(150)
+  assert.equal(state(b).affiliate.available, 29)
+})

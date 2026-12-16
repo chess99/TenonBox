@@ -17,7 +17,7 @@ export function visible(state: DomainState): DomainState {
   if (!enabled('ai')) visible.tasks = []
   if (!enabled('billing')) {
     visible.batches = []; visible.ledger = []; visible.orders = []
-    visible.subscriptions = []; visible.codes = []
+    visible.subscriptions = []; visible.codes = []; visible.memberships = []; visible.catalog = []
   }
   if (!enabled('content')) visible.posts = []
   if (!enabled('affiliate')) { visible.referrals = []; visible.withdrawals = [] }

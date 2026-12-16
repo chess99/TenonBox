@@ -1,7 +1,7 @@
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
-import { operations, type User } from '../domain/index.ts'
+import { approvalQuote, operations, type User } from '../domain/index.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, read, record, run, secret, sha, write, type Agent, type Input, type Settings, type State } from './model.ts'
 import type { Store } from './storage.ts'
@@ -43,7 +43,10 @@ function decide(s: State, env: Settings, input: Input, user: User) {
     const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
     const owner = s.users.find(u => u.id === agent?.userId)
     check(agent && owner && permitted(owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
-    run(s, context(s, env, owner), item.operation, item.input)
+    const result = run(s, context(s, env, owner), item.operation, item.input)
+    const quote = approvalQuote(s.domain, item.operation, item.input, result)
+    // 只在版本事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
+    check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
     record(s, owner.id, item.operation, agent.id)
   }
   item.status = input.approve ? 'approved' : 'rejected'
@@ -70,7 +73,8 @@ export async function action(store: Store, env: Settings, req: Request, name: st
     if (preview || !operation.write) {
       if (!operation.write) state.domain = visible(state.domain)
       const result = run(state, context(state, env, actor.user), name, input)
-      return preview ? { preview: true, approval: !!actor.agent && operation.approval, result } : result
+      return preview ? { preview: true, approval: !!actor.agent && operation.approval, result,
+        quote: approvalQuote(state.domain, name, input, result) } : result
     }
   } else {
     check(!actor.agent, '令牌无权执行此操作', 403)
@@ -108,9 +112,10 @@ export async function action(store: Store, env: Settings, req: Request, name: st
       if (agent && operation.approval) {
         // 在副本中执行校验，审批时再根据最新状态执行一次。
         const copy = structuredClone(s)
-        run(copy, context(copy, env, copy.users.find(v => v.id === user.id)!), name, input)
+        const draft = run(copy, context(copy, env, copy.users.find(v => v.id === user.id)!), name, input)
+        const quote = approvalQuote(copy.domain, name, input, draft)
         const id = crypto.randomUUID()
-        s.approvals.unshift({ id, agentId: agent.id, operation: name, input, createdAt: Date.now(), status: 'pending' })
+        s.approvals.unshift({ id, agentId: agent.id, operation: name, input, quote, createdAt: Date.now(), status: 'pending' })
         result = { approvalId: id, status: 'pending' }
         event = 'request.' + name
       } else result = run(s, context(s, env, user), name, input)

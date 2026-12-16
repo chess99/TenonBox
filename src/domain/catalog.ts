@@ -1,0 +1,138 @@
+import { check, day, log, owned, plans, requireItem, submissionPrice } from "./model.ts"
+import type { DomainState, Plan, Policy } from "./model.ts"
+import { bool, int, operation, str } from "./operation.ts"
+import { grant } from "./credits.ts"
+
+export const settings = (s: DomainState) => s.settings ?? { signupCredits: 30, signupDays: 30, submissionPrice }
+export const policy = (s: DomainState): Policy => s.policy ??
+  { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
+
+export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
+  const list: Plan[] = s.catalog ?? plans.map(p => ({ ...p, enabled: true }))
+  return list.map(p => ({ ...p, cnyPrice: (p.cnyPrice ?? prices[p.id]) || undefined }))
+}
+
+export function effectivePrices(s: DomainState, prices: Record<string, number>) {
+  const result: Record<string, number> = {}
+  for (const plan of catalog(s, prices)) {
+    if (plan.enabled && plan.cnyPrice) result[plan.id] = plan.cnyPrice
+  }
+  if (prices.submission) result.submission = prices.submission
+  return result
+}
+
+function membershipPlan(s: DomainState, id: string) {
+  const chosen = requireItem(catalog(s).find(p => p.enabled && p.id === id))
+  check(chosen.interval !== "once", "会员权益需要月付或年付方案")
+  return chosen
+}
+
+export function membership(s: DomainState, userId: string, now: number) {
+  const active = s.memberships?.find(m => m.userId === userId)
+  return active ? { ...active, status: active.expiresAt > now ? "active" : "expired" } : null
+}
+
+function give(s: DomainState, userId: string, now: number, planId: string, name: string, credits: number,
+              days: number, source: "gift" | "code") {
+  const prior = membership(s, userId, now)
+  check(!prior || prior.status === "expired" || prior.planId === planId, "其他会员方案尚未到期", 409)
+  const expiresAt = Math.max(now, prior?.expiresAt ?? now) + days * day
+  check(Number.isSafeInteger(expiresAt) && expiresAt <= 8.64e15, "会员到期时间超出范围")
+  const row = { ...owned(userId, now), planId, name, credits, expiresAt, source }
+  s.memberships ??= []
+  s.memberships.unshift(row)
+  grant(s, userId, now, credits, source === "gift" ? "管理员赠送会员" : "会员码兑换", expiresAt)
+  log(s, userId, now, `获得 ${name} 会员 ${days} 天和 ${credits} 点积分`, "会员权益到账")
+  return { id: row.id, expiresAt }
+}
+
+export const expected = { expectedPrice: int(100_000_000), expectedCredits: int(),
+  expectedCnyPrice: int(100_000_000, 0) }
+export function checkQuote(order: { amount: number; currency?: string; credits: number; cnyPrice?: number },
+                          input: { expectedPrice?: number; expectedCredits?: number; expectedCnyPrice?: number }) {
+  check((input.expectedPrice === undefined || (order.currency !== "CNY" && input.expectedPrice === order.amount)) &&
+    (input.expectedCredits === undefined || input.expectedCredits === order.credits) &&
+    (input.expectedCnyPrice === undefined || input.expectedCnyPrice === (order.cnyPrice ?? 0)),
+    "商品报价已变化，请刷新页面或从账单查看待支付订单", 409)
+}
+
+export const catalogActions = [
+  operation("admin", "billing.plan", "创建或更新商品，价格单位为分", {
+    id: str(32), name: str(80), price: int(100_000_000), credits: int(),
+    interval: str(8, ["month", "year", "once"]), enabled: bool,
+  }, { cnyPrice: int(100_000_000, 0) }, (s, { user, now }, a) => {
+    check(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(a.id) && a.id !== "submission" &&
+      !Object.hasOwn(Object.prototype, a.id), "商品编号不符合要求")
+    s.catalog ??= catalog(s)
+    const previous = s.catalog.find(p => p.id === a.id)
+    check(!previous || previous.interval === a.interval, "不能更改已有商品的计费周期", 409)
+    const next = { ...a, interval: a.interval as Plan["interval"] }
+    if (previous) Object.assign(previous, next)
+    else s.catalog.push(next)
+    log(s, user.id, now, `已更新商品 ${a.id}`)
+    return { id: a.id }
+  }),
+  operation("admin", "billing.settings", "调整注册赠送和展示申请价格", {
+    signupCredits: int(1_000_000, 0), signupDays: int(3650), submissionPrice: int(100_000_000),
+  }, {}, (s, { user, now }, a) => {
+    s.settings = a
+    log(s, user.id, now, "已调整注册赠送和展示申请价格")
+  }),
+  operation("admin", "affiliate.configure", "设置推广分佣与提现规则", {
+    mode: str(8, ["first", "firstN", "all"]), firstN: int(1000), basisPoints: int(10000, 0),
+    freezeDays: int(365, 0), minimum: int(10_000_000),
+  }, {}, (s, { user, now }, a) => {
+    s.policy = { ...a, mode: a.mode as Policy["mode"] }
+    log(s, user.id, now, "已调整推广分佣与提现规则")
+  }),
+  operation("admin", "billing.gift", "赠送限时会员及方案积分", {
+    userId: str(), planId: str(32), memberDays: int(3650),
+  }, {}, (s, { now, users }, a) => {
+    const user = requireItem(users.find(u => u.id === a.userId))
+    const plan = membershipPlan(s, a.planId)
+    return give(s, user.id, now, plan.id, plan.name, plan.credits, a.memberDays, "gift")
+  }),
+  operation("admin", "redeem.create", "批量创建积分码或限时会员码",
+    { limit: int(100_000), days: int(3650) },
+    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650) }, (s, { now }, a) => {
+      check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, "请选择积分或限时会员中的一项")
+      const plan = a.planId ? membershipPlan(s, a.planId) : undefined
+      const codes = Array.from({ length: a.count ?? 1 }, () => crypto.randomUUID().replaceAll("-", "").toUpperCase())
+      const rows = codes.map(code => ({
+        code, amount: plan?.credits ?? a.amount!, limit: a.limit, expiresAt: now + a.days * day, usedBy: [],
+        ...(plan && { planId: plan.id, planName: plan.name, memberDays: a.memberDays }),
+      }))
+      s.codes.unshift(...rows)
+      return { code: codes[0], ...(a.count && { codes }) }
+    }),
+  operation("user", "credits.redeem", "兑换积分或限时会员", { code: str() }, {}, (s, { user, now }, a) => {
+    const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))
+    check(row.expiresAt > now && row.usedBy.length < row.limit, "兑换码已失效", 409)
+    check(!row.usedBy.includes(user.id), "已使用该兑换码", 409)
+    if (row.planId) {
+      check(row.memberDays && row.planName, "兑换码权益不完整", 409)
+      give(s, user.id, now, row.planId, row.planName, row.amount, row.memberDays, "code")
+    } else {
+      grant(s, user.id, now, row.amount, "兑换码充值")
+      log(s, user.id, now, `成功兑换 ${row.amount} 点积分`, "兑换成功")
+    }
+    row.usedBy.push(user.id)
+  }),
+]
+
+// 只提取审批人核价所需的字段。不得带入兑换码、支付凭证或随机生成的内部 ID。
+export function approvalQuote(s: DomainState, name: string, input: Record<string, unknown>, result: unknown) {
+  if (["billing.checkout", "billing.renew", "submission.create", "billing.pay", "billing.refund"].includes(name)) {
+    const id = result && typeof result === "object" && "orderId" in result ? result.orderId : input.orderId
+    const row = requireItem(s.orders.find(o => o.id === id))
+    return {
+      planId: row.planId, name: row.planName, interval: row.interval, credits: row.credits,
+      price: row.amount, currency: row.currency ?? "USD", cnyPrice: row.cnyPrice,
+    }
+  }
+  if (name === "billing.gift" || (name === "redeem.create" && input.planId)) {
+    const plan = membershipPlan(s, String(input.planId).trim())
+    return { planId: plan.id, name: plan.name, interval: plan.interval, credits: plan.credits }
+  }
+  return undefined
+}

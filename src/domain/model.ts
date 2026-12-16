@@ -7,6 +7,22 @@ export type User = {
   createdAt: number
 }
 export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; providers?: { models: string[]; images: boolean; replicate?: string[]; cnyPrices?: Record<string, number> } }
+export type Plan = {
+  id: string
+  name: string
+  price: number
+  credits: number
+  interval: "once" | "month" | "year"
+  enabled: boolean
+  cnyPrice?: number
+}
+export type Policy = {
+  mode: "first" | "firstN" | "all"
+  firstN: number
+  basisPoints: number
+  freezeDays: number
+  minimum: number
+}
 export const plans = [
   { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
@@ -18,6 +34,7 @@ export const day = 86_400_000
 type Owned = { id: string; userId: string; createdAt: number }
 export type Order = Owned & {
   planId: string
+  planName?: string
   amount: number
   currency?: "USD" | "CNY"
   cnyPrice?: number
@@ -32,7 +49,7 @@ export type Order = Owned & {
   invoiceId?: string
   periodStart?: number
   periodEnd?: number
-  commission?: { userId: string; amount: number }
+  commission?: { userId: string; amount: number; availableAt?: number }
 }
 export type Batch = Owned & {
   remaining: number
@@ -63,7 +80,14 @@ type Entry = Owned & {
   reason: string
   sourceId: string
 }
+type Membership = Owned & {
+  planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
+}
 export type DomainState = {
+  catalog?: Plan[]
+  settings?: { signupCredits: number; signupDays: number; submissionPrice: number }
+  policy?: Policy
+  memberships?: Membership[]
   orders: Order[]
   subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string })[]
   batches: Batch[]
@@ -83,7 +107,10 @@ export type DomainState = {
     status: "unpaid" | "pending" | "approved" | "rejected"
   })[]
   referrals: (Owned & { code: string; invitedBy?: string })[]
-  codes: { code: string; amount: number; limit: number; expiresAt: number; usedBy: string[] }[]
+  codes: {
+    code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]
+    planId?: string; planName?: string; memberDays?: number
+  }[]
   withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]
   timeline: (Owned & { body: string })[]
   outbox: (Owned & { title: string; body: string; read: boolean })[]

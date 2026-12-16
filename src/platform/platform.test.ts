@@ -180,3 +180,42 @@ test('文章首屏元数据和正文转义用户内容', { skip: !enabled('conte
   assert(html.includes('&lt;/noscript&gt;'))
   assert(html.includes('og:type" content="article'))
 })
+
+test('Agent 报价预览、审批变价回滚与重提', { skip: !enabled('agents') || !enabled('billing') }, async () => {
+  const { register, execute, store } = fixture()
+  const owner = await register()
+  const { token } = await (await execute('actions/agent.create',
+    { name: '购买助手', scopes: ['billing.checkout'] }, owner.headers)).json()
+  const agent = { authorization: 'Bearer ' + token }
+  const request = (headers = agent) => execute('actions/billing.checkout', { planId: 'spark' }, headers)
+  const preview = await (await request({ ...agent, 'x-preview': 'true' } as typeof agent)).json()
+  assert.equal(preview.quote.price, 900)
+  assert.equal(preview.quote.credits, 100)
+  const { approvalId } = await (await request()).json()
+  assert.equal((await read(store)).approvals[0].quote?.price, 900)
+  const update = await execute('actions/billing.plan', { id: 'spark', name: 'Spark', price: 1234,
+    interval: 'once', enabled: true, credits: 40 }, owner.headers)
+  assert.equal(update.status, 200)
+  const approve = (id: string) => execute('actions/approval.decide', { id, approve: true }, owner.headers)
+  assert.equal((await approve(approvalId)).status, 409)
+  assert.equal((await read(store)).domain.orders.length, 0)
+  const changed = await (await request()).json()
+  assert.equal((await approve(changed.approvalId)).status, 200)
+  assert.equal((await read(store)).domain.orders[0].amount, 1234)
+})
+
+test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放', async () => {
+  const { product } = await import('../product.ts')
+  const { register, execute } = fixture()
+  const owner = await register()
+  const original = product.features
+  try {
+    product.features = original.filter(f => f !== 'billing')
+    const state = await (await execute('state', undefined, owner.headers)).json()
+    assert.deepEqual(state.data.plans, [])
+    assert.deepEqual(state.data.admin.plans, [])
+    assert.equal(state.data.membership, null)
+    assert.equal((await execute('actions/billing.gift',
+      { userId: owner.user.id, planId: 'studio-month', memberDays: 7 }, owner.headers)).status, 403)
+  } finally { product.features = original }
+})

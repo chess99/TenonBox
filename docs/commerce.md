@@ -1,0 +1,42 @@
+# 商品、会员与佣金
+
+下列接口使用 POST /api/actions/{操作名}，金额单位为对应币种的分，时间为毫秒时间戳。写请求传 Idempotency-Key。管理员操作绑定独立授权范围，机器令牌执行写入前须由人工审批。查询无需幂等键。
+
+## 目录与结算
+
+- data.plans 返回在售商品。data.admin.plans 包括下架商品。每项含 id、name、price、credits、interval、enabled、可选 cnyPrice。price 为美元分，cnyPrice 为人民币分。data.signupCredits、data.signupDays、data.submissionPrice 分别为注册积分、有效天数和展示申请价格。
+- 管理员 billing.plan 接收 `{id,name,price,credits,interval,enabled,cnyPrice?}`。id 最长 32 个字符，仅用小写英文字母、数字、连字符，首字符须为字母。submission 为保留字。名字最长 80 个字符。interval 取 once、month、year，创建后不可变。价格在 1 至 100000000 之间，credits 在 1 至 1000000 之间。cnyPrice 省略时保留原配置，0 表示取消人民币报价。国内渠道另需满足 [商户配置](domestic.md)。
+- 管理员 billing.settings 接收 `{signupCredits,signupDays,submissionPrice}`。注册赠送可设为 0，至多 1000000，天数为 1 至 3650。缺省值为 30 点、30 天和 500 美元分。修改仅影响新用户和新申请。
+- billing.checkout 与 billing.renew 可额外传 expectedPrice、expectedCredits、expectedCnyPrice 校验页面报价，人民币未开通可传 0。服务端只按当前在售商品建单。订阅已有相同待支付订单时沿用该订单快照，如与传入预期不符则返回 409。账单中的 price 对应 order.amount，币种以 order.currency 为准，订单含 credits、interval、可选 planName。下架或改价不修改既有订单、已生成的兑换码或 Stripe 自动续费合约。手动续费按新报价创建下一单。
+- 未设置目录时继续提供原有的 spark、studio-month、studio-year。老订单保留原金额和积分，缺少币种的按 USD 处理。商品价格和积分只在服务器目录中维护，UI 从 data.plans 读取。无 CNY 单独配置时使用部署时的默认人民币价表。
+
+## 兑换和赠送
+
+- 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。data.admin.codes 的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。
+- 用户沿用 credits.redeem {code}。过期、用尽或重复时不发放。管理员 billing.gift {userId,planId,memberDays} 直接授予指定用户会员。赠送、兑换均发放一次完整方案积分，积分到期时间为该次权益的终止时间。不会创建付款订单或产生推广佣金。
+- data.membership 为最近一笔独立会员权益，包含 id、planId、name、credits、createdAt、expiresAt、status（active 或 expired）、source（gift 或 code），无记录时为 null。同一套餐叠加时长，积分即刻发放。已有未到期的赠送会员时，其他套餐的会员码可等到期后再兑换。付费订阅与独立会员可并存，互不覆盖。到期时间点起失效。
+
+## 联盟佣金
+
+管理员 affiliate.configure 提交 `{mode,firstN,basisPoints,freezeDays,minimum}`。data.affiliate.policy 返回相同字段。mode 取 first、firstN 或 all。firstN 为每个受邀用户前 1 至 1000 笔。basisPoints 为 0 至 10000 个基点，2000 表示 20%。freezeDays 为 0 至 365 个整日。minimum 为 1 至 10000000 美元分。默认所有美元付款均参与，比例 20%，冻结 0 天，起提 100 美元分，firstN 默认 1。
+
+美元订单按每个受邀用户首次成功入账的顺序计数，含续费和付费展示。按美元分向下取整，人民币订单不计数。退款会抵销对应佣金，不会重置首购或前 N 笔名额。订单在结算时固化分佣额和解冻时间，策略变更不会重算既有佣金。旧记录没有冻结时间时视为已解冻。data.affiliate.frozen 只统计未解冻金额，available 排除冻结额和已申请提现额。解冻时刻起可申请提现，起提额按申请时的策略检查。
+
+## 后台查询与 MCP
+
+下表每个操作独立授权，仅限管理员。浏览器和 MCP 共用 `{query?,userId?,status?,limit?,offset?}`，返回 `{items,total}`。limit 默认为 25，范围 1 至 100。offset 从 0 开始。userId 精确匹配。query 不区分大小写，用户可按姓名或 ID 检索，完整邮箱只作精确匹配。其余列表按可见记录中的编号、方案、类型、状态等字段匹配。只在需要全站数据时授权 admin.read。
+
+| 操作 | 返回字段 |
+| --- | --- |
+| admin.users | id、name、maskedEmail、role、verified、createdAt。status 可筛选 verified 或 unverified |
+| admin.timeline | id、userId、body、createdAt，需指定 userId |
+| ai.tasks | id、userId、kind、status、cost、createdAt、finishedAt?、provider? |
+| billing.orders | id、userId、planId、amount、currency、status、createdAt、paidAt?、refundedAt?、paymentProvider? |
+| billing.payments | 同订单字段，仅成功支付过的订单，含后续退款 |
+| billing.refunds | 同订单字段，仅已退款订单 |
+
+查询不返回完整邮箱、支付会话、支付凭证、提现账号、任务提示词、结果文件或对话内容。支付和退款查询分别按支付、退款时间倒序，其他列表按创建时间倒序。
+
+## 审批报价
+
+Agent 提交 billing.checkout、billing.renew、billing.pay、billing.refund、submission.create、billing.gift 或会员兑换码创建时，预览和审批记录附带 quote。记录只包含商品编号、名称、周期、积分以及适用的价格和币种。审批通过时，在同一版本事务中按最新状态重新计算报价。报价变化或历史申请缺少快照时整笔回滚并返回 409。审批人应拒绝旧申请并要求重新提交。订单创建后按其快照收款，不受之后的目录更新影响。
