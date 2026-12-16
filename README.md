@@ -68,7 +68,7 @@ npm run dev --prefix adapters/start
 | --- | --- |
 | 编辑内容、案例、统计与客服 | [站点配置](docs/content.md) |
 | 为产品增加一种业务操作 | [接口约定](docs/contract.md)、[业务模型](docs/domain.md) |
-| 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md)、[权限组](docs/roles.md) |
+| 配置身份、令牌、审计与通知 | [平台手册](docs/platform.md)、[权限组](docs/roles.md)、[凭据管理](docs/settings.md) |
 | 维护套餐、赠送会员和设定佣金 | [交易规则](docs/commerce.md) |
 | 接入支付、模型和对象存储 | [服务商说明](docs/providers.md)、[支付宝与微信支付](docs/domestic.md) |
 | 构建、备份及部署 | [部署指南](docs/deployment.md)、[数据库与加密快照](docs/databases.md) |
@@ -76,5 +76,7 @@ npm run dev --prefix adapters/start
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
 
 ## 运行边界
+
+[0.1.0 验收记录](docs/testing.md#010-验收记录)列出本机运行结果、模拟协议覆盖与上线前复核项。
 
 默认存储使用带版本条件的站点快照，面向小型站点。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。
