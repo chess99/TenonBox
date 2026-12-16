@@ -1,12 +1,45 @@
-# TenonBox 接口契约
+# 应用接口
 
-浏览器同源 JSON，所有接口成功返回 JSON 结果本身，失败返回非 2xx 及 `{error:string,code?:string}`。写请求 Content-Type application/json，前端统一附加 Idempotency-Key 随机 UUID 并在同一次请求重试时复用。所有时间为毫秒 epoch，金额为 USD 分，ID 为字符串。相对导入使用 .ts 或 .js（前端可无后缀）。服务默认 5173 开发端口。
-## 平台
-- POST /api/auth/register {email,password,name,ref?}， /api/auth/login {email,password} 均自动登录。/api/auth/logout {}，/api/auth/forgot {email}，/api/auth/reset {token,password}，/api/auth/verify {token}。OAuth 入口 GET /api/auth/oauth/google 或 github。邮件链接前端 /reset?token= 和 /verify?token=。
-- GET /api/state 访客也可访问，返回 {user:User|null, sandbox:boolean, oauth:string[], data:业务视图, admin?:{users:User[],agents,approvals,audit}, ...}。User={id,email,name,role:'admin'|'user',verified:boolean,createdAt:number}，不得暴露其他字段。开发环境首个用户自动管理员。
-- POST /api/actions/:name，body 直接传下文参数，响应业务操作结果（空结果为 {}），之后 UI 重新拉取 state。平台操作 account.update {name}, account.password {password,newPassword}, agent.create {name,scopes:string[]} 返回 {token}, agent.revoke {id}, approval.decide {id,approve:boolean}。GET /api/operations 返回操作列表。MCP POST /api/mcp，GET /api/openapi.json。更多平台细节请平台工程师在 docs/platform.md 里补充并直接与 UI 协商。
-## 业务和平台间的 TS 接口
-src/domain/index.ts 导出类型 User (同上)、DomainState（JSON 可序列化）、Context={user:User|null,now:number,sandbox:boolean,users:User[]}。导出同步函数 initial():DomainState，view(state:DomainState,ctx:Context):业务视图，execute(state:DomainState,ctx:Context,name:string,input:Record<string,unknown>):unknown 就地修改传入的业务状态，只在成功时由平台持久化，异常 throw Error，带可选 status:number 属性。平台新注册时同事务调用 execute(...,'system.signup',{ref})，此时 ctx.user 为新用户。平台禁止外部直接执行 system.*。导出 operations 数组，元素 {name:string,description:string,role:'user'|'admin'|'system',write:boolean,approval?:boolean,schema:Record<string,unknown>}，schema 标准 JSON Schema。平台负责访问控制、鉴权、幂等、事务、令牌、审计；业务也检查身份、所有权、参数。业务所有内部 ID 用 crypto.randomUUID()。ui 只依赖 JSON，不引用服务端对象。
-## 业务视图 data
-- plans:[{id,name,price,credits,interval:'once'|'month'|'year'}]、balance:number、orders:[{id,planId,amount,status,createdAt}]、subscription:{id,planId,status,expiresAt}|null、ledger:[{id,amount,reason,createdAt}]、tasks:[{id,kind,prompt,status,cost,output?:string,createdAt}]、posts:[{id,title,body,slug,createdAt}]、tickets:[{id,subject,status,messages:[{body,createdAt,userId}]}]。数组最新在前。额外字段、其他功能与操作由业务工程师立刻写 docs/domain.md 并直接通知 UI 和平台。任务 output 为可用 data URL 或文本。首页本地海报生成以高质量 SVG 为主，UI 和业务直接沟通风格预设。
-- 核心操作 billing.checkout {planId} 返回 {orderId}，开发模拟 billing.pay {orderId}，billing.cancel {}，billing.renew {}，billing.refund {orderId} 管理员，credits.grant {userId,amount} 管理员，ai.create {kind:'image'|'text'|'music'|'video',prompt,style?} 返回 {taskId}，模拟 ai.finish {taskId,success:boolean}，post.publish {title,body,slug} 管理员，ticket.open {subject,body}，ticket.reply {id,body}。注册赠送积分。模拟操作仅 sandbox=true。服务端敏感操作须有人类审批。
+开发时默认地址为 http://127.0.0.1:5173。业务接口使用 JSON，时间戳为 Unix 毫秒，ID 为字符串。金额使用对应币种的最小单位，USD 和 CNY 均以分存储。支付会话、外部回调与模拟结账的规则见 [支付与模型](providers.md) 和 [人民币收款](domestic.md)。
+
+## 选择入口
+
+| 入口 | 调用者 | 结果 |
+| --- | --- | --- |
+| `GET /api/state` | 浏览器 | 当前用户、站点公开配置、业务视图及获授权的管理数据 |
+| `GET /api/operations` | 会话或 Bearer 令牌 | 当前身份在已启用模块中可用的操作及 JSON Schema |
+| `GET /api/openapi.json` | 开发者 | 业务操作 OpenAPI 描述 |
+| `POST /api/actions/{name}` | 会话或 Bearer 令牌 | 按操作定义读取数据或提交写请求 |
+| `POST /api/mcp` | Bearer 令牌 | 无状态 MCP 工具发现、预览、调用 |
+
+浏览器用同源 HttpOnly Cookie，POST 请求需携带同源 Origin 和 JSON 请求体。成功后读取响应结果并按需刷新状态。常规 HTTP 失败使用非 2xx 和 error 字段，MCP 调用还需检查 JSON-RPC error 与 result.isError。敏感操作返回待审批单时，业务数据尚未变更。
+
+## 读取工作区
+
+在个人中心创建仅含 workspace.read 的访问令牌，将令牌放入当前进程的 TENON_KEY 环境变量。以下示例不会写入业务数据。
+
+```js
+const origin = 'http://127.0.0.1:5173'
+const response = await fetch(new URL('/api/actions/workspace.read', origin), {
+  method: 'POST',
+  headers: {
+    Authorization: 'Bearer ' + process.env.TENON_KEY,
+    'Content-Type': 'application/json'
+  },
+  body: '{}'
+})
+const result = await response.json()
+if (!response.ok) throw new Error(result.error)
+console.log(result.balance)
+```
+
+每次独立写操作都应生成新的 Idempotency-Key，网络重试时沿用原键与请求内容。相同调用身份下，24 小时内复用同一键且参数变更会返回 409。需要预览影响时，使用 X-Preview 头并设为 true。预览不保留事务，产生的编号不能用作后续请求凭证。
+
+## 增加业务操作
+
+1. 在 [领域层](../src/domain/index.ts) 注册唯一名称、调用角色、输入约束、读写类型及审批要求。用服务端上下文确定用户、时间和沙盒状态，按记录所有权限定访问。
+2. 业务处理器修改本次事务的状态副本。存储层可能遇到竞争并重新执行处理器，外部副作用应通过已提交的任务或通知队列触发。
+3. 明确所属模块及其关闭时的访问行为。按需补充公开视图、管理视图和前端状态类型，避免将私有字段序列化到浏览器或工具响应。
+4. 检查身份隔离、审批、幂等与并发路径，在 [CLI 清单](../cli/files.mjs) 登记新增源码，并运行 [验收流程](testing.md)。
+
+更多说明见 [身份和运营](platform.md)、[业务流程](domain.md)。

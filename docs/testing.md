@@ -28,7 +28,7 @@ npx wrangler deploy --dry-run --outdir .data/worker
 | `npm test` | 记账、到期和退款，权限与生命周期，外部协议模拟，脚手架与持久化 |
 | `tests/acceptance.mjs` | HTTP 注册、用户隔离、并发支付、佣金撤回、任务预占和退回、订阅取消、博客、工单、付费审核、兑换竞争 |
 | `tests/acceptance.mjs` 的 MCP 用例 | 令牌只看到授权工具，预览没有副作用，人工批准后发放积分，撤销令牌立即生效 |
-| `tests/workbench.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆 |
+| `tests/workbench.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆，对话历史与删除，中文文章搜索与服务端元数据 |
 | `tests/presets.mjs` | 从清单实际生成五个项目，各自编译和启动，访问首页，对照可见操作与禁用模块 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
