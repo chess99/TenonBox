@@ -8,6 +8,7 @@ type Remote = {
     | 'admin.users'
     | 'admin.timeline'
     | 'ai.tasks'
+    | 'ticket.list'
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'

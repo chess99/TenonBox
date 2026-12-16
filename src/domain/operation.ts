@@ -15,6 +15,11 @@ export const str = (maxLength = 128, choices?: string[]) => ({
 export const int = (maximum = 1_000_000, minimum = 1) => ({ type: "integer" as const, minimum, maximum })
 export const bool = { type: "boolean" as const }
 
+// 仅允许明确列出的管理操作被委托。新增管理功能默认保持超级管理员专用。
+export const delegable = new Set([
+  "admin.users", "admin.timeline", "billing.orders", "billing.payments", "billing.refunds",
+  "ai.tasks", "ticket.list", "ticket.respond", "ticket.resolve", "post.publish", "post.remove",
+])
 type Role = "user" | "admin" | "system"
 export type Operation = {
   name: string
@@ -58,7 +63,8 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
     run(s: DomainState, ctx: Context, input: Record<string, unknown>) {
       if (role !== "system") {
         check(ctx.user, "请先登录", 401)
-        check(role !== "admin" || ctx.user.role === "admin", "需要管理员权限", 403)
+        check(role !== "admin" || ctx.user.role === "admin" ||
+          (delegable.has(name) && ctx.permissions?.includes(name)), "需要管理员权限", 403)
       } else if (name !== "system.signup") {
         check(ctx.user === null, "仅允许服务端调用", 403)
       }

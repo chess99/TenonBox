@@ -18,6 +18,7 @@ import {
   Receipt,
   RefreshCw,
   Settings2,
+  ShieldCheck,
   TicketCheck,
   Users,
   Wallet,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react'
 import { enabled, type Feature } from '../product'
 import { Tickets } from './Account'
+import { Roles, TeamUsers, TeamHistory, TeamTickets, canVisit } from './Roles'
 import { AdminList } from './AdminList'
 import { Catalog, Codes, Commission } from './AdminCommerce'
 import { History, People, Records } from './AdminPeople'
@@ -425,7 +427,7 @@ export function Admin() {
   const {
     t,
     refresh,
-    state: { sandbox },
+    state: { sandbox, admin, permissions = [] },
   } = useUi()
   const navigate = useNavigate()
   const selected = useLocation({ select: (location) => new URLSearchParams(location.searchStr).get('section') })
@@ -437,6 +439,7 @@ export function Admin() {
       [
         ['overview', t('概览', 'Overview'), LayoutDashboard],
         ['users', t('用户', 'Users'), Users],
+        ['timeline', t('用户时间线', 'Timeline'), HistoryIcon],
         ['tasks', t('生成任务', 'Tasks'), Workflow, 'ai'],
         ['tickets', t('工单', 'Support'), Headphones, 'support'],
       ],
@@ -462,6 +465,7 @@ export function Admin() {
     [
       t('系统', 'System'),
       [
+        ['roles', t('权限组', 'Roles'), ShieldCheck],
         ['approvals', t('审批', 'Approvals'), BadgeCheck, 'agents'],
         ['agents', t('令牌', 'Agents'), KeyRound, 'agents'],
         ['audit', t('审计', 'Audit'), HistoryIcon],
@@ -470,9 +474,11 @@ export function Admin() {
       ],
     ],
   ]
-  const allowed = ([, , , feature]: MenuItem) => !feature || enabled(feature)
-  const [id, title] =
-    groups.flatMap(([, items]) => items).find((item) => item[0] === selected && allowed(item)) ?? groups[0][1][0]
+  const allowed = ([key, , , feature]: MenuItem) =>
+    (!feature || enabled(feature)) && (admin ? key !== 'timeline' : canVisit(key, permissions))
+  const choices = groups.flatMap(([, items]) => items).filter(allowed)
+  if (!choices.length) return null
+  const [id, title] = choices.find((item) => item[0] === selected) ?? choices[0]
   function choose(section: string) {
     show(false)
     void navigate({ to: '/admin', search: { section } })
@@ -502,7 +508,19 @@ export function Admin() {
       body = <Overview choose={choose} />
       break
     case 'users':
-      body = <People />
+      body = admin ? <People /> : <TeamUsers />
+      break
+    case 'timeline':
+      body = <TeamHistory />
+      break
+    case 'roles':
+      body = <Roles />
+      break
+    case 'posts':
+      body = <Posts />
+      break
+    case 'tickets':
+      body = admin ? <Operations section={id} /> : <TeamTickets />
       break
     case 'tasks':
       body = <Records operation="ai.tasks" />
@@ -519,7 +537,7 @@ export function Admin() {
       body = <Catalog />
       break
     default:
-      body = <Operations section={id} />
+      body = admin ? <Operations section={id} /> : null
   }
   return (
     <div className="admin-shell">

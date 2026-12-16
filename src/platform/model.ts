@@ -1,3 +1,4 @@
+import type { RoleGroup } from './roles.ts'
 import { providers, type ProviderEnv } from '../providers/index.ts'
 import { execute, initial, type Context, type User } from '../domain/index.ts'
 import { HttpError, transaction, type Store } from './storage.ts'
@@ -18,13 +19,14 @@ type Approval = {
   id: string; agentId: string; operation: string; input: Input; createdAt: number; quote?: Input
   status: 'pending' | 'approved' | 'rejected'; decidedAt?: number
 }
-type Audit = { id: string; userId: string; operation: string; agentId?: string; createdAt: number }
+type Audit = { roleChange?: Input; id: string; userId: string; operation: string; agentId?: string; createdAt: number }
 type Receipt = { key: string; hash: string; result: unknown; expiresAt: number }
 export type Delivery = {
   id: string; operation: string; createdAt: number; channel: string
   status: 'pending' | 'failed' | 'sent'; attempts: number; nextAt: number; lastError?: string; lease?: string
 }
 export type State = {
+  roles: RoleGroup[]
   deliveries: Delivery[]
   domain: ReturnType<typeof initial>
   users: User[]
@@ -40,7 +42,7 @@ export type State = {
 }
 
 export function empty(): State {
-  return { deliveries: [], domain: initial(), users: [], admins: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
+  return { roles: [], deliveries: [], domain: initial(), users: [], admins: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
 }
 export function sandbox(env: Settings) { return env.TENON_SANDBOX === 'true' }
 export function context(s: State, env: Settings, user: User | null): Context {
@@ -48,6 +50,7 @@ export function context(s: State, env: Settings, user: User | null): Context {
 }
 
 function applyPolicy(s: State, store: Store) {
+  s.roles ??= []
   s.deliveries ??= []
   s.admins ??= []
   s.disabled ??= {}
@@ -91,8 +94,8 @@ export function write<T>(store: Store, change: (s: State) => T) {
   })
 }
 
-export function record(s: State, userId: string, operation: string, agentId?: string) {
-  s.audit.unshift({ id: crypto.randomUUID(), userId, operation, agentId, createdAt: Date.now() })
+export function record(s: State, userId: string, operation: string, agentId?: string, roleChange?: Input) {
+  s.audit.unshift({ id: crypto.randomUUID(), userId, operation, agentId, roleChange, createdAt: Date.now() })
   if (s.audit.length > 1000) s.audit.length = 1000
 }
 

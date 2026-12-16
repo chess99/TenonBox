@@ -23,7 +23,7 @@ import './editor.css'
 
 function Header({ language, theme, toggle }: { language: () => void; theme: string; toggle: () => void }) {
   const {
-    state: { user, data },
+    state: { user, data, permissions },
     t,
     en,
     path,
@@ -141,7 +141,7 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
                   <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
                   <Link to="/inbox">{t('通知', 'Inbox')}</Link>
                   {enabled('support') && <Link to="/support">{t('支持工单', 'Support')}</Link>}
-                  {user.role === 'admin' && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
+                  {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
                   <hr />
                   <button
                     onClick={() =>
@@ -188,7 +188,7 @@ function Pages() {
   if (path === '/billing') return <Billing />
   if (path === '/pricing') return <Pricing />
   if (profile.includes(path)) return <Account />
-  if (path === '/admin' && state.admin && state.data.admin) return <Admin />
+  if (path === '/admin' && ((state.admin && state.data.admin) || state.permissions?.length)) return <Admin />
   return <Content />
 }
 async function request(path: string, data?: object) {

@@ -26,7 +26,8 @@ export function openapi() {
 }
 
 export async function mcp(store: Store, env: Settings, req: Request, input: Input) {
-  const { user, agent } = (await identify(req, true))(await read(store))
+  const state = await read(store)
+  const { user, agent } = (await identify(req, true))(state)
   const { id, method, params } = input
   const reply = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result })
   const fail = (code: number, message: string) => Response.json({ jsonrpc: '2.0', id: id ?? null, error: { code, message } })
@@ -41,7 +42,7 @@ export async function mcp(store: Store, env: Settings, req: Request, input: Inpu
     })
   }
   if (method === 'ping') return reply({})
-  if (method === 'tools/list') return reply({ tools: permitted(user, agent).map(v => ({
+  if (method === 'tools/list') return reply({ tools: permitted(state, user, agent).map(v => ({
     name: v.name, description: v.description, inputSchema: v.schema,
     annotations: { readOnlyHint: !v.write, destructiveHint: !!v.approval },
   })) })

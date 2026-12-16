@@ -59,6 +59,7 @@ type Lists = {
   timeline: Timeline[]
 }
 export type State = {
+  permissions?: string[]
   providers: {
     cnyPrices?: Record<string, number>
     payments: string[]
@@ -72,6 +73,8 @@ export type State = {
   oauth: string[]
   agents: Agent[]
   admin?: {
+    roles?: import('./Roles').Role[]
+    roleScopes?: { name: string; description: string }[]
     deliveries?: {
       id: string
       channel: string
@@ -304,7 +307,7 @@ export function Layout({ children, title, action }: { children: ReactNode; title
   const {
     t,
     path,
-    state: { user },
+    state: { user, permissions },
   } = useUi()
   const links = [
     ['/studio', t('作品库', 'Library')],
@@ -314,7 +317,7 @@ export function Layout({ children, title, action }: { children: ReactNode; title
     ['/settings', t('账户设置', 'Account')],
     ['/keys', t('访问令牌', 'API keys')],
     ['/inbox', t('通知', 'Inbox')],
-    ...(user?.role === 'admin' ? [['/admin', t('管理后台', 'Admin')]] : []),
+    ...(user?.role === 'admin' || permissions?.length ? [['/admin', t('管理后台', 'Admin')]] : []),
   ].filter(([href]) => visible(href))
   return (
     <div className="page stack">

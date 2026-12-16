@@ -1,7 +1,7 @@
 import { settings } from "./catalog.ts"
 import { grant } from "./credits.ts"
 import { check, day, log, mine, owned, requireItem } from "./model.ts"
-import type { DomainState, User } from "./model.ts"
+import type { Context, DomainState, User } from "./model.ts"
 import { int, operation, str } from "./operation.ts"
 
 const id = str()
@@ -9,10 +9,22 @@ const amount = int()
 const body = str(4000)
 const code = () => crypto.randomUUID().replaceAll("-", "").toUpperCase()
 
-function openTicket(s: DomainState, user: User, id: string) {
-  const ticket = requireItem(s.tickets.find(t => t.id === id && (t.userId === user.id || user.role === "admin")))
+function openTicket(s: DomainState, user: User, id: string, operator: boolean) {
+  const ticket = requireItem(s.tickets.find(t => t.id === id && (t.userId === user.id || operator)))
   check(ticket.status === "open", "工单已关闭", 409)
   return ticket
+}
+
+function handleTicket(s: DomainState, { user, now, machine }: Context & { user: User },
+                      input: { id: string; body?: string }, operator: boolean) {
+  const ticket = openTicket(s, user, input.id, operator || (!machine && user.role === "admin"))
+  if (input.body !== undefined) {
+    ticket.messages.push({ userId: user.id, createdAt: now, body: input.body })
+    log(s, ticket.userId, now, "工单有新回复", ticket.userId === user.id ? undefined : "客服回复")
+  } else {
+    ticket.status = "closed"
+    log(s, ticket.userId, now, "工单已关闭", "服务状态更新")
+  }
 }
 
 export const community = [
@@ -61,14 +73,8 @@ export const community = [
     log(s, user.id, now, "已提交工单")
     return { id: row.id }
   }),
-  operation("user", "ticket.reply", "回复工单", { id, body }, {}, (s, { user, now }, a) => {
-    const ticket = openTicket(s, user, a.id)
-    ticket.messages.push({ userId: user.id, createdAt: now, body: a.body })
-    log(s, ticket.userId, now, "工单有新回复", ticket.userId === user.id ? undefined : "客服回复")
-  }),
-  operation("user", "ticket.close", "关闭工单", { id }, {}, (s, { user, now }, a) => {
-    const ticket = openTicket(s, user, a.id)
-    ticket.status = "closed"
-    log(s, ticket.userId, now, "工单已关闭", "服务状态更新")
-  }),
+  operation("user", "ticket.reply", "回复工单", { id, body }, {}, (s, c, a) => handleTicket(s, c, a, false)),
+  operation("user", "ticket.close", "关闭工单", { id }, {}, (s, c, a) => handleTicket(s, c, a, false)),
+  operation("admin", "ticket.respond", "客服回复指定工单", { id, body }, {}, (s, c, a) => handleTicket(s, c, a, true)),
+  operation("admin", "ticket.resolve", "客服关闭指定工单", { id }, {}, (s, c, a) => handleTicket(s, c, a, true)),
 ]

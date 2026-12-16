@@ -271,6 +271,11 @@ export function Journal() {
 }
 export function Posts() {
   const {
+    state: { admin, permissions = [] },
+  } = useUi()
+  const publish = !!admin || permissions.includes('post.publish')
+  const remove = !!admin || permissions.includes('post.remove')
+  const {
     state: {
       data: { posts },
     },
@@ -288,10 +293,13 @@ export function Posts() {
   }
   return (
     <>
-      <button className="dark" onClick={() => open()}>
-        <Plus />
-        {t('新建文章', 'New post')}
-      </button>
+      {publish && (
+        <button className="dark" onClick={() => open()}>
+          <Plus />
+          {t('新建文章', 'New post')}
+        </button>
+      )}
+      {!posts.length && <Empty />}
       {posts.map((p) => (
         <div className="row card" key={p.id}>
           <Link to={'/blog/' + encodeURIComponent(p.slug)}>
@@ -299,16 +307,18 @@ export function Posts() {
             <small>{p.category}</small>
           </Link>
           <div className="group">
-            <button onClick={() => open(p)}>{t('编辑', 'Edit')}</button>
-            <button
-              onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
-            >
-              {t('移除', 'Remove')}
-            </button>
+            {publish && <button onClick={() => open(p)}>{t('编辑', 'Edit')}</button>}
+            {remove && (
+              <button
+                onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
+              >
+                {t('移除', 'Remove')}
+              </button>
+            )}
           </div>
         </div>
       ))}
-      {editing && (
+      {publish && editing && (
         <Modal wide title={t('编辑文章', 'Edit post')} close={() => set('')}>
           <form
             className="stack"

@@ -249,3 +249,116 @@ test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enab
     assert.equal(denied.isError, true)
   }
 })
+
+test('运营权限组隔离、并发版本、独立工单与文章权限、账户停用清理',
+  { skip: !enabled('support') || !enabled('content') }, async () => {
+    const { register, execute, store } = fixture()
+    const owner = await register()
+    const staff = await register(other)
+    const account = staff.user.id
+    const manage = (op: string, data: object) => execute('actions/role.' + op, data, owner.headers)
+    const request = (op: string, args = {}) => execute('actions/' + op, args, staff.headers)
+    const state = async () => (await execute('state', undefined, staff.headers)).json()
+    const ticket = await (await execute('actions/ticket.open', { subject: '申请帮助', body: '正文' }, owner.headers)).json()
+    const config = { name: '客服组', scopes: ['ticket.list', 'ticket.respond', 'admin.users'] }
+    assert.equal((await execute('actions/role.save', config)).status, 401)
+    assert.equal((await request('role.save', config)).status, 403)
+    assert.equal((await request('ticket.list')).status, 403)
+    assert.deepEqual((await state()).permissions, [])
+    for (const scope of ['system.pay', 'admin.read', 'user.update', 'approval.decide', 'role.save', 'billing.refund', 'credits.grant']) {
+      assert.equal((await manage('save', { name: scope, scopes: [scope] })).status, 400)
+    }
+    const role = await (await manage('save', config)).json()
+    assert.equal((await manage('save', config)).status, 409)
+    assert.equal((await manage('assign', { ...role, userId: owner.user.id, assigned: true })).status, 403)
+    const assign = () => manage('assign', { ...role, userId: account, assigned: true })
+    const results = await Promise.all([assign(), assign()])
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
+    const next = await results.find(r => r.status === 200)!.json()
+    const staffView = await state()
+    assert.equal(staffView.user.role, 'user')
+    assert.equal(staffView.admin, undefined)
+    assert.equal(staffView.data.admin, undefined)
+    assert.deepEqual(staffView.data.tickets, [])
+    assert.deepEqual(staffView.permissions.sort(), config.scopes.sort())
+    assert.equal((await request('admin.read')).status, 403)
+    const page = await (await request('admin.users')).json()
+    assert.ok(!JSON.stringify(page).includes(person.email))
+    assert.equal((await request('admin.timeline', { userId: account })).status, 403)
+    assert.equal((await request('role.assign', { ...next, userId: account, assigned: false })).status, 403)
+    assert.equal((await request('ticket.reply', { ...ticket, body: '绕过权限' })).status, 404)
+    const cases = await (await request('ticket.list', { query: '帮助', status: 'open' })).json()
+    assert.equal(cases.items[0].messages[0].body, '正文')
+    assert.equal((await request('ticket.respond', { ...ticket, body: '已回复' })).status, 200)
+    assert.equal((await request('ticket.resolve', ticket)).status, 403)
+    const post = { title: '文章', slug: 'intro', body: '正文' }
+    assert.equal((await request('post.publish', post)).status, 403)
+    const edit = await manage('save', { ...next, name: config.name, scopes: ['post.publish', 'ticket.resolve'] })
+    assert.equal(edit.status, 200)
+    assert.equal((await request('ticket.list')).status, 403)
+    assert.equal((await request('ticket.resolve', ticket)).status, 200)
+    assert.equal((await request('ticket.resolve', ticket)).status, 409)
+    const article = await (await request('post.publish', post)).json()
+    assert.ok(article.id)
+    assert.equal((await request('post.remove', article)).status, 403)
+    assert.equal((await execute('actions/user.update', { id: account, disabled: true }, owner.headers)).status, 200)
+    const saved = await read(store)
+    assert.deepEqual(saved.roles[0].memberIds, [])
+    assert.ok(saved.audit.some(a => a.operation === 'role.assign' && a.roleChange?.userId === account))
+    assert.equal((await request('post.publish', post)).status, 401)
+  })
+
+test('Agent 范围与运营权限取交集，审批执行重验，撤销后重新授予不会复活旧令牌',
+  { skip: !enabled('agents') || !enabled('content') || !enabled('billing') }, async () => {
+    const { register, execute, store } = fixture()
+    const owner = await register()
+    const staff = await register(other)
+    const manage = async (op: string, data: object) => {
+      const response = await execute('actions/role.' + op, data, owner.headers)
+      assert.equal(response.status, 200)
+      return response.json()
+    }
+    const assign = (role: object, assigned = true) =>
+      manage('assign', { ...role, userId: staff.user.id, assigned })
+    const create = (scopes: string[]) => execute('actions/agent.create', { name: '运营助手', scopes }, staff.headers)
+    const scopes = ['post.publish', 'billing.orders']
+    assert.equal((await create(scopes)).status, 400)
+    const readOnly = await (await create(['workspace.read'])).json()
+    const group = await assign(await manage('save', { name: '运营', scopes }))
+    const overlap = await assign(await manage('save', { name: '财务', scopes: ['billing.orders'] }))
+    assert.equal((await create([...scopes, 'billing.refund'])).status, 400)
+    const agent = { authorization: 'Bearer ' + (await (await create(scopes)).json()).token }
+    const narrow = { authorization: 'Bearer ' + (await (await create(['post.publish'])).json()).token }
+    const call = async (method: string, params = {}) => (await (await execute('mcp',
+      { jsonrpc: '2.0', id: 1, method, params }, agent)).json()).result
+    const list = async () => (await call('tools/list')).tools.map((x: { name: string }) => x.name).sort()
+    assert.deepEqual(await list(), [...scopes].sort())
+    assert.deepEqual(await (await execute('operations', undefined, agent)).json().then(ops =>
+      ops.map((v: { name: string }) => v.name).sort()), [...scopes].sort())
+    assert.equal((await execute('actions/billing.orders', {}, { authorization: 'Bearer ' + readOnly.token })).status, 403)
+    assert.equal((await execute('actions/role.revoke', group, agent)).status, 403)
+    assert.equal((await call('tools/call', { name: 'admin.read', arguments: {} })).isError, true)
+    const post = { title: '发布', body: '正文', slug: 'first' }
+    const request = await call('tools/call', { name: 'post.publish', arguments: post })
+    assert.equal(request.structuredContent.status, 'pending')
+    const approve = (id: string) => execute('actions/approval.decide', { id, approve: true }, owner.headers)
+    assert.equal((await read(store)).domain.posts.length, 0)
+    assert.equal((await approve(request.structuredContent.approvalId)).status, 200)
+    assert.equal((await read(store)).domain.posts.length, 1)
+    const waiting = await (await execute('actions/post.publish', { ...post, slug: 'second' }, agent)).json()
+    const reduced = await assign(group, false)
+    assert.deepEqual(await list(), ['billing.orders'])
+    assert.equal((await execute('operations', undefined, narrow)).status, 401)
+    assert.equal((await execute('actions/post.publish', post, agent)).status, 403)
+    assert.equal((await read(store)).approvals[0].status, 'rejected')
+    const restored = await assign(reduced)
+    assert.deepEqual(await list(), ['billing.orders'])
+    assert.equal((await approve(waiting.approvalId)).status, 409)
+    assert.equal((await read(store)).domain.posts.length, 1)
+    await manage('revoke', overlap)
+    assert.deepEqual(await list(), ['billing.orders'])
+    await manage('revoke', restored)
+    assert.equal((await execute('operations', undefined, agent)).status, 401)
+    assert.equal((await execute('actions/billing.orders', {}, staff.headers)).status, 403)
+    assert.deepEqual((await read(store)).roles, [])
+  })

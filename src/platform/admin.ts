@@ -1,3 +1,4 @@
+import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
 import { providers } from '../providers/index.ts'
 import { check, sandbox, type Input, type Settings, type State } from './model.ts'
@@ -21,6 +22,7 @@ export function updateUser(s: State, env: Settings, actor: User, input: Input) {
     if (input.disabled) s.disabled[user.id] = Date.now()
     else delete s.disabled[user.id]
   }
+  if (input.disabled === true || input.role !== undefined) revokeMemberships(s, user.id)
   // 权限边界变化时统一撤销会话、授权和未消费链接。
   s.sessions = s.sessions.filter(v => v.userId !== user.id)
   s.codes = s.codes.filter(v => v.userId !== user.id)

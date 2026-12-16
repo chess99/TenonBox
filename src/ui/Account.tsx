@@ -407,8 +407,18 @@ function Rewards() {
   )
 }
 
-export function Tickets({ tickets, admin = false }: { tickets: Ticket[]; admin?: boolean }) {
+export function Tickets({
+  tickets,
+  admin = false,
+  delegated = false,
+}: {
+  tickets: Ticket[]
+  admin?: boolean
+  delegated?: boolean
+}) {
   const { state, run, t, notify } = useUi()
+  const canReply = !delegated || state.permissions?.includes('ticket.respond')
+  const canClose = !delegated || state.permissions?.includes('ticket.resolve')
   return (
     <>
       {!admin && (
@@ -451,7 +461,8 @@ export function Tickets({ tickets, admin = false }: { tickets: Ticket[]; admin?:
       {tickets.map(({ subject, status, messages, id, userId }) => (
         <details className="card" key={id}>
           <summary>
-            {subject} <Status value={status} /> {admin && state.admin?.users.find((u) => u.id === userId)?.email}
+            {subject} <Status value={status} /> {delegated && <small>{id}</small>}{' '}
+            {admin && state.admin?.users.find((u) => u.id === userId)?.email}
           </summary>
           <div className="stack">
             {messages.map((m, i) => (
@@ -462,26 +473,36 @@ export function Tickets({ tickets, admin = false }: { tickets: Ticket[]; admin?:
                 <div className="prose">{m.body}</div>
               </article>
             ))}
-            {status === 'open' && (
+            {status === 'open' && (canReply || canClose) && (
               <form
                 className="stack"
                 onSubmit={(e) => {
                   const form = e.currentTarget
-                  void run('ticket.reply', { ...values(e), id }, () => form.reset())
+                  if (canReply)
+                    void run(delegated ? 'ticket.respond' : 'ticket.reply', { ...values(e), id }, () =>
+                      form.reset(),
+                    )
                 }}
               >
-                <textarea
-                  name="body"
-                  maxLength={4000}
-                  placeholder={t('回复此工单…', 'Reply to this ticket…')}
-                  aria-label={t('回复内容', 'Reply')}
-                  required
-                />
+                {canReply && (
+                  <textarea
+                    name="body"
+                    maxLength={4000}
+                    placeholder={t('回复此工单…', 'Reply to this ticket…')}
+                    aria-label={t('回复内容', 'Reply')}
+                    required
+                  />
+                )}
                 <div className="group">
-                  <Send>{t('回复', 'Reply')}</Send>
-                  <button type="button" onClick={() => run('ticket.close', { id })}>
-                    {t('关闭工单', 'Close ticket')}
-                  </button>
+                  <>{canReply && <Send>{t('回复', 'Reply')}</Send>}</>
+                  {canClose && (
+                    <button
+                      type="button"
+                      onClick={() => run(delegated ? 'ticket.resolve' : 'ticket.close', { id })}
+                    >
+                      {t('关闭工单', 'Close ticket')}
+                    </button>
+                  )}
                 </div>
               </form>
             )}

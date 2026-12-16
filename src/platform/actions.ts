@@ -1,3 +1,4 @@
+import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
@@ -7,9 +8,15 @@ import { check, context, day, nameOf, read, record, run, secret, sha, write, typ
 import type { Store } from './storage.ts'
 
 export type Actor = { user: User; agent?: Agent }
-export function permitted(user: User, agent?: Agent) {
-  return operations.filter(o => available(o.name) && o.role !== 'system' && (o.role === 'user' || user.role === 'admin')
-    && (!agent || agent.scopes.includes(o.name)))
+export function permitted(s: State, user: User, agent?: Agent) {
+  const granted = permissions(s, user, agent)
+  return operations.filter(o => available(o.name) && o.role !== 'system' &&
+    (o.role === 'user' || user.role === 'admin' || granted.includes(o.name)) &&
+    (!agent || agent.scopes.includes(o.name)))
+}
+
+function actionContext(s: State, env: Settings, user: User, agent?: Agent) {
+  return { ...context(s, env, user), permissions: permissions(s, user, agent), machine: !!agent }
 }
 
 export async function identify(req: Request, bearerOnly = false) {
@@ -42,8 +49,8 @@ function decide(s: State, env: Settings, input: Input, user: User) {
   if (input.approve) {
     const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
     const owner = s.users.find(u => u.id === agent?.userId)
-    check(agent && owner && permitted(owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
-    const result = run(s, context(s, env, owner), item.operation, item.input)
+    check(agent && owner && permitted(s, owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
+    const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
     const quote = approvalQuote(s.domain, item.operation, item.input, result)
     // 只在版本事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
@@ -69,10 +76,10 @@ export async function action(store: Store, env: Settings, req: Request, name: st
   const actor = identifyActor(state)
   const operation = operations.find(o => o.name === name)
   if (operation) {
-    check(permitted(actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
+    check(permitted(state, actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
     if (preview || !operation.write) {
       if (!operation.write) state.domain = visible(state.domain)
-      const result = run(state, context(state, env, actor.user), name, input)
+      const result = run(state, actionContext(state, env, actor.user, actor.agent), name, input)
       return preview ? { preview: true, approval: !!actor.agent && operation.approval, result,
         quote: approvalQuote(state.domain, name, input, result) } : result
     }
@@ -100,7 +107,8 @@ export async function action(store: Store, env: Settings, req: Request, name: st
   }
   return write(store, s => {
     const { user, agent } = identifyActor(s)
-    if (operation) check(permitted(user, agent).includes(operation), '授权已失效', 403)
+    if (name.startsWith('role.')) check(user.role === 'admin' && !agent, '仅管理员可修改权限组', 403)
+    if (operation) check(permitted(s, user, agent).includes(operation), '授权已失效', 403)
     const receipt = s.receipts.find(v => v.key === receiptKey)
     if (receipt) {
       check(receipt.hash === fingerprint, '幂等键已被其他请求使用', 409)
@@ -108,17 +116,22 @@ export async function action(store: Store, env: Settings, req: Request, name: st
     }
     let result: unknown = {}
     let event = name
+    let roleChange: Input | undefined
     if (operation) {
       if (agent && operation.approval) {
         // 在副本中执行校验，审批时再根据最新状态执行一次。
         const copy = structuredClone(s)
-        const draft = run(copy, context(copy, env, copy.users.find(v => v.id === user.id)!), name, input)
+        const draft = run(copy, actionContext(copy, env, copy.users.find(v => v.id === user.id)!, agent), name, input)
         const quote = approvalQuote(copy.domain, name, input, draft)
         const id = crypto.randomUUID()
         s.approvals.unshift({ id, agentId: agent.id, operation: name, input, quote, createdAt: Date.now(), status: 'pending' })
         result = { approvalId: id, status: 'pending' }
         event = 'request.' + name
-      } else result = run(s, context(s, env, user), name, input)
+      } else result = run(s, actionContext(s, env, user, agent), name, input)
+    } else if (name.startsWith('role.')) {
+      const { id, revision, change } = changeRole(s, env, user, name, input)
+      result = { id, revision }
+      roleChange = { id, revision, ...change }
     } else if (name === 'delivery.retry') {
       check(user.role === 'admin', '需要管理员权限', 403)
       const delivery = s.deliveries.find(v => v.id === input.id && v.status === 'failed')
@@ -138,7 +151,7 @@ export async function action(store: Store, env: Settings, req: Request, name: st
       const days = input.expiresInDays ?? 90
       check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365, '有效期应为 1 至 365 天')
       const scopes = input.scopes
-      const allowed = permitted(user)
+      const allowed = permitted(s, user)
       check(Array.isArray(scopes) && scopes.length && scopes.length <= allowed.length &&
         scopes.every(scope => allowed.some(v => v.name === scope)), '请选择有效的操作权限')
       const id = crypto.randomUUID()
@@ -151,7 +164,7 @@ export async function action(store: Store, env: Settings, req: Request, name: st
     } else if (name === 'approval.decide') result = decide(s, env, input, user)
     else check(false, '操作不存在', 404)
 
-    record(s, user.id, event, agent?.id)
+    record(s, user.id, event, agent?.id, roleChange)
     // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
     const cached = name === 'agent.create' ? { id: s.agents[0].id } : result
     s.receipts.push({ key: receiptKey, hash: fingerprint, result: cached, expiresAt: Date.now() + day })

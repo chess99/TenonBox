@@ -10,6 +10,7 @@ import { adminView, workspace } from "./view.ts"
 import { community } from "./community.ts"
 
 export { approvalQuote, effectivePrices } from "./catalog.ts"
+export { delegable } from "./operation.ts"
 export { initial } from "./model.ts"
 export type { Context, DomainState, User } from "./model.ts"
 export { view } from "./view.ts"

@@ -40,6 +40,15 @@ function orders(name: "billing.orders" | "billing.payments" | "billing.refunds",
 }
 
 export const queries = [
+  operation("admin", "ticket.list", "查询客服工单及消息正文", {},
+    { ...filters, status: str(10, ["open", "closed"]) }, (s, _ctx, a) => {
+      const found = s.tickets.filter(t => (!a.userId || a.userId === t.userId) && (!a.status || a.status === t.status) &&
+        matches(a.query, t.id, t.userId, t.subject))
+      const selected = slice(found, a, t => t.createdAt)
+      return { total: selected.total, items: selected.items.map(({ id, subject, status, userId, createdAt, messages }) =>
+        ({ id, subject, status, userId, createdAt, messages: messages.map(({ body, userId, createdAt }) =>
+          ({ body, userId, createdAt })) })) }
+    }, read),
   operation("admin", "admin.users", "按编号、昵称或完整邮箱查询用户，邮箱脱敏", {},
     { ...filters, status: str(10, ["verified", "unverified"]) }, (_s, ctx, a) => {
       const found = ctx.users.filter(u => (!a.userId || u.id === a.userId) &&

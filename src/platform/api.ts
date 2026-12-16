@@ -1,4 +1,5 @@
 import { enabled, product } from '../product.ts'
+import { permissions, roleScopes } from './roles.ts'
 import { visible } from './features.ts'
 import { effectivePrices, view } from '../domain/index.ts'
 import { provider, providers } from '../providers/index.ts'
@@ -53,8 +54,9 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     }
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {
-      const { user, agent } = (await identify(req))(await read(store))
-      return Response.json(permitted(user, agent))
+      const state = await read(store)
+      const { user, agent } = (await identify(req))(state)
+      return Response.json(permitted(state, user, agent))
     }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
@@ -63,7 +65,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
     const services = providers(env)
     const agents = enabled('agents') ? s.agents : []
     return Response.json({
-      product, user, sandbox: sandbox(env), oauth: oauthNames(env), providers: {
+      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), providers: {
         cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
         stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
         replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
@@ -73,6 +75,7 @@ async function handle(store: Store, env: Settings, req: Request, address: string
       agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
       ...(user?.role === 'admin' && {
         admin: {
+          roles: s.roles, roleScopes: roleScopes(),
           users: s.users.map(user => ({ ...user, disabledAt: s.disabled[user.id] })),
           deliveries: s.deliveries.map(({ lease, ...job }) => job),
           services: serviceStatus(env), agents: agents.map(publicAgent), approvals: enabled('agents') ? s.approvals : [], audit: s.audit }

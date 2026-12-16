@@ -61,7 +61,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
     run,
     state: { admin, sandbox, data },
   } = useUi()
-  const dataOrder = (id: string) => data.admin!.orders.find((o) => o.id === id)
+  const dataOrder = (id: string) => data.admin?.orders.find((o) => o.id === id)
   const transactions = operation !== 'ai.tasks'
   const labels = transactions
     ? operation === 'billing.orders'
@@ -72,10 +72,10 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
     : ['pending', 'succeeded', 'failed']
   const [detail, open] = useState<Order | Job>()
   const [person, select] = useState(userId ?? '')
-  const who = (uid: string) => admin!.users.find((u) => u.id === uid)
+  const who = (uid: string) => admin?.users.find((u) => u.id === uid)
   return (
     <>
-      {!userId && (
+      {admin && !userId && (
         <label className="account-filter">
           <select
             value={person}
@@ -147,7 +147,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
             <Copy value={detail.id} />
           </div>
           <div className="row">
-            {who(detail.userId)?.name}
+            {who(detail.userId)?.name ?? detail.userId}
             <Status value={detail.status} />
           </div>
           <div className="row">
@@ -186,7 +186,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                   <span>{stamp(detail.refundedAt)}</span>
                 </div>
               )}
-              {sandbox && detail.status === 'paid' && (
+              {admin && sandbox && detail.status === 'paid' && (
                 <button
                   onClick={() =>
                     confirm(t('确认全额退款？', 'Refund entire order?')) &&
