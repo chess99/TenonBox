@@ -9,7 +9,7 @@ export type Role = {
   id: string
   name: string
   revision: number
-  memberIds: string[]
+  memberCount: number
   scopes: string[]
   updatedAt: number
 }
@@ -128,15 +128,12 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
 
 function Members({ role, close }: { role: Role; close: () => void }) {
   const {
-    state: { admin, sandbox },
+    state: { sandbox },
     run,
     busy,
     t,
     notify,
   } = useUi()
-  const candidates = admin!.users
-    .filter((u) => u.role === 'user')
-    .sort((a, b) => Number(role.memberIds.includes(b.id)) - Number(role.memberIds.includes(a.id)))
   return (
     <Modal wide close={close} title={role.name + ' · ' + t('成员', 'Members')}>
       <small>
@@ -145,15 +142,15 @@ function Members({ role, close }: { role: Role; close: () => void }) {
           'Members keep permissions granted by their other roles.',
         )}
       </small>
-      <AdminList
-        rows={candidates}
+      <AdminList<User & { member: boolean }>
+        operation="admin.accounts"
+        roleId={role.id}
         pageSize={6}
         placeholder={t('查找昵称、邮箱或编号', 'Search name, email or ID')}
-        search={(u) => [u.name, u.email, u.id].join(' ')}
         render={(items) => (
           <div className="list">
             {items.map((u) => {
-              const member = role.memberIds.includes(u.id)
+              const member = Boolean(u.member)
               const reason = u.disabledAt
                 ? t('已停用', 'Disabled')
                 : !sandbox && !u.verified
@@ -213,9 +210,8 @@ export function Roles() {
           {t('新建权限组', 'Create role')}
         </button>
       </div>
-      <AdminList
-        rows={roles}
-        search={(r) => [r.name, ...r.scopes].join(' ')}
+      <AdminList<Role>
+        operation="admin.roles"
         placeholder={t('搜索权限组或操作', 'Find a role or operation')}
         render={(page) => (
           <div className="list">
@@ -232,7 +228,7 @@ export function Roles() {
                 <div className="group break">
                   <button onClick={() => members(r.id)}>
                     <Users />
-                    {t('成员', 'Members')} · {r.memberIds.length}
+                    {t('成员', 'Members')} · {r.memberCount}
                   </button>
                   <button onClick={() => edit(r.id)}>{t('编辑', 'Edit')}</button>
                   <button

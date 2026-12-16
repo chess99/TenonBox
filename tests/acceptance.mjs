@@ -48,6 +48,29 @@ test('TenonBox • 本机独立验收', async t => {
   await buyer.signup('buyer',(await admin.state()).data.referralCode)
   const user = (await buyer.state()).user
   assert.equal(user.role, 'user')
+  await t.test('管理概要不含明细，分页总数和跨页边界一致', async () => {
+    const state=await admin.state()
+    const summary=state.data.admin
+    assert.deepEqual(Object.keys(summary).sort(),['funnel','overview','plans'])
+    for(const key of ['users','orders','tickets','withdrawals','submissions','timeline','codes','deliveries','approvals','audit','agents']){
+      assert(!(key in state.admin))
+    }
+    assert.equal(summary.funnel.registered,2)
+    assert.equal(summary.overview.days.length,7)
+    assert.equal(summary.overview.days.reduce((n,d)=>n+d.accounts,0),2)
+    assert.deepEqual(await admin.do('admin.read'),summary)
+    for(const op of ['admin.users','admin.accounts','audit.list']){
+      const query=op==='audit.list'?'auth.register':undefined
+      const first=await admin.do(op,{query,limit:1})
+      const next=await admin.do(op,{query,limit:1,offset:1})
+      assert.equal(first.total,2)
+      assert.equal(next.total,2)
+      assert.equal(first.items.length,1)
+      assert.equal(next.items.length,1)
+      assert.notEqual(first.items[0].id,next.items[0].id)
+      assert.deepEqual((await admin.do(op,{query,offset:2})).items,[])
+    }
+  })
   await t.test('访客、普通用户、系统操作边界', async () => {
     assert.equal((await visitor.state()).user, null)
     assert(!(await buyer.state()).admin)
@@ -119,9 +142,12 @@ test('TenonBox • 本机独立验收', async t => {
     const input = {userId:user.id,amount:14}
     await agent.do('credits.grant',input,{headers:{'x-preview':'true'}})
     assert.equal((await read()).balance,326)
-    assert(!(await admin.state()).admin.approvals.length)
+    assert.equal((await admin.do('approval.list')).total,0)
     await agent.do('credits.grant',input)
-    const {agents,approvals} = (await admin.state()).admin
+    const {items:agents}=await admin.do('agent.list',{query:'review'})
+    const {items:approvals}=await admin.do('approval.list',{status:'pending'})
+    assert.equal((await admin.state()).data.admin.overview.approvals,1)
+    assert(!('digest' in agents[0]))
     assert.equal(approvals[0]?.status,'pending')
     assert.equal((await read()).balance,326)
     await admin.do('approval.decide',{id:approvals[0].id,approve:true})
@@ -133,6 +159,9 @@ test('TenonBox • 本机独立验收', async t => {
   await t.test('付费收录拒稿自动退款，公开列表不留草稿',async () => {
     const entry=await buyer.do('submission.create',{title:'本地练习',body:'独立验收用的作品',url:'https://example.org/'})
     await buyer.do('billing.pay',{orderId:entry.orderId})
+    const page=await admin.do('submission.list',{status:'pending',query:'本地练习'})
+    assert.equal(page.items[0].id,entry.id)
+    assert.equal((await admin.state()).data.admin.overview.submissions,1)
     await admin.do('submission.review',{id:entry.id,approve:false})
     const data=await read()
     assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'refunded')
@@ -213,7 +242,9 @@ test('TenonBox • 本机独立验收', async t => {
     const state=async ()=>(await client.state()).data
     const order=await client.do('billing.checkout',{planId:'spark'})
     const before=(await admin.state()).data.affiliate.available
-    await Promise.all(Array.from({length:4},()=>client.do('billing.pay',order)))
+    const confirmations=await Promise.allSettled(Array.from({length:4},()=>client.do('billing.pay',order)))
+    assert.equal(confirmations.filter(r=>r.status==='fulfilled').length,1)
+    for(const r of confirmations) if(r.status==='rejected') assert.match(r.reason.message,/billing.pay 409 订单已结算/)
     assert.equal((await state()).balance,100)
     assert.equal((await state()).ledger.filter(e=>e.type==='grant').length,1)
     assert.equal((await admin.state()).data.affiliate.available,before+180)
@@ -225,6 +256,7 @@ test('TenonBox • 本机独立验收', async t => {
     await client.do('ai.finish',{...first,success:true})
     const second=await task()
     assert.equal((await state()).reserved,4)
+    assert.equal((await admin.do('affiliate.withdrawals',{status:'pending'})).items[0].id,withdrawal.id)
     await admin.do('billing.refund',order)
     const after=await state()
     assert.equal(after.reserved,0)

@@ -26,11 +26,13 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 - 注册和登录成功返回 `{user,previewUrl?}`。本机注册、找回和重发验证邮件会返回 previewUrl，可直接打开。POST /api/auth/resend 需要登录。验证和重置链接有效期 30 分钟，新链接替代同类旧链接，消费后作废。重置密码会撤销全部会话和令牌。生产的管理员邮箱验证要求已登录相同账户，也可通过密码重置完成邮箱确认。未配置邮件时不会产生可见链接，找回接口始终返回统一响应。
 - OAuth 需设置 APP_URL 和对应的一组凭据，回调为 `/api/auth/oauth/google/callback` 和 `/api/auth/oauth/github/callback`。使用浏览器绑定的状态值和 PKCE，接受 Google 已验证邮箱或 GitHub 已验证的主邮箱。若同名账户尚未验邮，请先通过邮箱找回密码。
 - 账户权限分为普通用户和管理员。管理员使用 `user.update {id,role?,disabled?}` 调整权限或停用账户，不可修改自己和站点所有者。生产授予管理员前要求用户已验邮。权限变化后需要重新登录和创建令牌。停用账户无法登录。环境指定所有者变更后，旧所有者的环境授权在下一次请求撤销。
-- 管理员通过 GET /api/state 的 admin.audit 查看最近 1000 条审计记录，按时间倒序，含用户编号、操作、时间和可选的令牌编号。用户时间线位于 data.admin.timeline。admin.services 不返回密钥、地址或认证头。管理员可执行 `service.test {id}` 检查支持的只读服务，沙盒禁用此功能。
+- `GET /api/state` 和 `workspace.read` 各返回最近 100 条积分流水、订单、时间线、通知、提现及个人投稿。作品和对话轮次共用最近 100 条任务。个人工单取最近 25 条，每条附最近 50 条消息。公开文章及已审核展示各取 50 条。浏览器可传 `slug` 优先加载正在阅读的文章。余额、预占、邀请人数、冻结与可提佣金按全部历史统计。
+- 管理员的 `admin` 包含 services、可用时的 settings、roles 和 roleScopes。`data.admin` 与 `admin.read` 返回 plans、funnel 和 overview。funnel 统计注册、成功创作、下单、曾付款的独立用户数。overview.days 按时间升序给出近七日的 date、accounts、orders，空日补零。浏览器传 `offset` 指定当地时间与 UTC 的分钟差，沿用 `Date.getTimezoneOffset()` 的符号，缺省为 UTC。overview 中 tickets、approvals、submissions、withdrawals、deliveries 分别表示未关闭工单、待审批、待审投稿、待提现和投递失败数。
+- 全站操作记录经 `audit.list` 分页读取，最近动态使用 `admin.activity`。admin.services 不返回密钥、地址或认证头。管理员可执行 `service.test {id}` 检查支持的只读服务，沙盒禁用此功能。
 
 ## Agent 和开放接口
 
-- GET /api/operations 按当前身份和令牌权限过滤操作。GET /api/openapi.json 提供公开业务 Schema，不包括内部系统操作、审批和账户管理。普通用户与管理员均可执行 `agent.create {name,scopes,expiresInDays?}`，scopes 使用具体操作名，至少选择一个。有效期 1–365 天，默认 90 天。令牌明文只在创建成功时返回一次，重试只返回编号。令牌列表见 state.agents，管理员可在 admin.agents 查看全部。
+- GET /api/operations 按当前身份和令牌权限过滤操作。GET /api/openapi.json 提供公开业务 Schema，不包括内部系统操作、审批和账户管理。普通用户与管理员均可执行 `agent.create {name,scopes,expiresInDays?}`，scopes 使用具体操作名，至少选择一个。有效期 1–365 天，默认 90 天。令牌明文只在创建成功时返回一次，重试只返回编号。state.agents 仅列出本人最近 100 个令牌，管理员用 agent.list 分页查询全站令牌。
 - 写入 POST /api/actions/{名称} 必须带 Idempotency-Key，使用不超过 128 个字符的随机唯一字符串。幂等结果保留 24 小时，同一身份和同一键携带不同请求内容返回 409。Agent 携带 Authorization: Bearer 令牌。浏览器使用会话 cookie，写入需要同源 Origin 和 application/json。
 - 带 X-Preview: true 可以预览业务操作，不写入或提交审批。预览结果里的新编号只用于展示。Agent 对标记为 approval 的操作提交申请。管理员执行 `approval.decide {id,approve}` 时平台重新检查授权与最新状态，批准后在同一事务执行。撤销、过期、角色变更后不允许批准。
 - POST /api/mcp 使用无状态 HTTP JSON-RPC，支持 initialize、notifications/initialized、ping、tools/list 和 tools/call。工具名与操作名相同，写入需带 HTTP Idempotency-Key 或 params._meta.idempotencyKey，预览可用 params._meta.preview。GET /api/state 仅浏览器可用，Agent 读取个人视图请使用 workspace.read。

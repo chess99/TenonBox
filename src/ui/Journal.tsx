@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Search, Plus, Eye, PencilLine } from 'lucide-react'
 import { enabled, product } from '../product'
 import { date, Empty, Layout, Modal, Send, useUi, values, type State } from './common'
+import { AdminList } from './AdminList'
 import { image, styles } from './art'
 import { visible } from './routes'
 import site from './site.json'
@@ -282,12 +283,12 @@ export function Posts() {
     t,
     run,
   } = useUi()
-  const [editing, set] = useState(''),
+  const [editing, set] = useState<Post | 'new' | ''>(''),
     [body, update] = useState(''),
     [preview, show] = useState(false)
-  const post = posts.find((p) => p.id === editing)
+  const post = typeof editing === 'object' ? editing : undefined
   function open(current?: Post) {
-    set(current?.id ?? 'new')
+    set(current ?? 'new')
     update(current?.body ?? '')
     show(false)
   }
@@ -299,25 +300,28 @@ export function Posts() {
           {t('新建文章', 'New post')}
         </button>
       )}
-      {!posts.length && <Empty />}
-      {posts.map((p) => (
-        <div className="row card" key={p.id}>
-          <Link to={'/blog/' + encodeURIComponent(p.slug)}>
-            {p.title}
-            <small>{p.category}</small>
-          </Link>
-          <div className="group">
-            {publish && <button onClick={() => open(p)}>{t('编辑', 'Edit')}</button>}
-            {remove && (
-              <button
-                onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
-              >
-                {t('移除', 'Remove')}
-              </button>
-            )}
+      <AdminList<Post>
+        operation="post.list"
+        placeholder={t('搜索标题或正文', 'Search posts')}
+        render={(page) => page.map((p) => (
+          <div className="row card" key={p.id}>
+            <Link to={'/blog/' + encodeURIComponent(p.slug)}>
+              {p.title}
+              <small>{p.category}</small>
+            </Link>
+            <div className="group">
+              {publish && <button onClick={() => open(p)}>{t('编辑', 'Edit')}</button>}
+              {remove && (
+                <button
+                  onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
+                >
+                  {t('移除', 'Remove')}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      />
       {publish && editing && (
         <Modal wide title={t('编辑文章', 'Edit post')} close={() => set('')}>
           <form

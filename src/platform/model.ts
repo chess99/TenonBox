@@ -30,6 +30,7 @@ export type Delivery = {
 // 仅包含本次操作选择的记录及待新增的实体。未查询的集合保持为空。
 export type SelectedRecords = {
   credentials?: CredentialVault
+  roleSummary?: (Omit<RoleGroup, 'memberIds'> & { memberCount: number })[]
   roles: RoleGroup[]
   deliveries: Delivery[]
   domain: ReturnType<typeof initial>

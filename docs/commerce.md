@@ -12,7 +12,7 @@
 
 ## 兑换和赠送
 
-- 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。data.admin.codes 的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。
+- 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。redeem.list 返回的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。
 - 用户沿用 credits.redeem {code}。过期、用尽或重复时不发放。管理员 billing.gift {userId,planId,memberDays} 直接授予指定用户会员。赠送、兑换均发放一次完整方案积分，积分到期时间为该次权益的终止时间。不会创建付款订单或产生推广佣金。
 - data.membership 为最近一笔独立会员权益，包含 id、planId、name、credits、createdAt、expiresAt、status（active 或 expired）、source（gift 或 code），无记录时为 null。同一套餐叠加时长，积分即刻发放。已有未到期的赠送会员时，其他套餐的会员码可等到期后再兑换。付费订阅与独立会员可并存，互不覆盖。到期时间点起失效。
 
@@ -24,7 +24,7 @@
 
 ## 后台查询与 MCP
 
-下表每个操作独立授权，仅限管理员。浏览器和 MCP 共用 `{query?,userId?,status?,limit?,offset?}`，返回 `{items,total}`。limit 默认为 25，范围 1 至 100。offset 从 0 开始。userId 精确匹配。query 不区分大小写，用户可按姓名或 ID 检索，完整邮箱只作精确匹配。其余列表按可见记录中的编号、方案、类型、状态等字段匹配。只在需要全站数据时授权 admin.read。
+下表中的查询支持逐项委托，见[运营权限组](roles.md)。浏览器和 MCP 共用 `{query?,userId?,status?,limit?,offset?}`，返回 `{items,total}`。limit 默认为 25，范围 1 至 100。offset 从 0 开始。userId 精确匹配。query 不区分大小写，用户可按姓名或 ID 检索，完整邮箱只作精确匹配。其余列表按可见记录中的编号、方案、类型、状态等字段匹配。admin.read 独立授权，仅提供商品目录和运营概要。
 
 | 操作 | 返回字段 |
 | --- | --- |
@@ -34,8 +34,29 @@
 | billing.orders | id、userId、planId、amount、currency、status、createdAt、paidAt?、refundedAt?、paymentProvider? |
 | billing.payments | 同订单字段，仅成功支付过的订单，含后续退款 |
 | billing.refunds | 同订单字段，仅已退款订单 |
+| ticket.list | 工单主题、状态和消息，支持 open、closed 和消息正文搜索 |
 
-查询不返回完整邮箱、支付会话、支付凭证、提现账号、任务提示词、结果文件或对话内容。支付和退款查询分别按支付、退款时间倒序，其他列表按创建时间倒序。
+上述操作的委托和令牌查询不返回完整邮箱、支付会话、支付凭证、提现账号、任务提示词、结果文件或对话内容。支付和退款查询分别按支付、退款时间倒序，其他列表按创建时间倒序。
+
+### 管理员专用查询
+
+以下操作只读，无需审批，均支持 `query`、`limit`、`offset`，返回 `{items,total}`。管理员令牌须显式授予对应操作，自定义权限组不能授予这些操作。按创建时间和编号倒序排列，同一时间的记录按主键稳定排序。管理员网页会话可在工单、提现、投稿、令牌和审计结果中查看关联邮箱，在任务、交易和全站动态中查看用户昵称。令牌查询不附加这些关联资料。
+
+| 操作 | 其他筛选和返回内容 |
+| --- | --- |
+| admin.accounts | userId、roleId、status（verified、unverified、disabled）。返回账户资料、完整邮箱、停用时间，按权限组查时带 member |
+| admin.roles | 权限组、版本和成员数，可按权限名搜索 |
+| admin.activity | userId，返回业务时间线 |
+| billing.plans | 目录顺序和编号升序，含下架商品 |
+| submission.list | userId、status（unpaid、pending、approved、rejected），含正文、网址和订单编号 |
+| affiliate.withdrawals | userId、status（pending、paid、rejected），含金额和收款账户 |
+| redeem.list | 按到期时间、兑换码倒序，含额度 limit、已用次数 used 和权益 |
+| approval.list | userId、status（pending、approved、rejected），含令牌名称、操作、输入和报价 |
+| audit.list | userId，含操作、令牌编号和权限变更记录 |
+| delivery.list | status（pending、failed、sent），含渠道、尝试次数、下次重试及错误，排除租约和载荷 |
+| agent.list | userId、status（active、expired、revoked），含授权范围和到期时间，排除密钥摘要 |
+
+登录用户可用 `post.list` 分页检索已发布文章，仅返回公开字段，按更新时间和编号倒序。编辑、移除文章仍需各自的权限。
 
 ## 审批报价
 

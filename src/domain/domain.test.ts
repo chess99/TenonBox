@@ -136,7 +136,8 @@ test("兑换、付费审核、工单隔离、公开内容和 Agent 读取范围"
   assert.equal(state(null).tickets.length, 0)
   assert.equal(state(a).admin, undefined)
   assert.equal(run(admin, "workspace.read").admin, undefined)
-  assert.equal(state(admin).admin?.tickets.length, 1)
+  assert.ok(!("tickets" in state(admin).admin!))
+  assert.equal(state(a).tickets.length, 1)
 })
 
 test("对话上下文按用户隔离，删除后不保留消息，积分账本独立", () => {

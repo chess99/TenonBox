@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Download, Pencil } from 'lucide-react'
 import { enabled } from '../product'
-import { Copy, Modal, Send, date, money, useUi, values, type Plan } from './common'
+import { Copy, Modal, Send, date, money, useUi, values, type Plan, type RedeemCode } from './common'
 import { AdminList, Table } from './AdminList'
 
 const cents = (text: string) => Math.round(Number(text) * 100)
@@ -61,8 +61,8 @@ export function Catalog() {
         </button>
       </div>
       <AdminList<Plan>
-        rows={plans}
-        search={(p) => p.name + ' ' + p.id}
+        operation="billing.plans"
+        placeholder={t('搜索商品名称或编号', 'Search plans or IDs')}
         render={(page) => (
           <Table
             columns={[
@@ -236,11 +236,7 @@ export function Catalog() {
 }
 
 export function Codes() {
-  const {
-    state: { data },
-    t,
-    run,
-  } = useUi()
+  const { t, run } = useUi()
   const [open, set] = useState(false),
     [member, choose] = useState(false),
     [batch, result] = useState<string[]>([])
@@ -253,9 +249,8 @@ export function Codes() {
           {t('生成兑换码', 'Create codes')}
         </button>
       </div>
-      <AdminList
-        rows={data.admin!.codes}
-        search={(c) => c.code + ' ' + (c.planId ?? '')}
+      <AdminList<RedeemCode>
+        operation="redeem.list"
         placeholder={t('搜索兑换码或商品编号', 'Search codes or plan IDs')}
         render={(page) => (
           <Table

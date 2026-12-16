@@ -15,7 +15,7 @@
 
 权限组名称在站内唯一，长度为 1 至 60 个字符。scopes 是不重复的操作名数组，至少一项。修改时带上当前 revision，并发冲突会返回 409，请重新加载当前版本。只能分配给未被停用的普通用户，正式环境还要求邮箱已验证。不能向自己或其他管理员分配。停用或切换用户身份时清理其权限组成员关系，恢复账号后需要重新授权。
 
-GET /api/state 返回 permissions，列出当前账号可使用的运营操作。超级管理员另可见 admin.roleScopes（name、description）和 admin.roles（id、name、scopes、memberIds、createdAt、updatedAt、revision）。成员可分配多个组，有效权限为各组操作并集与当前启用模块的交集。新授权和撤销在下一请求生效，已打开的页面需刷新。管理变更进入审计记录。
+GET /api/state 返回 permissions，列出当前账号可使用的运营操作。超级管理员另可见 admin.roleScopes（name、description）和 admin.roles（id、name、scopes、memberCount、createdAt、updatedAt、revision）。管理员用 admin.accounts 传入 roleId 分页查看普通账户和 member 标记，组内成员排在前面。成员可分配多个组，有效权限为各组操作并集与当前启用模块的交集。新授权和撤销在下一请求生效，已打开的页面需刷新。管理变更进入审计记录。
 
 ## 可委托操作
 

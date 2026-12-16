@@ -3,7 +3,7 @@ import { int, operation, str } from "./operation.ts"
 const page = { query: str(254), offset: int(Number.MAX_SAFE_INTEGER, 0), limit: int(100) }
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { query?: string; userId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -11,6 +11,20 @@ function query(name: string, description: string, states: string[]) {
     (_s, _ctx, args) => args, read)
 }
 export const queries = [
+  operation("admin", "admin.accounts", "查询账户详情及权限组成员关系", {},
+    { ...filters, roleId: str(), status: str(10, ["verified", "unverified", "disabled"]) }, (_s, _ctx, a) => a, read),
+  operation("admin", "admin.roles", "查询权限组和成员数", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "admin.activity", "查询全站业务时间线", {}, filters, (_s, _ctx, a) => a, read),
+  operation("user", "post.list", "查询已发布的文章", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read),
+  query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected"]),
+  query("affiliate.withdrawals", "查询提现申请", ["pending", "paid", "rejected"]),
+  operation("admin", "redeem.list", "查询兑换码及使用次数", {}, page, (_s, _ctx, a) => a, read),
+  query("approval.list", "查询审批请求及报价", ["pending", "approved", "rejected"]),
+  operation("admin", "audit.list", "查询审计记录", {}, filters, (_s, _ctx, a) => a, read),
+  operation("admin", "delivery.list", "查询通知投递状态", {},
+    { ...page, status: str(10, ["pending", "failed", "sent"]) }, (_s, _ctx, a) => a, read),
+  query("agent.list", "查询访问令牌及授权范围", ["active", "revoked", "expired"]),
   query("ticket.list", "查询客服工单及消息正文", ["open", "closed"]),
   query("admin.users", "按编号、昵称或完整邮箱查询用户，邮箱脱敏", ["verified", "unverified"]),
   operation("admin", "admin.timeline", "按用户编号查询单个用户的业务时间线", { userId: str() }, page,

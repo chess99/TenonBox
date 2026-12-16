@@ -31,20 +31,22 @@ import { SiteSettings } from './SiteSettings'
 import { Roles, TeamUsers, TeamHistory, TeamTickets, canVisit } from './Roles'
 import { AdminList } from './AdminList'
 import { Catalog, Codes, Commission } from './AdminCommerce'
-import { History, People, Records } from './AdminPeople'
+import { History, People, Records, UserDetails } from './AdminPeople'
 import { Posts } from './Journal'
 import { Modal, Status, money, stamp, useUi } from './common'
+import type { Agent, Approval, Audit, Delivery, Submission, Ticket, Timeline, Withdrawal } from './common'
 import './admin.css'
 
 type MenuItem = [string, string, LucideIcon, Feature?]
-type Choose = (id: string) => void
+type Choose = (id: string, status?: string) => void
 
 function Overview({ choose }: { choose: Choose }) {
   const {
     t,
-    state: { data, admin },
+    state: { data },
   } = useUi()
-  const { orders, timeline, funnel, tickets, submissions, withdrawals } = data.admin!
+  const [person, inspect] = useState('')
+  const { overview, funnel } = data.admin!
   const metrics = [
     [t('注册用户', 'Registered'), funnel.registered, Users, 'users'],
     ...(enabled('ai') ? [[t('已创作用户', 'Creators'), funnel.generated, Workflow, 'tasks'] as const] : []),
@@ -56,55 +58,13 @@ function Overview({ choose }: { choose: Choose }) {
       : []),
   ] as const
   const queue = [
-    ...(enabled('support')
-      ? [[t('未关闭工单', 'Open tickets'), tickets.filter((v) => v.status === 'open').length, 'tickets'] as const]
-      : []),
-    ...(enabled('agents')
-      ? [
-          [
-            t('待审批请求', 'Pending approvals'),
-            admin!.approvals.filter((v) => v.status === 'pending').length,
-            'approvals',
-          ] as const,
-        ]
-      : []),
-    ...(enabled('showcase')
-      ? [
-          [
-            t('待审投稿', 'Submissions'),
-            submissions.filter((v) => v.status === 'pending').length,
-            'submissions',
-          ] as const,
-        ]
-      : []),
-    ...(enabled('affiliate')
-      ? [
-          [
-            t('待处理提现', 'Payouts'),
-            withdrawals.filter((v) => v.status === 'pending').length,
-            'affiliate',
-          ] as const,
-        ]
-      : []),
-    [
-      t('投递失败', 'Failed deliveries'),
-      admin!.deliveries?.filter((v) => v.status === 'failed').length ?? 0,
-      'deliveries',
-    ],
+    ...(enabled('support') ? [[t('未关闭工单', 'Open tickets'), overview.tickets, 'tickets', 'open'] as const] : []),
+    ...(enabled('agents') ? [[t('待审批请求', 'Pending approvals'), overview.approvals, 'approvals', 'pending'] as const] : []),
+    ...(enabled('showcase') ? [[t('待审投稿', 'Submissions'), overview.submissions, 'submissions', 'pending'] as const] : []),
+    ...(enabled('affiliate') ? [[t('待处理提现', 'Payouts'), overview.withdrawals, 'affiliate', 'pending'] as const] : []),
+    [t('投递失败', 'Failed deliveries'), overview.deliveries, 'deliveries', 'failed'],
   ] as const
-  const today = new Date()
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6 + i)
-    const end = new Date(start)
-    end.setDate(end.getDate() + 1)
-    const inDay = ({ createdAt }: { createdAt: number }) =>
-      createdAt >= start.getTime() && createdAt < end.getTime()
-    return {
-      date: start.getMonth() + 1 + '/' + start.getDate(),
-      accounts: admin!.users.filter(inDay).length,
-      orders: orders.filter(inDay).length,
-    }
-  })
+  const { days } = overview
   const scale = Math.max(1, ...days.map((d) => Math.max(d.accounts, d.orders)))
   return (
     <>
@@ -149,8 +109,8 @@ function Overview({ choose }: { choose: Choose }) {
         <article className="card">
           <h2>{t('待处理', 'Needs attention')}</h2>
           <div className="queue">
-            {queue.map(([label, count, id]) => (
-              <button key={id} onClick={() => choose(id)}>
+            {queue.map(([label, count, id, status]) => (
+              <button key={id} onClick={() => choose(id, status)}>
                 {label}
                 <b className={count ? 'accent' : ''}>{count}</b>
                 <ArrowRight />
@@ -161,26 +121,24 @@ function Overview({ choose }: { choose: Choose }) {
       </div>
       <article className="card stack">
         <h2>{t('最近动态', 'Activity')}</h2>
-        <AdminList
-          rows={timeline}
-          search={(v) => v.body}
+        <AdminList<Timeline>
+          operation="admin.activity"
+          placeholder={t('搜索动态', 'Search activity')}
           pageSize={6}
-          render={(events) => <History events={events} inspect />}
+          render={(events) => <History events={events} inspect={inspect} />}
         />
       </article>
+      {person && <UserDetails id={person} close={() => inspect('')} />}
     </>
   )
 }
 
-function Operations({ section }: { section: string }) {
+function Operations({ section, initial }: { section: string; initial?: string }) {
   const {
-    state: { data, sandbox, admin },
+    state: { sandbox, admin },
     run,
     t,
   } = useUi()
-  const { agents, approvals, audit, users } = admin!
-  const { tickets, withdrawals, submissions } = data.admin!
-  const who = (id: string) => users.find((u) => u.id === id)?.email ?? id
   function decisions(name: string, id: string) {
     return (
       <div className="group">
@@ -203,11 +161,10 @@ function Operations({ section }: { section: string }) {
   switch (section) {
     case 'tickets':
       return (
-        <AdminList
-          rows={tickets}
-          search={(v) => [v.id, v.subject, who(v.userId), ...v.messages.map((m) => m.body)].join(' ')}
+        <AdminList<Ticket>
+          operation="ticket.list"
+          initial={initial}
           placeholder={t('搜索工单号、邮箱、主题或消息', 'Search ticket ID, email, subject or message')}
-          status={(v) => v.status}
           labels={['open', 'closed']}
           render={(page) => (
             <div className="ticket-list">
@@ -220,11 +177,10 @@ function Operations({ section }: { section: string }) {
       return <Posts />
     case 'submissions':
       return (
-        <AdminList
-          rows={submissions}
-          search={(s) => [s.id, s.url, s.title, who(s.userId)].join(' ')}
+        <AdminList<Submission>
+          operation="submission.list"
+          initial={initial}
           placeholder={t('搜索投稿名称、网址或邮箱', 'Search projects, URLs or emails')}
-          status={(s) => s.status}
           labels={['unpaid', 'pending', 'approved', 'rejected']}
           render={(page) => (
             <div className="list">
@@ -236,7 +192,7 @@ function Operations({ section }: { section: string }) {
                     </a>{' '}
                     <Status value={s.status} />
                     <p>{s.body}</p>
-                    <small>{who(s.userId)}</small>
+                    <small>{s.email ?? s.userId}</small>
                   </div>
                   {s.status === 'pending' && decisions('submission.review', s.id)}
                 </div>
@@ -250,11 +206,10 @@ function Operations({ section }: { section: string }) {
         <>
           <Commission />
           <h2>{t('提现申请', 'Payout requests')}</h2>
-          <AdminList
-            rows={withdrawals}
-            search={(w) => [w.id, w.account, who(w.userId)].join(' ')}
+          <AdminList<Withdrawal>
+            operation="affiliate.withdrawals"
+            initial={initial}
             labels={['pending', 'paid', 'rejected']}
-            status={(w) => w.status}
             placeholder={t('搜索收款账户或邮箱', 'Search payout account or email')}
             render={(page) => (
               <div className="list">
@@ -263,7 +218,7 @@ function Operations({ section }: { section: string }) {
                     <div>
                       {money(w.amount)} · {w.account} <Status value={w.status} />
                       <small>
-                        {who(w.userId)} · {stamp(w.createdAt)}
+                        {w.email ?? w.userId} · {stamp(w.createdAt)}
                       </small>
                     </div>
                     {w.status === 'pending' && decisions('affiliate.decide', w.id)}
@@ -276,11 +231,10 @@ function Operations({ section }: { section: string }) {
       )
     case 'approvals':
       return (
-        <AdminList
-          rows={approvals}
-          search={(a) => [a.operation, a.agentId, a.id].join(' ')}
+        <AdminList<Approval>
+          operation="approval.list"
+          initial={initial}
           labels={['pending', 'approved', 'rejected']}
-          status={(a) => a.status}
           placeholder={t('搜索操作、令牌或申请编号', 'Search operation, key or ID')}
           render={(page) => (
             <div className="list">
@@ -289,7 +243,7 @@ function Operations({ section }: { section: string }) {
                   <div>
                     <b>{a.operation}</b> <Status value={a.status} />
                     <small>
-                      {agents.find((v) => v.id === a.agentId)?.name} · {stamp(a.createdAt)}
+                      {a.agentName ?? a.agentId} · {stamp(a.createdAt)}
                     </small>
                     <code>{JSON.stringify(a.input)}</code>
                     {a.quote && (
@@ -307,20 +261,20 @@ function Operations({ section }: { section: string }) {
       )
     case 'agents':
       return (
-        <AdminList
-          rows={agents}
-          search={(a) => [a.name, a.id, who(a.userId)].join(' ')}
+        <AdminList<Agent>
+          operation="agent.list"
+          labels={['active', 'expired', 'revoked']}
           placeholder={t('搜索令牌名称、编号或邮箱', 'Search keys, IDs or email')}
           render={(page) => (
             <div className="list">
               {page.map((a) => (
                 <div className="row" key={a.id}>
                   <div>
-                    <b>{a.name}</b> · {who(a.userId)}
+                    <b>{a.name}</b> · {a.email ?? a.userId}
                     <small>{a.scopes.join(' · ')}</small>
                   </div>
-                  {a.revokedAt ? (
-                    <small>{t('已撤销', 'Revoked')}</small>
+                  {a.revokedAt || a.expiresAt <= Date.now() ? (
+                    <small>{a.revokedAt ? t('已撤销', 'Revoked') : t('已过期', 'Expired')}</small>
                   ) : (
                     <button
                       onClick={() =>
@@ -338,9 +292,8 @@ function Operations({ section }: { section: string }) {
       )
     case 'audit':
       return (
-        <AdminList
-          rows={audit}
-          search={(a) => [a.operation, a.userId, a.agentId, who(a.userId)].join(' ')}
+        <AdminList<Audit>
+          operation="audit.list"
           placeholder={t('按操作、账户或令牌筛选', 'Filter by operation, user or agent')}
           render={(page) => (
             <div className="list">
@@ -349,7 +302,7 @@ function Operations({ section }: { section: string }) {
                   <div>
                     {a.operation}
                     <small>
-                      {who(a.userId)} · {a.agentId || 'Web'}
+                      {a.email ?? a.userId} · {a.agentId || 'Web'}
                     </small>
                   </div>
                   <small>{stamp(a.createdAt)}</small>
@@ -364,6 +317,7 @@ function Operations({ section }: { section: string }) {
         <AdminList
           rows={admin!.services ?? []}
           search={(s) => s.name}
+          placeholder={t('搜索服务', 'Find a service')}
           render={(page) => (
             <div className="list">
               {page.map((s) => (
@@ -383,11 +337,10 @@ function Operations({ section }: { section: string }) {
       )
     case 'deliveries':
       return (
-        <AdminList
-          rows={admin!.deliveries ?? []}
-          search={(v) => [v.channel, v.operation, v.id].join(' ')}
+        <AdminList<Delivery>
+          operation="delivery.list"
+          initial={initial}
           labels={['failed', 'pending', 'sent']}
-          status={(v) => v.status}
           placeholder={t('搜索渠道、操作或编号', 'Search channel, operation or ID')}
           render={(page) => (
             <div className="list">
@@ -432,6 +385,7 @@ export function Admin() {
   } = useUi()
   const navigate = useNavigate()
   const selected = useLocation({ select: (location) => new URLSearchParams(location.searchStr).get('section') })
+  const [initial, setInitial] = useState<string>()
   const [menu, show] = useState(false),
     [loading, spin] = useState(false)
   const groups: [string, MenuItem[]][] = [
@@ -483,7 +437,8 @@ export function Admin() {
   const choices = groups.flatMap(([, items]) => items).filter(allowed)
   if (!choices.length) return null
   const [id, title] = choices.find((item) => item[0] === selected) ?? choices[0]
-  function choose(section: string) {
+  function choose(section: string, status?: string) {
+    setInitial(status)
     show(false)
     void navigate({ to: '/admin', search: { section } })
     window.scrollTo(0, 0)
@@ -527,7 +482,7 @@ export function Admin() {
       body = <Posts />
       break
     case 'tickets':
-      body = admin ? <Operations section={id} /> : <TeamTickets />
+      body = admin ? <Operations section={id} initial={initial} /> : <TeamTickets />
       break
     case 'tasks':
       body = <Records operation="ai.tasks" />
@@ -544,7 +499,7 @@ export function Admin() {
       body = <Catalog />
       break
     default:
-      body = admin ? <Operations section={id} /> : null
+      body = admin ? <Operations section={id} initial={initial} /> : null
   }
   return (
     <div className="admin-shell">
@@ -575,7 +530,7 @@ export function Admin() {
             {t('刷新', 'Refresh')}
           </button>
         </div>
-        <div className="stack" key={id}>
+        <div className="stack" key={id + (initial ?? '')}>
           {body}
         </div>
       </main>

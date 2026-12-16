@@ -5,6 +5,18 @@ import { Busy, Empty, statusNames, useUi } from './common'
 type Local<T> = { rows: T[]; search: (item: T) => string; status?: (item: T) => string }
 type Remote = {
   operation:
+    | 'admin.accounts'
+    | 'admin.activity'
+    | 'admin.roles'
+    | 'submission.list'
+    | 'affiliate.withdrawals'
+    | 'redeem.list'
+    | 'approval.list'
+    | 'audit.list'
+    | 'delivery.list'
+    | 'agent.list'
+    | 'post.list'
+    | 'billing.plans'
     | 'admin.users'
     | 'admin.timeline'
     | 'ai.tasks'
@@ -12,6 +24,7 @@ type Remote = {
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'
+  roleId?: string
   userId?: string
 }
 type Page<T> = { items: T[]; total: number }
@@ -35,6 +48,7 @@ export function AdminList<T>(props: Table<T>) {
   const size = props.pageSize ?? 10
   const operation = 'operation' in props ? props.operation : undefined
   const userId = 'operation' in props ? props.userId : undefined
+  const roleId = 'operation' in props ? props.roleId : undefined
   const key = q.trim().toLocaleLowerCase()
   useEffect(() => {
     if (!operation) return
@@ -51,6 +65,7 @@ export function AdminList<T>(props: Table<T>) {
               query: key || undefined,
               status: status || undefined,
               userId,
+              roleId,
               limit: size,
               offset: page * size,
             }),
@@ -69,7 +84,7 @@ export function AdminList<T>(props: Table<T>) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [operation, key, status, userId, size, page, state, retry])
+  }, [operation, key, status, userId, roleId, size, page, state, retry])
   const filtered =
     'rows' in props
       ? props.rows.filter(
@@ -95,7 +110,7 @@ export function AdminList<T>(props: Table<T>) {
                 type="search"
                 aria-label={props.placeholder}
                 placeholder={props.placeholder}
-                maxLength={100}
+                maxLength={254}
                 value={q}
                 onChange={(e) => {
                   search(e.target.value)
@@ -151,7 +166,7 @@ export function AdminList<T>(props: Table<T>) {
           ) : undefined}
         </Empty>
       )}
-      {total !== undefined && total > 0 && (
+      {total !== undefined && (
         <div className="pager">
           <small>{t('共 ' + total + ' 条', total + ' records')}</small>
           <div className="group">
@@ -167,7 +182,7 @@ export function AdminList<T>(props: Table<T>) {
             <button
               className="icon"
               title={t('下一页', 'Next page')}
-              disabled={page === last}
+              disabled={page >= last}
               onClick={() => turn(page + 1)}
             >
               <ChevronRight />

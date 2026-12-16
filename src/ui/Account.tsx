@@ -458,11 +458,11 @@ export function Tickets({
         </form>
       )}
       {!admin && tickets.length > 0 && <h2>{t('我的工单', 'My tickets')}</h2>}
-      {tickets.map(({ subject, status, messages, id, userId }) => (
+      {tickets.map(({ subject, status, messages, id, userId, email }) => (
         <details className="card" key={id}>
           <summary>
             {subject} <Status value={status} /> {delegated && <small>{id}</small>}{' '}
-            {admin && state.admin?.users.find((u) => u.id === userId)?.email}
+            {admin && email}
           </summary>
           <div className="stack">
             {messages.map((m, i) => (

@@ -14,14 +14,31 @@ export function available(name: string) {
 // 为只读视图剔除关闭模块的数据，不影响下次启用时读取原始记录。
 export function visible(state: DomainState): DomainState {
   const visible = { ...state }
-  if (!enabled('ai')) visible.tasks = []
+  if (!enabled('ai')) {
+    visible.tasks = []
+    if (visible.walletTotals) visible.walletTotals = { ...visible.walletTotals, reserved: 0 }
+  }
+  if (visible.summary) {
+    visible.summary = structuredClone(visible.summary)
+    const { funnel, overview } = visible.summary
+    if (!enabled('ai')) funnel.generated = 0
+    if (!enabled('billing')) {
+      funnel.checkout = funnel.paid = 0
+      for (const day of overview.days) day.orders = 0
+    }
+    if (!enabled('support')) overview.tickets = 0
+    if (!enabled('agents')) overview.approvals = 0
+    if (!enabled('showcase')) overview.submissions = 0
+    if (!enabled('affiliate')) overview.withdrawals = 0
+  }
   if (!enabled('billing')) {
+    delete visible.walletTotals
     visible.batches = []; visible.ledger = []; visible.orders = []
     visible.subscriptions = []; visible.codes = []; visible.memberships = []; visible.catalog = []
   }
   if (!enabled('content')) visible.posts = []
-  if (!enabled('affiliate')) { visible.referrals = []; visible.withdrawals = [] }
-  if (!enabled('showcase')) visible.submissions = []
+  if (!enabled('affiliate')) { delete visible.affiliateTotals; visible.referrals = []; visible.withdrawals = [] }
+  if (!enabled('showcase')) { visible.submissions = []; delete visible.ownSubmissions }
   if (!enabled('support')) visible.tickets = []
   return visible
 }

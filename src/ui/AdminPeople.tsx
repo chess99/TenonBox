@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Gift, Coins } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { MemberFields } from './AdminCommerce'
 import { enabled } from '../product'
 import {
+  Busy,
   Copy,
   Modal,
   Send,
@@ -20,16 +21,11 @@ import {
 } from './common'
 
 type Event = State['data']['timeline'][number]
-type Person = Pick<User, 'id' | 'name' | 'role' | 'verified' | 'createdAt'> & { maskedEmail: string }
+type Person = User & { maskedEmail: string }
 type Job = Entry & { kind: string; cost: number; provider?: string; finishedAt?: number }
 type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.refunds'
 
-export function History({ events, inspect = false }: { events: Event[]; inspect?: boolean }) {
-  const {
-    state: { admin },
-  } = useUi()
-  const [id, select] = useState('')
-  const target = admin?.users.find((u) => u.id === id)
+export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
   return (
     <div className="activity">
       {events.map((item) => (
@@ -40,8 +36,8 @@ export function History({ events, inspect = false }: { events: Event[]; inspect?
             <small>
               {inspect && (
                 <>
-                  <button className="plain accent" onClick={() => select(item.userId)}>
-                    {admin?.users.find((u) => u.id === item.userId)?.name ?? item.userId}
+                  <button className="plain accent" onClick={() => inspect(item.userId)}>
+                    {item.userName ?? item.userId}
                   </button>{' '}
                   ·{' '}
                 </>
@@ -51,7 +47,6 @@ export function History({ events, inspect = false }: { events: Event[]; inspect?
           </div>
         </div>
       ))}
-      {target && <UserDetails target={target} close={() => select('')} />}
     </div>
   )
 }
@@ -59,9 +54,8 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
   const {
     t,
     run,
-    state: { admin, sandbox, data },
+    state: { admin, sandbox },
   } = useUi()
-  const dataOrder = (id: string) => data.admin?.orders.find((o) => o.id === id)
   const transactions = operation !== 'ai.tasks'
   const labels = transactions
     ? operation === 'billing.orders'
@@ -71,25 +65,48 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
         : undefined
     : ['pending', 'succeeded', 'failed']
   const [detail, open] = useState<Order | Job>()
-  const [person, select] = useState(userId ?? '')
-  const who = (uid: string) => admin?.users.find((u) => u.id === uid)
+  const [selected, select] = useState<User>()
+  const [choosing, choose] = useState(false)
+  const person = userId ?? selected?.id ?? ''
   return (
     <>
       {admin && !userId && (
-        <label className="account-filter">
-          <select
-            value={person}
-            aria-label={t('筛选用户', 'Filter by user')}
-            onChange={(e) => select(e.target.value)}
-          >
-            <option value="">{t('所有用户', 'All users')}</option>
-            {admin!.users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name} · {u.email}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="account-filter group break">
+          <button aria-label={t('筛选用户', 'Filter by user')} onClick={() => choose(true)}>
+            {selected ? selected.name + ' · ' + selected.email : t('所有用户', 'All users')}
+          </button>
+          {selected && <button onClick={() => select(undefined)}>{t('清除筛选', 'Clear filter')}</button>}
+          {choosing && (
+            <Modal title={t('筛选用户', 'Filter by user')} close={() => choose(false)}>
+              <AdminList<User>
+                operation="admin.accounts"
+                pageSize={6}
+                placeholder={t('查找昵称、邮箱或编号', 'Search name, email or ID')}
+                render={(items) => (
+                  <div className="list">
+                    {items.map((u) => (
+                      <div key={u.id} className="row">
+                        <div>
+                          <b>{u.name}</b>
+                          <small>{u.email}</small>
+                        </div>
+                        <button
+                          aria-label={t('选择', 'Select') + ' ' + u.name}
+                          onClick={() => {
+                            select(u)
+                            choose(false)
+                          }}
+                        >
+                          {t('选择', 'Select')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              />
+            </Modal>
+          )}
+        </div>
       )}
       <AdminList<Order | Job>
         key={person + operation}
@@ -128,7 +145,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                     {row.id.slice(0, 8)} · {order ? row.paymentProvider || '—' : row.provider || '—'}
                   </small>
                 </div>,
-                <span title={row.userId}>{who(row.userId)?.name || row.userId}</span>,
+                <span title={row.userId}>{row.userName || row.userId}</span>,
                 order ? money(row.amount, row.currency) : row.cost,
                 <Status value={row.status} />,
                 <small>{stamp(at ?? row.createdAt)}</small>,
@@ -147,7 +164,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
             <Copy value={detail.id} />
           </div>
           <div className="row">
-            {who(detail.userId)?.name ?? detail.userId}
+            {detail.userName ?? detail.userId}
             <Status value={detail.status} />
           </div>
           <div className="row">
@@ -160,11 +177,11 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                 {detail.planId}
                 <b>{money(detail.amount, detail.currency)}</b>
               </div>
-              {dataOrder(detail.id) && (
+              {admin && (
                 <div className="row">
-                  {dataOrder(detail.id)?.planName ?? detail.planId}
+                  {detail.planName ?? detail.planId}
                   <span>
-                    {dataOrder(detail.id)?.credits} {t('积分', 'credits')}
+                    {detail.credits} {t('积分', 'credits')}
                   </span>
                 </div>
               )}
@@ -219,7 +236,40 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
   )
 }
 
-function UserDetails({ target, close }: { target: User; close: () => void }) {
+export function UserDetails({ id, close }: { id: string; close: () => void }) {
+  const { t, state } = useUi()
+  const [target, set] = useState<User>()
+  const [error, fail] = useState('')
+  const [retry, repeat] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    fail('')
+    void fetch('/api/actions/admin.accounts', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: id, limit: 1 }),
+    }).then(async (res) => {
+      const result = await res.json()
+      if (!res.ok) throw Error(result.error)
+      if (!controller.signal.aborted) {
+        if (!result.items.length) fail('404')
+        else set(result.items[0])
+      }
+    }).catch((err) => { if (!controller.signal.aborted) fail(err.message) })
+    return () => controller.abort()
+  }, [id, state, retry])
+  if (!target || error) return (
+    <Modal title={t('用户详情', 'User details')} close={close}>
+      {error ? (
+        <button onClick={() => repeat(retry + 1)}>{t('加载失败，重试', 'Failed to load. Retry')}</button>
+      ) : <Busy />}
+    </Modal>
+  )
+  return <AccountPanel target={target} close={close} />
+}
+
+function AccountPanel({ target, close }: { target: User; close: () => void }) {
   const {
     state: { user },
     t,
@@ -350,18 +400,14 @@ function UserDetails({ target, close }: { target: User; close: () => void }) {
   )
 }
 export function People() {
-  const {
-    state: { admin },
-    t,
-  } = useUi()
+  const { t } = useUi()
   const [id, select] = useState('')
-  const target = admin!.users.find((u) => u.id === id)
   return (
     <>
       <AdminList<Person>
-        operation="admin.users"
+        operation="admin.accounts"
         placeholder={t('搜索昵称、编号或完整邮箱', 'Search by name, ID or full email')}
-        labels={['verified', 'unverified']}
+        labels={['verified', 'unverified', 'disabled']}
         render={(page) => (
           <Table
             columns={[
@@ -381,7 +427,7 @@ export function People() {
               u.role === 'admin' ? t('管理员', 'Admin') : t('用户', 'User'),
               <Status
                 value={
-                  admin!.users.find((entry) => entry.id === u.id)?.disabledAt
+                  u.disabledAt
                     ? 'disabled'
                     : u.verified
                       ? 'verified'
@@ -394,7 +440,7 @@ export function People() {
           />
         )}
       />
-      {target && <UserDetails target={target} close={() => select('')} />}
+      {id && <UserDetails id={id} close={() => select('')} />}
     </>
   )
 }

@@ -6,7 +6,7 @@
 
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
-| `GET /api/state` | 浏览器 | 当前用户、站点公开配置、业务视图及获授权的管理数据 |
+| `GET /api/state` | 浏览器 | 当前用户、站点公开配置、有限的个人历史及管理员概要，明细见[分页查询](commerce.md) |
 | `GET /api/operations` | 会话或 Bearer 令牌 | 当前身份在已启用模块中可用的操作及 JSON Schema |
 | `GET /api/openapi.json` | 开发者 | 业务操作 OpenAPI 描述 |
 | `POST /api/actions/{name}` | 会话或 Bearer 令牌 | 按操作定义读取数据或提交写请求 |

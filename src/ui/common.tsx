@@ -32,7 +32,7 @@ export type Plan = {
   credits: number
   interval: string
 }
-export type Entry = { id: string; userId: string; status: string; createdAt: number }
+export type Entry = { email?: string; userName?: string; id: string; userId: string; status: string; createdAt: number }
 export type Order = Entry & {
   amount: number
   paidAt?: number
@@ -47,16 +47,37 @@ export type Order = Entry & {
   manualRenewal?: boolean
 }
 export type Ticket = Entry & { subject: string; messages: { userId: string; createdAt: number; body: string }[] }
-type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
-type Submission = Entry & { title: string; url: string; body: string; orderId: string }
-type Withdrawal = Entry & { account: string; amount: number }
-type Timeline = Entry & { body: string }
+export type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
+export type Submission = Entry & { title: string; url: string; body: string; orderId: string }
+export type Withdrawal = Entry & { account: string; amount: number }
+export type Timeline = Entry & { body: string }
 type Lists = {
   orders: Order[]
   tickets: Ticket[]
   submissions: Submission[]
   withdrawals: Withdrawal[]
   timeline: Timeline[]
+}
+export type Delivery = {
+  id: string
+  channel: string
+  operation: string
+  status: string
+  attempts: number
+  createdAt: number
+  nextAt: number
+  lastError?: string
+}
+export type Approval = Entry & { agentId: string; agentName: string; operation: string; input: unknown; quote?: object }
+export type Audit = Entry & { operation: string; agentId?: string }
+export type RedeemCode = {
+  planId?: string
+  memberDays?: number
+  code: string
+  amount: number
+  used: number
+  limit: number
+  expiresAt: number
 }
 export type State = {
   permissions?: string[]
@@ -77,21 +98,7 @@ export type State = {
     settings?: { fields: import('./SiteSettings').SiteField[] }
     roles?: import('./Roles').Role[]
     roleScopes?: { name: string; description: string }[]
-    deliveries?: {
-      id: string
-      channel: string
-      operation: string
-      status: string
-      attempts: number
-      createdAt: number
-      nextAt: number
-      lastError?: string
-    }[]
     services?: { id: string; name: string; configured: boolean; testable: boolean }[]
-    users: User[]
-    agents: Agent[]
-    approvals: (Entry & { agentId: string; operation: string; input: unknown; quote?: object })[]
-    audit: (Entry & { operation: string; agentId?: string })[]
   }
   data: Lists & {
     plans: Plan[]
@@ -133,17 +140,16 @@ export type State = {
     submissionPrice: number
     showcase: Submission[]
     notifications: (Entry & { title: string; body: string; read: boolean })[]
-    admin?: Lists & {
+    admin?: {
       plans: Plan[]
-      codes: {
-        planId?: string
-        memberDays?: number
-        code: string
-        amount: number
-        used: number
-        limit: number
-        expiresAt: number
-      }[]
+      overview: {
+        days: { date: string; accounts: number; orders: number }[]
+        tickets: number
+        approvals: number
+        submissions: number
+        withdrawals: number
+        deliveries: number
+      }
       funnel: Record<string, number>
     }
   }
@@ -185,6 +191,7 @@ export const stamp = (time: number) => new Date(time).toLocaleString(document.do
 export const statusNames: Record<string, string> = {
   verified: '已验证',
   disabled: '已停用',
+  revoked: '已撤销',
   user: '普通用户',
   admin: '管理员',
   unverified: '未验证',

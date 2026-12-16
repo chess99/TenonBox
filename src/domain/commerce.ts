@@ -106,7 +106,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   return {}
 }
 
-export function affiliate(s: DomainState, userId: string, now: number) {
+function commissionTotals(s: DomainState, userId: string, now: number) {
   const invited = s.referrals.filter(r => r.invitedBy === userId).length
   let earned = 0, frozen = 0, pending = 0, paid = 0
   for (const { status, commission } of s.orders) {
@@ -118,7 +118,12 @@ export function affiliate(s: DomainState, userId: string, now: number) {
     if (w.status === "pending") pending += w.amount
     if (w.status === "paid") paid += w.amount
   }
-  return { invited, paid, pending, frozen, policy: policy(s), available: earned - pending - paid }
+  return { invited, paid, pending, frozen, earned }
+}
+
+export function affiliate(s: DomainState, userId: string, now: number) {
+  const { earned, ...totals } = s.affiliateTotals ?? commissionTotals(s, userId, now)
+  return { ...totals, policy: policy(s), available: earned - totals.pending - totals.paid }
 }
 
 export function refund(s: DomainState, order: Order, now: number) {

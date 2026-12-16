@@ -3,8 +3,9 @@ import type { Target } from '../../providers/types.ts'
 import type { DomainState, Task, User } from '../../domain/model.ts'
 import { expire, settle } from '../../domain/credits.ts'
 import { catalog } from '../../domain/catalog.ts'
-import { check, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
+import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
+import { roleFields } from './search.ts'
 import { access, Changes, columns, insert, Repo } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
@@ -296,62 +297,105 @@ export class Selection {
     this.s.domain.codes = rows.map(({ limitCount, ...row }) => ({ ...row, limit: limitCount, usedBy: [] }))
   }
 
-  async view(id: string | undefined, admin: boolean, platform = false) {
+  async overview(offset: number) {
+    const repo = this.repo
+    const start = (Math.floor((this.now - offset) / day) - 6) * day + offset
+    const [counts] = await repo.rows(sql`SELECT
+      (SELECT COUNT(*) FROM users) AS registered,
+      (SELECT COUNT(DISTINCT user_id) FROM tasks WHERE status='succeeded') AS generated,
+      (SELECT COUNT(DISTINCT user_id) FROM orders) AS checkout,
+      (SELECT COUNT(DISTINCT user_id) FROM orders WHERE paid_at IS NOT NULL) AS paid,
+      (SELECT COUNT(*) FROM tickets WHERE status='open') AS tickets,
+      (SELECT COUNT(*) FROM approvals WHERE status='pending') AS approvals,
+      (SELECT COUNT(*) FROM submissions WHERE status='pending') AS submissions,
+      (SELECT COUNT(*) FROM withdrawals WHERE status='pending') AS withdrawals,
+      (SELECT COUNT(*) FROM outbox_deliveries WHERE status='failed') AS deliveries`)
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const date = new Date(start + i * day - offset)
+      return { date: (date.getUTCMonth() + 1) + '/' + date.getUTCDate(), accounts: 0, orders: 0 }
+    })
+    for (const key of ['accounts', 'orders'] as const) {
+      const table = sql.identifier(key === 'accounts' ? 'users' : 'orders')
+      const rows = await repo.rows(sql`SELECT (created_at - CAST(${start} AS BIGINT)) / 86400000 AS bucket,
+        COUNT(*) AS n FROM ${table} WHERE created_at>=${start} AND created_at<${start + 7 * day} GROUP BY 1`)
+      for (const row of rows) days[Number(row.bucket)][key] = Number(row.n)
+    }
+    this.s.domain.summary = {
+      funnel: { registered: Number(counts.registered), generated: Number(counts.generated),
+        checkout: Number(counts.checkout), paid: Number(counts.paid) },
+      overview: { days, tickets: Number(counts.tickets), approvals: Number(counts.approvals),
+        submissions: Number(counts.submissions), withdrawals: Number(counts.withdrawals), deliveries: Number(counts.deliveries) },
+    }
+  }
+
+  async totals(id: string, workspace: string) {
+    const repo = this.repo, d = this.s.domain
+    const mine = sql`WHERE workspace_id=${workspace}`
+    const [wallet] = await repo.rows(sql`SELECT
+      (SELECT COALESCE(SUM(amount),0) FROM credit_ledger ${mine}) -
+      (SELECT COALESCE(SUM(remaining),0) FROM credit_batches ${mine} AND expires_at<=${this.now}) AS balance,
+      (SELECT COALESCE(SUM(cost),0) FROM tasks ${mine} AND status='pending') AS reserved`)
+    d.walletTotals = { balance: Number(wallet.balance), reserved: Number(wallet.reserved) }
+    const [account] = await repo.rows(sql`SELECT
+      (SELECT COUNT(*) FROM referrals WHERE invited_by=${id}) AS invited,
+      (SELECT COALESCE(SUM(amount),0) FROM withdrawals ${mine} AND status='pending') AS pending,
+      (SELECT COALESCE(SUM(amount),0) FROM withdrawals ${mine} AND status='paid') AS paid,
+      COALESCE(SUM(CASE WHEN unlock_at>${this.now} THEN amount ELSE 0 END),0) AS frozen,
+      COALESCE(SUM(CASE WHEN unlock_at>${this.now} THEN 0 ELSE amount END),0) AS earned
+      FROM (SELECT CAST(${repo.json('commission_json', 'amount')} AS BIGINT) AS amount,
+        CAST(${repo.json('commission_json', 'availableAt')} AS BIGINT) AS unlock_at
+        FROM orders WHERE status='paid' AND ${repo.json('commission_json', 'userId')}=${id}) AS commissions`)
+    d.affiliateTotals = { invited: Number(account.invited), pending: Number(account.pending), paid: Number(account.paid),
+      earned: Number(account.earned), frozen: Number(account.frozen) }
+  }
+
+  async view(id: string | undefined, admin: boolean, platform = false, offset = 0, slug = '') {
     const s = this.s, d = s.domain, repo = this.repo
     d.catalog = await repo.list('plans', sql`ORDER BY sort_order, id`,
       sql`id,name,price,cny_price,credits,"interval",enabled`)
     if (!d.catalog.length) delete d.catalog
-    if (id || !admin) {
-      await this.config('settings')
-      await this.config('policy')
-      d.posts = await repo.list('posts', sql`ORDER BY updated_at DESC, id DESC`)
-    }
-    d.submissions = await repo.list('submissions', admin ? newest :
-      sql`WHERE status='approved' OR user_id=${id ?? ''} ${newest}`)
-    if (id) {
-      const w = await this.space(id)
-      const mine = sql`WHERE workspace_id=${w}`
-      d.batches = await repo.list('creditBatches', sql`${mine} AND remaining>0 AND expires_at<=${this.now}`)
-      d.ledger = await repo.list('creditLedger', sql`${mine} ${newest}`)
-      d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
-      d.memberships = await repo.list('memberships', sql`${mine} ${newest} LIMIT 1`)
-      d.outbox = await repo.list('inboxMessages', sql`${mine} ${newest}`)
-      d.referrals = await repo.list('referrals', sql`WHERE user_id=${id} OR invited_by=${id}`, sql`user_id,code,invited_by`)
-      await this.taskRows(sql`workspace_id=${w}`, false)
-      if (platform && !admin) s.agents = await repo.list('agentTokens', sql`${mine} ${newest}`,
-        sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
-    }
-    if (admin || id) {
-      const where = admin ? sql`` : sql`WHERE user_id=${id}`
-      d.orders = await repo.list('orders', admin ? newest : sql`${where} OR
-        (status='paid' AND ${repo.json('commission_json', 'userId')}=${id}) ${newest}`)
-      d.tickets = await repo.list('tickets', sql`${where} ${newest}`)
-      const messages = await repo.list<{ ticketId: string; userId: string; body: string; createdAt: number }>(
-        'ticketMessages', sql`WHERE ticket_id IN (SELECT id FROM tickets ${where}) ORDER BY created_at, id`,
-        sql`ticket_id,user_id,body,created_at`)
-      const tickets = new Map(d.tickets.map(t => [t.id, t]))
-      for (const t of d.tickets) t.messages = []
-      for (const { ticketId, ...message } of messages) tickets.get(ticketId)?.messages.push(message)
-      d.withdrawals = await repo.list('withdrawals', sql`${where} ${newest}`)
-      d.timeline = await repo.list('timelineEvents', sql`${where} ${newest}`)
-    }
     if (admin) {
-      await this.codes(sql``)
-      d.generatedCount = Number((await repo.rows(sql`SELECT COUNT(DISTINCT user_id) AS n FROM tasks WHERE status='succeeded'`))[0].n)
-      if (!platform) d.registeredCount = Number((await repo.rows(sql`SELECT COUNT(*) AS n FROM users`))[0].n)
-      if (platform) {
-        await this.users(sql`ORDER BY created_at, id`)
-        await this.roles(sql`1=1`)
-        s.agents = await repo.list('agentTokens', newest,
-          sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
-        s.approvals = await repo.list('approvals', newest,
-          sql`id,agent_id,operation,input_json,quote_json,status,created_at,decided_at`)
-        s.audit = await repo.list('auditLogs', sql`${newest} LIMIT 1000`)
-        s.deliveries = await repo.list('outboxDeliveries', sql`WHERE status<>'sent' OR id IN
-          (SELECT id FROM outbox_deliveries WHERE status='sent' ${newest} LIMIT 100) ${newest}`,
-          sql`id,operation,channel,status,attempts,next_at,last_error,created_at`)
-      }
+      await this.overview(offset)
+      if (platform) s.roleSummary = await repo.list('roles', newest, roleFields)
+      if (!id) return
     }
+    await this.config('settings')
+    await this.config('policy')
+    d.posts = await repo.list('posts', sql`ORDER BY CASE WHEN slug=${slug} THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 50`)
+    d.submissions = await repo.list('submissions', sql`WHERE status='approved' ${newest} LIMIT 50`)
+    if (!id) return
+    const w = await this.space(id)
+    const mine = sql`WHERE workspace_id=${w}`
+    const recent = sql`${mine} ${newest} LIMIT 100`
+    await this.totals(id, w)
+    // 到期但尚未落账的批次和真实流水合并排序后再取最近 100 条。
+    d.ledger = await repo.list('creditLedger', recent)
+    d.batches = await repo.list('creditBatches', sql`${mine} AND remaining>0 AND expires_at<=${this.now}
+      ORDER BY expires_at DESC,id DESC LIMIT 100`)
+    d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
+    d.memberships = await repo.list('memberships', sql`${mine} ${newest} LIMIT 1`)
+    d.outbox = await repo.list('inboxMessages', recent)
+    d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`)
+    d.tasks = await repo.list('tasks', recent, sql`id,user_id,kind,status,cost,prompt,style,output,error,
+      provider,conversation_id,created_at,finished_at`)
+    d.orders = await repo.list('orders', recent)
+    d.tickets = await repo.list('tickets', sql`${mine} ${newest} LIMIT 25`)
+    const tickets = new Map(d.tickets.map(t => [t.id, t]))
+    for (const t of d.tickets) t.messages = []
+    if (tickets.size) {
+      const messages = await repo.rows(sql`SELECT ticket_id,user_id,body,created_at FROM (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY ticket_id ORDER BY created_at DESC,id DESC) AS pos
+        FROM ticket_messages WHERE ticket_id IN (${sql.join([...tickets.keys()].map(key => sql`${key}`), sql`,`)})
+      ) AS recent_messages WHERE pos<=50 ORDER BY pos DESC`)
+      for (const m of messages) tickets.get(String(m.ticket_id))?.messages.push({
+        userId: String(m.user_id), body: String(m.body), createdAt: Number(m.created_at),
+      })
+    }
+    d.withdrawals = await repo.list('withdrawals', recent)
+    d.timeline = await repo.list('timelineEvents', recent)
+    d.ownSubmissions = await repo.list('submissions', recent)
+    if (platform) s.agents = await repo.list('agentTokens', recent,
+      sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
   }
 }
 

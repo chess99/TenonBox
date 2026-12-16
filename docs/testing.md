@@ -17,9 +17,11 @@ node tests/presets.mjs
 npx wrangler deploy --dry-run --outdir .data/worker
 ```
 
-已有桌面 Chrome 时可省略安装 Chromium，PowerShell 里设置 `$env:PLAYWRIGHT_CHANNEL = "chrome"`。浏览器测试独占本机 4186 端口，不复用旧实例。失败截图和跟踪文件位于 `.data/e2e`，可能包含本机沙盒链接，勿公开。
+已有桌面 Chrome 时可省略安装 Chromium，PowerShell 里设置 `$env:PLAYWRIGHT_CHANNEL = "chrome"`。浏览器测试默认独占本机 4186 端口，不复用旧实例。端口已被占用时，可用 `TENON_E2E_PORT` 指定其他空闲端口。失败截图和跟踪文件位于 `.data/e2e`，可能包含本机沙盒链接，勿公开。
 
 数据库验收会启动独立服务进程。D1 使用 Wrangler 的本地模拟器并隔离持久化目录。PostgreSQL 可设置环境变量 `TEST_POSTGRES_URL` 后执行 `node tests/matrix.mjs pg`，只允许连接专用的空白测试库。运行器检测到已有应用状态表会退出，运行后保留测试数据以便复核。每次重测应换用新数据库。
+
+`npm test` 自动运行 `src/platform/concurrency.test.ts`。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
 
 ## 验收范围
 

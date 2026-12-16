@@ -9,7 +9,11 @@ import type { RelationalDb } from './storage.ts'
 import { snapshot } from './backup.ts'
 
 const read = (db: RelationalDb) => select(db, async q => {
-  await q.view(undefined, true, true)
+  await q.roles(sql`1=1`)
+  q.s.approvals = await q.repo.list('approvals', sql`ORDER BY created_at DESC`)
+  q.s.deliveries = await q.repo.list('outboxDeliveries', sql``)
+  q.s.audit = await q.repo.list('auditLogs', sql``)
+  q.s.domain.orders = await q.repo.list('orders', sql``)
   q.s.domain.posts = await q.repo.list('posts', sql``)
 })
 import { isolated } from './api.ts'
@@ -294,6 +298,13 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     const results = await Promise.all([assign(), assign()])
     assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
     const next = await results.find(r => r.status === 200)!.json()
+    const summary = (await (await execute('state', undefined, owner.headers)).json()).admin
+    assert.equal(summary.roles[0].memberCount, 1)
+    assert(!('memberIds' in summary.roles[0]))
+    const roster = await (await execute('actions/admin.accounts', { roleId: role.id }, owner.headers)).json()
+    assert.equal(roster.total, 1)
+    assert.equal(roster.items[0].id, account)
+    assert(roster.items[0].member)
     const staffView = await state()
     assert.equal(staffView.user.role, 'user')
     assert.equal(staffView.admin, undefined)
@@ -301,6 +312,10 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert.deepEqual(staffView.data.tickets, [])
     assert.deepEqual(staffView.permissions.sort(), config.scopes.sort())
     assert.equal((await request('admin.read')).status, 403)
+    for (const op of restrictedLists) {
+      assert.equal((await request(op)).status, 403)
+      assert.equal((await manage('save', { name: op, scopes: [op] })).status, 400)
+    }
     const page = await (await request('admin.users')).json()
     assert.ok(!JSON.stringify(page).includes(person.email))
     assert.equal((await request('admin.timeline', { userId: account })).status, 403)
@@ -308,6 +323,8 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert.equal((await request('ticket.reply', { ...ticket, body: '绕过权限' })).status, 404)
     const cases = await (await request('ticket.list', { query: '帮助', status: 'open' })).json()
     assert.equal(cases.items[0].messages[0].body, '正文')
+    assert(!('email' in cases.items[0]))
+    assert.equal((await (await request('ticket.list', { query: person.email })).json()).total, 0)
     assert.equal((await request('ticket.respond', { ...ticket, body: '已回复' })).status, 200)
     assert.equal((await request('ticket.resolve', ticket)).status, 403)
     const post = { title: '文章', slug: 'intro', body: '正文' }
@@ -420,4 +437,91 @@ test('生产超时只释放一次，过期批次不再返还，其他工作区�
   assert.equal(rows.credit_ledger.find(r => r.type === 'expire')?.amount, -29)
   for (const row of [...rows.credit_ledger, ...rows.tasks, ...rows.inbox_messages, ...rows.timeline_events])
     assert.equal(rows.workspaces.find(w => w.id === row.workspace_id)?.owner_user_id, row.user_id)
+})
+
+const restrictedLists = ['submission.list', 'affiliate.withdrawals', 'redeem.list', 'approval.list',
+  'audit.list', 'delivery.list', 'agent.list', 'admin.accounts', 'admin.activity', 'admin.roles', 'billing.plans']
+
+test('管理列表独立授权、分页、搜索转义和敏感列隔离', {
+  skip: !enabled('agents') || !enabled('billing') || !enabled('affiliate') || !enabled('showcase'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const list = async (op: string, args = {}, headers = owner.headers) => {
+    const res = await execute('actions/' + op, args, headers)
+    assert.equal(res.status, 200, op)
+    return res.json()
+  }
+  const { token } = await list('agent.create', { name: '查询组', scopes: ['agent.list'] })
+  const machine = { authorization: 'Bearer ' + token }
+  for (const op of restrictedLists) {
+    assert.equal((await execute('actions/' + op, {})).status, 401, op)
+    assert.equal((await execute('actions/' + op, {}, member.headers)).status, 403, op)
+    assert.equal((await execute('actions/' + op, {}, machine)).status, op === 'agent.list' ? 200 : 403, op)
+    assert.equal((await execute('actions/' + op, { limit: 101 }, owner.headers)).status, 400, op)
+    const page = await list(op, { limit: 1 })
+    assert.equal(page.items.length, Math.min(1, page.total))
+  }
+  const { codes } = await list('redeem.create', { limit: 3, amount: 15, days: 1, count: 12 })
+  const first = await list('redeem.list', { limit: 7 })
+  const second = await list('redeem.list', { limit: 7, offset: 7 })
+  assert.equal(first.total, 12)
+  assert.equal(second.total, 12)
+  assert.deepEqual([first.items.length, second.items.length], [7, 5])
+  assert.deepEqual([...first.items, ...second.items].map(v => v.code).sort(), codes.sort())
+  assert.equal((await list('redeem.list', { query: codes[0].toLowerCase() })).items[0].limit, 3)
+  assert.equal((await list('redeem.list', { query: '%' })).total, 0)
+  const agents = await list('agent.list', { status: 'active' }, machine)
+  assert.equal(agents.total, 1)
+  for (const key of ['digest', 'token', 'email']) assert(!(key in agents.items[0]))
+  assert.equal((await list('agent.list', { status: 'revoked' })).total, 0)
+  await write(db, async () => {}, s => {
+    for (const status of ['pending', 'failed', 'sent'] as const) s.deliveries.push({
+      id: crypto.randomUUID(), operation: 'auth.register', channel: 'local', attempts: 1, nextAt: 0, status,
+      lease: 'private', createdAt: Date.now(),
+    })
+  })
+  const deliveries = await list('delivery.list', { query: 'LOCAL', status: 'failed' })
+  assert.equal(deliveries.total, 1)
+  assert(!('lease' in deliveries.items[0]) && !('payload' in deliveries.items[0]))
+  const state = await (await execute('state', undefined, owner.headers)).json()
+  assert.equal(state.data.admin.overview.deliveries, 1)
+  assert.equal(state.agents.length, 1)
+  assert(!JSON.stringify(state).includes(codes[0]))
+  assert.deepEqual(Object.keys(state.data.admin).sort(), ['funnel', 'overview', 'plans'])
+  assert.deepEqual(Object.keys(state.admin).sort(), ['roleScopes', 'roles', 'services'])
+})
+
+test('截取个人历史后仍按所有记录计算余额、预占、返佣和七日趋势', {
+  skip: !enabled('ai') || !enabled('billing') || !enabled('affiliate'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const userId = member.user.id
+  const now = Date.now()
+  await write(db, async () => {}, s => {
+    const d = s.domain
+    for (let i = 0; i < 110; i++) {
+      const item = { id: String(i), userId, createdAt: now - i }
+      d.ledger.push({ ...item, amount: 1, type: 'grant', reason: '测试', sourceId: item.id })
+      d.batches.push({ ...item, remaining: 1, spent: 0, expiresAt: i === 109 ? now - 1 : undefined })
+      d.timeline.push({ ...item, body: '事件' })
+      d.outbox.push({ ...item, read: false, title: '通知', body: '内容' })
+      d.orders.push({ ...item, planId: 'spark', credits: 0, amount: 100, interval: 'once',
+        status: 'paid', paidAt: now, commission: { amount: 10, userId: owner.user.id, availableAt: now - 1 } })
+      d.tasks.push({ ...item, kind: 'image', cost: 4, prompt: '图', style: 'ink', holds: [],
+        status: i === 109 ? 'pending' : 'failed' })
+    }
+  })
+  const data = (await (await execute('state', undefined, member.headers)).json()).data
+  for (const key of ['orders', 'tasks', 'notifications', 'timeline', 'ledger']) assert.equal(data[key].length, 100)
+  assert.equal(data.balance, 139)
+  assert.equal(data.reserved, 4)
+  const admin = (await (await execute('state', undefined, owner.headers)).json()).data
+  assert.equal(admin.affiliate.available, 1100)
+  assert.deepEqual(admin.orders, [])
+  assert.equal(admin.admin.overview.days.reduce((n: number, d: { orders: number }) => n + d.orders, 0), 110)
+  assert.deepEqual(admin.admin.funnel, { registered: 2, generated: 0, checkout: 1, paid: 1 })
 })

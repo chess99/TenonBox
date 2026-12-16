@@ -7,6 +7,7 @@ import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
+import { catalog } from '../domain/catalog.ts'
 import { approvalQuote, operations, type User } from '../domain/index.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
@@ -89,8 +90,16 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     check(permitted(q.s, user, agent).includes(operation), '无权执行该操作', 403)
     await q.action(user.id, name, input)
     if (!operation.write) q.s.domain = visible(q.s.domain)
-    const raw = run(q.s, actionContext(q.s, env, user, agent), name, input)
-    const result = queries.some(v => v.meta.name === name) ? await search(repo, name, raw as Filter) : raw
+    const ctx = actionContext(q.s, env, user, agent)
+    const raw = run(q.s, ctx, name, input)
+    let result = raw
+    if (queries.some(v => v.meta.name === name)) {
+      const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
+      if (name === 'billing.plans') {
+        q.s.domain.catalog = page.items as typeof q.s.domain.catalog
+        result = { ...page, items: catalog(q.s.domain, ctx.providers?.cnyPrices) }
+      } else result = page
+    }
     return preview ? { preview: true, approval: !!agent && operation.approval, result,
       quote: approvalQuote(q.s.domain, name, input, result) } : result
   })

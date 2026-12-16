@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { D1Database } from '@cloudflare/workers-types'
+import { sql, type SQL } from 'drizzle-orm'
+import { Pool } from 'pg'
+import { enabled } from '../product.ts'
+import { createApi } from './api.ts'
+import { access } from './db/repo.ts'
+import { openD1, type RelationalDb } from './db/runtime.ts'
+import { openPostgres } from './db/runtime.node.ts'
+import { sqliteStore } from './local.ts'
+
+const origin = 'https://localhost'
+const full = enabled('billing') && enabled('ai') && enabled('affiliate')
+const skip = !full && '需要积分、生成与邀请模块'
+const parallel = <T>(n: number, start: (i: number) => Promise<T>) =>
+  Promise.all(Array.from({ length: n }, (_, i) => start(i)))
+
+async function stress(t: TestContext, db: RelationalDb) {
+  const api = createApi(db, { TENON_SANDBOX: 'true' })
+  const rows = (query: SQL) => access(db, repo => repo.rows(query))
+  async function register(ref?: string) {
+    const email = crypto.randomUUID() + '@example.org'
+    const headers = { origin, 'content-type': 'application/json', cookie: '' }
+    const request = (path: string, input?: object) => api(new Request(origin + '/api/' + path, {
+      headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+      method: input ? 'POST' : 'GET', body: JSON.stringify(input),
+    }))
+    const res = await request('auth/register', { email, name: '压测', password: crypto.randomUUID(), ref })
+    assert.equal(res.status, 200)
+    const id: string = (await res.json()).user.id
+    headers.cookie = res.headers.get('set-cookie')!.split(';')[0]
+    const send = (name: string, input: object) => request('actions/' + name, input)
+    return {
+      id, send,
+      async ok(name: string, input: object) {
+        const response = await send(name, input)
+        assert.equal(response.status, 200)
+        return response.json()
+      },
+      async state() {
+        const response = await request('state')
+        assert.equal(response.status, 200)
+        return (await response.json()).data
+      },
+    }
+  }
+  async function outcomes(results: Response[], expected: number, message: string) {
+    assert.equal(results.filter(r => r.status === 200).length, expected)
+    for (const r of results) if (r.status !== 200) {
+      assert.equal(r.status, 409)
+      assert.equal((await r.json()).error, message)
+    }
+  }
+  const admin = await register()
+  await admin.ok('billing.settings', { signupCredits: 0, signupDays: 30, submissionPrice: 500 })
+  const job = { kind: 'image', prompt: '星空' }
+  await t.test('50 并发预占同一钱包', async t => {
+    const client = await register()
+    await admin.ok('credits.grant', { userId: client.id, amount: 40 })
+    const start = performance.now()
+    const responses = await parallel(50, () => client.send('ai.create', job))
+    const ms = Math.round(performance.now() - start)
+    await outcomes(responses, 10, '积分不足')
+    t.diagnostic(`${db.kind} 50 并发 ${ms} ms，成功 10，积分不足 409 × 40`)
+    const data = await client.state()
+    assert.equal(data.balance, 0)
+    assert.equal(data.reserved, 40)
+    const [wallet] = await rows(sql`SELECT
+      (SELECT SUM(amount) FROM credit_ledger WHERE user_id=${client.id}) AS net,
+      (SELECT SUM(remaining) FROM credit_batches WHERE user_id=${client.id}) AS remaining,
+      (SELECT MIN(remaining) FROM credit_batches WHERE user_id=${client.id}) AS minimum,
+      (SELECT SUM(amount) FROM task_holds h JOIN tasks t ON t.id=h.task_id WHERE t.user_id=${client.id}) AS held,
+      (SELECT COUNT(*) FROM tasks WHERE user_id=${client.id} AND status='pending') AS tasks`)
+    assert.deepEqual([wallet.net, wallet.remaining, wallet.minimum, wallet.held, wallet.tasks].map(Number), [0, 0, 0, 40, 10])
+  })
+
+  const buyer = await register((await admin.state()).referralCode)
+  const order = await buyer.ok('billing.checkout', { planId: 'spark' })
+  await t.test('20 个独立幂等键确认同一订单，只入账和返佣一次', async () => {
+    await outcomes(await parallel(20, () => buyer.send('billing.pay', order)), 1, '订单已结算')
+    const paid = await rows(sql`SELECT status,commission_json FROM orders WHERE id=${order.orderId}`)
+    assert.equal(paid.length, 1)
+    assert.equal(paid[0].status, 'paid')
+    const commission = JSON.parse(String(paid[0].commission_json))
+    assert.equal(commission.userId, admin.id)
+    assert.equal(commission.amount, 180)
+    assert.equal((await admin.state()).affiliate.available, 180)
+    assert.equal((await buyer.state()).balance, 100)
+    assert.equal((await rows(sql`SELECT id FROM credit_batches WHERE order_id=${order.orderId}`)).length, 1)
+    assert.equal((await rows(sql`SELECT id FROM credit_ledger WHERE source_id=${order.orderId}
+      AND type='grant' AND amount=100`)).length, 1)
+  })
+
+  await t.test('全额退款与成功、失败结算并发，每个预占只结算一次', async () => {
+    const jobs = await parallel(6, () => buyer.ok('ai.create', job))
+    assert.equal((await buyer.state()).reserved, 24)
+    const [refund, finishes] = await Promise.all([
+      admin.send('billing.refund', order),
+      Promise.all(jobs.map(({ taskId }, i) => buyer.send('ai.finish', { taskId, success: i % 2 === 0 }))),
+    ])
+    assert.equal(refund.status, 200)
+    const tasks = await rows(sql`SELECT id,status FROM tasks WHERE user_id=${buyer.id}`)
+    const ledger = await rows(sql`SELECT type,amount,source_id FROM credit_ledger WHERE user_id=${buyer.id}`)
+    const spent = 4 * tasks.filter(v => v.status === 'succeeded').length
+    assert.equal(tasks.length, jobs.length)
+    for (const [i, { taskId }] of jobs.entries()) {
+      const success = finishes[i].status === 200 && i % 2 === 0
+      if (finishes[i].status !== 200) await outcomes([finishes[i]], 0, '任务已经结束')
+      assert.equal(tasks.find(v => v.id === taskId)?.status, success ? 'succeeded' : 'failed')
+      const entries = ledger.filter(v => v.source_id === taskId)
+      assert.equal(entries.length, 2)
+      assert(entries.some(v => v.type === 'reserve' && v.amount === -4))
+      assert(entries.some(v => success ? v.type === 'consume' && v.amount === 0 : v.type === 'release' && v.amount === 4))
+    }
+    assert.deepEqual(ledger.filter(v => v.type === 'refund').map(v => v.amount), [-100])
+    assert.equal(ledger.reduce((n, v) => n + Number(v.amount), 0), 0 - spent)
+    const [batch] = await rows(sql`SELECT remaining,spent,refunded FROM credit_batches WHERE order_id=${order.orderId}`)
+    assert.equal(batch.remaining, 0)
+    assert.equal(batch.spent, spent)
+    assert.equal(Boolean(batch.refunded), true)
+    const data = await buyer.state()
+    assert.equal(data.orders[0].status, 'refunded')
+    assert.equal(data.reserved, 0)
+    assert.equal(data.balance, 0 - spent)
+    assert.equal((await admin.state()).affiliate.available, 0)
+  })
+
+  await t.test('30 个账户争抢 5 次兑换名额', async () => {
+    const code = await admin.ok('redeem.create', { limit: 5, amount: 17, days: 1 })
+    const accounts = []
+    for (let i = 0; i < 30; i++) accounts.push(await register())
+    const responses = await Promise.all(accounts.map(a => a.send('credits.redeem', code)))
+    await outcomes(responses, 5, '兑换码已失效')
+    const winners = accounts.filter((_, i) => responses[i].ok).map(a => a.id).sort()
+    assert.equal((await rows(sql`SELECT used_count FROM redeem_codes WHERE code=${code.code}`))[0].used_count, 5)
+    const claims = await rows(sql`SELECT user_id FROM redeem_claims WHERE code=${code.code}`)
+    assert.deepEqual(claims.map(v => v.user_id).sort(), winners)
+    const ids = sql.join(accounts.map(a => sql`${a.id}`), sql`,`)
+    for (const result of [
+      await rows(sql`SELECT user_id,amount FROM credit_ledger WHERE user_id IN (${ids})`),
+      await rows(sql`SELECT user_id,remaining AS amount FROM credit_batches WHERE user_id IN (${ids})`),
+    ]) {
+      assert.deepEqual(result.map(v => v.user_id).sort(), winners)
+      assert(result.every(v => v.amount === 17))
+    }
+  })
+}
+
+test('SQLite 高并发一致性', { skip }, async t => {
+  const db = await sqliteStore(':memory:')
+  t.after(() => db.close())
+  await stress(t, db)
+})
+test('本地 D1 高并发一致性', { skip }, async t => {
+  const { getPlatformProxy } = await import('wrangler')
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  t.after(() => proxy.dispose())
+  await stress(t, await openD1(proxy.env.DB, 'sandbox'))
+})
+const connectionString = process.env.TEST_POSTGRES_URL
+test('PostgreSQL 高并发一致性', { skip: skip || (!connectionString && '未设置 TEST_POSTGRES_URL') }, async t => {
+  const schema = 'tenon_stress_' + crypto.randomUUID().replaceAll('-', '')
+  const pool = new Pool({ connectionString, options: '-c search_path=' + schema })
+  t.after(() => pool.end())
+  await pool.query('CREATE SCHEMA ' + schema)
+  try {
+    assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, schema)
+    await stress(t, await openPostgres(pool, 'sandbox'))
+  } finally {
+    await pool.query('DROP SCHEMA ' + schema + ' CASCADE')
+  }
+})

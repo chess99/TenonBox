@@ -65,7 +65,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       await q.identity({ session }, deployment.TENON_SETTINGS_ENABLED === 'true')
       const user = sessionUser(q.s, session)
       if (deployment.TENON_SETTINGS_ENABLED === 'true' && !sandbox(env)) await q.credentials()
-      await q.view(user?.id, user?.role === 'admin', true)
+      const offset = Number(url.searchParams.get('offset'))
+      await q.view(user?.id, user?.role === 'admin', true,
+        Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0,
+        url.searchParams.get('slug')?.slice(0, 120))
     })
     const user = sessionUser(s, session)
     env = await requestSettings(store, deployment, s)
@@ -84,10 +87,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       ...(user?.role === 'admin' && {
         admin: {
           settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
-          roles: s.roles, roleScopes: roleScopes(),
-          users: s.users.map(user => ({ ...user, disabledAt: s.disabled[user.id] })),
-          deliveries: s.deliveries.map(({ lease, ...job }) => job),
-          services: serviceStatus(env), agents: agents.map(publicAgent), approvals: enabled('agents') ? s.approvals : [], audit: s.audit }
+          roles: s.roleSummary, roleScopes: roleScopes(), services: serviceStatus(env),
+        }
       }),
     })
   }

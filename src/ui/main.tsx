@@ -221,7 +221,9 @@ export function App() {
   }
   const refresh = async () => {
     try {
-      set(await request('state'))
+      const params = new URLSearchParams({ offset: String(new Date().getTimezoneOffset()) })
+      if (path.startsWith('/blog/')) params.set('slug', decodeURIComponent(path.slice(6)))
+      set(await request('state?' + params))
       fail('')
     } catch (err) {
       fail((err as Error).message)
@@ -252,7 +254,7 @@ export function App() {
   }
   useEffect(() => {
     void refresh()
-  }, [])
+  }, [path.startsWith('/blog/') ? path : ''])
   // 浏览器原生校验的默认语言取自系统，随界面语言切换提示。
   useEffect(() => {
     function validate(event: Event) {

@@ -248,17 +248,17 @@
 .filters .search input {
   padding-block: 9px;
 }
-.filters select,
-.account-filter select {
+.filters select {
   flex: 0 0 auto;
   max-width: 180px;
   padding: 9px 11px;
   font-weight: 400;
   font-size: 13px;
 }
-.account-filter select {
-  max-width: 320px;
-  margin: 0;
+.account-filter button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .pager {
   border-top: 1px solid var(--line);
@@ -432,8 +432,7 @@
   .filters .search {
     flex-basis: 100%;
   }
-  .filters select,
-  .account-filter select {
+  .filters select {
     max-width: none;
     width: 100%;
   }

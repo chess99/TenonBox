@@ -10,19 +10,7 @@ function publicOrder({ reference, commission, checkout, invoiceId, ...order }: O
   return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider, manualRenewal: !!order.subscriptionId && order.status === "pending" }
 }
 export function adminView(s: DomainState, ctx: Context) {
-  const count = (items: { userId: string }[]) => new Set(items.map(i => i.userId)).size
-  return {
-    plans: catalog(s, ctx.providers?.cnyPrices),
-    orders: s.orders.map(publicOrder),
-    tickets: s.tickets, withdrawals: s.withdrawals, submissions: s.submissions, timeline: s.timeline,
-    codes: s.codes.map(({ usedBy, usedCount, ...code }) => ({ ...code, used: usedCount ?? usedBy.length })),
-    funnel: {
-      registered: s.registeredCount ?? ctx.users.length,
-      generated: s.generatedCount ?? count(s.tasks.filter(t => t.status === "succeeded")),
-      checkout: count(s.orders),
-      paid: count(s.orders.filter(o => o.paidAt !== undefined)),
-    },
-  }
+  return { plans: catalog(s, ctx.providers?.cnyPrices), ...s.summary }
 }
 
 export function workspace(s: DomainState, { user, now, providers }: Context) {
@@ -42,7 +30,7 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     referralCode: s.referrals.find(r => r.userId === uid)?.code ?? "",
     affiliate: affiliate(s, uid, now),
     withdrawals: mine(s.withdrawals, uid),
-    submissions: mine(s.submissions, uid),
+    submissions: mine(s.ownSubmissions ?? s.submissions, uid),
     timeline: mine(s.timeline, uid),
     notifications: mine(s.outbox, uid),
   }

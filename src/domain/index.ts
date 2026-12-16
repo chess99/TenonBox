@@ -26,12 +26,13 @@ const actions = [
   ...community,
   ...catalogActions,
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
-  operation("admin", "admin.read", "读取全站业务数据", {}, {}, adminView, { read: true }),
+  operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
   operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,
     (s, { user, now, providers }, a) => checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a), sensitive),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
+    check(order.status === "pending", "订单已结算", 409)
     return pay(s, order, ctx.now, "sandbox:" + order.id)
   }, sensitive),
   operation("system", "system.pay", "验证支付后入账",

@@ -34,6 +34,7 @@ export function wallet(s: DomainState, userId: string, now: number) {
     if (batch.remaining > 0 && expired(batch, now)) ledger.push(expiry(batch))
   }
   ledger.sort((a, b) => b.createdAt - a.createdAt)
+  if (s.walletTotals) return { ...s.walletTotals, ledger: ledger.slice(0, 100) }
   const reserved = mine(s.tasks, userId).reduce((n, t) => t.status === "pending" ? n + t.cost : n, 0)
   return { balance: ledger.reduce((n, e) => n + e.amount, s.openingBalance ?? 0), reserved, ledger }
 }

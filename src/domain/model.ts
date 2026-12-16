@@ -87,8 +87,16 @@ export type DomainState = {
   // 写事务只加载当前工作区的账本合计，当次流水在此基础上累加。
   openingBalance?: number
   paidCount?: number
-  generatedCount?: number
-  registeredCount?: number
+  // 只读视图的汇总覆盖整个工作区，明细只保留最近一页。
+  walletTotals?: { balance: number; reserved: number }
+  affiliateTotals?: { invited: number; earned: number; frozen: number; pending: number; paid: number }
+  summary?: {
+    funnel: { registered: number; generated: number; checkout: number; paid: number }
+    overview: {
+      days: { date: string; accounts: number; orders: number }[]
+      tickets: number; approvals: number; submissions: number; withdrawals: number; deliveries: number
+    }
+  }
   catalog?: Plan[]
   settings?: { signupCredits: number; signupDays: number; submissionPrice: number }
   policy?: Policy
@@ -111,6 +119,7 @@ export type DomainState = {
     url: string
     status: "unpaid" | "pending" | "approved" | "rejected"
   })[]
+  ownSubmissions?: DomainState["submissions"]
   referrals: (Owned & { code: string; invitedBy?: string })[]
   codes: {
     code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]; usedCount?: number
