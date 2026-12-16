@@ -60,6 +60,11 @@ try{
    for(const [feature,op] of Object.entries(actions)){
      assert.equal(ops.some(x=>x.name===op),features.includes(feature),name+' - '+op)
    }
+   for(const [feature,keys] of Object.entries({ai:['tasks'],billing:['orders','ledger'],support:['tickets'],
+     affiliate:['withdrawals'],showcase:['submissions']})){
+     for(const key of keys)assert.equal(ops.some(x=>x.name==='my.'+key),features.includes(feature))
+   }
+   assert.equal((await page.request.get('/api/posts')).ok(),features.includes('content'))
    if(!features.includes('ai'))assert(!(await post('actions/ai.create',{kind:'image',prompt:'不可用'})).ok())
    if(!features.includes('agents'))assert(!(await post('actions/agent.create',{name:'Tool',scopes:['workspace.read']})).ok())
    if(!features.includes('billing'))assert(!(await post('actions/billing.checkout',{planId:'spark'})).ok())

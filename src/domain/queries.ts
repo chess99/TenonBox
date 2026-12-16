@@ -1,9 +1,16 @@
 import { int, operation, str } from "./operation.ts"
 
-const page = { query: str(254), offset: int(Number.MAX_SAFE_INTEGER, 0), limit: int(100) }
+const range = { offset: int(Number.MAX_SAFE_INTEGER, 0), limit: int(100) }
+const page = { query: str(254), ...range }
+const history = {
+  orders: "订单", ledger: "积分流水", tasks: "作品", tickets: "工单及消息",
+  notifications: "通知", timeline: "时间线", withdrawals: "提现记录", submissions: "投稿",
+}
+export type HistoryKey = keyof typeof history
+export const historyKeys = Object.keys(history) as HistoryKey[]
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -11,11 +18,13 @@ function query(name: string, description: string, states: string[]) {
     (_s, _ctx, args) => args, read)
 }
 export const queries = [
+  ...historyKeys.map(key => operation("user", "my." + key, "查询本人" + history[key], {}, range,
+    (_s, _ctx, args) => args, read)),
   operation("admin", "admin.accounts", "查询账户详情及权限组成员关系", {},
     { ...filters, roleId: str(), status: str(10, ["verified", "unverified", "disabled"]) }, (_s, _ctx, a) => a, read),
   operation("admin", "admin.roles", "查询权限组和成员数", {}, page, (_s, _ctx, a) => a, read),
   operation("admin", "admin.activity", "查询全站业务时间线", {}, filters, (_s, _ctx, a) => a, read),
-  operation("user", "post.list", "查询已发布的文章", {}, page, (_s, _ctx, a) => a, read),
+  operation("user", "post.list", "查询已发布的文章摘要", {}, { ...page, category: str(40) }, (_s, _ctx, a) => a, read),
   operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read),
   query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected"]),
   query("affiliate.withdrawals", "查询提现申请", ["pending", "paid", "rejected"]),

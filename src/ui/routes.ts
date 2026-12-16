@@ -1,6 +1,6 @@
 import { enabled, product, type Feature } from '../product'
 import { useEffect } from 'react'
-import type { State } from './common'
+import type { ArticleData, State } from './common'
 
 const sections: Record<string, Feature> = {
   '/': 'ai',
@@ -21,10 +21,6 @@ export function visible(path: string) {
   return !feature || enabled(feature)
 }
 
-export function articleOf(state: State, path: string) {
-  return state.data.posts.find((p) => '/blog/' + p.slug === path || '/blog/' + encodeURIComponent(p.slug) === path)
-}
-
 const publicTitles: Record<string, [string, string]> = {
   '/': ['AI 创作台', 'AI Studio'],
   '/blog': ['博客', 'Blog'],
@@ -43,10 +39,9 @@ const publicTitles: Record<string, [string, string]> = {
   '/terms': ['服务约定', 'Terms of service'],
   '/cases': ['应用案例', 'Use cases'],
 }
-export function useMetadata(state: State | undefined, path: string, en: boolean) {
+export function useMetadata(state: State | undefined, path: string, en: boolean, article?: ArticleData) {
   useEffect(() => {
     if (!state) return
-    const article = articleOf(state, path)
     const brand = [product.brand, en ? '' : product.brandZh].filter(Boolean).join(' ')
     const pageTitle =
       article?.title || publicTitles[path]?.[Number(en)] || document.querySelector('h1')?.textContent
@@ -96,5 +91,5 @@ export function useMetadata(state: State | undefined, path: string, en: boolean)
       ...(article && { headline: article.title, datePublished: new Date(article.createdAt).toISOString() }),
     })
     if (!schema.isConnected) document.head.append(schema)
-  }, [state, path, en])
+  }, [state, path, en, article])
 }

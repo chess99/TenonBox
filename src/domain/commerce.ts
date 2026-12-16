@@ -23,7 +23,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
                          prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1]) {
   const plan = requireItem(catalog(s, prices).find(p => p.id === planId && p.enabled))
   const row: Order = {
-    ...owned(userId, now), planId, planName: plan.name, credits: plan.credits, amount: plan.price, currency: "USD", cnyPrice: plan.cnyPrice,
+    ...owned(userId, now), planId, planName: plan.name, credits: plan.credits, amount: plan.price, currency: "USD", ...(plan.cnyPrice && { cnyPrice: plan.cnyPrice }),
     interval: plan.interval, status: "pending",
   }
   if (plan.interval !== "once") {
@@ -33,7 +33,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
     if (pending) {
       check(pending.planId === planId, "已有其他订阅订单待支付", 409)
       checkQuote(pending, expected)
-      return { orderId: pending.id }
+      return pending
     }
     if (sub && sub.expiresAt > now) {
       check(renew && sub.planId === planId, "订阅尚未到期，请使用续费入口", 409)
@@ -46,7 +46,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
   checkQuote(row, expected)
   s.orders.unshift(row)
   log(s, userId, now, `创建 ${plan.name} 订单`)
-  return { orderId: row.id }
+  return row
 }
 
 export function createSubmission(s: DomainState, userId: string, now: number,

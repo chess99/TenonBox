@@ -1,9 +1,31 @@
 import { sql, type SQL } from 'drizzle-orm'
-import type { Filter } from '../../domain/queries.ts'
+import { publicOrder } from '../../domain/view.ts'
+import { render } from '../../domain/render.ts'
+import { historySize, type DomainState, type Order, type Task } from '../../domain/model.ts'
+import type { Filter, HistoryKey } from '../../domain/queries.ts'
+import type { Row } from './runtime.ts'
 import { decode, type Repo } from './repo.ts'
 
 export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
   CAST((SELECT COUNT(*) FROM user_roles WHERE role_id=roles.id) AS INTEGER) AS member_count`
+
+const postFields = sql`id,slug,title,category,created_at,updated_at`
+const summary = sql`${postFields},substr(body,1,350) AS excerpt`
+function summarize(row: Row): Row {
+  const text = String(row.excerpt).replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim()
+  const chars = Array.from(text)
+  return { ...decode(row), excerpt: chars.slice(0, 135).join('') + (chars.length > 135 ? '…' : '') }
+}
+
+export async function article(repo: Repo, slug: string) {
+  const [post] = await repo.rows(sql`SELECT ${postFields},body FROM posts WHERE slug=${slug}`)
+  if (!post) return
+  const same = post.category == null ? sql`category IS NULL` : sql`category=${post.category}`
+  const related = await repo.rows(sql`SELECT ${summary} FROM posts WHERE ${same} AND id<>${post.id}
+    ORDER BY updated_at DESC,id DESC LIMIT 3`)
+  return { ...decode(post), related: related.map(summarize) }
+}
 
 type Definition = readonly [string, SQL, readonly string[]]
 export async function search(repo: Repo, name: string, filter: Filter, adminSession = false) {
@@ -30,7 +52,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
       ['id', 'user_id', 'kind', 'status', 'provider']],
     'billing.orders': orders, 'billing.payments': orders, 'billing.refunds': orders,
     'billing.plans': ['plans', sql`id,name,price,cny_price,credits,"interval",enabled`, ['id', 'name']],
-    'post.list': ['posts', sql`id,slug,title,body,category,created_at,updated_at`, ['slug', 'title', 'body', 'category']],
+    'post.list': ['posts', summary, ['slug', 'title', 'body', 'category']],
     'submission.list': ['submissions', sql`id,user_id,order_id,title,body,url,status,created_at`,
       ['id', 'user_id', 'title', 'url', 'body']],
     'affiliate.withdrawals': ['withdrawals', sql`id,user_id,amount,account,status,created_at`, ['id', 'user_id', 'account']],
@@ -44,6 +66,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     'agent.list': ['agent_tokens', sql`id,user_id,name,scopes_json,created_at,expires_at,revoked_at`, ['id', 'user_id', 'name']],
   }
   const [table, fields, match] = definitions[name]
+  if (name === 'post.list' && filter.category) where.push(sql`category=${filter.category}`)
   const user = table === 'users'
   if (userId) where.push(sql`${sql.identifier(user ? 'id' : 'user_id')}=${userId}`)
   if (roleId) where.push(sql`role='user'`)
@@ -83,11 +106,64 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const order = sort[name] ?? sql`${roleId ? sql`member DESC,` : sql``} created_at DESC, id DESC`
   const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${from}`)
   const rows = await repo.rows(sql`SELECT ${fields} ${account} ${from} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`)
-  const items = rows.map(decode)
-  if (table === 'tickets' && items.length) {
-    const messages = await repo.rows(sql`SELECT ticket_id,user_id,body,created_at FROM ticket_messages
-      WHERE ticket_id IN (${sql.join(items.map(t => sql`${t.id}`), sql`, `)}) ORDER BY created_at,id`)
-    for (const item of items) item.messages = messages.filter(m => m.ticket_id === item.id).map(({ ticket_id, ...m }) => decode(m))
+  const total = Number(count.n)
+  if (name === 'post.list') {
+    const categories = await repo.rows(sql`SELECT DISTINCT category FROM posts WHERE category IS NOT NULL AND category<>'' ORDER BY category`)
+    return { total, items: rows.map(summarize), categories: categories.map(r => String(r.category)) }
   }
+  const items = rows.map(decode)
+  if (table === 'tickets') await ticketMessages(repo, items)
+  return { total, items }
+}
+
+async function ticketMessages(repo: Repo, items: Row[], preview = false) {
+  if (!items.length) return
+  const tickets = new Map(items.map(t => [t.id, t]))
+  for (const item of items) item.messages = []
+  const ids = sql.join(items.map(t => sql`${t.id}`), sql`, `)
+  const messages = await repo.rows(preview ? sql`SELECT * FROM (
+    SELECT ticket_id,user_id,body,created_at,ROW_NUMBER() OVER (PARTITION BY ticket_id ORDER BY created_at DESC,id DESC) AS pos
+    FROM ticket_messages WHERE ticket_id IN (${ids})
+  ) AS recent WHERE pos<=4 ORDER BY pos DESC` : sql`SELECT ticket_id,user_id,body,created_at FROM ticket_messages
+    WHERE ticket_id IN (${ids}) ORDER BY created_at,id`)
+  for (const { ticket_id, pos, ...message } of messages) {
+    const ticket = tickets.get(ticket_id)!
+    if (Number(pos) === 4) ticket.hasEarlier = true
+    else (ticket.messages as Row[]).push(decode(message))
+  }
+}
+
+type History = Pick<DomainState, Exclude<HistoryKey, 'notifications'>> & { notifications: DomainState['outbox'] }
+const tables = {
+  orders: 'orders', ledger: 'credit_ledger', tasks: 'tasks', tickets: 'tickets', notifications: 'inbox_messages',
+  timeline: 'timeline_events', withdrawals: 'withdrawals', submissions: 'submissions',
+}
+export const taskFields = sql`id,user_id,kind,status,cost,prompt,style,output,error,provider,conversation_id,created_at,finished_at`
+
+// 首屏和后续页使用相同的归属条件和稳定排序。未落账的到期流水也参与计数和分页。
+export function historySource(key: HistoryKey, workspace: string, now: number) {
+  const mine = sql`WHERE workspace_id=${workspace}`
+  if (key === 'ledger') return sql`FROM (
+    SELECT id,user_id,type,amount,reason,source_id,created_at FROM credit_ledger ${mine}
+    UNION ALL
+    SELECT id,user_id,'expire',-remaining,'积分到期',id,expires_at FROM credit_batches ${mine}
+      AND remaining>0 AND expires_at<=${now}
+  ) AS entries`
+  return sql`FROM ${sql.identifier(tables[key])} ${mine} ${key === 'tasks' ? sql`AND conversation_id IS NULL` : sql``}`
+}
+
+export async function historyRows<K extends HistoryKey>(repo: Repo, key: K, source: SQL, limit: number, offset = 0, preview = false) {
+  const fields = key === 'tasks' ? taskFields : sql`*`
+  const rows = await repo.rows(sql`SELECT ${fields} ${source} ORDER BY created_at DESC,id DESC LIMIT ${limit} OFFSET ${offset}`)
+  const items = rows.map(decode)
+  if (key === 'tickets') await ticketMessages(repo, items, preview)
+  return items as History[K]
+}
+
+export async function historyPage(repo: Repo, key: HistoryKey, workspace: string, now: number, filter: Filter) {
+  const source = historySource(key, workspace, now)
+  const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${source}`)
+  const rows = await historyRows(repo, key, source, filter.limit ?? historySize, filter.offset)
+  const items = key === 'orders' ? (rows as Order[]).map(publicOrder) : key === 'tasks' ? (rows as Task[]).map(render) : rows
   return { total: Number(count.n), items }
 }

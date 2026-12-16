@@ -1,3 +1,4 @@
+import { article, search } from './db/search.ts'
 import { access } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
 import { sql } from 'drizzle-orm'
@@ -58,6 +59,25 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const { user, agent } = actor(state)
       return Response.json(permitted(state, user, agent))
     }
+    if (enabled('content') && path === '/api/posts') {
+      const params = url.searchParams
+      const query = params.get('query')?.trim(), category = params.get('category')?.trim()
+      const limit = Number(params.get('limit') ?? 25), offset = Number(params.get('offset') ?? 0)
+      check(!query || query.length <= 254, '搜索词过长')
+      check(!category || category.length <= 40, '分类过长')
+      check(Number.isSafeInteger(limit) && limit > 0 && limit <= 100 && Number.isSafeInteger(offset) && offset >= 0,
+        '分页参数无效')
+      return Response.json(await access(store, repo => search(repo, 'post.list', { query, category, limit, offset })))
+    }
+    if (enabled('content') && path.startsWith('/api/posts/')) {
+      let slug: string
+      try { slug = decodeURIComponent(path.slice('/api/posts/'.length)) }
+      catch { throw new HttpError(400, '文章路径无效') }
+      check(slug && slug.length <= 120, '文章不存在', 404)
+      const post = await access(store, repo => article(repo, slug))
+      check(post, '文章不存在', 404)
+      return Response.json(post)
+    }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -67,8 +87,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       if (deployment.TENON_SETTINGS_ENABLED === 'true' && !sandbox(env)) await q.credentials()
       const offset = Number(url.searchParams.get('offset'))
       await q.view(user?.id, user?.role === 'admin', true,
-        Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0,
-        url.searchParams.get('slug')?.slice(0, 120))
+        Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0)
     })
     const user = sessionUser(s, session)
     env = await requestSettings(store, deployment, s)

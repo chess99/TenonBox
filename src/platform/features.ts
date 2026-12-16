@@ -2,12 +2,14 @@ import { enabled, type Feature } from '../product.ts'
 import type { DomainState } from '../domain/index.ts'
 
 const modules = new Map<string, Feature>([
+  ['my.orders', 'billing'], ['my.ledger', 'billing'], ['my.tasks', 'ai'], ['my.tickets', 'support'],
+  ['my.submissions', 'showcase'], ['my.withdrawals', 'affiliate'],
   ['billing', 'billing'], ['credits', 'billing'], ['redeem', 'billing'], ['ai', 'ai'],
   ['post', 'content'], ['ticket', 'support'], ['submission', 'showcase'], ['affiliate', 'affiliate'],
   ['agent', 'agents'], ['approval', 'agents'],
 ])
 export function available(name: string) {
-  const feature = modules.get(name.split('.')[0])
+  const feature = modules.get(name) ?? modules.get(name.split('.')[0])
   return !feature || enabled(feature)
 }
 

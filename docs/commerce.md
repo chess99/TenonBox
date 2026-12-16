@@ -56,7 +56,7 @@
 | delivery.list | status（pending、failed、sent），含渠道、尝试次数、下次重试及错误，排除租约和载荷 |
 | agent.list | userId、status（active、expired、revoked），含授权范围和到期时间，排除密钥摘要 |
 
-登录用户可用 `post.list` 分页检索已发布文章，仅返回公开字段，按更新时间和编号倒序。编辑、移除文章仍需各自的权限。
+登录用户可用 `post.list` 分页检索文章摘要，用 `post.get {slug}` 读取正文。个人订单、流水、工单等见[个人历史查询](contract.md)。编辑、移除文章仍需各自的权限。
 
 ## 审批报价
 

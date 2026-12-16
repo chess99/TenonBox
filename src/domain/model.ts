@@ -28,6 +28,7 @@ export const plans = [
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
   { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
 ] as const
+export const historySize = 20
 export const submissionPrice = 500
 export const costs = { image: 4, text: 1, music: 6, video: 10 }
 export const day = 86_400_000
@@ -109,6 +110,7 @@ export type DomainState = {
   posts: (Owned & { title: string; body: string; slug: string; category?: string; updatedAt: number })[]
   tickets: (Owned & {
     subject: string
+    hasEarlier?: boolean
     status: "open" | "closed"
     messages: { userId: string; body: string; createdAt: number }[]
   })[]

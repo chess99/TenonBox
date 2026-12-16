@@ -1,8 +1,8 @@
 import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
 import { sql } from 'drizzle-orm'
-import { queries, type Filter } from '../domain/queries.ts'
-import { search } from './db/search.ts'
+import { historyKeys, queries, type Filter } from '../domain/queries.ts'
+import { historyPage, search } from './db/search.ts'
 import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
@@ -93,7 +93,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const ctx = actionContext(q.s, env, user, agent)
     const raw = run(q.s, ctx, name, input)
     let result = raw
-    if (queries.some(v => v.meta.name === name)) {
+    const history = historyKeys.find(key => name === 'my.' + key)
+    if (history) {
+      result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
+    } else if (queries.some(v => v.meta.name === name)) {
       const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
       if (name === 'billing.plans') {
         q.s.domain.catalog = page.items as typeof q.s.domain.catalog

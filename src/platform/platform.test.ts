@@ -506,17 +506,56 @@ test('截取个人历史后仍按所有记录计算余额、预占、返佣和�
     for (let i = 0; i < 110; i++) {
       const item = { id: String(i), userId, createdAt: now - i }
       d.ledger.push({ ...item, amount: 1, type: 'grant', reason: '测试', sourceId: item.id })
-      d.batches.push({ ...item, remaining: 1, spent: 0, expiresAt: i === 109 ? now - 1 : undefined })
+      d.batches.push({ ...item, id: 'batch-' + i, remaining: 1, spent: 0, expiresAt: i === 109 ? now - 1 : undefined })
       d.timeline.push({ ...item, body: '事件' })
+      d.withdrawals.push({ ...item, amount: 10, status: 'rejected', account: '账户' })
+      d.tickets.push({ ...item, subject: '主题', status: 'open', messages: Array.from({ length: i === 0 || i === 109 ? 55 : 1 },
+        (_, j) => ({ userId, body: '消息' + j, createdAt: now + j })) })
       d.outbox.push({ ...item, read: false, title: '通知', body: '内容' })
       d.orders.push({ ...item, planId: 'spark', credits: 0, amount: 100, interval: 'once',
         status: 'paid', paidAt: now, commission: { amount: 10, userId: owner.user.id, availableAt: now - 1 } })
+      d.submissions.push({ ...item, orderId: item.id, title: '项目', body: '简介', url: 'https://example.org', status: 'pending' })
       d.tasks.push({ ...item, kind: 'image', cost: 4, prompt: '图', style: 'ink', holds: [],
         status: i === 109 ? 'pending' : 'failed' })
     }
+    d.tasks.push({ ...d.tasks[0], id: 'chat', conversationId: 'thread', createdAt: now + 1 })
   })
   const data = (await (await execute('state', undefined, member.headers)).json()).data
-  for (const key of ['orders', 'tasks', 'notifications', 'timeline', 'ledger']) assert.equal(data[key].length, 100)
+  const keys = ['orders', 'tasks', 'notifications', 'timeline', 'ledger', 'withdrawals']
+  if (enabled('showcase')) keys.push('submissions')
+  if (enabled('support')) keys.push('tickets')
+  for (const key of keys) {
+    assert.equal(data[key].length, 20)
+    assert.equal(data.hasMore[key], true)
+    const op = 'actions/my.' + key
+    const page = async (offset: number, limit: number) => (await execute(op, { offset, limit }, member.headers)).json()
+    const first = await page(0, 100), next = await page(100, 20)
+    // 注册各生成一条通知、时间线和赠送流水，未落账的到期批次再增加一条流水。
+    const counts: Record<string, number> = { notifications: 111, timeline: 111, ledger: 112 }
+    assert.equal(first.total, counts[key] ?? 110)
+    assert.equal(next.total, first.total)
+    const rows = [...first.items, ...next.items]
+    assert.equal(rows.length, first.total)
+    assert.equal(new Set(rows.map(r => r.id)).size, rows.length)
+    assert.deepEqual(rows.slice(0, 20).map(r => r.id), data[key].map((r: { id: string }) => r.id))
+    assert(rows.every(r => r.userId === userId))
+    assert.deepEqual((await page(first.total, 10)).items, [])
+    assert.equal((await execute(op, { userId }, owner.headers)).status, 400)
+    assert.equal((await execute(op, {}, {})).status, 401)
+    const others = await (await execute(op, {}, owner.headers)).json()
+    assert(others.items.every((r: { userId: string }) => r.userId === owner.user.id))
+    if (key === 'orders') assert(!JSON.stringify(rows).includes('commission'))
+    if (key === 'ledger') assert.equal(rows.filter(r => r.type === 'expire').length, 1)
+    if (key === 'tasks') assert(!rows.some(r => r.conversationId))
+    if (key === 'tickets') {
+      assert.equal(data.tickets[0].hasEarlier, true)
+      for (const ticket of [rows[0], rows.at(-1)]) {
+        assert.equal(ticket.messages.length, 55)
+        assert.equal(ticket.messages[0].body, '消息0')
+        assert.equal(ticket.messages.at(-1).body, '消息54')
+      }
+    }
+  }
   assert.equal(data.balance, 139)
   assert.equal(data.reserved, 4)
   const admin = (await (await execute('state', undefined, owner.headers)).json()).data
@@ -524,4 +563,104 @@ test('截取个人历史后仍按所有记录计算余额、预占、返佣和�
   assert.deepEqual(admin.orders, [])
   assert.equal(admin.admin.overview.days.reduce((n: number, d: { orders: number }) => n + d.orders, 0), 110)
   assert.deepEqual(admin.admin.funnel, { registered: 2, generated: 0, checkout: 1, paid: 1 })
+})
+
+test('105 笔一次性订单之后仍可复用并查询原月付订单，跨用户查询返回 404', {
+  skip: !enabled('billing'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const admin = await register(), buyer = await register(other)
+  const call = async (name: string, args: object) => {
+    const response = await execute('actions/' + name, args, buyer.headers)
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  const monthly = { planId: 'studio-month' }
+  const first = await call('billing.checkout', monthly)
+  const args = { orderId: first.orderId }
+  assert.equal(first.order.id, args.orderId)
+  assert.equal(first.order.amount, 1900)
+  // 保证先后两批的创建时间不同，同毫秒订单由随机编号决定次序。
+  await new Promise(resolve => setTimeout(resolve, 5))
+  for (let i = 0; i < 105; i++) await call('billing.checkout', { planId: 'spark' })
+  const { data } = await (await execute('state', undefined, buyer.headers)).json()
+  assert(!data.orders.some((o: { id: string }) => o.id === first.orderId))
+  assert.deepEqual(await call('billing.checkout', monthly), first)
+  assert.deepEqual(await call('billing.order', args), first.order)
+  const last = await call('my.orders', { offset: 105 })
+  assert.equal(last.total, 106)
+  assert.deepEqual(last.items, [first.order])
+  assert.equal((await execute('actions/billing.order', args, admin.headers)).status, 404)
+  assert.equal((await execute('actions/billing.order', args)).status, 401)
+  if (enabled('agents')) {
+    const { token } = await call('agent.create', { name: '核对订单', scopes: ['billing.order', 'my.orders'] })
+    const agent = { authorization: 'Bearer ' + token }
+    assert.deepEqual(await (await execute('actions/billing.order', args, agent)).json(), first.order)
+    assert.deepEqual(await (await execute('actions/my.orders', { offset: 105 }, agent)).json(), last)
+    assert.equal((await execute('actions/my.ledger', {}, agent)).status, 403)
+  }
+  await call('billing.pay', args)
+  const paid = await call('billing.order', args)
+  assert.equal(paid.status, 'paid')
+  for (const key of ['reference', 'commission', 'checkout', 'invoiceId']) assert(!(key in paid))
+  const renew = await call('billing.renew', {})
+  assert.equal(renew.order.manualRenewal, true)
+  assert.deepEqual(await call('billing.order', { orderId: renew.orderId }), renew.order)
+})
+
+test('51 篇五万字文章不进入工作区，摘要检索与全文详情独立', { skip: !enabled('content') }, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const admin = await register(), member = await register(other)
+  const marker = '长文结尾标记'
+  const body = '山'.repeat(50000 - marker.length) + marker
+  for (let i = 0; i < 51; i++) {
+    const result = await execute('actions/post.publish', {
+      title: '作品集' + i, slug: '群山-' + i, body, category: i === 50 ? '随笔' : '设计',
+    }, admin.headers)
+    assert.equal(result.status, 200)
+  }
+  for (const [role, headers] of [['匿名', {}], ['用户', member.headers], ['管理员', admin.headers]] as const) {
+    const response = await execute('state', undefined, headers)
+    assert.equal(response.status, 200)
+    const bytes = await response.arrayBuffer()
+    t.diagnostic(role + ' /api/state ' + bytes.byteLength + ' B')
+    assert(bytes.byteLength < 16 * 1024)
+    assert(!('posts' in JSON.parse(new TextDecoder().decode(bytes)).data))
+  }
+  assert(!('posts' in await (await execute('actions/workspace.read', {}, member.headers)).json()))
+  const page = await (await execute('posts?limit=100')).json()
+  assert.equal(page.total, 51)
+  assert.equal(page.items.length, 51)
+  assert.deepEqual(page.categories.sort(), ['设计', '随笔'])
+  assert(!JSON.stringify(page).includes(marker))
+  for (const item of page.items) {
+    assert.deepEqual(Object.keys(item).sort(), ['category', 'createdAt', 'excerpt', 'id', 'slug', 'title', 'updatedAt'])
+    assert(item.excerpt.startsWith('山'))
+  }
+  const filter = { query: marker, category: '设计', limit: 2, offset: 49 }
+  const list = await (await execute('posts?query=' + marker + '&category=设计&limit=2&offset=49')).json()
+  assert.equal(list.total, 50)
+  assert.equal(list.items.length, 1)
+  assert.deepEqual(await (await execute('actions/post.list', filter, member.headers)).json(), list)
+  const slug = '群山-0'
+  const { related, ...article } = await (await execute('posts/' + encodeURIComponent(slug))).json()
+  assert.equal(article.body, body)
+  assert(!('userId' in article))
+  assert.equal(related.length, 3)
+  assert(related.every((p: typeof article) => p.category === '设计' && p.slug !== slug && !('body' in p)))
+  assert.deepEqual(await (await execute('actions/post.get', { slug }, member.headers)).json(), article)
+  assert.equal((await execute('posts/missing')).status, 404)
+  assert.equal((await execute('posts?limit=101')).status, 400)
+  assert.equal((await execute('posts?offset=-1')).status, 400)
+  assert.equal((await execute('actions/post.get', { slug })).status, 401)
+  if (enabled('agents')) {
+    const { token } = await (await execute('actions/agent.create', {
+      name: '文章阅读', scopes: ['post.get'],
+    }, member.headers)).json()
+    const headers = { authorization: 'Bearer ' + token }
+    assert.deepEqual(await (await execute('actions/post.get', { slug }, headers)).json(), article)
+    assert.equal((await execute('actions/post.list', {}, headers)).status, 403)
+  }
 })

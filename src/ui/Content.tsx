@@ -5,9 +5,8 @@ import './content.css'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Plus } from 'lucide-react'
-import { Empty, Layout, Modal, Send, Status, money, useUi, values } from './common'
+import { Busy, Empty, Retry, useHistoryPage, Layout, Modal, Send, Status, money, useUi, values } from './common'
 import { product } from '../product'
-import { articleOf } from './routes'
 export { Admin } from './Admin'
 
 function Showcase() {
@@ -19,6 +18,7 @@ function Showcase() {
     login,
   } = useUi()
   const [open, set] = useState(false)
+  const submissions = useHistoryPage('submissions', t('我的提交', 'My submissions'))
   const domestic = (key: string) => key === 'alipay' || key === 'wechat'
   const cny = !sandbox && providers.payments.some(domestic) && providers.cnyPrices?.submission
   const usd = sandbox || providers.payments.some((p) => !domestic(p))
@@ -51,13 +51,14 @@ function Showcase() {
       {data.submissions.length > 0 && (
         <>
           <h2>{t('我的提交', 'My submissions')}</h2>
-          {data.submissions.map((s) => (
+          {submissions.items.map((s) => (
             <div className="card row" key={s.id}>
               <b>{s.title}</b>
               <Status value={s.status} />
               {s.status === 'unpaid' && <button onClick={() => pay(s.orderId)}>{t('继续支付', 'Pay')}</button>}
             </div>
           ))}
+          {submissions.pager}
         </>
       )}
       {open && (
@@ -67,6 +68,7 @@ function Showcase() {
             onSubmit={(e) =>
               run('submission.create', values(e), (r) => {
                 set(false)
+                submissions.first()
                 pay(r.orderId!)
               })
             }
@@ -147,7 +149,7 @@ function Access() {
 }
 
 export function Content({ missing = false }: { missing?: boolean }) {
-  const { state, path, t, en } = useUi()
+  const { article, path, t, en } = useUi()
   if (!missing) {
     if (path === '/showcase') return <Showcase />
     if (path === '/cases') return <UseCases />
@@ -156,8 +158,11 @@ export function Content({ missing = false }: { missing?: boolean }) {
     if (path === '/docs' || path === '/help') return <Help key={String(en)} />
     if (['/privacy', '/terms', '/changelog'].includes(path)) return <Info />
     if (path === '/blog') return <Journal />
-    const article = articleOf(state, path)
-    if (article) return <Article post={article} />
+    if (path.startsWith('/blog/')) {
+      if (article.value) return <Article post={article.value} />
+      if (!article.error) return <Empty><Busy /></Empty>
+      if (article.error.status !== 404) return <Retry {...article} />
+    }
   }
   return (
     <Layout title={t('找不到页面', 'Page not found')}>

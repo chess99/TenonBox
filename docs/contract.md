@@ -6,13 +6,40 @@
 
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
-| `GET /api/state` | 浏览器 | 当前用户、站点公开配置、有限的个人历史及管理员概要，明细见[分页查询](commerce.md) |
+| `GET /api/state` | 浏览器 | 当前用户、站点公开配置、个人历史首屏及管理员概要 |
+| `GET /api/posts` | 访客或登录用户 | 搜索已发布文章，返回摘要页和分类 |
+| `GET /api/posts/:slug` | 访客或登录用户 | 返回单篇正文及同分类文章摘要 |
 | `GET /api/operations` | 会话或 Bearer 令牌 | 当前身份在已启用模块中可用的操作及 JSON Schema |
 | `GET /api/openapi.json` | 开发者 | 业务操作 OpenAPI 描述 |
 | `POST /api/actions/{name}` | 会话或 Bearer 令牌 | 按操作定义读取数据或提交写请求 |
 | `POST /api/mcp` | Bearer 令牌 | 无状态 MCP 工具发现、预览、调用 |
 
 浏览器用同源 HttpOnly Cookie，POST 请求需携带同源 Origin 和 JSON 请求体。成功后读取响应结果并按需刷新状态。常规 HTTP 失败使用非 2xx 和 error 字段，MCP 调用还需检查 JSON-RPC error 与 result.isError。敏感操作返回待审批单时，业务数据尚未变更。
+
+## 文章检索
+
+内容模块启用时，`GET /api/posts?query=版画&category=设计&limit=10&offset=0` 返回 `{items,total,categories}`。`query` 最长 254 字符，匹配标题、正文、分类或路径中的字面子串。`category` 最长 40 字符，精确匹配。两者留空表示不限。`limit` 默认 25，范围 1–100，`offset` 默认 0，须为非负整数。结果按更新时间和编号倒序，`total` 为筛选后的总数，`categories` 为全部已发布文章的非空分类去重列表。
+
+摘要字段为 `id、slug、title、category、createdAt、updatedAt、excerpt`，未分类时省略 `category`。`GET /api/posts/:slug` 按编码后的路径查找，直接返回单篇文章对象，含 `body` 和最多三条 `related` 摘要，未命中返回 404。两种响应均排除作者账户编号。登录会话和已授权令牌可调用 `post.list` 查询同样的摘要页，或用 `post.get {slug}` 获取单篇正文，后者不附关联列表。
+
+## 订单和个人历史
+
+`billing.checkout` 和 `billing.renew` 执行成功后返回 `{orderId,order}`。复用待付单时保留原订单报价。后续支付与退款操作只传 `{orderId}`。`billing.order {orderId}` 直接返回本人订单的最新公开字段，订单不存在或归属其他账户均返回 404。订单投影排除支付会话、交易凭证、内部发票编号和返佣明细。扫码期间每 4 秒查询单笔订单，最终状态仍以服务端入账为准。
+
+`GET /api/state` 的 `data` 和 `workspace.read` 均省略 `posts`。个人历史各返回最新 20 条，`hasMore` 按下表的字段名标记是否还有下一页。对应操作接收 `{limit?,offset?}`，默认 20 条，从 0 开始，最多 100 条，按创建时间和编号倒序返回 `{items,total}`。
+
+| 字段 | 只读操作 | 返回内容 |
+| --- | --- | --- |
+| orders | `my.orders` | 本人订单，与 `billing.order` 使用相同投影 |
+| ledger | `my.ledger` | 积分流水，含已到期但尚未落账的扣减 |
+| tasks | `my.tasks` | 作品任务和可用结果，排除对话轮次 |
+| tickets | `my.tickets` | 本页工单及按时间正序排列的完整消息。首屏每单仅附最新 3 条，有更早消息时标记 `hasEarlier: true` |
+| notifications | `my.notifications` | 站内通知和已读状态 |
+| timeline | `my.timeline` | 个人操作记录 |
+| withdrawals | `my.withdrawals` | 本人提现申请及状态 |
+| submissions | `my.submissions` | 本人投稿及关联订单编号 |
+
+上述只读操作无需审批或幂等键。个人历史与订单详情仅限当前账户的个人工作区，管理员也遵循相同限制。接口不接受自选用户或工作区编号。令牌需逐项授权，关闭模块后对应操作不可用。
 
 ## 读取工作区
 

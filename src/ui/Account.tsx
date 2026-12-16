@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { enabled } from '../product'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
-import { Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
+import { useHistoryPage, Copy, Empty, Layout, Modal, Send, Status, date, stamp, money, useUi, values, type Ticket } from './common'
 
 export function Auth() {
   const {
@@ -134,7 +134,7 @@ export function Auth() {
 
 export function Account() {
   const {
-    state: { user, data },
+    state: { user },
     run,
     t,
     path,
@@ -143,33 +143,10 @@ export function Account() {
     notify,
   } = useUi()
   const u = user!
-  if (path === '/support')
-    return (
-      <Layout title={t('支持工单', 'Support')}>
-        <Tickets tickets={data.tickets} />
-      </Layout>
-    )
+  if (path === '/support') return <Support />
   if (path === '/keys') return <Keys />
   if (path === '/rewards') return <Rewards />
-  if (path === '/inbox')
-    return (
-      <Layout
-        title={t('通知', 'Inbox')}
-        action={<button onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</button>}
-      >
-        {data.notifications.map((n) => (
-          <article className="card" key={n.id}>
-            <b>
-              {!n.read && '● '}
-              {n.title}
-            </b>
-            <p>{n.body}</p>
-            <small>{stamp(n.createdAt)}</small>
-          </article>
-        ))}
-        {!data.notifications.length && <Empty />}
-      </Layout>
-    )
+  if (path === '/inbox') return <Inbox />
   return (
     <Layout title={t('账户设置', 'Account')}>
       <div className="columns">
@@ -231,6 +208,48 @@ export function Account() {
           <Send>{t('修改密码', 'Update password')}</Send>
         </form>
       </div>
+    </Layout>
+  )
+}
+
+function Support() {
+  const { t } = useUi()
+  const tickets = useHistoryPage('tickets', t('我的工单', 'My tickets'))
+  return (
+    <Layout title={t('支持工单', 'Support')}>
+      <Tickets tickets={tickets.items} onOpen={tickets.first} />
+      {tickets.pager}
+    </Layout>
+  )
+}
+
+function Inbox() {
+  const { run, t } = useUi()
+  const notes = useHistoryPage('notifications', t('通知', 'Inbox'))
+  const timeline = useHistoryPage('timeline', t('操作记录', 'Activity'))
+  return (
+    <Layout
+      title={t('通知', 'Inbox')}
+      action={<button onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</button>}
+    >
+      {notes.items.map((n) => (
+        <article className="card" key={n.id}>
+          <b>{!n.read && '● '}{n.title}</b>
+          <p>{n.body}</p>
+          <small>{stamp(n.createdAt)}</small>
+        </article>
+      ))}
+      {!notes.items.length && !notes.loading && <Empty />}
+      {notes.pager}
+      <h2>{t('操作记录', 'Activity')}</h2>
+      <div className="card list">
+        {timeline.items.map(event => (
+          <div className="row" key={event.id}>
+            <span>{event.body}</span><small>{stamp(event.createdAt)}</small>
+          </div>
+        ))}
+      </div>
+      {timeline.pager}
     </Layout>
   )
 }
@@ -323,10 +342,11 @@ function Rewards() {
   const {
     t,
     state: {
-      data: { referralCode, affiliate: a, withdrawals },
+      data: { referralCode, affiliate: a },
     },
     run,
   } = useUi()
+  const withdrawals = useHistoryPage('withdrawals', t('提现记录', 'Payout history'))
   const { mode, basisPoints, firstN, minimum, freezeDays } = a.policy
   const eligible =
     mode === 'all'
@@ -385,7 +405,7 @@ function Rewards() {
         className="card stack"
         onSubmit={(e) => {
           const { account, amount } = values(e)
-          void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) })
+          void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) }, withdrawals.first)
         }}
       >
         <label>
@@ -398,21 +418,25 @@ function Rewards() {
         </label>
         <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
       </form>
-      {withdrawals.map((w) => (
+      {!!withdrawals.items.length && <h2>{t('提现记录', 'Payout history')}</h2>}
+      {withdrawals.items.map((w) => (
         <div className="card row" key={w.id}>
           {date(w.createdAt)} {money(w.amount)} <Status value={w.status} />
         </div>
       ))}
+      {withdrawals.pager}
     </Layout>
   )
 }
 
 export function Tickets({
   tickets,
+  onOpen,
   admin = false,
   delegated = false,
 }: {
   tickets: Ticket[]
+  onOpen?: () => void
   admin?: boolean
   delegated?: boolean
 }) {
@@ -428,6 +452,7 @@ export function Tickets({
             const form = e.currentTarget
             void run('ticket.open', values(e), () => {
               form.reset()
+              onOpen?.()
               notify(t('工单已提交', 'Ticket opened'))
             })
           }}

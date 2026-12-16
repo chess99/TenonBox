@@ -1,15 +1,17 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Search, Plus, Eye, PencilLine } from 'lucide-react'
 import { enabled, product } from '../product'
-import { date, Empty, Layout, Modal, Send, useUi, values, type State } from './common'
+import {
+  Busy, date, Empty, Layout, Modal, Pager, Retry, Send, useRemote, useUi, values,
+  type ArticleData, type Post, type Summary,
+} from './common'
 import { AdminList } from './AdminList'
 import { image, styles } from './art'
 import { visible } from './routes'
 import site from './site.json'
 
 const Markdown = lazy(() => import('react-markdown'))
-type Post = State['data']['posts'][number]
 const links = [
   '/',
   '/docs',
@@ -123,21 +125,9 @@ function Body({ value }: { value: string }) {
     </div>
   )
 }
-const excerpt = (body: string) =>
-  body
-    .slice(0, 350)
-    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[#*_`>]/g, '')
-    .replace(/\s+/g, ' ')
-    .slice(0, 135)
-export function Article({ post }: { post: Post }) {
-  const {
-    state: { data },
-    t,
-  } = useUi()
-  const related = data.posts
-    .filter((other) => other.id !== post.id && other.category === post.category)
-    .slice(0, 3)
+export function Article({ post }: { post: ArticleData }) {
+  const { t } = useUi()
+  const { related } = post
   return (
     <main className="article-page stack">
       <Link to="/blog" className="accent">
@@ -169,16 +159,21 @@ export function Journal() {
   const {
     t,
     en,
-    state: { admin, data },
+    state: { admin },
   } = useUi()
   const [query, search] = useState(''),
     [category, filter] = useState('')
-  const categories = [...new Set(data.posts.map((p) => p.category).filter(Boolean))]
-  const found = data.posts.filter(
-    (p) =>
-      (!category || p.category === category) &&
-      [p.title, p.body, p.category].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const [page, turn] = useState(0)
+  const size = 10
+  const params = new URLSearchParams({ query: query.trim(), category, limit: String(size), offset: String(page * size) })
+  const result = useRemote<{ items: Summary[]; categories: string[]; total: number }>(
+    'posts?' + params, undefined, undefined, query.trim() ? 200 : 0,
   )
+  const found = result.value?.items ?? []
+  const [categories, setCategories] = useState<string[]>([])
+  useEffect(() => {
+    if (result.value) setCategories(result.value.categories)
+  }, [result.value])
   const hero = site.marketing,
     lang = Number(en)
   return (
@@ -209,12 +204,13 @@ export function Journal() {
           <input
             type="search"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            maxLength={254}
+            onChange={(e) => { search(e.target.value); turn(0) }}
             placeholder={t('搜索标题或正文', 'Search posts')}
           />
         </label>
         {categories.length > 0 && (
-          <select aria-label={t('分类', 'Category')} value={category} onChange={(e) => filter(e.target.value)}>
+          <select aria-label={t('分类', 'Category')} value={category} onChange={(e) => { filter(e.target.value); turn(0) }}>
             <option value="">{t('全部分类', 'All categories')}</option>
             {categories.map((v) => (
               <option key={v}>{v}</option>
@@ -232,29 +228,29 @@ export function Journal() {
                   {date(p.createdAt)}
                 </small>
                 <h2>{p.title}</h2>
-                <p>
-                  {excerpt(p.body)}
-                  {p.body.length > 135 ? '…' : ''}
-                </p>
+                <p>{p.excerpt}</p>
               </div>
               <ArrowRight />
             </Link>
           ))}
         </div>
       )}
-      {!found.length && (query || category) ? (
+      <Pager label={t('博客', 'Blog')} page={page} turn={turn} loading={!result.value}
+        more={(page + 1) * size < (result.value?.total ?? 0)} />
+      {result.error ? <Retry {...result} /> : !result.value ? <Empty><Busy /></Empty> : !found.length && (query || category) ? (
         <Empty>
           <button
             onClick={() => {
               search('')
               filter('')
+              turn(0)
             }}
           >
             {t('没有匹配的文章，清除筛选', 'No results. Clear filters')}
           </button>
         </Empty>
       ) : (
-        !data.posts.length && (
+        !found.length && (
           <article className="card stack">
             <h2>{t('暂无文章', 'No articles yet')}</h2>
             {admin ? (
@@ -272,36 +268,23 @@ export function Journal() {
 }
 export function Posts() {
   const {
-    state: { admin, permissions = [] },
+    state: { admin, permissions = [] }, t, run,
   } = useUi()
   const publish = !!admin || permissions.includes('post.publish')
   const remove = !!admin || permissions.includes('post.remove')
-  const {
-    state: {
-      data: { posts },
-    },
-    t,
-    run,
-  } = useUi()
-  const [editing, set] = useState<Post | 'new' | ''>(''),
-    [body, update] = useState(''),
-    [preview, show] = useState(false)
-  const post = typeof editing === 'object' ? editing : undefined
-  function open(current?: Post) {
-    set(current ?? 'new')
-    update(current?.body ?? '')
-    show(false)
-  }
+  const [categories, setCategories] = useState<string[]>([])
+  const [editing, set] = useState<Post | 'new'>()
   return (
     <>
       {publish && (
-        <button className="dark" onClick={() => open()}>
+        <button className="dark" onClick={() => set('new')}>
           <Plus />
           {t('新建文章', 'New post')}
         </button>
       )}
       <AdminList<Post>
         operation="post.list"
+        onCategories={setCategories}
         placeholder={t('搜索标题或正文', 'Search posts')}
         render={(page) => page.map((p) => (
           <div className="row card" key={p.id}>
@@ -310,7 +293,7 @@ export function Posts() {
               <small>{p.category}</small>
             </Link>
             <div className="group">
-              {publish && <button onClick={() => open(p)}>{t('编辑', 'Edit')}</button>}
+              {publish && <button onClick={() => set(p)}>{t('编辑', 'Edit')}</button>}
               {remove && (
                 <button
                   onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
@@ -323,68 +306,90 @@ export function Posts() {
         ))}
       />
       {publish && editing && (
-        <Modal wide title={t('编辑文章', 'Edit post')} close={() => set('')}>
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              const valuesIn = values(e)
-              void run(
-                'post.publish',
-                { ...valuesIn, id: post?.id, category: valuesIn.category.trim() || undefined },
-                () => set(''),
-              )
-            }}
-          >
-            <label>
-              {t('标题', 'Title')}
-              <input name="title" defaultValue={post?.title} maxLength={200} required />
-            </label>
-            <div className="columns">
-              <label>
-                {t('文章路径', 'Slug')}
-                <input name="slug" placeholder="new-release" defaultValue={post?.slug} required maxLength={120} />
-              </label>
-              <label>
-                {t('分类', 'Category')}
-                <input name="category" list="categories" defaultValue={post?.category} maxLength={40} />
-              </label>
-              <datalist id="categories">
-                {[...new Set(posts.map((p) => p.category).filter(Boolean))].map((c) => (
-                  <option value={c} key={c} />
-                ))}
-              </datalist>
-            </div>
-            <div className="row">
-              <label htmlFor="post-input">{t('正文', 'Body')} · Markdown</label>
-              <button type="button" onClick={() => show(!preview)}>
-                {preview ? (
-                  <>
-                    <PencilLine />
-                    {t('继续编辑', 'Keep editing')}
-                  </>
-                ) : (
-                  <>
-                    <Eye />
-                    {t('预览', 'Preview')}
-                  </>
-                )}
-              </button>
-            </div>
-            <textarea
-              id="post-input"
-              name="body"
-              rows={9}
-              value={body}
-              onChange={(e) => update(e.target.value)}
-              required
-              maxLength={50000}
-              hidden={preview}
-            />
-            {preview && <Body value={body} />}
-            <Send disabled={!body.trim()}>{t('发布', 'Publish')}</Send>
-          </form>
+        <Modal wide title={t('编辑文章', 'Edit post')} close={() => set(undefined)}>
+          <Editor selection={editing} categories={categories} close={() => set(undefined)} />
         </Modal>
       )}
     </>
+  )
+}
+
+type FullPost = Post & { body: string }
+function Editor({ selection, categories, close }: { selection: Post | 'new'; categories: string[]; close: () => void }) {
+  const { t } = useUi()
+  const detail = useRemote<FullPost>(selection === 'new' ? '' : 'actions/post.get',
+    selection === 'new' ? undefined : { slug: selection.slug })
+  if (selection !== 'new') {
+    if (detail.error) return <Retry {...detail} />
+    if (!detail.value) return <Busy />
+    if (detail.value.id !== selection.id) return <Empty>{t('文章已变更，请刷新列表', 'Post changed. Refresh the list.')}</Empty>
+  }
+  return <PostForm post={detail.value} categories={categories} close={close} />
+}
+
+function PostForm({ post, categories, close }: { post?: FullPost; categories: string[]; close: () => void }) {
+  const { t, run } = useUi()
+  const [body, update] = useState(post?.body ?? '')
+  const [preview, show] = useState(false)
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        const valuesIn = values(e)
+        void run(
+          'post.publish',
+          { ...valuesIn, id: post?.id, category: valuesIn.category.trim() || undefined },
+          close,
+        )
+      }}
+    >
+      <label>
+        {t('标题', 'Title')}
+        <input name="title" defaultValue={post?.title} maxLength={200} required />
+      </label>
+      <div className="columns">
+        <label>
+          {t('文章路径', 'Slug')}
+          <input name="slug" placeholder="new-release" defaultValue={post?.slug} required maxLength={120} />
+        </label>
+        <label>
+          {t('分类', 'Category')}
+          <input name="category" list="categories" defaultValue={post?.category} maxLength={40} />
+        </label>
+        <datalist id="categories">
+          {categories.map((c) => (
+            <option value={c} key={c} />
+          ))}
+        </datalist>
+      </div>
+      <div className="row">
+        <label htmlFor="post-input">{t('正文', 'Body')} · Markdown</label>
+        <button type="button" onClick={() => show(!preview)}>
+          {preview ? (
+            <>
+              <PencilLine />
+              {t('继续编辑', 'Keep editing')}
+            </>
+          ) : (
+            <>
+              <Eye />
+              {t('预览', 'Preview')}
+            </>
+          )}
+        </button>
+      </div>
+      <textarea
+        id="post-input"
+        name="body"
+        rows={9}
+        value={body}
+        onChange={(e) => update(e.target.value)}
+        required
+        maxLength={50000}
+        hidden={preview}
+      />
+      {preview && <Body value={body} />}
+      <Send disabled={!body.trim()}>{t('发布', 'Publish')}</Send>
+    </form>
   )
 }

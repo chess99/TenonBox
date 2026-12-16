@@ -18,7 +18,7 @@ function setup() {
     return result as Record<string, string>
   }
   function state(actor: User | null = a) { return view(s, { ...ctx, user: actor }) }
-  function order(planId = "spark") { return run(a, "billing.checkout", { planId }) }
+  function order(planId = "spark") { return { orderId: run(a, "billing.checkout", { planId }).orderId } }
   function generate(kind = "image") { return run(a, "ai.create", { kind, prompt: "石榴与山" }) }
   return { ctx, run, state, order, generate, records: () => s }
 }
@@ -45,6 +45,22 @@ test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
   assert.equal(state().balance, 0)
 })
 
+test("复用订单、工作区及单笔查询都排除支付会话和内部字段", () => {
+  const { run, order, records, state } = setup()
+  const args = order("studio-month")
+  Object.assign(records().orders[0], {
+    checkout: { provider: "test", key: "secret", automatic: false, startedAt: start },
+    reference: "secret", invoiceId: "secret", commission: { userId: b.id, amount: 10 },
+  })
+  const detail = run(a, "billing.order", args)
+  assert.equal(detail.paymentProvider, "test")
+  assert.deepEqual(run(a, "billing.checkout", { planId: "studio-month" }).order, detail)
+  assert.deepEqual(state().orders[0], detail)
+  assert(!JSON.stringify(detail).includes("secret"))
+  assert(!("commission" in detail))
+  assert.throws(() => run(b, "billing.order", args), { status: 404 })
+})
+
 test("闰年自然月、提前续费去重、取消和续费退款", () => {
   const { ctx, run, state, order } = setup()
   run(a, "billing.pay", order("studio-month"))
@@ -53,10 +69,11 @@ test("闰年自然月、提前续费去重、取消和续费退款", () => {
   assert.equal(state().subscription?.status, "canceled")
   const renewal = run(a, "billing.renew")
   assert.deepEqual(run(a, "billing.renew"), renewal)
-  run(a, "billing.pay", renewal)
+  assert.deepEqual(renewal.order, run(a, "billing.order", { orderId: renewal.orderId }))
+  run(a, "billing.pay", { orderId: renewal.orderId })
   assert.throws(() => run(a, "billing.renew"))
   assert.equal(state().subscription?.expiresAt, Date.UTC(2028, 2, 31))
-  run(admin, "billing.refund", renewal)
+  run(admin, "billing.refund", { orderId: renewal.orderId })
   ctx.now = Date.UTC(2028, 1, 29)
   assert.equal(state().subscription?.status, "expired")
   assert.equal(state().balance, 0)
@@ -132,7 +149,8 @@ test("兑换、付费审核、工单隔离、公开内容和 Agent 读取范围"
   assert.equal(state().orders[0].status, "refunded")
   assert.equal(state(null).showcase.length, 0)
   run(admin, "post.publish", { title: "诗", slug: "poem", body: "星空" })
-  assert.equal(state(null).posts.length, 1)
+  assert.ok(!("posts" in state(null)))
+  assert.equal(run(a, "post.get", { slug: "poem" }).body, "星空")
   assert.equal(state(null).tickets.length, 0)
   assert.equal(state(a).admin, undefined)
   assert.equal(run(admin, "workspace.read").admin, undefined)
@@ -161,14 +179,14 @@ test("对话上下文按用户隔离，删除后不保留消息，积分账本�
 })
 
 test("文章分类可选、可清空，最长 40 字符", () => {
-  const { run, state } = setup()
+  const { run } = setup()
   const post = { title: "开篇", body: "正文", slug: "intro" }
   const result = run(admin, "post.publish", { ...post, category: "  更新  " })
   assert.equal(result.category, "更新")
-  assert.equal(state(null).posts[0].category, "更新")
+  assert.equal(run(a, "post.get", { slug: post.slug }).category, "更新")
   assert.throws(() => run(admin, "post.publish", { ...post, id: result.id, category: "序".repeat(41) }))
   assert.deepEqual(run(admin, "post.publish", { ...post, id: result.id, category: " " }), { id: result.id })
-  assert.equal(state(null).posts[0].category, undefined)
+  assert.equal(run(a, "post.get", { slug: post.slug }).category, undefined)
 })
 
 test("商品目录独立报价，服务端防改价、待付款快照、停卖与旧订单兼容", () => {
@@ -193,7 +211,7 @@ test("商品目录独立报价，服务端防改价、待付款快照、停卖�
   assert.equal(state().plans.find(x => x.id === plan.id), undefined)
   assert.equal(state(admin).admin!.plans.find(x => x.id === plan.id)?.enabled, false)
   assert.throws(() => run(b, "billing.checkout", { planId: plan.id }))
-  run(a, "billing.pay", order)
+  run(a, "billing.pay", { orderId: order.orderId })
   assert.equal(state().balance, 77)
   assert.equal(state().orders[0].amount, 1099)
   assert.throws(() => run(a, "billing.renew"))

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { enabled as feature } from '../product'
 import { Link } from '@tanstack/react-router'
 import { Check, Coins } from 'lucide-react'
-import { Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values, type Plan } from './common'
+import { Busy, Retry, useHistoryPage, useRemote, type Order, Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values, type Plan } from './common'
 
 function expected(plan: Plan) {
   return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }
@@ -77,7 +77,7 @@ export function Pricing() {
               disabled={busy || (!usd && !cny[p.id])}
               className={p.interval === 'month' ? 'primary' : 'dark'}
               onClick={() =>
-                user ? run('billing.checkout', { planId: p.id, ...expected(p) }, (r) => pay(r.orderId!)) : login()
+                user ? run('billing.checkout', { planId: p.id, ...expected(p) }, (r) => pay(r.orderId!, r.order)) : login()
               }
             >
               {p.interval === 'once'
@@ -96,7 +96,7 @@ export function Pricing() {
     </Layout>
   )
 }
-export function Checkout({ id }: { id: string }) {
+export function Checkout({ id, initial }: { id: string; initial?: Order }) {
   const {
     state: { data, sandbox, providers },
     pay,
@@ -108,19 +108,25 @@ export function Checkout({ id }: { id: string }) {
     refresh,
   } = useUi()
   const [qr, setQR] = useState('')
-  const order = data.orders.find((o) => o.id === id)
+  const detail = useRemote<Order>('actions/billing.order', { orderId: id }, data)
+  const order = detail.value ?? initial
   useEffect(() => {
-    if (!qr || !order) return
-    if (order.status !== 'pending') {
+    if (detail.value && detail.value.status !== 'pending') {
       pay('')
-      go(order.planId === 'submission' ? '/showcase' : '/billing')
-      notify(order.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'))
+      void refresh()
+      go(detail.value.planId === 'submission' ? '/showcase' : '/billing')
+      notify(detail.value.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'))
       return
     }
-    const timer = setTimeout(() => void refresh(), 4000)
+    if (!qr || (!detail.value && !detail.error)) return
+    const timer = setTimeout(detail.reload, 4000)
     return () => clearTimeout(timer)
-  }, [qr, order, refresh])
-  if (!order) return null
+  }, [qr, detail.value, detail.error])
+  if (!order || detail.error || order.status !== 'pending') return (
+    <Modal title={t('确认订单', 'Checkout')} close={() => pay('')}>
+      {detail.error ? <Retry {...detail} /> : <Busy />}
+    </Modal>
+  )
   const channels = providers.payments.filter(
     (key) => (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice),
   )
@@ -155,7 +161,7 @@ export function Checkout({ id }: { id: string }) {
           <p>{t('沙盒支付，不会实际扣款。', 'Sandbox payment. No money will be charged.')}</p>
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || !detail.value}
             onClick={() =>
               run('billing.pay', { orderId: id }, () => {
                 pay('')
@@ -178,14 +184,14 @@ export function Checkout({ id }: { id: string }) {
           <p>
             {t('请用微信扫码支付，完成后此页会自动更新。', 'Scan with WeChat. This page updates after payment.')}
           </p>
-          <button onClick={refresh}>{t('刷新支付状态', 'Check payment status')}</button>
+          <button onClick={detail.reload}>{t('刷新支付状态', 'Check payment status')}</button>
         </>
       ) : channels.length ? (
         channels.map((key) => (
           <button
             className="primary"
             key={key}
-            disabled={busy}
+            disabled={busy || !detail.value}
             onClick={() =>
               run(
                 'payments/' + key + '/session',
@@ -224,7 +230,7 @@ export function Checkout({ id }: { id: string }) {
 export function Billing() {
   const {
     state: {
-      data: { plans, membership, ledger, orders, subscription: s, balance, reserved },
+      data: { plans, membership, subscription: s, balance, reserved },
       providers,
       sandbox,
     },
@@ -233,6 +239,8 @@ export function Billing() {
     pay,
     refresh,
   } = useUi()
+  const { items: orders, pager: orderPager, loading } = useHistoryPage('orders', t('订单', 'Orders'))
+  const { items: ledger, pager: ledgerPager } = useHistoryPage('ledger', t('积分明细', 'Credit history'))
   const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
@@ -272,7 +280,7 @@ export function Billing() {
                 {(!s.automatic || (s.status === 'expired' && s.cancelRequested)) && (
                   <button
                     disabled={!renewing || (!sandbox && !providers.payments.length)}
-                    onClick={() => renewing && run('billing.renew', expected(renewing), (r) => pay(r.orderId!))}
+                    onClick={() => renewing && run('billing.renew', expected(renewing), (r) => pay(r.orderId!, r.order))}
                   >
                     {renewing ? t('续订', 'Renew') : t('套餐已下架', 'Plan retired')}
                   </button>
@@ -360,13 +368,14 @@ export function Billing() {
                 </small>
               </div>
               <Status value={o.status} />
-              {o.status === 'pending' && <button onClick={() => pay(o.id)}>{t('继续支付', 'Pay')}</button>}
+              {o.status === 'pending' && <button onClick={() => pay(o.id, o)}>{t('继续支付', 'Pay')}</button>}
             </div>
           ))
         ) : (
-          <Empty />
+          !loading && <Empty />
         )}
       </div>
+      {orderPager}
       <h2>{t('积分明细', 'Credit history')}</h2>
       <div className="card list">
         {ledger.map((item) => (
@@ -382,6 +391,7 @@ export function Billing() {
           </div>
         ))}
       </div>
+      {ledgerPager}
     </Layout>
   )
 }

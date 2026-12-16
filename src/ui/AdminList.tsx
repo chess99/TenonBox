@@ -24,6 +24,7 @@ type Remote = {
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'
+  onCategories?: (categories: string[]) => void
   roleId?: string
   userId?: string
 }
@@ -48,6 +49,7 @@ export function AdminList<T>(props: Table<T>) {
   const size = props.pageSize ?? 10
   const operation = 'operation' in props ? props.operation : undefined
   const userId = 'operation' in props ? props.userId : undefined
+  const onCategories = 'operation' in props ? props.onCategories : undefined
   const roleId = 'operation' in props ? props.roleId : undefined
   const key = q.trim().toLocaleLowerCase()
   useEffect(() => {
@@ -73,7 +75,10 @@ export function AdminList<T>(props: Table<T>) {
           })
           const json = await response.json()
           if (!response.ok) throw Error(json.error)
-          if (!controller.signal.aborted) set(json)
+          if (!controller.signal.aborted) {
+            set(json)
+            if (json.categories) onCategories?.(json.categories)
+          }
         } catch (err) {
           if (!controller.signal.aborted) fail((err as Error).message)
         }
@@ -84,7 +89,7 @@ export function AdminList<T>(props: Table<T>) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [operation, key, status, userId, roleId, size, page, state, retry])
+  }, [operation, key, status, userId, roleId, size, page, state, retry, onCategories])
   const filtered =
     'rows' in props
       ? props.rows.filter(

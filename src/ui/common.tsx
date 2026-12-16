@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { historySize } from '../domain/model'
 import { visible } from './routes'
 import { Link } from '@tanstack/react-router'
 import { Check, Clipboard, LoaderCircle, X } from 'lucide-react'
@@ -46,12 +47,18 @@ export type Order = Entry & {
   planId: string
   manualRenewal?: boolean
 }
-export type Ticket = Entry & { subject: string; messages: { userId: string; createdAt: number; body: string }[] }
+export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: { userId: string; createdAt: number; body: string }[] }
 export type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
 export type Submission = Entry & { title: string; url: string; body: string; orderId: string }
 export type Withdrawal = Entry & { account: string; amount: number }
 export type Timeline = Entry & { body: string }
+export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
+export type Summary = Post & { excerpt: string }
+export type ArticleData = Post & { body: string; related: Summary[] }
 type Lists = {
+  ledger: (Entry & { amount: number; reason: string; type: string })[]
+  tasks: Task[]
+  notifications: (Entry & { title: string; body: string; read: boolean })[]
   orders: Order[]
   tickets: Ticket[]
   submissions: Submission[]
@@ -124,10 +131,8 @@ export type State = {
       expiresAt: number
     } | null
     conversations?: { id: string; title: string; updatedAt: number; turns: Task[] }[]
-    ledger: (Entry & { amount: number; reason: string; type: string })[]
-    tasks: Task[]
+    hasMore: Record<keyof Lists, boolean>
     costs: Record<Task['kind'], number>
-    posts: { category?: string; id: string; title: string; body: string; slug: string; createdAt: number }[]
     referralCode: string
     affiliate: {
       frozen: number
@@ -139,7 +144,6 @@ export type State = {
     }
     submissionPrice: number
     showcase: Submission[]
-    notifications: (Entry & { title: string; body: string; read: boolean })[]
     admin?: {
       plans: Plan[]
       overview: {
@@ -161,6 +165,7 @@ export type Result = {
   url?: string
   token?: string
   orderId?: string
+  order?: Order
   taskId?: string
   code?: string
   codes?: string[]
@@ -174,7 +179,8 @@ type Ui = {
   run: (name: string, params?: object, then?: (result: Result) => void) => Promise<void>
   busy: boolean
   refresh: () => Promise<void>
-  pay: (orderId: string) => void
+  pay: (orderId: string, order?: Order) => void
+  article: Remote<ArticleData>
   notify: (message: string) => void
   toast: string
   path: string
@@ -312,6 +318,92 @@ export function values(event: FormEvent<HTMLFormElement>) {
   event.preventDefault()
   return Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
 }
+export function request(path: string, data?: object) {
+  return sendRequest(path, JSON.stringify(data))
+}
+
+async function sendRequest(path: string, body?: string, signal?: AbortSignal) {
+  const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }
+  const res = await fetch(
+    '/api/' + path,
+    body ? { method: 'POST', signal, headers, body } : { cache: 'no-store', signal },
+  )
+  const json = await res.json()
+  if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { status: res.status })
+  return json
+}
+
+type Remote<T> = { value?: T; error?: Error & { status?: number }; reload: () => void }
+export function useRemote<T>(path: string, input?: object, version?: unknown, delay = 0): Remote<T> {
+  const [attempt, retry] = useState(0)
+  const body = JSON.stringify(input)
+  const key = path + ':' + body
+  const [result, set] = useState<{ key: string; version: unknown; value?: T; error?: Error }>()
+  useEffect(() => {
+    if (!path) {
+      set(undefined)
+      return
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const value = await sendRequest(path, body, controller.signal)
+        if (!controller.signal.aborted) set({ key, version, value })
+      } catch (error) {
+        if (!controller.signal.aborted) set({ key, version, error: error as Error })
+      }
+    }, delay)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [key, path, body, version, delay, attempt])
+  return { ...(result?.key === key && result.version === version ? result : {}), reload: () => retry(n => n + 1) }
+}
+
+export function Retry({ error, reload }: Pick<Remote<unknown>, 'error' | 'reload'>) {
+  const { t } = useUi()
+  return <Empty>{error?.message} <button onClick={reload}>{t('重试', 'Retry')}</button></Empty>
+}
+
+export function Pager({ page, turn, more, label, loading }: {
+  page: number; turn: (n: number) => void; more: boolean; label: string; loading?: boolean
+}) {
+  const { t } = useUi()
+  if (!page && !more) return null
+  return (
+    <nav className="pager" aria-label={label}>
+      <button disabled={!page} onClick={() => turn(page - 1)}>{t('上一页', 'Previous')}</button>
+      <small>{loading ? <Busy /> : t(`第 ${page + 1} 页`, `Page ${page + 1}`)}</small>
+      <button disabled={!more || loading} onClick={() => turn(page + 1)}>{t('下一页', 'Next')}</button>
+    </nav>
+  )
+}
+
+export function useHistoryPage<K extends keyof Lists>(key: K, label: string) {
+  const { state } = useUi()
+  const [page, turn] = useState(0)
+  const initial = state.data[key]
+  const fetchPage = page > 0 || (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
+  const size = historySize
+  const result = useRemote<{ items: Lists[K]; total: number }>(
+    fetchPage ? 'actions/my.' + key : '', { limit: size, offset: page * size }, state,
+  )
+  const items = fetchPage ? result.value?.items : initial
+  useEffect(() => {
+    if (page && result.value && !result.value.items.length) turn(Math.max(0, Math.ceil(result.value.total / size) - 1))
+  }, [page, result.value, size])
+  const more = page ? (page + 1) * size < (result.value?.total ?? 0) : state.data.hasMore[key]
+  const pager = (
+    <>
+      {result.error && <Retry {...result} />}
+      {!items && !result.error && !page && <Busy />}
+      <Pager label={label} page={page} turn={turn} more={more} loading={!items && !result.error} />
+    </>
+  )
+  return { items: items ?? [] as Lists[K], pager, loading: !items, first: () => turn(0) }
+}
+
 export function Layout({ children, title, action }: { children: ReactNode; title: string; action?: ReactNode }) {
   const {
     t,

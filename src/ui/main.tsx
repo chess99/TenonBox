@@ -11,7 +11,7 @@ import {
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
 import { enabled, product } from '../product'
 import { useMetadata, visible } from './routes'
-import { Busy, Context, useUi, type Result, type State } from './common'
+import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type Result, type State } from './common'
 import { Footer } from './Integrations'
 import { Chat } from './Chat'
 import { Creator, Studio } from './Creator'
@@ -191,16 +191,6 @@ function Pages() {
   if (path === '/admin' && ((state.admin && state.data.admin) || state.permissions?.length)) return <Admin />
   return <Content />
 }
-async function request(path: string, data?: object) {
-  const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }
-  const res = await fetch(
-    '/api/' + path,
-    data ? { method: 'POST', headers, body: JSON.stringify(data) } : { cache: 'no-store' },
-  )
-  const json = await res.json()
-  if (!res.ok) throw Object.assign(new Error(json.error || res.statusText), { status: res.status })
-  return json
-}
 export function App() {
   const path = useLocation({ select: (l) => (l.pathname === '/' ? product.home : l.pathname) })
   const navigate = useNavigate()
@@ -208,12 +198,14 @@ export function App() {
     [busy, lock] = useState(false),
     [error, fail] = useState('')
   const [en, language] = useState(localStorage.getItem('locale') === 'en')
-  useMetadata(state, path, en)
+  const article = useRemote<ArticleData>(visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : '')
+  useMetadata(state, path, en, article.value)
   const [theme, color] = useState(document.documentElement.dataset.theme || 'light')
   const [toast, notify] = useState(new URLSearchParams(location.search).get('error') || '')
-  const [order, pay] = useState(''),
+  const [checkout, setCheckout] = useState<{ id: string; order?: Order }>(),
     [previewUrl, setPreviewUrl] = useState('')
   const t = (zh: string, eng: string) => (en ? eng : zh)
+  const pay = (id: string, order?: Order) => setCheckout(id ? { id, order } : undefined)
   const go = (to: string) => void navigate({ to })
   const login = (redirect = path) => {
     sessionStorage.setItem('return', redirect)
@@ -222,7 +214,6 @@ export function App() {
   const refresh = async () => {
     try {
       const params = new URLSearchParams({ offset: String(new Date().getTimezoneOffset()) })
-      if (path.startsWith('/blog/')) params.set('slug', decodeURIComponent(path.slice(6)))
       set(await request('state?' + params))
       fail('')
     } catch (err) {
@@ -254,7 +245,7 @@ export function App() {
   }
   useEffect(() => {
     void refresh()
-  }, [path.startsWith('/blog/') ? path : ''])
+  }, [])
   // 浏览器原生校验的默认语言取自系统，随界面语言切换提示。
   useEffect(() => {
     function validate(event: Event) {
@@ -318,7 +309,7 @@ export function App() {
     )
   return (
     <Context.Provider
-      value={{ state, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
+      value={{ state, article, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
       <Header
         language={() => language(!en)}
@@ -327,7 +318,7 @@ export function App() {
       />
       <Pages />
       <Footer />
-      {order && <Checkout id={order} />}
+      {checkout && state.user && <Checkout key={checkout.id} id={checkout.id} initial={checkout.order} />}
       {toast && (
         <div role="status" className="toast">
           {toast}

@@ -76,7 +76,7 @@ async function stress(t: TestContext, db: RelationalDb) {
   })
 
   const buyer = await register((await admin.state()).referralCode)
-  const order = await buyer.ok('billing.checkout', { planId: 'spark' })
+  const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
   await t.test('20 个独立幂等键确认同一订单，只入账和返佣一次', async () => {
     await outcomes(await parallel(20, () => buyer.send('billing.pay', order)), 1, '订单已结算')
     const paid = await rows(sql`SELECT status,commission_json FROM orders WHERE id=${order.orderId}`)

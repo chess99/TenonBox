@@ -21,7 +21,7 @@ export function openapi() {
     }
   ]))
   return Response.json({
-    openapi: '3.1.0', info: { title: product.brand, version: '0.1.0' }, paths,
+    openapi: '3.1.0', info: { title: product.brand, version: '0.2.0' }, paths,
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],
   })
 }
@@ -40,7 +40,7 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
     const requested = object(params) ? params.protocolVersion : ''
     return reply({
       protocolVersion: requested === '2025-03-26' || requested === '2025-06-18' ? requested : '2025-11-25',
-      capabilities: { tools: {} }, serverInfo: { name: 'tenonbox', version: '0.1.0' },
+      capabilities: { tools: {} }, serverInfo: { name: 'tenonbox', version: '0.2.0' },
     })
   }
   if (method === 'ping') return reply({})

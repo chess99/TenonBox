@@ -214,3 +214,146 @@ test('后台按页查人、发积分、分组授权和待处理跳转，中英�
   await expect(page.locator('tbody tr')).toHaveCount(10)
   await fit(page)
 })
+
+test('复用首屏之外的月付订单，历史翻页后继续支付',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  const signup=await page.request.post('/api/auth/register',{headers,
+    data:{name:'订阅用户',email:'older-order@example.org',password:randomUUID()}})
+  expect(signup.ok()).toBeTruthy()
+  const checkout=async(planId:string)=>{
+    const response=await page.request.post('/api/actions/billing.checkout',{
+      headers:{...headers,'Idempotency-Key':randomUUID()},data:{planId}})
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).orderId
+  }
+  const id=await checkout('studio-month')
+  for(let i=0;i<21;i++)await checkout('spark')
+  await page.goto('/pricing')
+  const detail=page.waitForResponse(r=>r.url().endsWith('/api/actions/billing.order'))
+  await page.getByRole('button',{name:'按月订阅'}).click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog).toContainText(id)
+  expect((await (await detail).json()).id).toBe(id)
+  await dialog.getByRole('button',{name:'稍后支付'}).click()
+  await page.goto('/billing')
+  const orders=page.getByRole('navigation',{name:'订单'})
+  await orders.getByText('下一页').click()
+  const row=page.locator('.list .row').filter({hasText:id})
+  await expect(row).toBeVisible()
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('English').click()
+  await page.setViewportSize({width:375,height:810})
+  await fit(page)
+  await row.getByRole('button',{name:'Pay',exact:true}).click()
+  await expect(dialog).toContainText(id)
+  await dialog.getByRole('button',{name:/Confirm payment/}).click()
+  await expect(dialog).toBeHidden()
+  await expect(row).toContainText('paid')
+  await page.getByRole('navigation',{name:'Orders'}).getByText('Previous').click()
+  await expect(row).toHaveCount(0)
+  await page.goto('/inbox')
+  await page.getByRole('navigation',{name:'Activity'}).getByText('Next').click()
+  await expect(page.getByText('Page 2')).toBeVisible()
+  await fit(page)
+})
+
+test('文章翻页、按需编辑和关联阅读',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  expect((await page.request.post('/api/auth/login',{headers,
+    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  for(let i=0;i<11;i++){
+    const response=await page.request.post('/api/actions/post.publish',{
+      headers:{...headers,'Idempotency-Key':randomUUID()},
+      data:{slug:'serial-'+i,title:'印刷手记 '+i,category:'装帧',body:'折页'.repeat(90)+'校样 '+i}})
+    expect(response.ok()).toBeTruthy()
+  }
+  await page.goto('/blog')
+  await page.getByRole('combobox',{name:'分类'}).selectOption({label:'装帧'})
+  await expect(page.locator('.blog-line')).toHaveCount(10)
+  await page.getByRole('navigation',{name:'博客'}).getByText('下一页').click()
+  await expect(page.locator('.blog-line')).toHaveCount(1)
+  await page.getByText('印刷手记 0',{exact:true}).click()
+  await expect(page.locator('.markdown')).toContainText('校样 0')
+  await expect(page.locator('.article-page a[href^="/blog/"]')).toHaveCount(3)
+  await page.locator('.article-page a[href^="/blog/"]').first().click()
+  await expect(page.locator('.markdown')).toContainText('校样 10')
+  await page.goto('/admin?section=posts')
+  await page.getByRole('searchbox').fill('serial-0')
+  const detail=page.waitForResponse(r=>r.url().endsWith('/api/actions/post.get'))
+  await page.locator('.records .row').filter({hasText:'印刷手记 0'}).getByText('编辑').click()
+  expect((await (await detail).json()).slug).toBe('serial-0')
+  await expect(page.locator('#post-input')).toHaveValue(/校样 0$/)
+  await page.locator('#post-input').fill('修订后的校样')
+  await page.getByRole('dialog').getByText('发布',{exact:true}).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.setViewportSize({width:375,height:810})
+  await page.goto('/blog/serial-0')
+  await expect(page.locator('.markdown')).toHaveText('修订后的校样')
+  await fit(page)
+})
+
+test('长工单跨页后仍能读到首条和最新回复',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  expect((await page.request.post('/api/auth/register',{headers,
+    data:{name:'提问者',email:'thread@example.org',password:randomUUID()}})).ok()).toBeTruthy()
+  const send=async(op:string,data:object)=>{
+    const response=await page.request.post('/api/actions/ticket.'+op,{
+      headers:{...headers,'Idempotency-Key':randomUUID()},data})
+    expect(response.ok()).toBeTruthy()
+    return response.json()
+  }
+  const {id}=await send('open',{subject:'历史工单',body:'最初的问题'})
+  for(let i=1;i<=51;i++)await send('reply',{id,body:'后续回复 '+i})
+  await page.goto('/support')
+  await page.getByText('历史工单',{exact:false}).first().click()
+  await expect(page.getByText('最初的问题')).toBeVisible()
+  await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
+  for(let i=1;i<=20;i++)await send('open',{subject:'新问题 '+i,body:'还需确认'})
+  await page.setViewportSize({width:375,height:810})
+  await page.reload()
+  await page.getByRole('navigation',{name:'我的工单'}).getByText('下一页').click()
+  await page.locator('summary').filter({hasText:'历史工单'}).click()
+  await expect(page.getByText('最初的问题')).toBeVisible()
+  await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
+  await fit(page)
+})
+
+test('扫码支付通过单笔订单轮询，入账后刷新工作区',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}
+  expect((await page.request.post('/api/auth/register',{headers,
+    data:{name:'扫码用户',email:'scan@example.org',password:randomUUID()}})).ok()).toBeTruthy()
+  // 只模拟浏览器中的扫码渠道。订单创建、精确查询和入账均使用本机沙盒。
+  await page.route('**/api/state?*',async route=>{
+    const response=await route.fetch()
+    const state=await response.json()
+    state.sandbox=false
+    state.providers.payments=['scan']
+    await route.fulfill({response,json:state})
+  })
+  let orderId=''
+  await page.route('**/api/payments/scan/session',route=>{
+    orderId=route.request().postDataJSON().orderId
+    return route.fulfill({json:{qr:'/tenon.svg'}})
+  })
+  await page.goto('/pricing')
+  await page.locator('.pricing section').filter({hasText:'$9'}).getByRole('button',{name:'购买积分'}).click()
+  const dialog=page.getByRole('dialog')
+  const getOrder=()=>page.waitForResponse(r=>r.url().endsWith('/api/actions/billing.order'))
+  const scan=dialog.getByRole('button',{name:/scan/})
+  await expect(scan).toBeEnabled()
+  const ready=getOrder()
+  await scan.click()
+  await ready
+  await expect(dialog.getByRole('img')).toBeVisible()
+  const check=getOrder()
+  await dialog.getByText('刷新支付状态').click()
+  expect((await (await check).json()).status).toBe('pending')
+  const poll=getOrder()
+  const paid=await page.request.post('/api/actions/billing.pay',{
+    headers:{...headers,'Idempotency-Key':randomUUID()},data:{orderId}})
+  expect(paid.ok()).toBeTruthy()
+  expect((await (await poll).json()).status).toBe('paid')
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(/\/billing/)
+  await expect(page.locator('a.balance')).toContainText('130')
+})

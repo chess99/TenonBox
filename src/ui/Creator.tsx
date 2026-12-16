@@ -19,7 +19,7 @@ import {
   Video,
 } from 'lucide-react'
 import { image, ratios, styles } from './art'
-import { Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from './common'
+import { useHistoryPage, Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from './common'
 
 const names = [
   [
@@ -439,13 +439,10 @@ export function Creator() {
 }
 
 export function Studio() {
-  const {
-    state: { data },
-    go,
-    t,
-  } = useUi()
+  const { go, t } = useUi()
+  const { items: tasks, pager, loading } = useHistoryPage('tasks', t('作品库', 'Library'))
   const [id, set] = useState('')
-  const task = data.tasks.find((x) => x.id === id)
+  const task = tasks.find((x) => x.id === id)
   return (
     <Layout
       title={t('作品库', 'Library')}
@@ -456,11 +453,11 @@ export function Studio() {
         </Link>
       }
     >
-      {!data.tasks.length ? (
+      {!tasks.length && !loading ? (
         <Empty>{t('还没有作品，创建一份海报吧。', 'Try making your first poster.')}</Empty>
       ) : (
         <div className="gallery">
-          {data.tasks.map((item) => {
+          {tasks.map((item) => {
             const [Symbol, zh, english] = media.find((m) => m[3] === item.kind)!
             return (
               <button key={item.id} className="card stack" onClick={() => set(item.id)}>
@@ -477,6 +474,7 @@ export function Studio() {
           })}
         </div>
       )}
+      {pager}
       {task && (
         <Modal wide close={() => set('')} title={stamp(task.createdAt)}>
           {task.output && (

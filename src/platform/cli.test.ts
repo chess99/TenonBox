@@ -23,7 +23,10 @@ test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写�
   const file = (project: string, name: string) => readFileSync(join(project, name), 'utf8')
   const config = () => JSON.parse(file(target, 'src/product.json'))
   const upgrade = (command: string, ...args: string[]) => run(command, '--dir', target, '--source', source, ...args)
-  assert(run('create', source).ok)
+  const created = run('create', source)
+  assert(created.ok)
+  assert.equal(created.version, JSON.parse(readFileSync('package.json', 'utf8')).version)
+  assert.equal(JSON.parse(file(source, 'package.json')).version, created.version)
   for (const name of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
     if (/\.(tsx?|css|json)$/.test(name)) assert(existsSync(join(source, 'src', name)), '生成清单遗漏 ' + name)
   }

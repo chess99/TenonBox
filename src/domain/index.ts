@@ -4,9 +4,9 @@ import { generation, sandboxChat } from "./generation.ts"
 import { affiliate, checkout, createSubmission, pay, refund, subscription } from "./commerce.ts"
 import { expire, settle } from "./credits.ts"
 import { check, log, mine, owned, requireItem } from "./model.ts"
-import type { Context, DomainState } from "./model.ts"
+import type { Context, DomainState, Order } from "./model.ts"
 import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
-import { adminView, workspace } from "./view.ts"
+import { adminView, publicOrder, workspace } from "./view.ts"
 import { community } from "./community.ts"
 
 export { approvalQuote, effectivePrices } from "./catalog.ts"
@@ -21,6 +21,10 @@ const id = str()
 const approve = bool
 const sensitive = { approval: true }
 
+function orderResult(order: Order) {
+  return { orderId: order.id, order: publicOrder(order) }
+}
+
 const actions = [
   ...queries,
   ...community,
@@ -28,7 +32,13 @@ const actions = [
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
   operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,
-    (s, { user, now, providers }, a) => checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a), sensitive),
+    (s, { user, now, providers }, a) => orderResult(checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a)), sensitive),
+  operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
+    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),
+  operation("user", "post.get", "读取已发布文章正文", { slug: str(120) }, {}, (s, _ctx, a) => {
+    const { userId, ...post } = requireItem(s.posts.find(p => p.slug === a.slug))
+    return post
+  }, { read: true }),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
@@ -52,7 +62,7 @@ const actions = [
   operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
     const sub = subscription(s, user.id, now)
     check(sub, "暂无订阅", 409)
-    return checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a)
+    return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))
   }, sensitive),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)

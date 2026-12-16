@@ -89,6 +89,9 @@ test('TenonBox • 本机独立验收', async t => {
     await buyer.do('billing.checkout',{planId:'studio-month'},{key,...reject})
     assert.equal((await read()).orders[0].amount,900)
     const args = {orderId:order.orderId}
+    assert.deepEqual(await buyer.do('billing.order',args),order.order)
+    await admin.do('billing.order',args,reject)
+    await visitor.do('billing.order',args,reject)
     await admin.do('billing.pay',args,reject)
     const replay = randomUUID()
     await Promise.all(Array.from({length:4},()=>buyer.do('billing.pay',args,{key:replay})))
@@ -129,7 +132,21 @@ test('TenonBox • 本机独立验收', async t => {
     await admin.do('ticket.reply',{id,body:'可以在作品页下载。'})
     assert.equal((await read()).tickets[0].messages.length,2)
     await admin.do('post.publish',{slug:'first-'+run,title:'作品集',body:'第一次印刷的故事'})
-    assert.equal((await visitor.state()).data.posts[0].slug,'first-'+run)
+    assert(!('posts' in (await visitor.state()).data))
+    const page=await visitor.request('posts?query='+encodeURIComponent('印刷'))
+    assert.equal(page.total,1)
+    assert.equal(page.items[0].slug,'first-'+run)
+    assert(!('body' in page.items[0]))
+    assert.deepEqual(await buyer.do('post.list'),page)
+    const detail=await visitor.request('posts/first-'+run)
+    assert.equal(detail.body,'第一次印刷的故事')
+    assert.equal((await buyer.do('post.get',{slug:detail.slug})).body,detail.body)
+    for(const key of ['orders','tickets','ledger','tasks','notifications','timeline','submissions','withdrawals']){
+      const history=await buyer.do('my.'+key)
+      assert.deepEqual(history.items,(await read())[key])
+      await buyer.do('my.'+key,{userId:owner.id},reject)
+      await visitor.do('my.'+key,{},reject)
+    }
   })
   await t.test('MCP 权限、只读预览、人工审批、撤销',async () => {
     const {token} = await admin.do('agent.create',{name:'review',scopes:['workspace.read','credits.grant']})
@@ -240,7 +257,7 @@ test('TenonBox • 本机独立验收', async t => {
     const client=member()
     const {user:account}=await client.signup('wallet', (await admin.state()).data.referralCode)
     const state=async ()=>(await client.state()).data
-    const order=await client.do('billing.checkout',{planId:'spark'})
+    const order={orderId:(await client.do('billing.checkout',{planId:'spark'})).orderId}
     const before=(await admin.state()).data.affiliate.available
     const confirmations=await Promise.allSettled(Array.from({length:4},()=>client.do('billing.pay',order)))
     assert.equal(confirmations.filter(r=>r.status==='fulfilled').length,1)

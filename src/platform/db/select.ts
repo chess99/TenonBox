@@ -1,11 +1,12 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts'
-import type { DomainState, Task, User } from '../../domain/model.ts'
+import { historySize, type DomainState, type Task, type User } from '../../domain/model.ts'
+import type { HistoryKey } from '../../domain/queries.ts'
 import { expire, settle } from '../../domain/credits.ts'
 import { catalog } from '../../domain/catalog.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
-import { roleFields } from './search.ts'
+import { historyRows, historySource, roleFields, taskFields } from './search.ts'
 import { access, Changes, columns, insert, Repo } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
@@ -260,6 +261,9 @@ export class Selection {
           AND "interval"<>'once' AND (status='pending' OR (status='paid' AND period_start>${this.now}))`)
         break
       }
+      case 'billing.order':
+        d.orders = await repo.list('orders', sql`WHERE id=${text(input.orderId)} AND workspace_id=${await this.space(id)} AND user_id=${id}`)
+        break
       case 'billing.pay': return this.settlement(sql`id=${text(input.orderId)} AND user_id=${id}`)
       case 'billing.refund': return this.settlement(sql`id=${text(input.orderId)}`)
       case 'submission.review':
@@ -279,6 +283,9 @@ export class Selection {
         if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
         return this.wallet(id)
       }
+      case 'post.get':
+        d.posts = await repo.list('posts', sql`WHERE slug=${text(input.slug)}`)
+        break
       case 'post.publish': case 'post.remove':
         d.posts = await repo.list('posts', sql`WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)
         break
@@ -349,7 +356,7 @@ export class Selection {
       earned: Number(account.earned), frozen: Number(account.frozen) }
   }
 
-  async view(id: string | undefined, admin: boolean, platform = false, offset = 0, slug = '') {
+  async view(id: string | undefined, admin: boolean, platform = false, offset = 0) {
     const s = this.s, d = s.domain, repo = this.repo
     d.catalog = await repo.list('plans', sql`ORDER BY sort_order, id`,
       sql`id,name,price,cny_price,credits,"interval",enabled`)
@@ -361,40 +368,26 @@ export class Selection {
     }
     await this.config('settings')
     await this.config('policy')
-    d.posts = await repo.list('posts', sql`ORDER BY CASE WHEN slug=${slug} THEN 0 ELSE 1 END, updated_at DESC, id DESC LIMIT 50`)
     d.submissions = await repo.list('submissions', sql`WHERE status='approved' ${newest} LIMIT 50`)
     if (!id) return
     const w = await this.space(id)
     const mine = sql`WHERE workspace_id=${w}`
-    const recent = sql`${mine} ${newest} LIMIT 100`
+    const first = <K extends HistoryKey>(key: K) =>
+      historyRows(repo, key, historySource(key, w, this.now), historySize + 1, 0, true)
     await this.totals(id, w)
-    // 到期但尚未落账的批次和真实流水合并排序后再取最近 100 条。
-    d.ledger = await repo.list('creditLedger', recent)
-    d.batches = await repo.list('creditBatches', sql`${mine} AND remaining>0 AND expires_at<=${this.now}
-      ORDER BY expires_at DESC,id DESC LIMIT 100`)
+    d.ledger = await first('ledger')
     d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
     d.memberships = await repo.list('memberships', sql`${mine} ${newest} LIMIT 1`)
-    d.outbox = await repo.list('inboxMessages', recent)
+    d.outbox = await first('notifications')
     d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`)
-    d.tasks = await repo.list('tasks', recent, sql`id,user_id,kind,status,cost,prompt,style,output,error,
-      provider,conversation_id,created_at,finished_at`)
-    d.orders = await repo.list('orders', recent)
-    d.tickets = await repo.list('tickets', sql`${mine} ${newest} LIMIT 25`)
-    const tickets = new Map(d.tickets.map(t => [t.id, t]))
-    for (const t of d.tickets) t.messages = []
-    if (tickets.size) {
-      const messages = await repo.rows(sql`SELECT ticket_id,user_id,body,created_at FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY ticket_id ORDER BY created_at DESC,id DESC) AS pos
-        FROM ticket_messages WHERE ticket_id IN (${sql.join([...tickets.keys()].map(key => sql`${key}`), sql`,`)})
-      ) AS recent_messages WHERE pos<=50 ORDER BY pos DESC`)
-      for (const m of messages) tickets.get(String(m.ticket_id))?.messages.push({
-        userId: String(m.user_id), body: String(m.body), createdAt: Number(m.created_at),
-      })
-    }
-    d.withdrawals = await repo.list('withdrawals', recent)
-    d.timeline = await repo.list('timelineEvents', recent)
-    d.ownSubmissions = await repo.list('submissions', recent)
-    if (platform) s.agents = await repo.list('agentTokens', recent,
+    d.tasks = await first('tasks')
+    d.tasks.push(...await repo.list<Task>('tasks', sql`${mine} AND conversation_id IS NOT NULL ${newest} LIMIT 100`, taskFields))
+    d.orders = await first('orders')
+    d.tickets = await first('tickets')
+    d.withdrawals = await first('withdrawals')
+    d.timeline = await first('timeline')
+    d.ownSubmissions = await first('submissions')
+    if (platform) s.agents = await repo.list('agentTokens', sql`${mine} ${newest} LIMIT 100`,
       sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
   }
 }

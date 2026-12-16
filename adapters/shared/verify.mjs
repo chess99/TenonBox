@@ -29,13 +29,15 @@ export async function verify(name, command) {
       env: { ...env, TENON_TEST_URL: url }, stdio: 'inherit', windowsHide: true,
     })
     assert.equal((await once(suite, 'exit'))[0], 0)
-    const { data } = await (await fetch(url + '/api/state')).json()
-    const article = data.posts[0]
+    const { items } = await (await fetch(url + '/api/posts')).json()
+    assert(!('body' in items[0]))
+    const article = await (await fetch(url + '/api/posts/' + encodeURIComponent(items[0].slug))).json()
     const page = url + '/blog/' + encodeURIComponent(article.slug)
     const html = await (await fetch(page)).text()
     assert(html.includes('<title>' + article.title))
     assert(html.includes('<link rel="canonical" href="' + page + '"'))
     assert(html.includes('<noscript><article>'))
+    assert(html.includes('property="og:type" content="article"'))
     assert(html.includes(article.body))
     assert((await (await fetch(url + '/sitemap.xml')).text()).includes(page))
     for (const asset of ['/robots.txt', '/tenon.svg', '/social.svg']) assert((await fetch(url + asset)).ok)

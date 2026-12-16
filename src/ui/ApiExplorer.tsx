@@ -149,6 +149,7 @@ export function ApiExplorer() {
           post: {
             operationId: string
             summary: string
+            parameters: { name: string; required: boolean }[]
             'x-role': string
             'x-requires-approval': boolean
             requestBody: { content: { 'application/json': { schema: Schema } } }
@@ -163,7 +164,7 @@ export function ApiExplorer() {
               description: p.summary,
               approval: p['x-requires-approval'],
               schema: p.requestBody.content['application/json'].schema,
-              write: p.operationId !== 'workspace.read',
+              write: p.parameters.some(param => param.name === 'Idempotency-Key' && param.required),
             })),
         )
       }

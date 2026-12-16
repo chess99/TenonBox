@@ -26,7 +26,7 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 - 注册和登录成功返回 `{user,previewUrl?}`。本机注册、找回和重发验证邮件会返回 previewUrl，可直接打开。POST /api/auth/resend 需要登录。验证和重置链接有效期 30 分钟，新链接替代同类旧链接，消费后作废。重置密码会撤销全部会话和令牌。生产的管理员邮箱验证要求已登录相同账户，也可通过密码重置完成邮箱确认。未配置邮件时不会产生可见链接，找回接口始终返回统一响应。
 - OAuth 需设置 APP_URL 和对应的一组凭据，回调为 `/api/auth/oauth/google/callback` 和 `/api/auth/oauth/github/callback`。使用浏览器绑定的状态值和 PKCE，接受 Google 已验证邮箱或 GitHub 已验证的主邮箱。若同名账户尚未验邮，请先通过邮箱找回密码。
 - 账户权限分为普通用户和管理员。管理员使用 `user.update {id,role?,disabled?}` 调整权限或停用账户，不可修改自己和站点所有者。生产授予管理员前要求用户已验邮。权限变化后需要重新登录和创建令牌。停用账户无法登录。环境指定所有者变更后，旧所有者的环境授权在下一次请求撤销。
-- `GET /api/state` 和 `workspace.read` 各返回最近 100 条积分流水、订单、时间线、通知、提现及个人投稿。作品和对话轮次共用最近 100 条任务。个人工单取最近 25 条，每条附最近 50 条消息。公开文章及已审核展示各取 50 条。浏览器可传 `slug` 优先加载正在阅读的文章。余额、预占、邀请人数、冻结与可提佣金按全部历史统计。
+- `GET /api/state` 和 `workspace.read` 各返回最近 20 条积分流水、订单、作品、工单、时间线、通知、提现及个人投稿。工单附最新 3 条消息。`hasMore` 标记后续页，`my.tickets` 提供本页完整消息。对话另取最近 100 轮，已审核展示取最近 50 条。文章通过[公开列表和详情接口](contract.md)按需读取。余额、预占、邀请人数、冻结与可提佣金按全部历史统计。
 - 管理员的 `admin` 包含 services、可用时的 settings、roles 和 roleScopes。`data.admin` 与 `admin.read` 返回 plans、funnel 和 overview。funnel 统计注册、成功创作、下单、曾付款的独立用户数。overview.days 按时间升序给出近七日的 date、accounts、orders，空日补零。浏览器传 `offset` 指定当地时间与 UTC 的分钟差，沿用 `Date.getTimezoneOffset()` 的符号，缺省为 UTC。overview 中 tickets、approvals、submissions、withdrawals、deliveries 分别表示未关闭工单、待审批、待审投稿、待提现和投递失败数。
 - 全站操作记录经 `audit.list` 分页读取，最近动态使用 `admin.activity`。admin.services 不返回密钥、地址或认证头。管理员可执行 `service.test {id}` 检查支持的只读服务，沙盒禁用此功能。
 
