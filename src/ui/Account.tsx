@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { enabled } from '../product'
-import { Link } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
 import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values } from './common'
-import { Support } from './Support' // @only support
-import { Keys } from './Keys' // @only agents
-import { Rewards } from './Rewards' // @only affiliate
+
+const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }))) // @only support
+const Keys = lazy(() => import('./Keys').then(m => ({ default: m.Keys }))) // @only agents
+const Rewards = lazy(() => import('./Rewards').then(m => ({ default: m.Rewards }))) // @only affiliate
 
 export function Auth() {
   const {
@@ -33,7 +34,7 @@ export function Auth() {
           : t('登录', 'Log in')
   const [message, set] = useState(''),
     [url, preview] = useState('')
-  const query = new URLSearchParams(location.search)
+  const query = new URLSearchParams(useLocation({ select: l => l.searchStr }))
   const ref = query.get('ref') || undefined,
     token = query.get('token')
   return (

@@ -56,6 +56,7 @@ export const modules: Record<string, ModuleSpec> = {
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts',
       'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
+      'src/ui/Pricing.tsx', 'adapters/start/src/routes/pricing.tsx',
       'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
       'src/providers/domestic.ts', 'src/providers/qr.ts',
     ],
@@ -70,6 +71,7 @@ export const modules: Record<string, ModuleSpec> = {
     files: [
       'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
       'src/ui/Journal.tsx', 'src/domain/posts.ts',
+      'adapters/start/src/routes/blog.index.tsx', 'adapters/start/src/routes/blog.$slug.tsx', 'adapters/start/src/routes/cases.tsx',
     ],
     npmDeps: ['react-markdown'],
   },
@@ -80,7 +82,7 @@ export const modules: Record<string, ModuleSpec> = {
     routes: ['/showcase'],
     files: [
       'src/domain/showcase.test.ts',
-      'src/domain/showcase.ts', 'src/ui/Showcase.tsx',
+      'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'adapters/start/src/routes/showcase.tsx',
     ],
     npmDeps: [],
   },

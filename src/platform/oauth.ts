@@ -1,8 +1,9 @@
 import { emailOf, grantRole, issueSession, signup } from './auth.ts'
-import { check, cookie, cookieValue, object, secret, sha, type Settings } from './model.ts'
+import { check, oauthNames, cookie, cookieValue, object, secret, sha, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
 function configs(env: Settings) {
+  const names = oauthNames(env)
   return [
     { id: 'google', client: env.GOOGLE_CLIENT_ID, key: env.GOOGLE_CLIENT_SECRET,
       scope: 'openid email profile', authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -10,9 +11,8 @@ function configs(env: Settings) {
     { id: 'github', client: env.GITHUB_CLIENT_ID, key: env.GITHUB_CLIENT_SECRET,
       scope: 'user:email', authorize: 'https://github.com/login/oauth/authorize',
       token: 'https://github.com/login/oauth/access_token', profile: 'https://api.github.com/user' },
-  ].filter(c => c.client && c.key && env.APP_URL)
+  ].filter(c => names.includes(c.id))
 }
-export function oauthNames(env: Settings) { return configs(env).map(v => v.id) }
 
 async function request(url: string, auth?: string, body?: URLSearchParams) {
   const response = await fetch(url, {

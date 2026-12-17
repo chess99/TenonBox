@@ -1,4 +1,7 @@
 import { enabled, type Feature } from '../product.ts'
+import { providers } from '../providers/index.ts'
+import { sandbox, type Settings } from './model.ts'
+import { effectivePrices } from '../domain/index.ts' // @only billing
 import type { DomainState } from '../domain/index.ts'
 
 const modules = new Map<string, Feature>([
@@ -49,4 +52,20 @@ export function visible(state: DomainState): DomainState {
   if (!enabled('showcase')) { visible.submissions = []; delete visible.ownSubmissions }
   if (!enabled('support')) visible.tickets = []
   return visible
+}
+
+// HTML 和会话接口共用公开字段白名单。
+export function publicProviders(domain: DomainState, env: Settings) {
+  const services = providers(env)
+  return {
+    // @module billing
+    cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(domain, services.cnyPrices) : {},
+    stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
+    // @end
+    // @module ai
+    imageProviders: enabled('ai') ? services.imageProviders : [],
+    replicate: enabled('ai') ? services.replicate : [],
+    models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
+    // @end
+  }
 }

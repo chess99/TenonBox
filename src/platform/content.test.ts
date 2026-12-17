@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
+import { jsonLd, publicPageData } from './seo.ts'
 import { write } from './db/select.ts'
 import { checkDisabled, fixture, origin, other } from './fixtures.ts'
 
@@ -21,6 +22,43 @@ test('文章首屏元数据和正文转义用户内容', { skip: !enabled('conte
   assert(html.includes('标题&lt;script&gt;'))
   assert(html.includes('&lt;/noscript&gt;'))
   assert(html.includes('og:type" content="article'))
+})
+
+test('公开首屏只序列化匿名视图和文章公开字段', { skip: !enabled('content') }, async t => {
+  const secret = crypto.randomUUID()
+  const env = {
+    TENON_SANDBOX: 'true', APP_URL: origin, GOOGLE_CLIENT_ID: secret, GOOGLE_CLIENT_SECRET: secret,
+    STRIPE_SECRET_KEY: secret, STRIPE_WEBHOOK_SECRET: secret, TENON_SETTINGS_KEY: secret,
+  }
+  const { db, register, execute } = await fixture(env)
+  t.after(() => db.close())
+  const owner = await register()
+  for (const slug of ['one', 'two']) {
+    const response = await execute('actions/post.publish', {
+      slug, title: slug, body: '正文', category: '设计',
+    }, owner.headers)
+    assert.equal(response.status, 200)
+  }
+  const page = (path: string) => publicPageData(new URL(path, origin), db, env)
+  const list = await page('/blog')
+  const detail = await page('/blog/one')
+  assert.deepEqual(list.state.oauth, ['google'])
+  assert.equal(list.state.user, null)
+  assert.deepEqual(list.state.permissions, [])
+  assert.deepEqual(list.state.agents, [])
+  assert(!('admin' in list.state || 'admin' in list.state.data))
+  const anonymous = await (await execute('state')).json()
+  assert.deepEqual(JSON.parse(JSON.stringify(list.state.data)), anonymous.data)
+  assert.deepEqual(list.posts?.categories, ['设计'])
+  assert.equal(list.posts?.total, 2)
+  assert(!list.posts?.items.some(item => 'body' in item))
+  assert.equal(detail.posts, undefined)
+  assert.equal(detail.info.article?.related[0].slug, 'two')
+  assert.equal(jsonLd(detail.info)['@type'], 'Article')
+  assert.equal(jsonLd(list.info)['@type'], 'WebPage')
+  const serialized = JSON.stringify([list, detail])
+  for (const value of [secret, owner.user.email, owner.user.id, owner.headers.cookie]) assert(!serialized.includes(value))
+  await assert.rejects(publicPageData(new URL(origin), db, { TENON_SANDBOX: 'false' }), /数据库环境不匹配/)
 })
 
 test('51 篇五万字文章不进入工作区，摘要检索与全文详情独立', { skip: !enabled('content') }, async t => {

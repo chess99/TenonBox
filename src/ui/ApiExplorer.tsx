@@ -33,13 +33,14 @@ function Shell({ command }: { command: string }) {
 function Request({ op }: { op: Operation }) {
   const {
     t,
+    origin,
     state: { user },
   } = useUi()
   const [draft, set] = useState(example(op.schema)),
     [sending, busy] = useState(false),
     [response, show] = useState('')
   const endpoint = '/api/actions/' + op.name
-  const curl = `curl -X POST "${location.origin + endpoint}" -H "Authorization: Bearer $TENON_KEY" -H "Content-Type: application/json" -H "X-Preview: true" -d '${draft.replaceAll("'", "'\\''")}'`
+  const curl = `curl -X POST "${origin + endpoint}" -H "Authorization: Bearer $TENON_KEY" -H "Content-Type: application/json" -H "X-Preview: true" -d '${draft.replaceAll("'", "'\\''")}'`
   async function preview() {
     let body: unknown
     try {
@@ -81,7 +82,7 @@ function Request({ op }: { op: Operation }) {
     <div className="stack">
       <div className="group">
         <code>POST {endpoint}</code>
-        <Copy value={location.origin + endpoint} />
+        <Copy value={origin + endpoint} />
       </div>
       <p>{op.description}</p>
       {op.approval && (
@@ -130,6 +131,7 @@ function Request({ op }: { op: Operation }) {
 }
 export function ApiExplorer() {
   const {
+    origin,
     state: { user },
     t,
   } = useUi()
@@ -211,7 +213,7 @@ export function ApiExplorer() {
             <Request key={selected.name} op={selected} />
           </>
         ) : (
-          <Busy />
+          <p>{t('通过 OpenAPI 查看操作和参数。', 'See OpenAPI for operations and parameters.')}</p>
         )}
       </section>
       <article className="card stack">
@@ -227,7 +229,7 @@ export function ApiExplorer() {
             'Configure an HTTP endpoint and a Bearer token. This JSON-RPC example requires workspace.read.',
           )}
         </p>
-        <Shell command={location.origin + '/api/mcp'} />
+        <Shell command={origin + '/api/mcp'} />
         <Shell command={call} />
       </article>
     </Layout>

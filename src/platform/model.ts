@@ -54,6 +54,12 @@ export function emptyRecords(): SelectedRecords {
   return { roles: [], deliveries: [], domain: initial(), users: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
 }
 export function sandbox(env: Settings) { return env.TENON_SANDBOX === 'true' }
+export function oauthNames(env: Settings) {
+  const names: string[] = []
+  if (env.APP_URL && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) names.push('google')
+  if (env.APP_URL && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) names.push('github')
+  return names
+}
 export function context(s: SelectedRecords, env: Settings, user: User | null): Context {
   return { user, users: s.users, now: Date.now(), sandbox: sandbox(env), providers: providers(env) }
 }

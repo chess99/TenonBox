@@ -3,8 +3,8 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Search, Plus, Eye, PencilLine } from 'lucide-react'
 import { enabled, product } from '../product'
 import {
-  Busy, date, Empty, Layout, Modal, Pager, Retry, Send, useRemote, useUi, values,
-  type ArticleData, type Post, type Summary,
+  Busy, Empty, Layout, Modal, Pager, Retry, Send, useRemote, useUi, values,
+  type ArticleData, type Post, type PostsPage,
 } from './common'
 import { AdminList } from './AdminList'
 import { image, styles } from './art'
@@ -125,6 +125,16 @@ function Body({ value }: { value: string }) {
     </div>
   )
 }
+function Published({ time }: { time: number }) {
+  const { en } = useUi()
+  const [local, setLocal] = useState(false)
+  useEffect(() => setLocal(true), [])
+  const date = new Date(time)
+  return <time dateTime={date.toISOString()}>
+    {date.toLocaleDateString(en ? 'en' : 'zh-CN', { timeZone: local ? undefined : 'UTC' })}
+  </time>
+}
+
 export function Article({ post }: { post: ArticleData }) {
   const { t } = useUi()
   const { related } = post
@@ -135,7 +145,7 @@ export function Article({ post }: { post: ArticleData }) {
       </Link>
       <small>
         {post.category && post.category + ' · '}
-        {date(post.createdAt)}
+        <Published time={post.createdAt} />
       </small>
       <h1>{post.title}</h1>
       <article>
@@ -160,17 +170,18 @@ export function Journal() {
     t,
     en,
     state: { admin },
+    initialPosts,
   } = useUi()
   const [query, search] = useState(''),
     [category, filter] = useState('')
   const [page, turn] = useState(0)
   const size = 10
   const params = new URLSearchParams({ query: query.trim(), category, limit: String(size), offset: String(page * size) })
-  const result = useRemote<{ items: Summary[]; categories: string[]; total: number }>(
-    'posts?' + params, undefined, undefined, query.trim() ? 200 : 0,
-  )
+  const initial = !query.trim() && !category && !page ? initialPosts : undefined
+  const remote = useRemote<PostsPage>(initial ? '' : 'posts?' + params, undefined, undefined, query.trim() ? 200 : 0)
+  const result = initial ? { ...remote, value: initial } : remote
   const found = result.value?.items ?? []
-  const [categories, setCategories] = useState<string[]>([])
+  const [categories, setCategories] = useState<string[]>(initialPosts?.categories ?? [])
   useEffect(() => {
     if (result.value) setCategories(result.value.categories)
   }, [result.value])
@@ -225,7 +236,7 @@ export function Journal() {
               <div>
                 <small>
                   {p.category && p.category + ' · '}
-                  {date(p.createdAt)}
+                  <Published time={p.createdAt} />
                 </small>
                 <h2>{p.title}</h2>
                 <p>{p.excerpt}</p>

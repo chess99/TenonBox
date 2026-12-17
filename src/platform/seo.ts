@@ -1,9 +1,10 @@
 import { access } from './db/repo.ts'
 import { enabled, product } from '../product.ts'
-import { sql } from 'drizzle-orm'
-import type { DomainState } from '../domain/index.ts'
-import { check, sandbox } from './model.ts'
-import { type Settings } from './model.ts'
+import { article as findPost, search } from './db/search.ts' // @only content
+import { read, reconcile } from './db/select.ts'
+import { view, type DomainState } from '../domain/index.ts'
+import { publicProviders, visible } from './features.ts'
+import { check, context, oauthNames, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
@@ -14,14 +15,21 @@ const titles = new Map([
   ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
 ])
 
+type Post = Omit<DomainState['posts'][number], 'userId'>
+type Summary = Omit<Post, 'body'> & { excerpt: string }
+type PostsPage = { total: number; items: Summary[]; categories: string[] }
+type Article = Post & { related: Summary[] }
+
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
-  const route = url.pathname === '/' ? product.home : url.pathname
-  async function findArticle(): Promise<DomainState['posts'][number] | undefined> {
+  const route = url.pathname === '/' ? product.home : url.pathname.replace(/\/$/, '')
+  async function findArticle(): Promise<Article | undefined> {
     // @module content
     if (enabled('content') && route.startsWith('/blog/')) {
-      const slug = decodeURIComponent(route.slice(6))
-      return (await access(store, repo => repo.list<DomainState['posts'][number]>('posts', sql`WHERE slug=${slug}`)))[0]
+      let slug: string
+      try { slug = decodeURIComponent(route.slice(6)) } catch { return }
+      if (!slug || slug.length > 120) return
+      return await access(store, repo => findPost(repo, slug), { global: true }) as Article | undefined
     }
     // @end
     return undefined
@@ -36,7 +44,37 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
     ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : ''))
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
   const canonical = origin + (route === product.home ? '/' : route)
-  return { article, origin, heading, description, canonical, publicPage }
+  return { route, article, origin, heading, description, canonical, publicPage }
+}
+
+export function jsonLd(info: Awaited<ReturnType<typeof pageInfo>>) {
+  const { article, canonical, heading, description } = info
+  return {
+    '@context': 'https://schema.org',
+    '@type': article ? 'Article' : 'WebPage',
+    url: canonical, name: heading, description,
+    ...(article && { headline: article.title, datePublished: new Date(article.createdAt).toISOString() }),
+  }
+}
+
+export async function publicPageData(url: URL, store: RelationalDb, env: Settings) {
+  const info = await pageInfo(url, store, env)
+  await reconcile(store)
+  // 无身份的 view 只读取公共配置、商品与已通过的投稿，跳过个人工作区。
+  const records = await read(store, q => q.view(undefined, false), { workspaces: [] })
+  const domain = visible(records.domain)
+  const state = {
+    user: null, permissions: [], agents: [], sandbox: sandbox(env), oauth: oauthNames(env),
+    providers: publicProviders(domain, env),
+    data: view(domain, context(records, env, null)),
+  }
+  let posts: PostsPage | undefined
+  // @module content
+  if (enabled('content') && info.route === '/blog') {
+    posts = await access(store, repo => search(repo, 'post.list', { limit: 10, offset: 0 }), { global: true }) as PostsPage
+  }
+  // @end
+  return { info, state, posts }
 }
 
 export async function renderPage(template: string, url: URL, store: RelationalDb, env: Settings) {

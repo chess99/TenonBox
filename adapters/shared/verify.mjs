@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function verify(name, command) {
+export async function withSandbox(name, command, inspect) {
   const listener = createServer().listen(0, '127.0.0.1')
   await once(listener, 'listening')
   const port = String(listener.address().port)
@@ -26,6 +26,14 @@ export async function verify(name, command) {
       } catch {}
       await delay(200)
     }
+    await inspect(url, env)
+  } finally {
+    if (child.exitCode === null) child.kill()
+  }
+}
+
+export function verify(name, command) {
+  return withSandbox(name, command, async (url, env) => {
     // 生成项目不分发发行仓库的黑箱验收脚本。
     if (existsSync('../../.tenonbox.json')) {
       const state = await (await fetch(url + '/api/state')).json()
@@ -50,7 +58,7 @@ export async function verify(name, command) {
     const html = await (await fetch(page)).text()
     assert(html.includes('<title>' + article.title))
     assert(html.includes('<link rel="canonical" href="' + page + '"'))
-    assert(html.includes('<noscript><article>'))
+    assert(html.includes(name === 'Next.js' ? '<noscript><article>' : '<article>'))
     assert(html.includes('property="og:type" content="article"'))
     assert(html.includes(article.body))
     assert((await (await fetch(url + '/sitemap.xml')).text()).includes(page))
@@ -58,7 +66,5 @@ export async function verify(name, command) {
     const account = await (await fetch(url + '/settings')).text()
     assert(account.includes('noindex'))
     console.log(name + ' · 文章预渲染、站点地图、私有页面和静态资源通过')
-  } finally {
-    if (child.exitCode === null) child.kill()
-  }
+  })
 }

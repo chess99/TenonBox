@@ -1,13 +1,16 @@
 import { Help, Info } from './Help'
-import { Journal, Article, UseCases } from './Journal' // @only content
-import { ApiExplorer } from './ApiExplorer' // @only agents
+import { lazy } from 'react'
 import './content.css'
-import { Showcase } from './Showcase' // @only showcase
 import { Link } from '@tanstack/react-router'
 import { enabled } from '../product'
 import { Busy, Empty, Retry, Layout, useUi } from './common'
 import { product } from '../product'
-export { Admin } from './Admin'
+
+const Journal = lazy(() => import('./Journal').then(m => ({ default: m.Journal }))) // @only content
+const Article = lazy(() => import('./Journal').then(m => ({ default: m.Article }))) // @only content
+const UseCases = lazy(() => import('./Journal').then(m => ({ default: m.UseCases }))) // @only content
+const ApiExplorer = lazy(() => import('./ApiExplorer').then(m => ({ default: m.ApiExplorer }))) // @only agents
+const Showcase = lazy(() => import('./Showcase').then(m => ({ default: m.Showcase }))) // @only showcase
 
 function Access() {
   const {
@@ -54,14 +57,21 @@ function Access() {
   )
 }
 
+export function DocsPage() {
+  const { en } = useUi()
+  if (product.preset === 'minimal') return <Access />
+  if (product.preset === 'api' && enabled('agents')) return <ApiExplorer /> // @only agents
+  return <Help key={String(en)} />
+}
+
 export function Content({ missing = false }: { missing?: boolean }) {
   const { article, path, t, en } = useUi()
   if (!missing) {
     if (path === '/showcase') return <Showcase /> // @only showcase
     if (path === '/cases') return <UseCases /> // @only content
-    if (path === '/docs' && product.preset === 'minimal') return <Access />
-    if (enabled('agents') && (path === '/api-explorer' || (path === '/docs' && product.preset === 'api'))) return <ApiExplorer /> // @only agents
-    if (path === '/docs' || path === '/help') return <Help key={String(en)} />
+    if (path === '/docs') return <DocsPage />
+    if (enabled('agents') && path === '/api-explorer') return <ApiExplorer /> // @only agents
+    if (path === '/help') return <Help key={String(en)} />
     if (['/privacy', '/terms', '/changelog'].includes(path)) return <Info />
     // @module content
     if (path === '/blog') return <Journal />

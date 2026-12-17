@@ -11,7 +11,7 @@
     "check:arch": "node scripts/check-arch.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
-    "build": "npm run typecheck && vite build && tsc -p tsconfig.server.json",
+    "build": "npm run typecheck && vite build && node scripts/check-bundle.mjs && tsc -p tsconfig.server.json",
     "start": "node dist/server/platform/node.js",
     "worker:dev": "vite build && wrangler dev --var TENON_SANDBOX:true",
     "worker:deploy": "vite build && wrangler deploy",

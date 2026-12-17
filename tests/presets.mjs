@@ -163,8 +163,9 @@ try{
   const lock=read(join(dir,'package-lock.json'))
   for(const [key,spec] of Object.entries(modules)){
     for(const file of spec.files){
-      assert.equal(existsSync(join(dir,file)),features.includes(key),name+' '+file)
-      assert.equal(Object.hasOwn(manifest.files,file),features.includes(key),file)
+      const included=features.includes(key) && !file.startsWith('adapters/')
+      assert.equal(existsSync(join(dir,file)),included,name+' '+file)
+      assert.equal(Object.hasOwn(manifest.files,file),included,file)
     }
     for(const dep of spec.npmDeps){
       assert.equal(Object.hasOwn(pkg.dependencies,dep),features.includes(key))

@@ -9,19 +9,17 @@ import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { permissions, roleScopes } from './roles.ts'
-import { visible } from './features.ts'
+import { publicProviders, visible } from './features.ts'
 import { view } from '../domain/index.ts'
-import { effectivePrices } from '../domain/index.ts' // @only billing
-import { providers } from '../providers/index.ts'
 import { provider } from '../providers/index.ts' // @only billing
 import { action, identify, permitted } from './actions.ts'
 import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
-import { check, context, object, record, sandbox, throttle, type Settings } from './model.ts'
+import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsSummary, changeSetting } from './settings.ts'
 import { channels } from './outbox.ts'
-import { oauth, oauthNames } from './oauth.ts'
+import { oauth } from './oauth.ts'
 import { openapi } from './protocol.ts'
 import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
@@ -136,7 +134,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
     // @end
     env = await requestSettings(store, deployment, s)
-    const services = providers(env)
     const agents = enabled('agents') ? s.agents : [] // @only agents
     const data = view(visible(s.domain), context(s, env, user))
     // 浏览器首屏已包含用户身份。逐项归属及流水关联编号由 my.* 分页查询提供。
@@ -150,17 +147,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       timeline: data.timeline.map(({ userId, ...item }) => item),
     }
     return Response.json({
-      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), providers: {
-        // @module billing
-        cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(s.domain, services.cnyPrices) : {},
-        stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
-        // @end
-        // @module ai
-        imageProviders: enabled('ai') ? services.imageProviders : [],
-        replicate: enabled('ai') && 'replicate' in services ? services.replicate : [],
-        models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
-        // @end
-      },
+      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env),
+      providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,
         ...(!enabled('billing') && { plans: [] }), // @only billing

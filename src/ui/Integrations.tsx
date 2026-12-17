@@ -24,6 +24,7 @@ const publicPages = [
 const defaults = { analytics: false, chat: false }
 
 function readChoice() {
+  if (typeof localStorage === 'undefined') return defaults
   try {
     const record = JSON.parse(localStorage.getItem(key) || '{}')
     return { analytics: analytics && record.analytics === true, chat: chat && record.chat === true }
@@ -34,11 +35,12 @@ function readChoice() {
 
 export function Footer() {
   const { path, t } = useUi()
-  const [consent, set] = useState(readChoice),
+  const [consent, set] = useState(defaults),
     [draft, edit] = useState(consent)
   const [modal, open] = useState<'settings' | 'chat' | ''>('')
   const count = path.startsWith('/blog/') ? '/blog' : path
   useEffect(() => {
+    set(readChoice())
     const sync = (event: StorageEvent) => {
       if (!event.key || event.key === key) {
         set(readChoice())

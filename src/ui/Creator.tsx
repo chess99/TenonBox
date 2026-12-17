@@ -159,15 +159,13 @@ export function Creator() {
   } = useUi()
   const idx = Number(en)
   const thumbnails = useMemo(() => thumbnailSet(idx), [idx])
-  const [{ kind, prompt, theme, ratio }, update] = useState<Draft>(
-    () =>
-      JSON.parse(sessionStorage.getItem('draft') || 'null') ?? {
-        kind: 'image',
-        prompt: names[0][idx],
-        theme: 0,
-        ratio: ratios[0],
-      },
-  )
+  const [{ kind, prompt, theme, ratio }, update] = useState<Draft>({
+    kind: 'image', prompt: names[0][idx], theme: 0, ratio: ratios[0],
+  })
+  useEffect(() => {
+    const saved = sessionStorage.getItem('draft')
+    if (saved) update(JSON.parse(saved))
+  }, [])
   const [zoom, setZoom] = useState(1),
     [large, expand] = useState(false),
     [taskId, select] = useState(''),

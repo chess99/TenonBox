@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build && tsc --noEmit",
+    "build": "vite build && node ../../scripts/check-bundle.mjs Start && tsc --noEmit",
     "start": "node serve.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node verify.mjs",

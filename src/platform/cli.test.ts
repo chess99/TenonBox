@@ -58,6 +58,7 @@ test('Docker 构建上下文独立通过类型检查、服务端编译和前端�
   projectCommand(root, tsc, '--noEmit')
   projectCommand(root, tsc, '-p', 'tsconfig.server.json')
   projectCommand(root, 'node_modules/vite/bin/vite.js', 'build')
+  projectCommand(root, 'scripts/check-bundle.mjs')
 })
 
 test('生成项目停用和重新启用推广后，架构检查和完整单测按开关执行', t => {
@@ -379,6 +380,19 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
       assert.equal(workflow(), ci)
     }
     check()
+    if (framework === 'start') {
+      const routes = ['blog.index', 'blog.$slug', 'cases', 'pricing', 'showcase']
+      const checkRoutes = (installed: boolean) => {
+        for (const route of routes) assert.equal(existsSync(join(dir, 'adapters/start/src/routes', route + '.tsx')), installed)
+        assert(existsSync(join(dir, 'adapters/start/src/routes/index.tsx')))
+        check()
+      }
+      checkRoutes(false)
+      assert.ok(run('add', 'content,showcase', '--dir', dir, '--source', '.').ok)
+      checkRoutes(true)
+      assert.ok(run('remove', 'content,showcase,billing', '--dir', dir).ok)
+      checkRoutes(false)
+    }
     if (framework === 'vite' && database === 'sqlite') {
       writeFileSync(join(dir, 'src/ui/ReviewPage.tsx'), 'export const ReviewPage = () => <main />')
       const result = checkArch(dir)
@@ -392,12 +406,12 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
   }
 })
 
-test('升级旧测试布局只清理未定制的受管文件，冲突时整批暂停', t => {
+test('升级旧布局只清理未定制的受管文件，冲突时整批暂停', t => {
   const root = temporaryRoot(t)
-  assert.ok(run('create', root).ok)
+  assert.ok(run('create', root, '--framework', 'start').ok)
   const path = join(root, '.tenonbox.json')
   const original = JSON.parse(readFileSync(path, 'utf8'))
-  const paths = ['src/domain/domain.test.ts', 'tests/workbench.spec.ts', 'src/platform/cli.test.ts', 'tests/matrix.mjs']
+  const paths = ['adapters/start/src/meta.ts', 'src/domain/domain.test.ts', 'tests/workbench.spec.ts', 'src/platform/cli.test.ts', 'tests/matrix.mjs']
   const content = '// 旧版测试'
   for (const name of paths) {
     writeFileSync(join(root, name), content)

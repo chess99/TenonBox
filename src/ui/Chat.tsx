@@ -16,7 +16,7 @@ export function Chat() {
     login,
   } = useUi()
   const history = useHistoryPage('conversations', t('最近对话', 'Recent chats'))
-  const [id, select] = useState(sessionStorage.getItem('chat-id') || '')
+  const [id, select] = useState('')
   const thread = useRemote<Thread>(user && id ? 'actions/my.conversation' : '', { id, limit: historySize }, data)
   const active = thread.value
   const [past, prepend] = useState<{ thread: Thread; turns: Task[] }>()
@@ -24,7 +24,11 @@ export function Chat() {
   const turns = active && past?.thread === active ? past.turns : active?.turns ?? []
   const earlier = useRemote<Thread>(active && loading?.thread === active ? 'actions/my.conversation' : '',
     { id, limit: historySize, offset: loading?.offset }, data)
-  const [prompt, set] = useState(sessionStorage.getItem('chat-draft') || '')
+  const [prompt, set] = useState('')
+  useEffect(() => {
+    select(sessionStorage.getItem('chat-id') || '')
+    set(sessionStorage.getItem('chat-draft') || '')
+  }, [])
   const [provider, model] = useState(providers?.models[0])
   const [remove, confirm] = useState(false)
   const [sending, submit] = useState(false)

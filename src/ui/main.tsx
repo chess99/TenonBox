@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Link,
   RouterProvider,
@@ -10,18 +10,22 @@ import {
 } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
 import { enabled, product } from '../product'
-import { useMetadata, visible } from './routes'
-import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type Result, type State } from './common'
+import { auth, profile, restricted, useMetadata, visible } from './routes'
+import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type State } from './common'
 import { Footer } from './Integrations'
-// @module ai
-import { Chat } from './Chat'
-import { Creator, Studio } from './Creator'
-// @end
-import { Account, Auth } from './Account'
-import { Billing, Checkout, Pricing } from './Billing' // @only billing
-import { Admin, Content } from './Content'
+import { Content } from './Content'
 import './base.css'
 import './editor.css' // @only ai
+
+const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
+const Auth = lazy(() => import('./Account').then(m => ({ default: m.Auth })))
+const Account = lazy(() => import('./Account').then(m => ({ default: m.Account })))
+const Creator = lazy(() => import('./Creator').then(m => ({ default: m.Creator }))) // @only ai
+const Studio = lazy(() => import('./Creator').then(m => ({ default: m.Studio }))) // @only ai
+const Chat = lazy(() => import('./Chat').then(m => ({ default: m.Chat }))) // @only ai
+const Pricing = lazy(() => import('./Pricing').then(m => ({ default: m.Pricing }))) // @only billing
+const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }))) // @only billing
+const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
 
 function Header({ language, theme, toggle }: { language: () => void; theme: string; toggle: () => void }) {
   const {
@@ -185,22 +189,18 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
     </header>
   )
 }
-const auth = ['/register', '/login', '/forgot', '/reset', '/verify']
-const profile = [
-  '/settings', '/inbox',
-  '/keys', // @only agents
-  '/rewards', // @only affiliate
-  '/support', // @only support
-]
-const restricted = [
-  ...profile, '/admin',
-  '/studio', // @only ai
-  '/billing', // @only billing
-]
-function Pages() {
+
+export function HomePage() {
+  if (!visible(product.home)) return <Content missing />
+  if (product.home === '/') return <Creator /> // @only ai
+  if (product.home === '/pricing') return <Pricing /> // @only billing
+  return <Content />
+}
+
+export function Pages() {
   const { state, path } = useUi()
   if (!visible(path)) return <Content missing />
-  if (path === '/') return <Creator /> // @only ai
+  if (path === product.home) return <HomePage />
   if (auth.includes(path) || (!state.user && restricted.includes(path))) return <Auth />
   // @module ai
   if (path === '/chat') return <Chat />
@@ -214,20 +214,30 @@ function Pages() {
   if (path === '/admin' && ((state.admin && state.data.admin) || state.permissions?.length)) return <Admin />
   return <Content />
 }
-export function App() {
-  const path = useLocation({ select: (l) => (l.pathname === '/' ? product.home : l.pathname) })
+type ShellProps = {
+  initialState?: State
+  initialPosts?: PostsPage
+  initialArticle?: ArticleData
+  origin?: string
+  children?: ReactNode
+}
+
+export function TenonShell({ initialState, initialPosts, initialArticle, origin, children }: ShellProps) {
+  const path = useLocation({ select: l => l.pathname === '/' ? product.home : l.pathname.replace(/\/$/, '') })
   const navigate = useNavigate()
-  const [state, set] = useState<State>(),
+  const [state, set] = useState(initialState),
     [busy, lock] = useState(false),
     [error, fail] = useState('')
-  const [en, language] = useState(localStorage.getItem('locale') === 'en')
-  const article = useRemote<ArticleData>(
-    visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : // @only content
+  const [en, language] = useState(false)
+  const [theme, color] = useState('light')
+  const [toast, notify] = useState('')
+  const [clientOrigin, setOrigin] = useState(origin ?? '')
+  const remote = useRemote<ArticleData>(
+    !initialState && visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : // @only content
     '',
   )
-  useMetadata(state, path, en, article.value)
-  const [theme, color] = useState(document.documentElement.dataset.theme || 'light')
-  const [toast, notify] = useState(new URLSearchParams(location.search).get('error') || '')
+  const article = initialState ? { ...remote, value: initialArticle } : remote
+  useMetadata(initialState ? undefined : state, path, en, article.value)
   const [checkout, setCheckout] = useState<{ id: string; order?: Order }>(),
     [previewUrl, setPreviewUrl] = useState('')
   const t = (zh: string, eng: string) => (en ? eng : zh)
@@ -279,6 +289,10 @@ export function App() {
     }
   }
   useEffect(() => {
+    setOrigin(window.location.origin)
+    notify(new URLSearchParams(window.location.search).get('error') || '')
+    language(localStorage.getItem('locale') === 'en')
+    color(document.documentElement.dataset.theme || 'light')
     void refresh()
   }, [])
   // 浏览器原生校验的默认语言取自系统，随界面语言切换提示。
@@ -312,14 +326,20 @@ export function App() {
       document.removeEventListener('invalid', validate, true)
     }
   }, [en])
+  function switchLanguage() {
+    const locale = en ? 'zh-CN' : 'en'
+    localStorage.setItem('locale', locale)
+    language(!en)
+  }
+  function switchTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    localStorage.setItem('theme', next)
+    color(next)
+  }
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'zh-CN'
-    localStorage.setItem('locale', en ? 'en' : 'zh-CN')
   }, [en])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('theme', theme)
-  }, [theme])
   useEffect(() => {
     if (toast) {
       const id = setTimeout(() => notify(''), 4400)
@@ -344,17 +364,15 @@ export function App() {
     )
   return (
     <Context.Provider
-      value={{ state, article, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
+      value={{ state, article, initialPosts, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
-      <Header
-        language={() => language(!en)}
-        theme={theme}
-        toggle={() => color(theme === 'dark' ? 'light' : 'dark')}
-      />
-      <Pages />
+      <Header language={switchLanguage} theme={theme} toggle={switchTheme} />
+      <Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense>
       <Footer />
       {/* @module billing */}
-      {checkout && state.user && <Checkout key={checkout.id} id={checkout.id} initial={checkout.order} />}
+      {checkout && state.user && (
+        <Suspense fallback={<Busy />}><Checkout key={checkout.id} id={checkout.id} initial={checkout.order} /></Suspense>
+      )}
       {/* @end */}
       {toast && (
         <div role="status" className="toast">
@@ -367,6 +385,10 @@ export function App() {
     </Context.Provider>
   )
 }
+export function App() {
+  return <TenonShell />
+}
+
 function browserRouter() {
   const root = createRootRoute({ component: App })
   return createRouter({

@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync
 import { createRequire } from 'node:module'
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { distribution, retiredTests, secretPattern } from './files.mjs'
+import { distribution, retiredFiles, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import { assemble, json } from './assemble.mjs'
 import { providers } from '../src/providers/types.ts'
@@ -243,7 +243,7 @@ function run(argv) {
     else { plan.conflicts.push(name); continue }
     writes.push([name, incoming, before])
   }
-  const obsolete = retiredTests.filter(name => old?.files[name])
+  const obsolete = retiredFiles.filter(name => old?.files[name])
   if (local) obsolete.push(...distribution(framework, installed))
   for (const name of obsolete) {
     if (targetFiles.includes(name)) continue

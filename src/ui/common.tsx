@@ -54,6 +54,7 @@ export type Withdrawal = Entry & { account: string; amount: number }
 export type Timeline = Entry & { body: string }
 export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
 export type Summary = Post & { excerpt: string }
+export type PostsPage = { items: Summary[]; categories: string[]; total: number }
 export type ArticleData = Post & { body: string; related: Summary[] }
 type Lists = {
   conversations: ConversationSummary[]
@@ -182,6 +183,8 @@ type Ui = {
   busy: boolean
   refresh: () => Promise<void>
   pay: (orderId: string, order?: Order) => void
+  initialPosts?: PostsPage
+  origin: string
   article: Remote<ArticleData>
   notify: (message: string) => void
   toast: string
@@ -194,8 +197,9 @@ export const Context = createContext<Ui | null>(null)
 export const useUi = () => useContext(Context)!
 export const money = (n: number, currency?: 'USD' | 'CNY') =>
   (currency === 'CNY' ? '¥' : '$') + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
-export const date = (time: number) => new Date(time).toLocaleDateString(document.documentElement.lang)
-export const stamp = (time: number) => new Date(time).toLocaleString(document.documentElement.lang)
+const locale = () => typeof document === 'undefined' ? 'zh-CN' : document.documentElement.lang
+export const date = (time: number) => new Date(time).toLocaleDateString(locale())
+export const stamp = (time: number) => new Date(time).toLocaleString(locale())
 export const statusNames: Record<string, string> = {
   verified: '已验证',
   disabled: '已停用',

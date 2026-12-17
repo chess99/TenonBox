@@ -21,6 +21,26 @@ export function visible(path: string) {
   return !feature || enabled(feature)
 }
 
+export const auth = ['/register', '/login', '/forgot', '/reset', '/verify']
+export const profile = [
+  '/settings', '/inbox',
+  '/keys', // @only agents
+  '/rewards', // @only affiliate
+  '/support', // @only support
+]
+export const restricted = [
+  ...profile, '/admin',
+  '/studio', // @only ai
+  '/billing', // @only billing
+]
+
+export function interactivePath(path: string) {
+  return visible(path) && (auth.includes(path) || restricted.includes(path) ||
+    path === '/chat' || // @only ai
+    path === '/api-explorer' || // @only agents
+    false)
+}
+
 const publicTitles: Record<string, [string, string]> = {
   '/': ['AI 创作台', 'AI Studio'], // @only ai
   '/blog': ['博客', 'Blog'], // @only content

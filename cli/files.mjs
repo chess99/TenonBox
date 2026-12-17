@@ -9,10 +9,10 @@ const files = {
   cli: 'tenonbox.mjs assemble.mjs files.mjs modules.mjs',
   docs: 'settings.md start.md next.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
   public: 'tenon.svg social.svg robots.txt',
-  scripts: 'dev.ts check-arch.mjs',
+  scripts: 'dev.ts check-arch.mjs check-bundle.mjs',
   'adapters/shared': 'server.ts verify.mjs',
   'adapters/start': '.gitignore package.json package-lock.json tsconfig.json vite.config.ts serve.mjs verify.mjs playwright.config.ts',
-  'adapters/start/src': 'meta.ts router.tsx routes/__root.tsx routes/$.tsx routes/api.$.ts routes/sitemap[.]xml.ts',
+  'adapters/start/src': 'ssr.ts server.tsx router.tsx routes/__root.tsx routes/index.tsx routes/docs.tsx routes/help.tsx routes/changelog.tsx routes/terms.tsx routes/privacy.tsx routes/$.tsx routes/blog.index.tsx routes/blog.$slug.tsx routes/cases.tsx routes/pricing.tsx routes/showcase.tsx routes/api.$.ts routes/sitemap[.]xml.ts',
   'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
   'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   src: 'product.ts product.json',
@@ -21,7 +21,7 @@ const files = {
   'src/platform': 'backup.ts concurrency.test.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts worker.ts fixtures.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts affiliate.test.ts agents.test.ts storage.test.ts cli.test.ts',
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts fixtures.ts models.test.ts payments.test.ts',
-  'src/ui': 'SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
+  'src/ui': 'SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
   tests: 'acceptance.mjs matrix.mjs presets.mjs e2e.ts core.spec.ts billing.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts',
 }
 export const allowed = Object.entries(files).flatMap(([dir, names]) =>
@@ -32,9 +32,9 @@ const repoOnly = new Set([
   'src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs',
 ])
 
-// 仅迁移旧清单中曾受管的测试，不从项目清单读取任意待删除路径。
-export const retiredTests = [
-  ...repoOnly, 'src/domain/domain.test.ts', 'src/platform/platform.test.ts',
+// 仅迁移旧清单中曾受管的文件，不从项目清单读取任意待删除路径。
+export const retiredFiles = [
+  ...repoOnly, 'adapters/start/src/meta.ts', 'src/domain/domain.test.ts', 'src/platform/platform.test.ts',
   'src/providers/providers.test.ts', 'tests/workbench.spec.ts',
 ]
 
