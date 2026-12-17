@@ -10,6 +10,7 @@ import {once} from 'node:events'
 import {DatabaseSync} from 'node:sqlite'
 import {core,modules} from '../cli/modules.mjs'
 import {distribution} from '../cli/files.mjs'
+import {starterFiles} from '../src/contracts/ownership.ts'
 
 const cli=resolve('cli/tenonbox.mjs')
 const tool=(...args)=>JSON.parse(execFileSync(process.execPath,[cli,...args,'--json'],{encoding:'utf8',windowsHide:true}))
@@ -176,9 +177,12 @@ function checkProject(dir,framework,name,features){
   }
   assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content'))
   const files=distribution(framework,features)
-  assert.deepEqual([...Object.keys(manifest.files),'src/product.json'].sort(),files.sort())
+  assert.equal(manifest.format,2)
+  assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())
   const report=tool('check','--dir',dir,'--source',framework==='vite'?source:'.')
-  assert.deepEqual(report.plan,{add:[],replace:[],remove:[],preserve:[],conflicts:[]})
+  assert.deepEqual({...report.plan,starter:report.plan.starter.sort()},
+    {add:[],replace:[],remove:[],preserve:[],starter:starterFiles.toSorted(),conflicts:[]})
+  assert.ok(tool('upgrade','verify','--dir',dir).ok)
   execSync('npm run check:arch',{cwd:dir,stdio:'inherit',windowsHide:true})
   return {files,pkg}
 }
@@ -246,8 +250,8 @@ try{
     const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(v=>v.name)
     db.close()
     assert.deepEqual(tables,[...core.tables,...features.flatMap(k=>modules[k].tables)].sort())
-    if(name==='minimal')assert.equal(tables.length,16)
-    if(name==='journal')assert.equal(tables.length,17)
+    if(name==='minimal')assert.equal(tables.length,17)
+    if(name==='journal')assert.equal(tables.length,18)
     const state=await (await page.request.get('/api/state')).json()
     assert.equal(state.user.role,'admin')
     assert.equal(state.data.admin.funnel.registered,1)

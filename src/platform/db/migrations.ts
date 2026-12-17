@@ -1,0 +1,76 @@
+import type { D1Database } from '@cloudflare/workers-types'
+import { sql } from 'drizzle-orm'
+import type { Reader } from './runtime.ts'
+
+export type MigrationSpec = {
+  id: string
+  name: string
+  check: { table: string; column: string }
+  sql: string[]
+} & ( // 可逆步骤必须附带按执行顺序排列的回退语句。现有历史回填只支持从备份恢复。
+  { reversible: false } | { reversible: true; down: string[] }
+)
+
+export const migrations: MigrationSpec[] = [
+  {
+    id: '0001_workspaces_version', name: '初始化工作区版本', reversible: false,
+    check: { table: 'workspaces', column: 'version' },
+    sql: ['ALTER TABLE workspaces ADD COLUMN version INTEGER NOT NULL DEFAULT 0'],
+  },
+  {
+    id: '0002_roles_updated_at', name: '按创建时间回填角色更新时间', reversible: false,
+    check: { table: 'roles', column: 'updated_at' },
+    sql: ['ALTER TABLE roles ADD COLUMN updated_at BIGINT', 'UPDATE roles SET updated_at=created_at'],
+  },
+  // @module agents
+  {
+    id: '0003_approvals_user_id', name: '按令牌回填审批所属用户', reversible: false,
+    check: { table: 'approvals', column: 'user_id' },
+    sql: [
+      'ALTER TABLE approvals ADD COLUMN user_id TEXT REFERENCES users(id)',
+      'UPDATE approvals SET user_id=(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)',
+    ],
+  },
+  // @end
+]
+
+export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'
+export const recordMigrationPG = recordMigrationSQL.replace('?, ?, ?', '$1, $2, $3')
+export const migrationValues = ({ id, name }: MigrationSpec) => [id, name, Date.now()] as const
+
+export async function migrateD1(db: D1Database) {
+  const records = []
+  for (const migration of migrations) {
+    const { table, column } = migration.check
+    const exists = () => db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name=?').bind(table, column).first()
+    const record = db.prepare(recordMigrationSQL).bind(...migrationValues(migration))
+    if (!await exists()) {
+      // 补列与回填在同一批提交。并发启动时只在另一方确实已补列后继续。
+      try {
+        await db.batch([...migration.sql.map(stmt => db.prepare(stmt)), record])
+        continue
+      } catch (error) { if (!await exists()) throw error }
+    }
+    records.push(record)
+  }
+  if (records.length) await db.batch(records)
+}
+
+export async function inspectMigrations(rows: Reader, pg: boolean) {
+  const ledger = await rows(pg
+    ? sql`SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='schema_migrations'`
+    : sql`SELECT 1 FROM sqlite_schema WHERE type='table' AND name='schema_migrations'`)
+  const legacyMissingTable = !ledger.length
+  const history = legacyMissingTable ? [] : await rows(sql`SELECT id, name, applied_at FROM schema_migrations ORDER BY id`)
+  const applied = history.map(row => ({ id: String(row.id), name: String(row.name), appliedAt: Number(row.applied_at) }))
+  const pending = []
+  for (const { id, name, reversible, check: { table, column }, sql: statements } of migrations) {
+    const exists = (await rows(pg
+      ? sql`SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=${table} AND column_name=${column}`
+      : sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name=${column}`)).length > 0
+    // 已有列但缺少记录时只登记，绝不重做回填。记录存在但列缺失时仍需修复。
+    if (!exists || !applied.some(row => row.id === id))
+      pending.push({ id, name, reversible, statements: exists ? [] : [...statements] })
+  }
+  return { applied, pending, known: migrations.length, legacyMissingTable }
+}

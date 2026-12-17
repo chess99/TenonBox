@@ -3,6 +3,7 @@ import { getTableName } from 'drizzle-orm'
 import type { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
+import { migrateD1 } from './migrations.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export type EnvMode = 'sandbox' | 'production'
@@ -70,28 +71,10 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
     throw new HttpError(503, '数据库结构版本不匹配')
 }
 
-// 兼容已初始化的第一版关系表，旧审批归属从令牌回填。
-export const additions = [
-  ['workspaces', 'version', 'INTEGER NOT NULL DEFAULT 0', null],
-  ['roles', 'updated_at', 'BIGINT', 'created_at'],
-  ['approvals', 'user_id', 'TEXT REFERENCES users(id)', '(SELECT user_id FROM agent_tokens WHERE id=approvals.agent_id)'], // @only agents
-] as const
-export function extend([table, field, type, source]: typeof additions[number]) {
-  const alter = `ALTER TABLE ${table} ADD COLUMN ${field} ${type}`
-  return source === null ? [alter] : [alter, `UPDATE ${table} SET ${field}=${source}`]
-}
-
 export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   // 先原子认领环境，校验成功后才允许创建业务表。中断后可安全重试。
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
   await db.batch(sqliteDDL.map(statement => db.prepare(statement)))
-  for (const addition of additions) {
-    const [table, field] = addition
-    const exists = () => db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`).bind(field).first()
-    if (!await exists()) {
-      try { await db.batch(extend(addition).map(stmt => db.prepare(stmt))) }
-      catch (error) { if (!await exists()) throw error }
-    }
-  }
+  await migrateD1(db)
 }

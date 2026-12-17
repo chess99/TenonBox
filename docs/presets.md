@@ -18,18 +18,20 @@
 
 ## 物理分发范围
 
-根仓库始终保留 7 个模块、34 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
+根仓库始终保留 7 个模块、35 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
 
 | 创建选项 | 新库表数 | 领域操作数 | 模块路由入口数 | 直接运行依赖数 |
 | --- | ---: | ---: | ---: | ---: |
-| `--preset studio` | 34 | 66 | 12 | 7 |
-| `--preset saas` | 30 | 49 | 6 | 6 |
-| `--preset api` | 28 | 44 | 5 | 6 |
-| `--preset content` | 26 | 42 | 5 | 7 |
-| `--preset content --without billing,showcase` | 17 | 17 | 2 | 7 |
-| `--preset minimal` | 16 | 13 | 0 | 6 |
-| `--preset minimal --with ai` | 26 | 43 | 5 | 6 |
+| `--preset studio` | 35 | 66 | 12 | 7 |
+| `--preset saas` | 31 | 49 | 6 | 6 |
+| `--preset api` | 29 | 44 | 5 | 6 |
+| `--preset content` | 27 | 42 | 5 | 7 |
+| `--preset content --without billing,showcase` | 18 | 17 | 2 | 7 |
+| `--preset minimal` | 17 | 13 | 0 | 6 |
+| `--preset minimal --with ai` | 27 | 43 | 5 | 6 |
 
-16 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知和系统状态。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面，依赖数按根包的 `dependencies` 统计。
+17 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面，依赖数按根包的 `dependencies` 统计。
+
+`schema_migrations` 随核心分发。工作区版本和角色更新时间适用于所有预设，审批归属迁移只随 `agents` 安装。移除模块后旧库保留历史记录，使用 `npm run db -- status` 只读核对。品牌、站点文案和图标属于 `starter`，切换模块不会用发行版覆盖定制内容。详见[文件归属与升级](cli.md#升级)。
 
 独占文件及各模块的单测和浏览器用例由 `src/contracts/modules.ts` 声明。`cli/files.mjs` 登记全部分发文件，保留核心测试，排除发行专用的验收脚本。共享 TypeScript 入口中的单行使用行尾 `// @only 模块名`，连续区段用独立的 `// @module 模块名` 和 `// @end`，JSX 子节点用同义的 JSX 注释。标记直接围住完整导入、注册项、语句或组件。保留的代码仍是普通 TypeScript，可在没有发行源时继续移除模块。两种数据库方言都要同步标记，并通过架构检查验证。

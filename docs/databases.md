@@ -14,6 +14,25 @@ Node 服务和备份命令只接受 SQLite 与 PostgreSQL。MySQL 和 libSQL 仅
 
 CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Start 和 Next.js 的本机验收分别使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
 
+## 版本化迁移
+
+在项目目录设置与应用相同的连接和 `TENON_SANDBOX`，先只读核对目标库。执行迁移前保留可恢复的备份。
+
+```sh
+npm run db -- status
+npm run db -- migrate --dry-run
+npm run db -- migrate
+npm run db -- status
+```
+
+- `status` 展示配置环境、库内环境、结构版本、已安装表、历史表、自建表及行数。未初始化时库内环境和版本为 `null`。它和 `migrate --dry-run` 都不会初始化数据库，可检查缺表、缺列的旧库。
+- `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 列出待处理步骤及补列、回填语句。已有列但缺少记录时，语句列表为空，只需补登记。新库会先按当前结构建表。
+- `migrate` 和服务启动使用相同的初始化流程。`appliedNow` 列出本次处理的编号，`alreadyApplied` 列出此前已完成的编号。再次执行会保留原时间戳。迁移完成后确认 `pendingMigrations` 为空。
+
+`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 由 Workers 连接时自动处理，每次补列与数据回填、登记在同一批次提交。新库直接登记已满足的步骤。审批迁移只随 `agents` 分发。现有回填不可逆，需要回退时使用迁移前备份。以后添加可逆步骤时，在 `src/platform/db/migrations.ts` 提供按执行顺序排列的 `down` 语句。
+
+空库只有初始化元数据、迁移记录或限流记录时，备份命令会拒绝生成空快照。恢复兼容缺少迁移表的旧版关系快照，始终保留目标库自己的迁移记录。
+
 ## 事务与数据边界
 
 首次连接会创建当前安装范围内缺失的受管表，保留其他模块留下的历史表。系统通过 `tenon_meta` 检查环境与结构版本。已有关系库会补齐角色更新时间、审批所属用户和工作区版本。前两项按创建时间和令牌所有者回填，`workspaces.version` 缺列时从 0 开始，重复打开保留现值。恢复早期 `TENONDB2` 关系快照时也会补齐缺失的工作区版本。旧版单行快照库不支持原地升级，请保留原库和原版本，在独立环境完成数据转换和对账。升级 D1 时先暂停写入，待所有实例切换到新版本后再开放，避免两套并发协议混用。
@@ -92,7 +111,7 @@ npm run db -- restore ../private-backups/site-001.tenon
 - 三端均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内逐条检查 `changes()`，每条写入额外需要一条检查语句。
 - PostgreSQL 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。发行仓库默认检查全部模块。核心包含 16 张表，审批归属回填随 `agents` 验证，支付凭证与兑换唯一性随 `billing` 验证。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。核心包含 17 张表，完整发行共 35 张。审批归属回填随 `agents` 验证，支付凭证与兑换唯一性随 `billing` 验证。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
 
 ### 备份与驱动协议
 

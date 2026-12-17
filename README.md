@@ -35,9 +35,22 @@ npm run dev
 | api | API 控制台 | 访问令牌、接口与计费 |
 | minimal | 账户中心 | 以身份与管理能力为起点自建应用 |
 
-只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 16 张核心表和文章表。需要创作功能时，`--with ai` 会一并安装计费模块。
+只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 17 张核心表和文章表。完整项目共 35 张表。需要创作功能时，`--with ai` 会一并安装计费模块。
 
 在 [产品配置](src/product.json) 修改公开品牌。生成项目只分发所选模块的业务代码、表定义、路由和依赖。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。CLI 升级会比较生成时、本地和新版本的文件指纹，有冲突时停在写入之前。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
+
+## 升级已有项目
+
+从新发行目录运行 `node cli/tenonbox.mjs inspect --dir ../my-studio` 查看文件归属。升级会比较受管源码（`managed`）和生成配置（`generated`）的指纹。初始文件（`starter`）交给项目维护者定制，已有的品牌、首页和说明会保留。自建文件（`user`）不参与更新。
+
+```sh
+node cli/tenonbox.mjs upgrade check --dir ../my-studio
+node cli/tenonbox.mjs upgrade plan --dir ../my-studio
+node cli/tenonbox.mjs upgrade apply --dir ../my-studio
+node cli/tenonbox.mjs upgrade verify --dir ../my-studio
+```
+
+先备份数据库。在生成项目中执行 `npm ci`，确认目标库和环境后用 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 查看迁移计划。执行 `npm run db -- migrate` 后核对 `schema_migrations` 记录。D1 在 Workers 连接时自动迁移。详见[数据库维护](docs/databases.md#版本化迁移)。
 
 ## 框架与运行环境
 

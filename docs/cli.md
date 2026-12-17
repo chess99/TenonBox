@@ -75,15 +75,30 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 ## 升级
 
-准备可信的新发行目录，建议先提交项目改动并备份数据库。使用新版本 CLI，以下命令从新发行目录执行。也可从项目目录运行本地 CLI 并明确提供 `--source <发行目录>`，若新版本增加文件，应优先使用新版本 CLI。
+文件归属由 `src/contracts/ownership.ts` 定义。可用 `inspect --json` 查看各类路径、安装和启用的模块。
+
+| 归属 | 范围 | 升级行为 |
+| --- | --- | --- |
+| `starter` | `src/product.json`、`src/ui/site.json`、`index.html`、`public/tenon.svg`、`public/social.svg`、`README.md` | 首次生成或文件缺失时写入。已有内容原样保留。显式增删或开关模块时仍更新产品功能配置 |
+| `generated` | CI 工作流、`wrangler.jsonc`、`.tenonbox.json` | 工作流与部署配置参与指纹比较。清单最后写入，不记录自身指纹 |
+| `managed` | 其余已分发文件，包括源码、测试、锁文件 | 比较上次发行、本地、新发行三份内容 |
+| `user` | 项目自行添加的文件 | 保留在原处，不写入清单 |
+
+清单格式 2 只记录受管文件和生成配置的 SHA-256。旧格式 1 可直接检查和升级，实际更新后自动转为格式 2，移除初始文件的旧指纹。请将清单纳入版本控制。`inspect` 跳过依赖、构建输出、版本库、运行数据和框架自动生成的路由树及类型文件。`upgradeReady` 表示受管文件和生成配置都存在且与基线一致。出现本地改动时先查看 `modifiedManaged`、`missingManaged`，再用 `upgrade plan` 判断有无冲突。
+
+准备可信的新发行目录，建议先提交项目改动并备份数据库。若 `src/product.json` 丢失，升级会按已安装模块重新生成默认配置并启用这些模块。原品牌和停用状态需从备份还原。以下命令从新发行目录执行。也可从项目目录运行本地 CLI 并明确提供 `--source <发行目录>`，若新版本增加文件，应优先使用新版本 CLI。
 
 ```sh
-node cli/tenonbox.mjs check --dir ../my-site --json
-node cli/tenonbox.mjs update --dir ../my-site --dry-run
-node cli/tenonbox.mjs update --dir ../my-site
+node cli/tenonbox.mjs inspect --dir ../my-site --json
+node cli/tenonbox.mjs upgrade check --dir ../my-site
+node cli/tenonbox.mjs upgrade plan --dir ../my-site --json
+node cli/tenonbox.mjs upgrade apply --dir ../my-site --dry-run
+node cli/tenonbox.mjs upgrade apply --dir ../my-site
+node cli/tenonbox.mjs upgrade verify --dir ../my-site
 ```
 
-- `check` 和 `--dry-run` 只读。机器输出中 `plan.add`、`replace`、`remove`、`preserve` 和 `conflicts` 分别列出新增、替换、移除、保留和冲突文件。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
-- 生成时保存 `.tenonbox.json`，记录发行版本、框架、数据库偏好、安装模块和分发文件 SHA-256。升级按已安装模块装配发行源，关闭开关不改变升级范围。请将该文件纳入版本控制，勿手工改动。清单路径由 CLI 代码固定，禁止复制符号链接、硬链接及目录联接。仅处理明确列出的文件，跳过数据库、运行目录、.env、.dev.vars、版本库和依赖目录。请使用官方净版发行源，自定义代码和文档中不得硬编码凭据。
+- `upgrade check`、`upgrade plan` 和 `--dry-run` 只读。计划列出版本、数量汇总和下一步建议。`plan.add`、`replace`、`remove`、`preserve`、`starter` 和 `conflicts` 分别列出新增、替换、移除、保留的本地改动、保留的初始文件和冲突。原有 `check`、`update` 仍可使用。
+- `upgrade apply` 按已安装模块装配发行源，关闭开关不改变升级范围。仅处理明确列出的路径，禁止复制符号链接、硬链接及目录联接。请使用干净的可信发行源，自定义代码和文档中不得硬编码凭据。
+- `upgrade verify` 在目标目录核对清单格式、指纹范围、分发文件是否齐全和启用模块是否已安装。允许保留本地修改。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
 - 升级以文件摘要进行比较。用户独自修改的文件保持不变。双方同时修改、待移除文件有本地改动或恢复路径已有不同内容时，整批计划暂停。先备份本地变更，再手工合并冲突，必要时让目标文件暂时与新发行版一致，执行更新后恢复已合并的修改。升级到分模块测试布局时，CLI 会移除旧指纹清单中未定制的合并测试和发行专用脚本。请在预演中核对 `plan.remove`。项目配置、清单外文件及其余已停止分发的旧文件会保留。
-- 写入逐文件替换，最后更新指纹清单。磁盘异常中断时可能已更新部分文件，修复磁盘后重新检查并执行。升级完成后执行 `npm ci`、`npm test`、`npm run build`，按版本说明完成数据迁移和部署。CLI 不会自动下载发行包、安装依赖或修改数据库。
+- 写入逐文件替换，最后更新指纹清单。磁盘异常中断时可能已更新部分文件，修复磁盘后重新检查并执行。升级完成后在目标目录执行 `npm ci`、`npm run check:arch`、`npm test` 和 `npm run build`。用 `npm run db -- status` 核对[数据库迁移](databases.md#版本化迁移)。CLI 不会自动下载发行包、安装依赖或修改数据库。

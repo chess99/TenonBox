@@ -116,6 +116,7 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   const target = await sqliteStore(':memory:')
   t.after(async () => { await source.close?.(); await target.close?.() })
   const password = crypto.randomUUID()
+  await assert.rejects(backup(source, password), /数据库为空/)
   await seed(source)
   const bytes = await backup(source, password)
   assert(!bytes.includes('private@example.org'))
@@ -136,10 +137,13 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   else broken.tables.workspace_members[0].workspace_id = 'absent'
   await assert.rejects(restore(target, broken, true))
   delete archive.tables.workspaces[0].version
+  delete archive.tables.schema_migrations
+  const history = (await snapshot(target)).schema_migrations
   const outcomes = await Promise.allSettled([restore(target, archive, true), restore(target, archive, true)])
   assert.equal(outcomes.filter(v => v.status === 'fulfilled').length, 1)
   await assert.rejects(restore(target, archive, true))
   const state = await snapshot(target)
+  assert.deepEqual(state.schema_migrations, history)
   assert.equal(state.users[0].id, 'u')
   assert.equal(state.workspaces[0].version, 0)
   assert.deepEqual(state.sessions, [])

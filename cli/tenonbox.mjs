@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { distribution, retiredFiles, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import { assemble, json } from './assemble.mjs'
+import { starterFiles, generatedFiles, fileOwnership } from '../src/contracts/ownership.ts'
 import { providers } from '../src/providers/types.ts'
 
 const presets = {
@@ -146,6 +147,70 @@ function doctor(root, production) {
   return { ok: checks.every(v => v.ok), checks }
 }
 
+function readManifest(original) {
+  const project = original && JSON.parse(original)
+  if (![1, 2].includes(project?.format) || !project.files || typeof project.files !== 'object' || Array.isArray(project.files))
+    fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
+  return project
+}
+
+function inspectProject(root, project, config, distributed) {
+  const ownership = { managed: [], generated: [...generatedFiles], starter: [], user: [], modifiedManaged: [], missingManaged: [] }
+  for (const name of distributed) {
+    const tier = fileOwnership(name, distributed)
+    const data = read(root, name)
+    if (tier === 'starter') {
+      if (data !== null) ownership.starter.push(name)
+      continue
+    }
+    if (tier === 'managed') ownership.managed.push(name)
+    if (data === null) ownership.missingManaged.push(name)
+    else if (hash(data) !== project.files[name]) ownership.modifiedManaged.push(name)
+  }
+  const ignored = new Set(['node_modules', '.git', 'dist', '.data', '.next', '.tanstack', '.wrangler', 'coverage'])
+  function walk(dir) {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const file = dir ? dir + '/' + entry.name : entry.name
+      if (entry.isDirectory() && !ignored.has(entry.name)) walk(file)
+      if (entry.isFile() && !['routeTree.gen.ts', 'next-env.d.ts'].includes(entry.name) &&
+          fileOwnership(file, distributed) === 'user') ownership.user.push(file)
+    }
+  }
+  walk('')
+  const { format, version, framework, database, modules } = project
+  return { ok: true, command: 'inspect', root, format, version, framework, database, modules, enabledModules: config.features,
+    ownership, upgradeReady: !ownership.missingManaged.length && !ownership.modifiedManaged.length }
+}
+
+function verifyProject(root) {
+  const issues = []
+  const suggestedCommands = ['npm run check:arch', 'npm test', 'npm run build']
+  try {
+    const project = readManifest(read(root, manifest))
+    const { format, version, framework, database, modules, files } = project
+    if (!version || typeof version !== 'string' || !['vite', 'start', 'next'].includes(framework) ||
+        !['sqlite', 'pg', 'd1'].includes(database)) fail('发行版本、框架或数据库无效')
+    validateModules(modules)
+    const distributed = new Set(distribution(framework, modules))
+    const expected = new Set()
+    for (const name of distributed) {
+      const starter = fileOwnership(name, distributed) === 'starter'
+      if (!starter || (format === 1 && name !== localConfig)) expected.add(name)
+      if (!starter && read(root, name) === null) issues.push('缺少分发文件 ' + name)
+    }
+    for (const name of expected) {
+      if (typeof files[name] !== 'string' || !/^[a-f0-9]{64}$/.test(files[name])) issues.push('缺少或无效的文件指纹 ' + name)
+    }
+    for (const name of Object.keys(files)) if (!expected.has(name)) issues.push('多余的文件指纹 ' + name)
+    const config = JSON.parse(read(root, localConfig))
+    validate(config)
+    for (const name of config.features) if (!modules.includes(name)) issues.push('启用了未安装的模块 ' + name)
+  } catch (error) {
+    issues.push(error instanceof SyntaxError ? '配置文件不是有效 JSON' : error.message)
+  }
+  return { ok: !issues.length, command: 'upgrade', subcommand: 'verify', root, issues, suggestedCommands }
+}
+
 function run(argv) {
   const opts = {}
   const args = []
@@ -162,24 +227,28 @@ function run(argv) {
   const [command, ...values] = args
   if (!command || command === '--help') return {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
-    commands: ['doctor [--production]', 'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
+    commands: ['doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--dry-run]',
+      'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
     options: ['--dir <目标项目>', '--framework vite|next|start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
   const root = safe(resolve(create ? values[0] : opts['--dir'] || '.'))
-  const dryRun = !!opts['--dry-run'] || command === 'check'
+  const upgrade = command === 'upgrade'
+  const subcommand = upgrade ? values.shift() : undefined
+  if (upgrade && !['check', 'plan', 'apply', 'verify'].includes(subcommand)) fail('请指定 upgrade check、plan、apply 或 verify')
+  const dryRun = !!opts['--dry-run'] || command === 'check' || (upgrade && subcommand !== 'apply')
   if (command === 'doctor') return doctor(root, opts['--production'])
   const toggle = ['enable', 'disable'].includes(command)
   const change = toggle || ['add', 'remove'].includes(command)
-  if (!change && !['create', 'check', 'update'].includes(command)) fail('未知命令 ' + command)
+  if (!change && !['create', 'check', 'update', 'inspect', 'upgrade'].includes(command)) fail('未知命令 ' + command)
   if (!create && ['--preset', '--with', '--without', '--database'].some(k => opts[k])) fail('预设、模块和数据库选项仅适用于 create')
   if (change && (!values.length || opts['--framework'])) fail('请指定功能名称，模块变更不切换框架')
   if (!create && !change && values.length) fail('请使用 --dir 和 --source 指定路径')
   if (create && stat(root) && readdirSync(root).length) fail('请使用空目录')
+  if (subcommand === 'verify') return verifyProject(root)
   const original = read(root, manifest)
-  const old = original && JSON.parse(original)
-  if (!create && (old?.format !== 1 || !old.files)) fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
+  const old = create ? null : readManifest(original)
   const framework = opts['--framework'] || old?.framework || 'vite'
   const database = opts['--database'] || old?.database || 'sqlite'
   if (!['sqlite', 'pg', 'd1'].includes(database)) fail('仅支持 sqlite、pg 或 d1')
@@ -188,11 +257,20 @@ function run(argv) {
   const installed = old?.modules ?? allModules
   validateModules(installed)
   const previous = read(root, localConfig)
-  const preset = opts['--preset'] || 'studio'
+  // 产品配置丢失时只能从安装清单推断预设，无法还原用户原来的品牌或开关。
+  const recover = !create && previous === null && !change && command !== 'inspect'
+  const matching = recover && Object.keys(presets).find(key => {
+    const features = presets[key][1]
+    return features.length === installed.length && features.every(name => installed.includes(name))
+  })
+  const preset = opts['--preset'] || matching || 'studio'
   if (!Object.hasOwn(presets, preset)) fail('未知产品预设 ' + preset)
   const [home, features] = presets[preset]
-  const config = create ? { brand: 'TenonBox', brandZh: '榫盒', preset, home, features } : JSON.parse(previous)
+  const config = create || recover
+    ? { brand: 'TenonBox', brandZh: '榫盒', preset, home, features: create ? features : installed } : JSON.parse(previous)
   validate(config)
+  if (command === 'inspect') return inspectProject(root, { ...old, framework, database, modules: installed }, config,
+    new Set(distribution(framework, installed)))
   const split = key => opts[key]?.split(',').map(v => v.trim()) ?? []
   const names = values.flatMap(v => v.split(','))
   const include = create ? split('--with') : ['add', 'enable'].includes(command) ? names : []
@@ -202,14 +280,22 @@ function run(argv) {
   const missing = config.features.filter(key => !selected.includes(key))
   if (missing.length) fail('缺少模块源码，请先执行 add ' + missing.join(' ') + ' --source <发行源>')
   const targetFiles = distribution(framework, selected)
+  const distributed = new Set(targetFiles)
   const removed = installed.filter(k => !selected.includes(k))
   const retainedTables = command === 'remove' ? removed.flatMap(key => modules[key].tables) : []
   const result = { command, root, framework, database, modules: selected, config, retainedTables, dryRun }
   const incomplete = change && command !== 'disable' && targetFiles.some(name =>
-    (command !== 'enable' || name.startsWith('src/')) && !stat(safe(join(root, name)))?.isFile())
+    !starterFiles.includes(name) && (command !== 'enable' || name.startsWith('src/')) && !stat(safe(join(root, name)))?.isFile())
   if (toggle || (command === 'add' && !incomplete && selected.length === installed.length)) {
     if (command === 'enable' && incomplete) fail('项目源码不完整，请先执行 add ' + names.join(' ') + ' --source <发行源>')
-    if (!dryRun) put(root, localConfig, json(config), previous)
+    if (!dryRun) {
+      put(root, localConfig, json(config), previous)
+      if (command === 'add' && old.format === 1) {
+        const files = { ...old.files }
+        for (const name of starterFiles) delete files[name]
+        put(root, manifest, json({ format: 2, version: old.version, framework, database, modules: selected, files }), original)
+      }
+    }
     return { ...result, ok: true, note: '仅更新功能开关，重新构建后生效' }
   }
 
@@ -218,13 +304,22 @@ function run(argv) {
   if (!local && source === root) fail('请通过 --source 指定包含所需模块的可信发行源')
   const data = local ? new Map(targetFiles.map(name => [name, read(root, name)])) : sourceFiles(source, framework, selected)
   if (local && (incomplete || !old.modules)) fail('移除前请先使用 update --source <发行源> 更新旧版或修复项目')
-  data.delete(localConfig)
+  data.set(localConfig, json(config))
   const version = local ? old.version : JSON.parse(data.get('package.json')).version
   const files = {}
-  const plan = { add: [], replace: [], remove: [], preserve: [], conflicts: [] }
+  const plan = { add: [], replace: [], remove: [], preserve: [], starter: [], conflicts: [] }
   const writes = []
   for (const [name, input] of data) {
-    const before = local ? input : read(root, name)
+    const before = name === localConfig ? previous : local ? input : read(root, name)
+    if (fileOwnership(name, distributed) === 'starter') {
+      if (before === null && !local) {
+        plan.add.push(name)
+        writes.push([name, input, before])
+      } else if (name === localConfig && change) {
+        writes.push([name, input, before])
+      } else if (before !== null) plan.starter.push(name)
+      continue
+    }
     const current = hash(before)
     const baseline = old?.files[name]
     const incoming = assemble(name, input, selected, { framework, database })
@@ -246,7 +341,7 @@ function run(argv) {
   const obsolete = retiredFiles.filter(name => old?.files[name])
   if (local) obsolete.push(...distribution(framework, installed))
   for (const name of obsolete) {
-    if (targetFiles.includes(name)) continue
+    if (distributed.has(name) || starterFiles.includes(name)) continue
     const before = read(root, name)
     if (!before) continue
     if (hash(before) !== old.files[name]) { plan.conflicts.push(name); continue }
@@ -262,8 +357,13 @@ function run(argv) {
         unlinkSync(safe(join(root, name)))
       }
     }
-    if (change || create) put(root, localConfig, json(config), previous)
-    put(root, manifest, json({ format: 1, version, framework, database, modules: selected, files }), original)
+    put(root, manifest, json({ format: 2, version, framework, database, modules: selected, files }), original)
+  }
+  if (upgrade) {
+    const summary = { adds: plan.add.length, replacements: plan.replace.length, removals: plan.remove.length,
+      preserved: plan.preserve.length, starterUntouched: plan.starter.length, conflicts: plan.conflicts.length }
+    const nextAction = !ok ? '合并冲突后重新运行 upgrade plan' : dryRun ? 'upgrade apply' : 'upgrade verify'
+    return { ...result, ok, subcommand, fromVersion: old.version, toVersion: version, plan, summary, nextAction }
   }
   return { ...result, ok, version, plan }
 }

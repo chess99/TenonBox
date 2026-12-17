@@ -18,6 +18,10 @@ export const tenonMeta = sqliteTable('tenon_meta', {
   check('meta_mode', sql`env_mode IN ('sandbox', 'production')`),
 ])
 
+export const schemaMigrations = sqliteTable('schema_migrations', {
+  id: id(), name: text('name').notNull(), appliedAt: time('applied_at').notNull(),
+})
+
 export const tenonLimits = sqliteTable('tenon_limits', {
   id: id(), hits: integer('hits').notNull(), untilMs: time('until_ms').notNull(),
 }, t => [index('limits_expiry').on(t.untilMs)])

@@ -9,6 +9,7 @@ import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { allowed, distribution, secretPattern } from '../cli/files.mjs'
 import { assemble } from '../cli/assemble.mjs'
 import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
+import { starterFiles } from '../src/contracts/ownership.ts'
 
 const read = file => readFileSync(file, 'utf8')
 const lineOf = (file, text) => Math.max(1, read(file).split('\n').findIndex(line => line.includes(text)) + 1)
@@ -31,7 +32,7 @@ function walk(dir = '') {
 walk()
 const listed = new Set(allowed)
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
-if (files.has('.tenonbox.json') && (project?.format !== 1 || typeof project.version !== 'string' || !project.version ||
+if (files.has('.tenonbox.json') && (![1, 2].includes(project?.format) || typeof project.version !== 'string' || !project.version ||
     !['vite', 'next', 'start'].includes(project.framework) ||
     !['sqlite', 'pg', 'd1'].includes(project.database) || !Array.isArray(project.modules) ||
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
@@ -54,16 +55,17 @@ const expectedFiles = new Set(distribution(project?.framework, selected))
 if (!project && (allowed.length < 170 || selected.length !== 7))
   fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
 if (project) {
+  const untracked = new Set(project.format === 2 ? starterFiles : ['src/product.json'])
   const workflow = '.github/workflows/verify.yml'
   if (project.framework === 'vite' && files.has(workflow) && read(workflow).includes('adapters/'))
     fail(workflow, 1, 'Vite 项目不能引用未分发的框架适配器')
   for (const file of allowed) {
     if (!expectedFiles.has(file) && files.has(file)) fail(file, 1, '裁剪后仍有分发文件残留')
-    if (file !== 'src/product.json' && expectedFiles.has(file) !== Object.hasOwn(project.files, file))
+    if (expectedFiles.has(file) && !untracked.has(file) && !Object.hasOwn(project.files, file))
       fail('.tenonbox.json', 1, '指纹清单与分发范围不符 ' + file)
   }
   for (const file of Object.keys(project.files)) {
-    if (!expectedFiles.has(file) || file === 'src/product.json') fail('.tenonbox.json', 1, '多余的文件指纹 ' + file)
+    if (!expectedFiles.has(file) || untracked.has(file)) fail('.tenonbox.json', 1, '多余的文件指纹 ' + file)
     if (!/^[a-f0-9]{64}$/.test(project.files[file])) fail('.tenonbox.json', 1, '无效的文件指纹 ' + file)
   }
 }
@@ -258,8 +260,8 @@ async function checkModules() {
     }
   }
   compare(owners.routes, routes, '路由', 'routes')
-  if (!project && (owners.tables.size !== 34 || operations.length !== 66 || routes.length !== 12))
-    issue('core', '完整发行源须提供 34 张表、66 个操作、12 个路由入口')
+  if (!project && (owners.tables.size !== 35 || operations.length !== 66 || routes.length !== 12))
+    issue('core', '完整发行源须提供 35 张表、66 个操作、12 个路由入口')
   if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + local.names.length + ' 张表，' +
     local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

@@ -1,9 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { localStore } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { Pool } from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { getTableName, sql } from 'drizzle-orm'
@@ -12,6 +13,7 @@ import { tableOwners } from '../contracts/modules.ts'
 import * as schema from './db/schema.sqlite.ts'
 import { previewModules, reconcileModules } from './db/select.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
+import { inspectMigrations } from './db/migrations.ts'
 import { createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
 import { access, columns, insert, Repo, type Table } from './db/repo.ts'
 import { sqliteQuery, type Reader, type RelationalDb, type Row } from './db/runtime.ts'
@@ -40,24 +42,26 @@ async function discover(rows: Reader, pg: boolean) {
 }
 
 export function inspectDbTables(store: RelationalDb) {
-  return access(store, async repo => {
-    const { names } = await discover(repo.rows, repo.pg)
-    const installedTables: Record<string, number> = Object.create(null)
-    const retainedTables: Record<string, { module: string; rows: number }> = Object.create(null)
-    const unmanagedTables: Record<string, number> = Object.create(null)
-    for (const name of names) {
-      // 自定义表名来自数据库目录，双引号也须作为标识符的一部分处理。
-      const identifier = sql.raw('"' + name.replaceAll('"', '""') + '"')
-      const [row] = await repo.rows(sql`SELECT COUNT(*) AS n FROM ${identifier}`)
-      const count = Number(row.n)
-      if (keys.has(name)) installedTables[name] = count
-      else if (tableOwners.has(name)) retainedTables[name] = { module: tableOwners.get(name)!, rows: count }
-      else unmanagedTables[name] = count
-    }
-    const [meta] = await repo.rows(sql`SELECT env_mode, schema_version FROM tenon_meta WHERE id=1`)
-    return { mode: store.mode, kind: store.kind, envMode: meta.env_mode, schemaVersion: meta.schema_version,
-      installedTables, retainedTables, unmanagedTables }
-  })
+  return access(store, repo => tableReport(repo.rows, repo.pg, store.mode, store.kind))
+}
+
+async function tableReport(rows: Reader, pg: boolean, mode: EnvMode, kind: RelationalDb['kind']) {
+  const { names } = await discover(rows, pg)
+  const [meta] = names.includes('tenon_meta') ? await rows(sql`SELECT env_mode, schema_version FROM tenon_meta WHERE id=1`) : []
+  const installedTables: Record<string, number> = Object.create(null)
+  const retainedTables: Record<string, { module: string; rows: number }> = Object.create(null)
+  const unmanagedTables: Record<string, number> = Object.create(null)
+  for (const name of names) {
+    // 自定义表名来自数据库目录，双引号也须作为标识符的一部分处理。
+    const identifier = sql.raw('"' + name.replaceAll('"', '""') + '"')
+    const [row] = await rows(sql`SELECT COUNT(*) AS n FROM ${identifier}`)
+    const count = Number(row.n)
+    if (keys.has(name)) installedTables[name] = count
+    else if (tableOwners.has(name)) retainedTables[name] = { module: tableOwners.get(name)!, rows: count }
+    else unmanagedTables[name] = count
+  }
+  return { mode, kind, envMode: meta?.env_mode ?? null, schemaVersion: meta?.schema_version ?? null,
+    installedTables, retainedTables, unmanagedTables }
 }
 
 // SQLite 的布尔列和 PostgreSQL 的 bigint 在原始查询中分别返回整数和字符串。
@@ -96,7 +100,8 @@ function inspect(archive: Archive) {
   ensure((mode === 'sandbox' || mode === 'production') && plain(archive.tables), invalid)
   ensure(scope === undefined || scope === 'all' || scope === 'installed', invalid)
   ensure(retained === undefined || (scope !== 'installed' && plain(retained)), invalid)
-  const data = { ...archive.tables }
+  // 早期 TENONDB2 快照没有迁移记录，恢复时沿用目标库的记录。
+  const data: Data = { schema_migrations: [], ...archive.tables }
   const skippedRetainedTables: string[] = []
   for (const [name, rows] of Object.entries(retained ?? {})) {
     ensure(tableOwners.has(name) && Array.isArray(rows) && rows.every(row => plain(row) &&
@@ -117,7 +122,7 @@ function inspect(archive: Archive) {
   const db = new DatabaseSync(':memory:')
   try {
     bootstrapSQLite(db, mode)
-    db.exec('DELETE FROM tenon_meta')
+    db.exec('DELETE FROM tenon_meta; DELETE FROM schema_migrations')
     for (const table of tables) {
       const key = keys.get(table)!
       const fields = columns(key)
@@ -175,7 +180,7 @@ async function backupWithReport(store: RelationalDb, password: string, scope: Sc
     if (scope === 'all') archive.retained = await readTables(repo.rows, retained)
     return { archive, skippedRetainedTables: scope === 'installed' ? retained : [], unmanagedTables: unmanaged }
   })
-  ensure(tables.some(t => t !== 'tenon_meta' && t !== 'tenon_limits' && archive.tables[t].length) ||
+  ensure(tables.some(t => t !== 'tenon_meta' && t !== 'tenon_limits' && t !== 'schema_migrations' && archive.tables[t].length) ||
     Object.values(archive.retained ?? {}).some(rows => rows.length), '数据库为空，没有可备份的应用数据')
   inspect(archive)
   const salt = randomBytes(16)
@@ -223,12 +228,12 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
       await tx.rows(sql`LOCK TABLE ${sql.join(managed.map(t => sql.identifier(t)), sql`, `)} IN ACCESS EXCLUSIVE MODE`)
     ensureEnvMode(mode, (await tx.rows(sql`SELECT * FROM tenon_meta WHERE id=1`))[0])
     for (const table of managed) {
-      if (table === 'tenon_meta') continue
+      if (table === 'tenon_meta' || table === 'schema_migrations') continue
       ensure(!(await tx.rows(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`)).length, '目标库已有数据，已取消恢复')
     }
     const now = Date.now()
     for (const table of tables) {
-      if (['sessions', 'verification_codes', 'tenon_meta'].includes(table)) continue
+      if (['sessions', 'verification_codes', 'tenon_meta', 'schema_migrations'].includes(table)) continue
       for (const original of data[table]) {
         // 未恢复商品时不能留下已初始化标记，否则以后安装计费模块会得到空目录。
         if (table === 'app_config' && original.key === 'module:billing:seeded' &&
@@ -246,14 +251,17 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
 
 // 常规连接会自动迁移表结构。预演只打开只读快照，允许新模块尚未建表。
 async function preview(env: NodeJS.ProcessEnv) {
-  const inspect = async (rows: Reader, pg: boolean) => {
+  return readOnly(env, async (rows, pg) => {
     const { names } = await discover(rows, pg)
     if (names.includes('tenon_meta') || names.includes('users')) {
       const [meta] = await rows(sql`SELECT env_mode, schema_version FROM tenon_meta WHERE id=1`)
       ensureEnvMode(env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production', meta)
     }
     return previewModules(new Repo(rows, pg), names)
-  }
+  })
+}
+
+async function readOnly<T>(env: NodeJS.ProcessEnv, inspect: (rows: Reader, pg: boolean) => Promise<T>) {
   const connectionString = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
   if (connectionString) {
     ensure(/^postgres(ql)?:/i.test(connectionString), '仅支持 SQLite 和 PostgreSQL')
@@ -264,21 +272,51 @@ async function preview(env: NodeJS.ProcessEnv) {
     } finally { await pool.end() }
   }
   const file = resolve(env.TENON_DATA_DIR || '.data', 'tenon.sqlite')
-  const db = existsSync(file) ? new DatabaseSync(file, { readOnly: true }) : new DatabaseSync(':memory:')
+  const exists = env.TENON_DATA_DIR !== ':memory:' && existsSync(file)
+  // 静止的 WAL 库即使只读打开也可能创建 -wal 和 -shm。已有日志时必须由 SQLite
+  // 读取一致快照，不能用 immutable 忽略尚未合并的提交。
+  const hasJournal = () => existsSync(file + '-wal') || existsSync(file + '-journal')
+  const initial = exists && !hasJournal() ? statSync(file, { bigint: true }) : null
+  const database = initial ? pathToFileURL(file).href + '?immutable=1' : file
+  const db = exists ? new DatabaseSync(database, { readOnly: true }) : new DatabaseSync(':memory:')
   try {
     db.exec('BEGIN')
-    return await inspect(async query => {
+    const result = await inspect(async query => {
       const stmt = sqliteQuery(query)
       return db.prepare(stmt.sql).all(...stmt.params)
     }, false)
+    if (initial) {
+      const current = statSync(file, { bigint: true })
+      ensure(!hasJournal() && initial.ino === current.ino && initial.mtimeNs === current.mtimeNs,
+        '检查期间数据库有变化，请重新执行')
+    }
+    return result
   } finally { db.close() }
 }
 
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
+  const usage = '用法 npm run db -- status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
+    if (command === 'status' || command === 'migrate') {
+      ensure(path === undefined || (command === 'migrate' && path === '--dry-run' && !options.length), usage)
+      const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
+      const before = await readOnly(process.env, async (rows, pg) => {
+        const kind = pg ? 'postgres' : 'sqlite'
+        const { applied, pending } = await inspectMigrations(rows, pg)
+        const tables = command === 'status' ? await tableReport(rows, pg, mode, kind) : {}
+        return { mode, kind, ...tables, appliedMigrations: applied, pendingMigrations: pending }
+      })
+      if (command === 'status') return output(before)
+      if (path === '--dry-run') return output({ dryRun: true, ...before })
+      store = await localStore(process.env)
+      const after = await access(store, repo => inspectMigrations(repo.rows, repo.pg))
+      ensure(!after.pending.length, '数据库迁移未完成')
+      const appliedNow = before.pendingMigrations.map(m => m.id)
+      const alreadyApplied = before.appliedMigrations.map(m => m.id).filter(id => !appliedNow.includes(id))
+      return output({ mode, kind: store.kind, appliedNow, alreadyApplied, appliedMigrations: after.applied, pendingMigrations: after.pending })
+    }
     if (command === 'reconcile') {
       let batchSize: number | undefined, dryRun = false, drain = false
       const flags = path === undefined ? [] : [path, ...options]

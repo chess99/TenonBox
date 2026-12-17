@@ -10,6 +10,7 @@ import { eq, getTableColumns, getTableName, sql, type Table } from 'drizzle-orm'
 import { Pool } from 'pg'
 import { HttpError } from '../storage.ts'
 import { access } from './repo.ts'
+import { inspectMigrations, migrations } from './migrations.ts'
 import { openD1, sqliteQuery, type RelationalDb } from './runtime.ts'
 import { openPostgres, openSQLite } from './runtime.node.ts'
 import * as pg from './schema.pg.ts'
@@ -19,6 +20,25 @@ const manifest = new URL('../../../.tenonbox.json', import.meta.url)
 const installed: (keyof typeof modules)[] = existsSync(manifest)
   ? JSON.parse(readFileSync(manifest, 'utf8')).modules : allModules as (keyof typeof modules)[]
 const status = (code: number) => (error: unknown) => error instanceof HttpError && error.status === code
+// @module agents
+// 新表有表级外键，SQLite 无法单独删除 user_id。按旧版结构重建空表。
+const legacyApprovals = `CREATE TABLE approvals (
+  id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id), operation TEXT NOT NULL,
+  input_json TEXT NOT NULL, quote_json TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER
+)`
+// @end
+
+async function migrationHistory(db: RelationalDb) {
+  const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
+  assert.equal(report.legacyMissingTable, false)
+  assert.equal(report.known, installed.includes('agents') ? 3 : 2)
+  assert.deepEqual(report.pending, [])
+  assert.deepEqual(report.applied.map(({ id, name }) => ({ id, name })), migrations.map(({ id, name }) => ({ id, name })))
+  for (const record of report.applied) assert(Number.isSafeInteger(record.appliedAt) && record.appliedAt > 0)
+  return report.applied
+}
+
 function layout(schema: Record<string, Table>) {
   return Object.fromEntries(Object.values(schema).map(table => [
     getTableName(table), Object.values(getTableColumns(table)).map(c => c.name).sort(),
@@ -36,8 +56,10 @@ test('SQLite 文件重复初始化、外键、环境隔离和实际表结构', a
   const db = new DatabaseSync(join(dir, 'test.sqlite'))
   t.after(() => { db.close(); rmSync(dir, { recursive: true }) })
   const first = await openSQLite(db, 'sandbox')
+  const history = await migrationHistory(first)
   await first.count('saved', 42)
   const second = await openSQLite(db, 'sandbox')
+  assert.deepEqual(await migrationHistory(second), history)
   assert.equal(await second.count('saved', 42), 2)
   assert.equal(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys, 1)
   assert.equal(db.prepare('PRAGMA busy_timeout').get()?.timeout, 5000)
@@ -60,33 +82,33 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
   await openSQLite(db, 'sandbox')
-  db.exec(`ALTER TABLE roles DROP COLUMN updated_at;
+  db.exec(`DROP TABLE schema_migrations;
+    ALTER TABLE roles DROP COLUMN updated_at;
     ALTER TABLE workspaces DROP COLUMN version;
     INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('u','old@example.org','历史用户','user',1,11);
     INSERT INTO workspaces VALUES ('w','个人','personal','u',11);
     INSERT INTO workspace_members VALUES ('w','u','owner');
     INSERT INTO roles VALUES ('r','客服','["ticket.respond"]',2,22);`)
-  if (installed.includes('agents')) db.exec(`
+  // @module agents
+  db.exec(`
     DROP TABLE approvals;
-    CREATE TABLE approvals (
-      id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
-      workspace_id TEXT NOT NULL REFERENCES workspaces(id), operation TEXT NOT NULL,
-      input_json TEXT NOT NULL, quote_json TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER
-    );
+    ${legacyApprovals};
     INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
       VALUES ('a','w','u','助手','hash','["ticket.respond"]',90,30);
     INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
       VALUES ('p','a','w','ticket.respond','{}','pending',33)`)
+  // @end
   for (let i = 0; i < 2; i++) {
     const upgraded = await openSQLite(db, 'sandbox')
+    await migrationHistory(upgraded)
     assert.equal((await upgraded.orm.query.workspaces.findFirst())?.version, i)
     db.exec('UPDATE workspaces SET version=version+1')
     assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
-    if (installed.includes('agents')) {
-      const approval = db.prepare('SELECT user_id, status FROM approvals').get()
-      assert.equal(approval?.user_id, 'u')
-      assert.equal(approval?.status, 'pending')
-    }
+    // @module agents
+    const approval = db.prepare('SELECT user_id, status FROM approvals').get()
+    assert.equal(approval?.user_id, 'u')
+    assert.equal(approval?.status, 'pending')
+    // @end
   }
 })
 
@@ -162,20 +184,38 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
   t.after(() => proxy.dispose())
   const { DB } = proxy.env
-  await openD1(DB, 'production')
+  const history = await migrationHistory(await openD1(DB, 'production'))
   const db = await openD1(DB, 'production')
+  assert.deepEqual(await migrationHistory(db), history)
   await assert.rejects(openD1(DB, 'sandbox'), status(503))
   assert.equal((await db.orm.select().from(sqlite.tenonMeta).get())?.envMode, 'production')
   await contract(db)
   await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
     await DB.batch([
+      DB.prepare('DROP TABLE schema_migrations'),
+      DB.prepare('ALTER TABLE roles DROP COLUMN updated_at'),
+      DB.prepare("INSERT INTO roles VALUES ('r','客服','[]',2,22)"),
+      DB.prepare('DROP TABLE approvals'), // @only agents
+      DB.prepare(legacyApprovals), // @only agents
       DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
       DB.prepare(`INSERT INTO users(id,email,name,role,verified,created_at)
         VALUES ('a','a@example.org','甲','user',1,1),('z','z@example.org','乙','user',1,2)`),
       DB.prepare("INSERT INTO workspaces VALUES ('a','甲','personal','a',1),('z','乙','personal','z',2)"),
       DB.prepare("INSERT INTO workspace_members VALUES ('a','a','owner'),('z','z','owner')"),
+      // @module agents
+      DB.prepare(`INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
+        VALUES ('token','a','a','助手','hash','[]',90,30)`),
+      DB.prepare(`INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
+        VALUES ('p','token','a','ticket.respond','{}','pending',33)`),
+      // @end
     ])
-    await openD1(DB, 'production')
+    const legacy = await inspectMigrations(db.rows, false)
+    assert.equal(legacy.legacyMissingTable, true)
+    assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
+    await Promise.all([openD1(DB, 'production'), openD1(DB, 'production')])
+    await migrationHistory(db)
+    assert.equal(await DB.prepare('SELECT updated_at FROM roles').first('updated_at'), 22)
+    assert.equal(await DB.prepare('SELECT user_id FROM approvals').first('user_id'), 'a') // @only agents
     const versions = async () => (await db.rows(sql`SELECT version FROM workspaces ORDER BY id`)).map(r => r.version)
     assert.deepEqual(await versions(), [0, 0])
     let attempts = 0
@@ -252,6 +292,17 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
     try {
       assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, schema)
       const [db] = await Promise.all([openPostgres(pool, 'sandbox'), openPostgres(pool, 'sandbox')])
+      await migrationHistory(db)
+      await pool.query(`DROP TABLE schema_migrations;
+        ALTER TABLE workspaces DROP COLUMN version;
+        ALTER TABLE roles DROP COLUMN updated_at;
+        INSERT INTO roles VALUES ('r','客服','[]',2,22)`)
+      await pool.query('ALTER TABLE approvals DROP COLUMN user_id') // @only agents
+      const legacy = await access(db, repo => inspectMigrations(repo.rows, true))
+      assert.equal(legacy.legacyMissingTable, true)
+      assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
+      await migrationHistory(await openPostgres(pool, 'sandbox'))
+      assert.equal((await db.orm.query.roles.findFirst())?.updatedAt, 22)
       await assert.rejects(openPostgres(pool, 'production'), status(503))
       await db.transaction(async tx => {
         const [meta] = await tx.select().from(pg.tenonMeta).for('update')

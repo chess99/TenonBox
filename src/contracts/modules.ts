@@ -2,7 +2,7 @@
 // files 仅登记模块独占文件。共享入口和混合页面留给装配阶段处理。
 export const core = {
   tables: [
-    'tenon_meta', 'tenon_limits', 'app_config', 'credentials', 'users', 'workspaces', 'workspace_members',
+    'tenon_meta', 'schema_migrations', 'tenon_limits', 'app_config', 'credentials', 'users', 'workspaces', 'workspace_members',
     'sessions', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
     'outbox_deliveries', 'timeline_events', 'inbox_messages',
   ],
