@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { write } from './db/select.ts'
-import { fixture, origin, other } from './fixtures.ts'
+import { checkDisabled, fixture, origin, other } from './fixtures.ts'
+
+test('停用 content 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('content') }, () =>
+  checkDisabled('content', 'post.publish'))
 
 test('文章首屏元数据和正文转义用户内容', { skip: !enabled('content') }, async () => {
   const { db, store, register } = await fixture()

@@ -1,7 +1,9 @@
+import {enabled} from '../src/product'
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {fit,ensureAdmin,adminPassword} from './e2e'
 
+test.skip(!enabled('content'), 'content 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 
 test('中文文章、分类、搜索及无脚本元数据',async({page,request,baseURL})=>{

@@ -97,7 +97,7 @@ function imports(file) {
     const name = node.text.replace(/[?#].+$/, '')
     const resolved = ts.resolveModuleName(name, resolve(file), options, ts.sys).resolvedModule
     const path = resolved && !resolved.isExternalLibraryImport ? local(resolved.resolvedFileName)
-      : name.startsWith('.') ? local(resolve(dirname(file), name)) : name.replace(/^\/src\//, 'src/')
+      : name.startsWith('.') ? local(resolve(dirname(file), name)) : name.replace(/^\/(?=src\/|cli\/)/, '')
     edges.push({ line, name, path })
   }
   function visit(node) {
@@ -118,7 +118,13 @@ const domain = ['@tanstack/react-router', 'react', 'react-dom']
 const nodeOnly = name => name.startsWith('node:') || isBuiltin(name)
 const matches = (name, packages) => packages.some(p => name === p || name.startsWith(p + '/'))
 for (const file of files) {
-  if (!/^src\/(domain|ui)\/.*\.[cm]?[jt]sx?$/.test(file)) continue
+  if (!/^src\/.*\.[cm]?[jt]sx?$/.test(file)) continue
+  for (const { line, name, path } of imports(file)) {
+    if (path && matches(path, ['cli'])) fail(file, line, 'src 禁止依赖 CLI ' + name)
+    if (file.startsWith('src/contracts/') && (!path || !path.startsWith('src/contracts/')))
+      fail(file, line, '共享契约禁止外部依赖 ' + name)
+  }
+  if (!/^src\/(domain|ui)\//.test(file)) continue
   const ui = file.startsWith('src/ui/')
   const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
@@ -167,7 +173,7 @@ async function checkModules() {
         Object.hasOwn(lock[''].dependencies, dep) !== present || !!lock['node_modules/' + dep] !== present)
       fail('package.json', 1, '专属依赖与模块不符 ' + dep)
   }
-  const manifest = 'cli/modules.mjs'
+  const manifest = 'src/contracts/modules.ts'
   const issue = (key, reason) => fail(manifest, lineOf(manifest, key), reason + ' ' + key)
   const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map(), npmDeps: new Map() }
   for (const [key, spec] of Object.entries({ core, ...modules })) {

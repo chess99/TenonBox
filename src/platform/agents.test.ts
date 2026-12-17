@@ -3,7 +3,10 @@ import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { sql } from 'drizzle-orm'
 import { write } from './db/select.ts'
-import { fixture, read, other } from './fixtures.ts'
+import { checkDisabled, fixture, read, other } from './fixtures.ts'
+
+test('停用 agents 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('agents') }, () =>
+  checkDisabled('agents', 'agent.create'))
 
 test('101 个本人令牌可分页筛选，最早令牌撤销立即生效', { skip: !enabled('agents') }, async t => {
   const { db, register, execute } = await fixture()

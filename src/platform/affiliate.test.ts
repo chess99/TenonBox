@@ -5,11 +5,68 @@ import { sqliteStore } from './local.ts'
 import { record } from './model.ts'
 import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
-import { reconcileModules, write } from './db/select.ts'
+import { ensureReferral, maintain, reconcileModules, write } from './db/select.ts'
 import { backup, restore, snapshot, verify } from './backup.ts'
-import { fixture, read, other } from './fixtures.ts'
+import { checkDisabled, fixture, read, other } from './fixtures.ts'
 
-test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', async t => {
+test('停用 affiliate 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('affiliate') }, () =>
+  checkDisabled('affiliate', 'affiliate.withdraw'))
+
+test('预演只读，登录用户按需补码，指定批次和连续补齐均可重试', {
+  skip: !enabled('affiliate') || !enabled('billing'),
+}, async t => {
+  const { db, register, execute } = await fixture()
+  const features = product.features
+  t.after(async () => { product.features = features; await db.close() })
+  product.features = []
+  const users = []
+  for (let i = 0; i < 5; i++) users.push(await register({ ...other, email: 'user' + i + '@example.org' }))
+  product.features = features
+  const before = await snapshot(db)
+  for (const batchSize of [0, -1, 1.5, 1001, NaN])
+    await assert.rejects(reconcileModules(db, { batchSize }), RangeError)
+  const preview = () => reconcileModules(db, { dryRun: true })
+  assert.deepEqual(await preview(), { billingSeeded: true, referralsBackfilled: 0, remainingReferrals: 5, dryRun: true })
+  assert.deepEqual(await snapshot(db), before)
+
+  const { user, headers } = users[0]
+  const state = await (await execute('state', undefined, headers)).json()
+  assert.match(state.data.referralCode, /^[A-F0-9]{16}$/)
+  assert.equal((await ensureReferral(db, user.id))?.code, state.data.referralCode)
+  assert.deepEqual((await snapshot(db)).referrals.map(r => r.user_id), [user.id])
+  assert.equal((await preview()).remainingReferrals, 4)
+  assert.deepEqual(await reconcileModules(db, { batchSize: 2 }),
+    { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 2 })
+  assert.deepEqual(await reconcileModules(db, { batchSize: 1, drain: true }),
+    { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 0 })
+  const final = await snapshot(db)
+  assert.equal(new Set(final.referrals.map(r => r.code)).size, 5)
+  assert.equal(final.referrals.find(r => r.user_id === user.id)?.code, state.data.referralCode)
+  assert.equal((await preview()).remainingReferrals, 0)
+})
+
+test('自动补齐按创建时间和编号排序，请求最多 50 人、维护最多 100 人', {
+  skip: !enabled('affiliate') || !enabled('billing'),
+}, async t => {
+  const { db, execute } = await fixture()
+  t.after(() => db.close())
+  await write(db, async () => {}, s => {
+    for (let i = 150; i >= 0; i--) {
+      const id = String(i).padStart(3, '0')
+      s.users.push({ id, email: id + '@example.org', name: id, role: 'user', verified: true, createdAt: i === 150 ? 1 : 2 })
+    }
+  })
+  assert.equal((await execute('state')).status, 200)
+  const first = (await snapshot(db)).referrals.map(r => r.user_id).sort()
+  assert.equal(first.length, 50)
+  assert.deepEqual(first.slice(-2), ['048', '150'])
+  await maintain(db)
+  assert.equal((await snapshot(db)).referrals.length, 150)
+  assert.equal((await execute('state')).status, 200)
+  assert.equal((await snapshot(db)).referrals.length, 151)
+})
+
+test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
   for (const env of [{ TENON_SANDBOX: 'true' }, { TENON_SANDBOX: 'false' }]) {
     const { db, execute } = await fixture(env)
     t.after(() => db.close())
@@ -29,11 +86,11 @@ test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户
   }
 })
 
-test('已有账户启用计费和推广后补齐商品与邀请码，重试保留定制和主动清空的目录', async t => {
+test('已有账户启用计费和推广后补齐商品与邀请码，重试保留定制和主动清空的目录', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
   const { db, execute, register } = await fixture()
   const features = product.features
   t.after(async () => { product.features = features; await db.close() })
-  const idle = { billingSeeded: false, referralsBackfilled: 0 }
+  const idle = { billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0 }
   assert.equal((await execute('state')).status, 200)
   assert.deepEqual(await reconcileModules(db), idle)
   await assert.rejects(backup(db, crypto.randomUUID()), /数据库为空/)
@@ -44,7 +101,7 @@ test('已有账户启用计费和推广后补齐商品与邀请码，重试保�
   assert.deepEqual([old.plans, old.referrals, old.app_config], [[], [], []])
   product.features = ['billing', 'affiliate']
   const results = await Promise.all([reconcileModules(db), reconcileModules(db)])
-  assert.deepEqual(results, [{ billingSeeded: true, referralsBackfilled: 2 }, idle])
+  assert.deepEqual(results, [{ billingSeeded: true, referralsBackfilled: 2, remainingReferrals: 0 }, idle])
   const data = await snapshot(db)
   assert.deepEqual(data.plans.map(p => p.sort_order).sort(), [0, 1, 2])
   assert.equal(new Set(data.referrals.map(r => r.code)).size, 2)
@@ -65,7 +122,7 @@ test('已有账户启用计费和推广后补齐商品与邀请码，重试保�
   assert.deepEqual((await snapshot(db)).plans, [])
 })
 
-test('旧版快照兼容，历史表只允许受管行，重新安装后复核类型和归属', async t => {
+test('旧版快照兼容，历史表只允许受管行，重新安装后复核类型和归属', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
   const { db, register } = await fixture()
   const target = await sqliteStore(':memory:')
   t.after(async () => { await db.close(); await target.close() })
@@ -89,7 +146,7 @@ test('旧版快照兼容，历史表只允许受管行，重新安装后复核�
 })
 
 test('显式事件按渠道入队，审计、预演、幂等重放和回滚均不追加投递', {
-  skip: !enabled('support') || !enabled('showcase') || !enabled('affiliate'),
+  skip: !enabled('support') || !enabled('showcase') || !enabled('affiliate') || !enabled('billing'),
 }, async t => {
   const { db, store, register, execute } = await fixture({
     NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'test', WECOM_WEBHOOK_URL: 'https://example.invalid',

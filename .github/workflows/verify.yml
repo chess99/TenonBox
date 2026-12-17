@@ -7,6 +7,14 @@ permissions:
   contents: read
 
 jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build .
+
   acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 18

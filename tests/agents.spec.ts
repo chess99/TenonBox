@@ -1,6 +1,8 @@
+import {enabled} from '../src/product'
 import {test,expect} from '@playwright/test'
 import {fit,ensureAdmin,historySandbox} from './e2e'
 
+test.skip(!enabled('agents'), 'agents 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 
 test('令牌翻页、筛选与撤销最早令牌',async({page,baseURL})=>{

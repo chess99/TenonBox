@@ -34,7 +34,8 @@ export const users = sqliteTable('users', {
   id: id(), email: text('email').notNull(), name: text('name').notNull(),
   role: text('role', { enum: ['admin', 'user'] }).notNull(), verified: flag('verified'),
   passwordHash: text('password_hash'), disabledAt: time('disabled_at'), createdAt: created(),
-}, t => [uniqueIndex('users_email').on(t.email), check('user_role', sql`role IN ('admin', 'user')`)])
+}, t => [uniqueIndex('users_email').on(t.email), index('users_created').on(t.createdAt, t.id),
+  check('user_role', sql`role IN ('admin', 'user')`)])
 
 const user = () => text('user_id').notNull().references(() => users.id)
 

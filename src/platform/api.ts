@@ -5,6 +5,7 @@ import type { Task } from '../domain/model.ts'
 import { article, search } from './db/search.ts' // @only content
 import { access } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
+import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { permissions, roleScopes } from './roles.ts'
@@ -41,7 +42,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
   }
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
-  await reconcile(store)
+  const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
+  await reconcile(store, personalRequest)
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
   if (req.method === 'GET') {
     if (path.startsWith('/api/auth/oauth/')) {
@@ -127,6 +129,12 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0)
     }, { workspaces: [] })
     const user = sessionUser(s, session)
+    // @module affiliate
+    if (user && enabled('affiliate') && !s.domain.referrals.length) {
+      const referral = await ensureReferral(store, user.id)
+      if (referral) s.domain.referrals.push(referral)
+    }
+    // @end
     env = await requestSettings(store, deployment, s)
     const services = providers(env)
     const agents = enabled('agents') ? s.agents : [] // @only agents

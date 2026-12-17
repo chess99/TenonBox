@@ -7,7 +7,7 @@ import { day } from "./model.ts"
 import { registerFulfillment } from "./fulfillment.ts"
 import { enabled } from "../product.ts"
 
-test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
+test("服务端定价、凭证唯一、跨账户和生产环境限制", { skip: !enabled("billing") }, () => {
   const { ctx, run, state, order, generate } = setup()
   assert.throws(() => run(a, "billing.checkout", { amount: 1, planId: "spark" }))
   const first = order()
@@ -29,7 +29,7 @@ test("服务端定价、凭证唯一、跨账户和生产环境限制", () => {
   assert.equal(state().balance, 0)
 })
 
-test("新增付费兑换码与默认履约一起提交、回滚，重放不重复执行", t => {
+test("新增付费兑换码与默认履约一起提交、回滚，重放不重复执行", { skip: !enabled("billing") }, t => {
   const { run, order, state, records } = setup()
   const item = order("studio-month")
   const payment = { ...item, reference: "receipt", currency: "USD", amount: 1900 }
@@ -73,7 +73,7 @@ test("新增付费兑换码与默认履约一起提交、回滚，重放不重�
   assert.deepEqual(records().events, [paid, { ...paid, eventType: "order.refunded" }])
 })
 
-test("复用订单、工作区及单笔查询都排除支付会话和内部字段", () => {
+test("复用订单、工作区及单笔查询都排除支付会话和内部字段", { skip: !enabled("billing") }, () => {
   const { run, order, records, state } = setup()
   const args = order("studio-month")
   Object.assign(records().orders[0], {
@@ -89,7 +89,7 @@ test("复用订单、工作区及单笔查询都排除支付会话和内部字�
   assert.throws(() => run(b, "billing.order", args), { status: 404 })
 })
 
-test("闰年自然月、提前续费去重、取消和续费退款", () => {
+test("闰年自然月、提前续费去重、取消和续费退款", { skip: !enabled("billing") }, () => {
   const { ctx, run, state, order } = setup()
   run(a, "billing.pay", order("studio-month"))
   assert.equal(state().subscription?.expiresAt, Date.UTC(2028, 1, 29))
@@ -107,7 +107,7 @@ test("闰年自然月、提前续费去重、取消和续费退款", () => {
   assert.equal(state().balance, 0)
 })
 
-test("兑换码不可重复领取或超额使用", () => {
+test("兑换码不可重复领取或超额使用", { skip: !enabled("billing") }, () => {
   const { run } = setup()
   const code = run(admin, "redeem.create", { amount: 5, days: 2, limit: 1 })
   run(a, "credits.redeem", code)
@@ -115,14 +115,14 @@ test("兑换码不可重复领取或超额使用", () => {
   assert.throws(() => run(b, "credits.redeem", code))
 })
 
-test("付款筛选会规范查询词并校验状态", () => {
+test("付款筛选会规范查询词并校验状态", { skip: !enabled("billing") }, () => {
   const { run } = setup()
   const filter = { query: "  alice  ", limit: 100, offset: 0, status: "paid" }
   assert.deepEqual(run(admin, "billing.payments", filter), { ...filter, query: "alice" })
   assert.throws(() => run(admin, "billing.payments", { status: "pending" }))
 })
 
-test("商品目录独立报价，服务端防改价、待付款快照、停卖与旧订单兼容", () => {
+test("商品目录独立报价，服务端防改价、待付款快照、停卖与旧订单兼容", { skip: !enabled("billing") }, () => {
   const { run, state, ctx } = setup()
   ctx.providers = { images: false, models: [], cnyPrices: { spark: 6200 } }
   assert.equal(state().plans[0].cnyPrice, 6200)
@@ -158,7 +158,7 @@ test("商品目录独立报价，服务端防改价、待付款快照、停卖�
   assert.equal(state(b).orders[0].amount, 890)
 })
 
-test("会员批次快照、兑换时限、失效边界和不影响付费会员", () => {
+test("会员批次快照、兑换时限、失效边界和不影响付费会员", { skip: !enabled("billing") }, () => {
   const { run, state, ctx, order } = setup()
   run(a, "billing.pay", order("studio-year"))
   const paid = state().subscription
@@ -192,7 +192,7 @@ test("会员批次快照、兑换时限、失效边界和不影响付费会员",
   assert.equal(state().balance, 3600)
 })
 
-test("按模块装配履约，订阅先于积分，投稿和佣金可各自关闭", () => {
+test("按模块装配履约，订阅先于积分，投稿和佣金可各自关闭", { skip: !enabled("billing") }, () => {
   const ids = (...features: string[]) => builtins(key => features.includes(key)).map(h => h.id)
   assert.deepEqual(ids(), [])
   assert.deepEqual(ids("billing"), ["subscription", "credits"])

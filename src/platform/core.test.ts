@@ -224,7 +224,9 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
   const state = await (await execute('state', undefined, owner.headers)).json()
   assert.equal(state.data.admin.overview.deliveries, 1)
   if (machine) assert.equal(state.agents.length, 1)
-  assert.deepEqual(Object.keys(state.data.admin).sort(), enabled('billing') ? ['funnel', 'overview', 'plans'] : ['funnel', 'overview'])
+  const adminFields = ['funnel', 'overview']
+  adminFields.push('plans') // @only billing
+  assert.deepEqual(Object.keys(state.data.admin).sort(), adminFields)
   assert.deepEqual(Object.keys(state.admin).sort(), ['roleScopes', 'roles', 'services'])
 })
 
@@ -296,7 +298,7 @@ test('重复补齐模块不改变已有数据，两种备份范围都包含全�
   await register()
   await reconcileModules(db)
   const before = await snapshot(db)
-  assert.deepEqual(await reconcileModules(db), { billingSeeded: false, referralsBackfilled: 0 })
+  assert.deepEqual(await reconcileModules(db), { billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0 })
   assert.deepEqual(await snapshot(db), before)
   const password = crypto.randomUUID()
   for (const scope of ['all', 'installed'] as const) {

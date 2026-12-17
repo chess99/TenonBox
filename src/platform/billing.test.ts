@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
 import { sqliteStore } from './local.ts'
 import { a, b, admin, setup } from '../domain/fixtures.ts'
@@ -7,7 +8,31 @@ import { access } from './db/repo.ts'
 import { search } from './db/search.ts'
 import { write } from './db/select.ts'
 import { available } from './features.ts'
-import { fixture, other } from './fixtures.ts'
+import { checkDisabled, fixture, other } from './fixtures.ts'
+
+test('停用 billing 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('billing') }, () =>
+  checkDisabled('billing', 'billing.checkout'))
+
+test('新站预览默认商品，初始化后清空目录不会展示或售卖默认商品', { skip: !enabled('billing') }, async t => {
+  const { db, execute, register } = await fixture()
+  t.after(() => db.close())
+  assert.equal((await (await execute('state')).json()).data.plans.length, 3)
+  const { headers, user } = await register()
+  const call = (name: string, args = {}) => execute('actions/' + name, args, headers)
+  assert.deepEqual(await (await call('billing.plans', { query: 'no-such-plan' })).json(), { total: 0, items: [] })
+  await db.atomic([{ query: sql`DELETE FROM plans WHERE EXISTS (
+    SELECT 1 FROM app_config WHERE key='module:billing:seeded')`, expected: 3 }])
+  for (const session of [undefined, headers]) {
+    const { data } = await (await execute('state', undefined, session)).json()
+    assert.deepEqual(data.plans, [])
+    if (session) assert.deepEqual(data.admin.plans, [])
+  }
+  assert.deepEqual(await (await call('billing.plans')).json(), { total: 0, items: [] })
+  assert.equal((await call('billing.checkout', { planId: 'spark' })).status, 404)
+  const gift = { planId: 'studio-month', memberDays: 7 }
+  assert.equal((await call('billing.gift', { ...gift, userId: user.id })).status, 404)
+  assert.equal((await call('redeem.create', { ...gift, days: 2, limit: 1 })).status, 404)
+})
 
 test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放', async () => {
   const { product } = await import('../product.ts')
@@ -69,7 +94,7 @@ test('105 笔一次性订单之后仍可复用并查询原月付订单，跨用�
   assert.deepEqual(await call('billing.order', { orderId: renew.orderId }), renew.order)
 })
 
-test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", async t => {
+test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索", { skip: !enabled("billing") }, async t => {
   const { ctx, run, order, generate, records } = setup()
   run(a, "system.signup")
   const paid = order()

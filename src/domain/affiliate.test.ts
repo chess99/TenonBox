@@ -1,9 +1,10 @@
+import { enabled } from "../product.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { a, b, admin, setup } from "./fixtures.ts"
 import { day } from "./model.ts"
 
-test("佣金超提、退款撤销未支付申请、已付追缴", () => {
+test("佣金超提、退款撤销未支付申请、已付追缴", { skip: !enabled("affiliate") || !enabled("billing") }, () => {
   const { run, state, order } = setup()
   run(b, "system.signup")
   run(a, "system.signup", { ref: state(b).referralCode })
@@ -21,7 +22,7 @@ test("佣金超提、退款撤销未支付申请、已付追缴", () => {
   }
 })
 
-test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款不恢复首购名额", () => {
+test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款不恢复首购名额", { skip: !enabled("affiliate") || !enabled("billing") }, () => {
   const { run, state, order, ctx } = setup()
   run(b, "system.signup")
   run(a, "system.signup", { ref: state(b).referralCode })

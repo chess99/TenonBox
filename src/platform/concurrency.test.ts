@@ -96,7 +96,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
   if (enabled('ai')) await t.test('50 并发预占同一钱包', t => reserve(t, [api]))
   if (instances && enabled('ai')) await t.test('8 个独立实例共用 D1，50 并发预占同一钱包', t => reserve(t, instances))
 
-  const buyer = await register((await admin.state()).referralCode)
+  const buyer = await register(enabled('affiliate') ? (await admin.state()).referralCode : undefined)
   const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
   await t.test('20 个独立幂等键确认同一订单，只入账和返佣一次', async () => {
     const before = await versions(), meta = await stamp()

@@ -16,7 +16,7 @@
 | agents | 令牌、审批和 MCP 权限 | `agents.spec.ts` 令牌翻页、筛选与撤销 |
 | showcase、affiliate | 投稿审核、佣金、提现、邀请码补齐及跨模块通知 | 在相关模块启用时检查移动页面 |
 
-模块独占测试在 `cli/modules.mjs` 中随模块登记。共享断言按已启用功能选择适用场景。完整仓库额外保留 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs` 和 `tests/presets.mjs`。
+模块独占测试在 `src/contracts/modules.ts` 中随模块登记。共享断言按已启用功能选择适用场景。完整仓库额外保留 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs` 和 `tests/presets.mjs`。
 
 ## 发行仓库发布前检查
 
@@ -38,7 +38,7 @@ npx wrangler deploy --dry-run --outdir .data/worker
 
 `npm run check:arch` 检查领域层和前端层的导入、Workers 两个入口的本地依赖闭包、分发文件和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
 
-发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查所有适配器、7 个模块、34 张表、66 个领域操作和 12 个路由入口。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `cli/modules.mjs` 检查受管模块的实现、重复声明和跨模块外键。
+发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查所有适配器、7 个模块、34 张表、66 个领域操作和 12 个路由入口。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
 
 ## 预设与生命周期
 

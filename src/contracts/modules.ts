@@ -1,0 +1,152 @@
+// 表使用 SQL 名称。operations 只包含领域注册表中的操作，独立 HTTP 动作另列。
+// files 仅登记模块独占文件。共享入口和混合页面留给装配阶段处理。
+export const core = {
+  tables: [
+    'tenon_meta', 'tenon_limits', 'app_config', 'credentials', 'users', 'workspaces', 'workspace_members',
+    'sessions', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
+    'outbox_deliveries', 'timeline_events', 'inbox_messages',
+  ],
+  operations: [
+    'system.signup', 'workspace.read', 'admin.read', 'notification.read', 'my.notifications', 'my.timeline',
+    'admin.accounts', 'admin.roles', 'admin.activity', 'admin.users', 'admin.timeline', 'audit.list', 'delivery.list',
+  ],
+}
+
+type ModuleSpec = {
+  deps: string[]
+  tables: string[]
+  operations: string[]
+  platformActions?: string[]
+  routes: string[]
+  files: string[]
+  npmDeps: string[]
+}
+
+export const modules: Record<string, ModuleSpec> = {
+  ai: {
+    deps: ['billing'],
+    tables: ['tasks', 'task_holds'],
+    operations: [
+      'ai.create', 'ai.chat', 'ai.deleteChat', 'ai.finish', 'system.finish', 'ai.tasks',
+      'my.tasks', 'my.conversations', 'my.conversation',
+    ],
+    routes: ['/', '/chat', '/studio'],
+    files: [
+      'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
+      'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
+      'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/ui/editor.css', 'src/providers/storage.ts',
+    ],
+    npmDeps: [],
+  },
+  billing: {
+    deps: [],
+    tables: [
+      'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
+      'redeem_codes', 'redeem_claims',
+    ],
+    operations: [
+      'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
+      'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
+      'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
+      'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list',
+    ],
+    routes: ['/billing', '/pricing'],
+    files: [
+      'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/concurrency.test.ts',
+      'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts',
+      'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
+      'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
+      'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
+      'src/providers/domestic.ts', 'src/providers/qr.ts',
+    ],
+    npmDeps: [],
+  },
+  content: {
+    deps: [],
+    tables: ['posts'],
+    operations: ['post.list', 'post.get', 'post.publish', 'post.remove'],
+    // /blog 同时管辖文章详情 /blog/<slug>。
+    routes: ['/cases', '/blog'],
+    files: [
+      'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
+      'src/ui/Journal.tsx', 'src/domain/posts.ts',
+    ],
+    npmDeps: ['react-markdown'],
+  },
+  showcase: {
+    deps: ['billing'],
+    tables: ['submissions'],
+    operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
+    routes: ['/showcase'],
+    files: [
+      'src/domain/showcase.test.ts',
+      'src/domain/showcase.ts', 'src/ui/Showcase.tsx',
+    ],
+    npmDeps: [],
+  },
+  affiliate: {
+    deps: ['billing'],
+    tables: ['referrals', 'withdrawals'],
+    operations: ['affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
+    routes: ['/rewards'],
+    files: [
+      'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
+      'src/domain/affiliate.ts', 'src/ui/Rewards.tsx',
+    ],
+    npmDeps: [],
+  },
+  support: {
+    deps: [],
+    tables: ['tickets', 'ticket_messages'],
+    operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
+    routes: ['/support'],
+    files: [
+      'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',
+      'src/ui/Support.tsx', 'src/domain/support.ts',
+    ],
+    npmDeps: [],
+  },
+  agents: {
+    deps: [],
+    tables: ['agent_tokens', 'approvals'],
+    operations: ['my.agents', 'agent.list', 'approval.list'],
+    platformActions: ['agent.create', 'agent.revoke', 'approval.decide'],
+    routes: ['/keys', '/api-explorer'],
+    files: [
+      'src/platform/agents.test.ts', 'tests/agents.spec.ts',
+      'src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx',
+    ],
+    npmDeps: [],
+  },
+}
+
+export const allModules = Object.keys(modules)
+export const tableOwners: ReadonlyMap<string, string> = new Map(allModules.flatMap(key => modules[key].tables.map(table => [table, key])))
+
+export function validateModules(names: readonly string[]) {
+  if (!Array.isArray(names) || names.some(key => !allModules.includes(key)) || new Set(names).size !== names.length)
+    throw new Error('请选择有效且不重复的模块 ' + allModules.join(', '))
+  for (const dep of allModules) {
+    if (names.includes(dep)) continue
+    const required = names.filter(key => modules[key].deps.includes(dep))
+    if (required.length) throw new Error(required.join('、') + ' 依赖 ' + dep + '，请同时移除 ' + required.join('、'))
+  }
+}
+
+export function selectModules(base: readonly string[], include: readonly string[] = [], exclude: readonly string[] = []) {
+  for (const key of [...include, ...exclude]) {
+    if (!allModules.includes(key)) throw new Error('未知模块 ' + key)
+    if (include.includes(key) && exclude.includes(key)) throw new Error('不能同时添加和排除 ' + key)
+  }
+  const selected = new Set(base)
+  function add(key: string) {
+    if (selected.has(key)) return
+    for (const dep of modules[key].deps) add(dep)
+    selected.add(key)
+  }
+  include.forEach(add)
+  exclude.forEach(key => selected.delete(key))
+  const result = [...selected]
+  validateModules(result)
+  return result
+}

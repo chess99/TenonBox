@@ -16,6 +16,7 @@ const files = {
   'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
   'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   src: 'product.ts product.json',
+  'src/contracts': 'modules.ts',
   'src/domain': 'affiliate.ts art.ts catalog.ts commerce.ts community.ts posts.ts support.ts credits.ts fixtures.ts fulfillment.ts fulfillment.modules.ts showcase.ts subscription.ts generation.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts showcase.test.ts affiliate.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
   'src/platform': 'backup.ts concurrency.test.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts worker.ts fixtures.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts affiliate.test.ts agents.test.ts storage.test.ts cli.test.ts',
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',

@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {enabled} from '../src/product'
 import {fit,ensureAdmin,historySandbox} from './e2e'
 
+test.skip(!enabled('ai') || !enabled('billing'), 'ai 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 
 test('访客输入保留，注册、生成、下载和重新打开作品',async({page})=>{

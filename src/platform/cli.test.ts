@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, matchesGlob, resolve, sep } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '../domain/index.ts'
 import { queries } from '../domain/queries.ts'
@@ -28,6 +28,55 @@ function temporaryRoot(t: TestContext) {
 function checkArch(cwd: string) {
   return spawnSync(process.execPath, ['scripts/check-arch.mjs'], { cwd, encoding: 'utf8', windowsHide: true })
 }
+
+function projectCommand(cwd: string, ...args: string[]) {
+  const env: NodeJS.ProcessEnv = { ...process.env, TEST_POSTGRES_URL: '' }
+  delete env.NODE_TEST_CONTEXT
+  const result = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', windowsHide: true })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  return result.stdout
+}
+
+test('Docker 构建上下文独立通过类型检查、服务端编译和前端打包', t => {
+  const root = temporaryRoot(t)
+  const rules = readFileSync('.dockerignore', 'utf8').split(/\r?\n/).map(s => s.trim())
+    .filter(s => s && !s.startsWith('#')).map(s => ({
+      include: s.startsWith('!'), pattern: s.replace(/^!/, '').replace(/\/$/, '/**'),
+    }))
+  for (const path of globSync(['*', 'src/**/*', 'public/**/*', 'scripts/**/*'], { withFileTypes: true })) {
+    if (!path.isFile()) continue
+    const file = join(path.parentPath, path.name)
+    if (!rules.findLast(r => matchesGlob(file, r.pattern))?.include) continue
+    assert.doesNotMatch(file, /\.(test|spec)\./)
+    const dest = join(root, file)
+    mkdirSync(dirname(dest), { recursive: true })
+    copyFileSync(file, dest)
+  }
+  for (const dir of ['cli', 'adapters', 'tests']) assert.ok(!existsSync(join(root, dir)))
+  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction')
+  const tsc = 'node_modules/typescript/bin/tsc'
+  projectCommand(root, tsc, '--noEmit')
+  projectCommand(root, tsc, '-p', 'tsconfig.server.json')
+  projectCommand(root, 'node_modules/vite/bin/vite.js', 'build')
+})
+
+test('生成项目停用和重新启用推广后，架构检查和完整单测按开关执行', t => {
+  const root = temporaryRoot(t)
+  assert.ok(run('create', root, '--preset', 'studio').ok)
+  symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction')
+  for (const command of ['disable', 'enable']) {
+    projectCommand(root, 'cli/tenonbox.mjs', command, 'affiliate')
+    projectCommand(root, 'scripts/check-arch.mjs')
+    const report = projectCommand(root, '--import', 'tsx', '--test', '--test-reporter=tap', 'src/**/*.test.ts')
+    assert.match(report, /^# fail 0$/m)
+    for (const [name, active] of [['停用 affiliate 后', command === 'disable'], ['佣金超提', command === 'enable']] as const) {
+      const line = report.split('\n').find(s => s.startsWith('ok ') && s.includes(name))
+      assert.ok(line, report)
+      assert.equal(line.includes('# SKIP'), !active, line)
+    }
+    t.diagnostic(command + ' affiliate ' + report.match(/^# (pass|fail|skipped) \d+/gm)?.join(' '))
+  }
+})
 
 test('架构门禁对齐两套方言的 34 张表、全部操作和查询', () => {
   const result = checkArch('.')
@@ -59,7 +108,7 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   const pg = 'src/platform/db/schema.pg.ts'
   const schema = read(pg)
   put(pg, schema.replace("pgTable('reviews', { id: id(), userId: user()", "pgTable('reviews', { id: id()"))
-  const manifest = join(root, 'cli/modules.mjs')
+  const manifest = join(root, 'src/contracts/modules.ts')
   const original = readFileSync(manifest, 'utf8')
   writeFileSync(manifest, original.replace("'posts'", "'absent'").replace("'post.list'", "'post.missing'")
     .replace("deps: ['billing']", 'deps: []'))
@@ -75,6 +124,7 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   put('src/domain/custom.ts', '// import "pg"', 'export type { X } from "../ui/common"',
     'void import("../platform/local.ts")', 'import "drizzle-orm/sqlite-core"', 'import "react/jsx-runtime"')
   put('src/ui/BadPage.tsx', 'import type { X } from "../providers/types"', 'void import("node:fs/promises")')
+  put('src/platform/custom.ts', 'export * from "../../cli/modules.mjs"')
   put('src/platform/worker.ts', 'export * from "./roles"')
   put('src/platform/roles.ts', 'void import("./auth.js")')
   put('src/platform/auth.ts', 'import "./roles.ts"', 'void import("mysql2/promise")')
@@ -84,9 +134,9 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   const bad = checkArch(root)
   assert.equal(bad.status, 1)
   for (const location of ['custom.ts:2', 'custom.ts:3', 'custom.ts:4', 'custom.ts:5',
-    'BadPage.tsx:1', 'BadPage.tsx:2', 'auth.ts:2 Workers', 'runtime.ts:1 Workers',
+    'custom.ts:1 src 禁止依赖 CLI', 'BadPage.tsx:1', 'BadPage.tsx:2', 'auth.ts:2 Workers', 'runtime.ts:1 Workers',
     'docs/custom.md:2 疑似含有私密凭据', '缺少分发文件 docs/testing.md']) assert.ok(bad.stderr.includes(location), bad.stderr)
-  assert.doesNotMatch(bad.stderr, /custom\.ts:1 |未登记到|a{32}/)
+  assert.doesNotMatch(bad.stderr, /domain\/custom\.ts:1 |未登记到|a{32}/)
   rmSync(join(root, '.tenonbox.json'))
   assert.match(checkArch(root).stderr, /ReviewPage\.tsx:1 未登记到 cli\/files\.mjs/)
 })
@@ -181,8 +231,15 @@ test('最小项目加装模块后可补齐旧账户，移除后的快照默认�
   source.close()
   const add = () => assert(run('add', 'affiliate', '--dir', root, '--source', '.').ok)
   add()
-  assert.deepEqual(db('reconcile'), { ok: true, command: 'reconcile', billingSeeded: true, referralsBackfilled: 1 })
-  assert.deepEqual(db('reconcile'), { ok: true, command: 'reconcile', billingSeeded: false, referralsBackfilled: 0 })
+  for (const size of ['0', '1001', '1.5', 'abc']) assert.equal(db('reconcile', '--batch-size', size).ok, false)
+  const idle = { ok: true, command: 'reconcile', billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0 }
+  assert.deepEqual(db('reconcile', '--dry-run', '--batch-size', '1'),
+    { ...idle, billingSeeded: true, remainingReferrals: 1, dryRun: true })
+  const untouched = open()
+  assert.equal(untouched.prepare("SELECT name FROM sqlite_schema WHERE name IN ('plans','referrals')").get(), undefined)
+  untouched.close()
+  assert.deepEqual(db('reconcile', '--batch-size', '1'), { ...idle, billingSeeded: true, referralsBackfilled: 1 })
+  assert.deepEqual(db('reconcile'), idle)
   const before = open()
   const referral = before.prepare('SELECT * FROM referrals').get()
   before.close()
@@ -307,6 +364,7 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
       'npm run test:e2e']) assert.ok(ci.includes(step), step)
     for (const pg of ['services:', 'postgres:17-alpine', 'TEST_POSTGRES_URL:']) assert.equal(ci.includes(pg), database === 'pg')
     assert.equal(ci.includes('npx wrangler deploy --dry-run --outdir .data/worker'), database === 'd1')
+    assert.ok(!ci.includes('docker build'))
     assert.equal(ci.includes('adapters/'), framework !== 'vite')
     for (const adapter of ['next', 'start']) {
       for (const command of ['npm ci', 'npm run build', 'npm test', 'npm run test:e2e'])

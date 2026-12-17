@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { createApi, isolated, type Settings } from './api.ts'
 import { sqliteStore } from './local.ts'
 import { sql } from 'drizzle-orm'
-import { read as select } from './db/select.ts'
+import { modules } from '../contracts/modules.ts'
+import type { Feature } from '../product.ts'
+import { reconcileModules, read as select } from './db/select.ts'
 import type { RelationalDb } from './storage.ts'
 import { available } from './features.ts'
 
@@ -35,6 +37,25 @@ export async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
     return { headers: { cookie: cookie.split(';')[0] }, ...await result.json() }
   }
   return { db, execute, register, store: isolated(db, env) }
+}
+
+export async function checkDisabled(feature: Feature, action: string) {
+  const { db, register, execute } = await fixture()
+  try {
+    const { headers } = await register()
+    assert.equal((await execute('actions/' + action, {}, headers)).status, 403)
+    const response = await execute('operations', undefined, headers)
+    assert.equal(response.status, 200)
+    const names = (await response.json()).map((op: { name: string }) => op.name)
+    assert.ok(names.includes('workspace.read'))
+    const spec = modules[feature]
+    for (const name of spec.operations) assert.ok(!names.includes(name), name)
+    await reconcileModules(db)
+    for (const table of spec.tables) {
+      const rows = await db.unit(tx => tx.rows(sql`SELECT * FROM ${sql.identifier(table)} LIMIT 1`))
+      assert.deepEqual(rows, [], table)
+    }
+  } finally { await db.close() }
 }
 
 export const restrictedLists = ['submission.list', 'affiliate.withdrawals', 'redeem.list', 'approval.list',

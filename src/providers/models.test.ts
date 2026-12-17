@@ -1,3 +1,4 @@
+import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { sqliteStore } from "../platform/local.ts"
@@ -11,7 +12,7 @@ import { providers } from "./index.ts"
 import { env, setup, user } from "./fixtures.ts"
 import { execute } from "../domain/index.ts"
 
-test("派发后回写中断不重复计费，维护按首次派发时间释放两类预占", async t => {
+test("派发后回写中断不重复计费，维护按首次派发时间释放两类预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const db = await sqliteStore(":memory:", "production")
   t.after(() => db.close())
   const settings = { ...env, FAL_KEY: "test", KIE_API_KEY: "test", REPLICATE_API_TOKEN: "test", REPLICATE_IMAGE_VERSION: "v" }
@@ -82,7 +83,7 @@ test("派发后回写中断不重复计费，维护按首次派发时间释放�
   assert.equal(final.credit_batches[0].remaining, 30)
 })
 
-test("超时的首次领取和迟到的预测编号都不能延长预占", async t => {
+test("超时的首次领取和迟到的预测编号都不能延长预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const { run, send, ctx, mock, state } = setup(t, () => {
     ctx.now += 300_001
     return { request_id: "late" }
@@ -101,7 +102,7 @@ test("超时的首次领取和迟到的预测编号都不能延长预占", async
   assert.ok(state().tasks.every(task => task.status === "failed"))
 })
 
-test("同步生成领取前和结果回写时超时均返回失败，只释放一次预占", async t => {
+test("同步生成领取前和结果回写时超时均返回失败，只释放一次预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const { run, send, ctx, state, mock } = setup(t, () => {
     ctx.now += 300_001
     return { choices: [{ message: { content: "迟到的结果" } }] }
@@ -121,7 +122,7 @@ test("同步生成领取前和结果回写时超时均返回失败，只释放�
   assert.equal(mock.mock.callCount(), 1)
 })
 
-test("模型领取并发、密钥脱敏、失败恢复和图像持久化", async t => {
+test("模型领取并发、密钥脱敏、失败恢复和图像持久化", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const { send, run, state, mock } = setup(t, (url, opts) => {
     if (url.includes("googleapis.com")) throw new Error("my-gemini")
     if (url.includes("images/generations")) return { data: [{ b64_json: "iVBORw0KGgo=" }] }
@@ -151,7 +152,7 @@ test("模型领取并发、密钥脱敏、失败恢复和图像持久化", async
   assert.equal(state().balance, 25)
 })
 
-test("R2 路径式 SigV4 签名和临时凭据", async () => {
+test("R2 路径式 SigV4 签名和临时凭据", { skip: !enabled("ai") || !enabled("billing") }, async () => {
   const env = {
     S3_ENDPOINT: "https://example.r2.cloudflarestorage.com", S3_BUCKET: "tenon",
     S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret", S3_REGION: "auto", S3_PUBLIC_URL: "https://public.invalid",
@@ -166,7 +167,7 @@ test("R2 路径式 SigV4 签名和临时凭据", async () => {
   assert.ok(!JSON.stringify(temp.headers).includes("secret"))
 })
 
-test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", async t => {
+test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const captured: Record<string, unknown>[] = []
   const { run, send, state } = setup(t, (url, opts) => {
     captured.push(JSON.parse(String(opts.body)))
@@ -188,7 +189,7 @@ test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", a
   assert.equal(chat.turns.at(-1)!.output, "收到")
 })
 
-test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外域下载和超时回退", async t => {
+test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外域下载和超时回退", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   let launches = 0, checks = 0, writes = 0, invalid = false
   const { run, send, ctx, state } = setup(t, (url, opts) => {
     if (url.endsWith("/predictions")) {
@@ -236,7 +237,7 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   assert.equal(state().balance, 20)
 })
 
-test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端点", async t => {
+test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端点", { skip: !enabled("ai") || !enabled("billing") }, async t => {
   const extra = { OPENAI_BASE_URL: "https://openrouter.ai/api/v1", OPENAI_MODEL: "openai/gpt-4o-mini" }
   const { run, send, state } = setup(t, (url, opts) => {
     assert.equal(url, "https://openrouter.ai/api/v1/chat/completions")
@@ -255,7 +256,7 @@ test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端�
 })
 
 for (const provider of ["fal", "kie"]) {
-  test(provider + " 异步图片提交、轮询、重试与文件持久化", async t => {
+  test(provider + " 异步图片提交、轮询、重试与文件持久化", { skip: !enabled("ai") || !enabled("billing") }, async t => {
     const fal = provider === "fal"
     const endpoint = fal ? "https://queue.fal.run/fal-ai/flux" : "https://api.kie.ai/api/v1/jobs"
     const statusURL = endpoint + (fal ? "/requests/job123/status" : "/recordInfo?taskId=job123")
@@ -313,7 +314,7 @@ for (const provider of ["fal", "kie"]) {
     assert.ok(!JSON.stringify(state()).includes("job123"))
   })
 
-  test(provider + " 上游拒绝、错误任务与不可信结果地址均释放预占", async t => {
+  test(provider + " 上游拒绝、错误任务与不可信结果地址均释放预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
     const fal = provider === "fal"
     let scenario = "", downloads = 0
     const { run, send, state } = setup(t, (url, opts) => {

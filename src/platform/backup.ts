@@ -3,14 +3,17 @@ import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
 import { localStore } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
+import { existsSync } from 'node:fs'
+import { Pool } from 'pg'
+import { drizzle } from 'drizzle-orm/node-postgres'
 import { getTableName, sql } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
-import { tableOwners } from '../../cli/modules.mjs'
+import { tableOwners } from '../contracts/modules.ts'
 import * as schema from './db/schema.sqlite.ts'
-import { reconcileModules } from './db/select.ts'
+import { previewModules, reconcileModules } from './db/select.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
 import { createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
-import { access, columns, insert, type Table } from './db/repo.ts'
+import { access, columns, insert, Repo, type Table } from './db/repo.ts'
 import { sqliteQuery, type Reader, type RelationalDb, type Row } from './db/runtime.ts'
 
 const signature = Buffer.from('TENONDB2')
@@ -240,15 +243,61 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
   return { skippedRetainedTables }
 }
 
+// 常规连接会自动迁移表结构。预演只打开只读快照，允许新模块尚未建表。
+async function preview(env: NodeJS.ProcessEnv) {
+  const inspect = async (rows: Reader, pg: boolean) => {
+    const { names } = await discover(rows, pg)
+    if (names.includes('tenon_meta') || names.includes('users')) {
+      const [meta] = await rows(sql`SELECT env_mode, schema_version FROM tenon_meta WHERE id=1`)
+      ensureEnvMode(env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production', meta)
+    }
+    return previewModules(new Repo(rows, pg), names)
+  }
+  const connectionString = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+  if (connectionString) {
+    ensure(/^postgres(ql)?:/i.test(connectionString), '仅支持 SQLite 和 PostgreSQL')
+    const pool = new Pool({ connectionString, connectionTimeoutMillis: 8000 })
+    try {
+      return await drizzle(pool).transaction(tx => inspect(async q => (await tx.execute(q)).rows, true),
+        { isolationLevel: 'repeatable read', accessMode: 'read only' })
+    } finally { await pool.end() }
+  }
+  const file = resolve(env.TENON_DATA_DIR || '.data', 'tenon.sqlite')
+  const db = existsSync(file) ? new DatabaseSync(file, { readOnly: true }) : new DatabaseSync(':memory:')
+  try {
+    db.exec('BEGIN')
+    return await inspect(async query => {
+      const stmt = sqliteQuery(query)
+      return db.prepare(stmt.sql).all(...stmt.params)
+    }, false)
+  } finally { db.close() }
+}
+
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- inspect | reconcile | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
+  const usage = '用法 npm run db -- inspect | reconcile [--batch-size 1..1000] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
-    if (command === 'inspect' || command === 'reconcile') {
+    if (command === 'reconcile') {
+      let batchSize: number | undefined, dryRun = false
+      const flags = path === undefined ? [] : [path, ...options]
+      while (flags.length) {
+        const flag = flags.shift()
+        if (flag === '--dry-run' && !dryRun) dryRun = true
+        else if (flag === '--batch-size' && batchSize === undefined) {
+          const value = flags.shift()
+          ensure(value && /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000, usage)
+          batchSize = Number(value)
+        } else throw new ArchiveError(usage)
+      }
+      if (dryRun) return output(await preview(process.env))
+      store = await localStore(process.env)
+      return output(await reconcileModules(store, { batchSize, drain: batchSize === undefined }))
+    }
+    if (command === 'inspect') {
       ensure(path === undefined, usage)
       store = await localStore(process.env)
-      return output(command === 'inspect' ? await inspectDbTables(store) : await reconcileModules(store))
+      return output(await inspectDbTables(store))
     }
     ensure(path && !path.startsWith('--'), usage)
     let scope: Scope = 'all'

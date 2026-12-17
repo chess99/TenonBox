@@ -1,9 +1,10 @@
+import { enabled } from "../product.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { a, b, admin, setup } from "./fixtures.ts"
 import { day } from "./model.ts"
 
-test("多批次预占、到期、失败恢复、重复处理和剩余额度竞争", () => {
+test("多批次预占、到期、失败恢复、重复处理和剩余额度竞争", { skip: !enabled("ai") || !enabled("billing") }, () => {
   const { ctx, run, state, generate } = setup()
   run(admin, "credits.grant", { userId: a.id, amount: 2, days: 1 })
   run(admin, "credits.grant", { userId: a.id, amount: 6 })
@@ -20,7 +21,7 @@ test("多批次预占、到期、失败恢复、重复处理和剩余额度竞�
   assert.equal(state().tasks[0].output, `/api/tasks/${second.taskId}/media.svg`)
 })
 
-test("已用积分追缴、取消在途预占、后续发放抵扣以及负债归零", () => {
+test("已用积分追缴、取消在途预占、后续发放抵扣以及负债归零", { skip: !enabled("ai") || !enabled("billing") }, () => {
   const { ctx, run, state, order, generate } = setup()
   const first = order()
   run(a, "billing.pay", first)
@@ -38,7 +39,7 @@ test("已用积分追缴、取消在途预占、后续发放抵扣以及负债�
   assert.equal(state().balance, 0)
 })
 
-test("对话上下文按用户隔离，删除后不保留消息，积分账本独立", () => {
+test("对话上下文按用户隔离，删除后不保留消息，积分账本独立", { skip: !enabled("ai") || !enabled("billing") }, () => {
   const { run, state } = setup()
   run(a, "system.signup")
   const { id, taskId } = run(a, "ai.chat", { prompt: "我的书店叫海风" })

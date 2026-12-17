@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
-import { fixture, read, person, other, restrictedLists } from './fixtures.ts'
+import { checkDisabled, fixture, read, person, other, restrictedLists } from './fixtures.ts'
+
+test('停用 support 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('support') }, () =>
+  checkDisabled('support', 'ticket.open'))
 
 test('运营权限组隔离、并发版本、独立工单与文章权限、账户停用清理',
   { skip: !enabled('support') || !enabled('content') }, async () => {
@@ -74,7 +77,7 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert.equal((await request('post.publish', post)).status, 401)
   })
 
-test('工单只允许本人或有权限的运营人员访问', async t => {
+test('工单只允许本人或有权限的运营人员访问', { skip: !enabled('support') }, async t => {
   const { db, register, execute } = await fixture()
   t.after(() => db.close())
   const owner = await register()

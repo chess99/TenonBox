@@ -1,3 +1,4 @@
+import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
@@ -5,7 +6,7 @@ import { setup } from "./fixtures.ts"
 
 const hmac = (key: string, raw: string) => createHmac("sha256", key).update(raw).digest("hex")
 
-test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退款乱序和重放", async t => {
+test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退款乱序和重放", { skip: !enabled("billing") }, async t => {
   const { state, mock, orderId, send, open } = setup(t, (url, opts) => {
     assert.equal(url, "https://api.stripe.com/v1/checkout/sessions")
     assert.equal((opts.body as URLSearchParams).get("line_items[0][price_data][unit_amount]"), "900")
@@ -39,7 +40,7 @@ test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退�
   assert.equal(state().balance, 30)
 })
 
-test("Creem 使用商户产品、含税支付回调及全额退款", async t => {
+test("Creem 使用商户产品、含税支付回调及全额退款", { skip: !enabled("billing") }, async t => {
   const { open, send, orderId, state } = setup(t, (url, opts) => {
     assert.equal(url, "https://test-api.creem.io/v1/checkouts")
     assert.equal(JSON.parse(String(opts.body)).product_id, "prod_1")
@@ -57,7 +58,7 @@ test("Creem 使用商户产品、含税支付回调及全额退款", async t => 
   assert.equal(state().balance, 30)
 })
 
-test("PayPal 先验证通知再捕获，重试不重复扣款", async t => {
+test("PayPal 先验证通知再捕获，重试不重复扣款", { skip: !enabled("billing") }, async t => {
   let verified = false, count = 0
   const unit = { amount: { value: "9.00", currency_code: "USD" } }
   const { open, send, orderId, state } = setup(t, (url, opts) => {
@@ -82,7 +83,7 @@ test("PayPal 先验证通知再捕获，重试不重复扣款", async t => {
   assert.equal(state().balance, 130)
 })
 
-test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和退款", async t => {
+test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和退款", { skip: !enabled("billing") }, async t => {
   let binding = "", cancellations = 0
   const { ctx, open, send, orderId, run, state } = setup(t, (url, opts) => {
     const body = opts.body as URLSearchParams

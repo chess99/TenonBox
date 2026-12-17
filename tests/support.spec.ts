@@ -1,7 +1,9 @@
+import {enabled} from '../src/product'
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {fit,ensureAdmin,adminPassword} from './e2e'
 
+test.skip(!enabled('support'), 'support 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 
 test('提交工单后切换语言和主题，刷新后设置保留',async({page,baseURL})=>{

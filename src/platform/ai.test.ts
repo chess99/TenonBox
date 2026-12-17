@@ -4,7 +4,10 @@ import { enabled } from '../product.ts'
 import { sql } from 'drizzle-orm'
 import { maintain, write } from './db/select.ts'
 import { snapshot } from './backup.ts'
-import { fixture, other } from './fixtures.ts'
+import { checkDisabled, fixture, other } from './fixtures.ts'
+
+test('停用 ai 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('ai') }, () =>
+  checkDisabled('ai', 'ai.create'))
 
 test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原始作品', {
   skip: !enabled('ai') || !enabled('billing'),
@@ -138,7 +141,7 @@ test('101 轮对话保留首轮标题，101 个对话均可分页，隔离账户
   t.diagnostic('101 轮首条与标题一致，101 个会话末页可查')
 })
 
-test('生产超时只释放一次，过期批次不再返还，其他工作区不受影响', async t => {
+test('生产超时只释放一次，过期批次不再返还，其他工作区不受影响', { skip: !enabled('ai') || !enabled('billing') }, async t => {
   const { db, register, execute } = await fixture({ OPENAI_API_KEY: 'fake' })
   t.after(() => db.close())
   const owner = await register()

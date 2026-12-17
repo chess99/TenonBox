@@ -49,14 +49,14 @@ function setup() {
   return { read, run, orderId, send, open, ctx }
 }
 
-test("人民币价目表不接受字符串、负数、超额或未知套餐，测试开关关闭真实收款", () => {
+test("人民币价目表不接受字符串、负数、超额或未知套餐，测试开关关闭真实收款", { skip: !enabled("billing") }, () => {
   assert.deepEqual(providers({ ...env, PAYMENT_TEST_MODE: "true" }).payments, [])
   assert.deepEqual(providers({ ...env, CNY_PRICES: '{"spark":"1","studio-month":-1,"x":1,"studio-year":1e20}' }).payments, [])
   assert.deepEqual(providers({ ...env, CNY_PRICES: "invalid" }).payments, [])
 })
 
 for (const mode of ["pc", "h5"]) {
-  test("支付宝 " + mode + " RSA2 签名、表单校验、退款重放及佣金隔离", async () => {
+  test("支付宝 " + mode + " RSA2 签名、表单校验、退款重放及佣金隔离", { skip: !enabled("billing") }, async () => {
     const { open, send, run, read, orderId, ctx } = setup()
     ctx.providers!.cnyPrices!.spark = 100
     await assert.rejects(open("alipay", mode, 100))
@@ -117,7 +117,7 @@ function wxHeaders(raw: string, age = 0) {
 }
 
 for (const mode of ["pc", "h5"]) {
-  test("微信 " + mode + " 下单签名、响应签名、回调验签和 AEAD 解密", async t => {
+  test("微信 " + mode + " 下单签名、响应签名、回调验签和 AEAD 解密", { skip: !enabled("billing") }, async t => {
     const { open, send, read, ctx } = setup()
     let number = ""
     let valid = false

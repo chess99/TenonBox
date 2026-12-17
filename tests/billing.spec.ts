@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {enabled} from '../src/product'
 import {fit,ensureAdmin,adminPassword} from './e2e'
 
+test.skip(!enabled('billing'), 'billing 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 
 test('注册后购买积分并确认余额',async({page})=>{

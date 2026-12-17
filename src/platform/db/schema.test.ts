@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { allModules, core, modules } from '../../../cli/modules.mjs'
+import { allModules, core, modules } from '../../contracts/modules.ts'
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -1,5 +1,6 @@
 import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
+import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
 import { conversationPage } from './db/search.ts' // @only ai
@@ -8,7 +9,7 @@ import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
-import { historySize } from '../domain/model.ts'
+import { historySize, type Plan } from '../domain/model.ts'
 import { catalog } from '../domain/catalog.ts' // @only billing
 import { operations, type User } from '../domain/index.ts'
 import { approvalQuote } from '../domain/index.ts' // @only billing
@@ -121,8 +122,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       result = page
       // @module billing
       if (name === 'billing.plans') {
-        q.s.domain.catalog = page.items as typeof q.s.domain.catalog
-        result = { ...page, items: catalog(q.s.domain, ctx.providers?.cnyPrices) }
+        const { query, offset = 0, limit = 25 } = raw as Filter
+        await q.catalogPage(page.items as Plan[], !page.total && !query)
+        const items = catalog(q.s.domain, ctx.providers?.cnyPrices)
+        result = q.s.domain.catalog ? { ...page, items } : { total: items.length, items: items.slice(offset, offset + limit) }
       }
       // @end
     }
@@ -142,6 +145,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     check(!preview, '账户操作不支持预览')
   }
   check(typeof key === 'string' && /^[!-~]{1,128}$/.test(key), '请提供有效的 Idempotency-Key')
+  if (name.startsWith('affiliate.')) await ensureReferral(store, actor.user.id) // @only affiliate
   const receiptKey = await sha(canonical([actor.user.id, actor.agent?.id, key]))
   const payload = canonical([name, input])
   // 修改密码请求的指纹同样需要抗离线猜测，不能保存密码的快速摘要。
