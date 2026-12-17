@@ -32,6 +32,13 @@ export const migrations: MigrationSpec[] = [
     ],
   },
   // @end
+  // @module billing
+  {
+    id: '0004_redeem_campaign', name: '兑换活动', reversible: false,
+    check: { table: 'redeem_codes', column: 'campaign_id' },
+    sql: ['ALTER TABLE redeem_codes ADD COLUMN campaign_id TEXT REFERENCES redeem_campaigns(id)'],
+  },
+  // @end
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

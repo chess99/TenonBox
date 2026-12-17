@@ -45,7 +45,7 @@ const keys: Partial<Record<Table, string[]>> = {
   sessions: ['digest'], verificationCodes: ['digest'], idempotencyReceipts: ['key'], appConfig: ['key'],
   userRoles: ['role_id', 'user_id'], workspaceMembers: ['workspace_id', 'user_id'],
   taskHolds: ['task_id', 'batch_id'], // @only ai
-  redeemCodes: ['code'], redeemClaims: ['code', 'user_id'], // @only billing
+  redeemCodes: ['code'], redeemClaims: ['code', 'user_id'], redeemCampaignClaims: ['campaign_id', 'user_id'], // @only billing
 }
 type Entry = { key: Table; row: Row; pk: string[] }
 export class Changes {
@@ -70,7 +70,10 @@ export class Changes {
       if ('status' in row) where.append(sql` AND status = ${row.status}`)
       if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
       // @module billing
-      if (key === 'redeemCodes') where.append(sql` AND used_count < limit_count AND expires_at > ${now}`)
+      if (key === 'redeemCodes') where.append(sql` AND used_count < limit_count AND expires_at > ${now}
+        AND (campaign_id IS NULL OR EXISTS (
+          SELECT 1 FROM redeem_campaigns WHERE id=redeem_codes.campaign_id AND status='active'
+        ))`)
       if (key === 'creditBatches') {
         const debit = Number(row.remaining) - Number(after.remaining)
         if (debit > 0) where.append(sql` AND remaining >= ${debit}`)
@@ -89,7 +92,9 @@ export class Changes {
       if (row.workspace_id === undefined && columns(key).some(c => c.name === 'workspace_id'))
         row.workspace_id = workspace.get(String(row.user_id)) ?? null
       const list = ['users', 'workspaces', 'workspaceMembers', 'plans', 'subscriptions'].includes(key) ? parents : additions
-      list.push({ query: insert(key, row), expected: 1 })
+      const query = insert(key, row)
+      if (key === 'redeemCampaignClaims') query.append(sql` ON CONFLICT (campaign_id, user_id) DO NOTHING`) // @only billing
+      list.push({ query, expected: 1 })
     }
     // 新订阅须先于引用它的已有订单更新。
     return [...deletes, ...parents, ...updates, ...additions]

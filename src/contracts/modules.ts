@@ -42,13 +42,13 @@ export const modules: Record<string, ModuleSpec> = {
     deps: [],
     tables: [
       'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
-      'redeem_codes', 'redeem_claims',
+      'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
     ],
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
       'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
       'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
-      'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list',
+      'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState',
     ],
     routes: ['/billing', '/pricing'],
     files: [

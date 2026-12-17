@@ -307,7 +307,7 @@ export class Selection {
     // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
     if (name.startsWith('role.') || [
       'user.update', 'delivery.retry',
-      'billing.plan', 'billing.settings', 'redeem.create', // @only billing
+      'billing.plan', 'billing.settings', 'redeem.create', 'redeem.campaignState', // @only billing
       'affiliate.configure', // @only affiliate
       'post.publish', 'post.remove', // @only content
     ].includes(name)) await repo.window?.global()
@@ -382,10 +382,18 @@ export class Selection {
         if (!(await this.users(sql`WHERE id=${user}`)).length) break
         if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} ${newest} LIMIT 1`)
         return this.wallet(user)
+      case 'redeem.campaignState':
+        d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${item}`)
+        break
       case 'credits.redeem': {
         const code = text(input.code).toUpperCase()
         await this.codes(sql`WHERE code=${code}`)
         if (!d.codes.length) break
+        const campaignId = d.codes[0].campaignId
+        if (campaignId) {
+          d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${campaignId} ${repo.pg ? sql`FOR SHARE` : sql``}`)
+          d.redeemCampaignClaims = await repo.list('redeemCampaignClaims', sql`WHERE campaign_id=${campaignId} AND user_id=${id}`)
+        }
         if ((await repo.rows(sql`SELECT 1 FROM redeem_claims WHERE code=${code} AND user_id=${id}`)).length)
           d.codes[0].usedBy.push(id)
         if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
@@ -584,10 +592,12 @@ function project(s: SelectedRecords, now: number) {
   for (const item of d.submissions) set.add('submissions', item) // @only showcase
   for (const item of d.referrals) set.add('referrals', item) // @only affiliate
   // @module billing
+  for (const item of d.redeemCampaigns ?? []) set.add('redeemCampaigns', item)
   for (const item of d.codes) {
     set.add('redeemCodes', { ...item, limitCount: item.limit, usedCount: item.usedCount ?? item.usedBy.length })
     for (const userId of item.usedBy) set.add('redeemClaims', { code: item.code, userId, claimedAt: now })
   }
+  for (const item of d.redeemCampaignClaims ?? []) set.add('redeemCampaignClaims', item)
   // @end
   for (const item of d.withdrawals) set.add('withdrawals', item) // @only affiliate
   for (const item of d.timeline) set.add('timelineEvents', item)

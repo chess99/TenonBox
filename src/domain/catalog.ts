@@ -98,21 +98,41 @@ export const catalogActions = [
   }),
   operation("admin", "redeem.create", "批量创建积分码或限时会员码",
     { limit: int(100_000), days: int(3650) },
-    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650) }, (s, { now }, a) => {
+    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650),
+      campaignName: str(80), campaignPolicy: str(8, ['once', 'per-code']) }, (s, { now }, a) => {
+      check(!a.campaignPolicy || a.campaignName, "请填写活动名称")
+      const campaignId = a.campaignName ? crypto.randomUUID() : undefined
       check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, "请选择积分或限时会员中的一项")
       const plan = a.planId ? membershipPlan(s, a.planId) : undefined
+      if (campaignId) (s.redeemCampaigns ??= []).push({
+        id: campaignId, name: a.campaignName!, policy: a.campaignPolicy ?? 'once', status: 'active', createdAt: now,
+      })
       const codes = Array.from({ length: a.count ?? 1 }, () => crypto.randomUUID().replaceAll("-", "").toUpperCase())
       const rows = codes.map(code => ({
         code, amount: plan?.credits ?? a.amount!, limit: a.limit, expiresAt: now + a.days * day, usedBy: [],
+        ...(campaignId && { campaignId }),
         ...(plan && { planId: plan.id, planName: plan.name, memberDays: a.memberDays }),
       }))
       s.codes.unshift(...rows)
-      return { code: codes[0], ...(a.count && { codes }) }
+      return { code: codes[0], ...(a.count && { codes }), ...(campaignId && { campaignId }) }
+    }),
+  operation("admin", "redeem.campaignState", "设置兑换活动状态",
+    { id: str(), status: str(6, ['active', 'paused']) }, {}, (s, _ctx, a) => {
+      const campaign = requireItem(s.redeemCampaigns?.find(c => c.id === a.id))
+      campaign.status = a.status
+      return { campaignId: campaign.id, status: campaign.status }
     }),
   operation("user", "credits.redeem", "兑换积分或限时会员", { code: str() }, {}, (s, { user, now }, a) => {
     const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))
     check(row.expiresAt > now && (row.usedCount ?? row.usedBy.length) < row.limit, "兑换码已失效", 409)
     check(!row.usedBy.includes(user.id), "已使用该兑换码", 409)
+    const campaign = row.campaignId ? requireItem(s.redeemCampaigns?.find(c => c.id === row.campaignId)) : undefined
+    check(!campaign || campaign.status === 'active', "兑换活动已暂停", 409)
+    if (campaign?.policy === 'once') {
+      const claims = s.redeemCampaignClaims ??= []
+      check(!claims.some(c => c.campaignId === campaign.id && c.userId === user.id), "已参加该兑换活动", 409)
+      claims.push({ campaignId: campaign.id, userId: user.id, code: row.code })
+    }
     if (row.planId) {
       check(row.memberDays && row.planName, "兑换码权益不完整", 409)
       give(s, user.id, now, row.planId, row.planName, row.amount, row.memberDays, "code")

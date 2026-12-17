@@ -32,7 +32,7 @@ const legacyApprovals = `CREATE TABLE approvals (
 async function migrationHistory(db: RelationalDb) {
   const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
   assert.equal(report.legacyMissingTable, false)
-  assert.equal(report.known, installed.includes('agents') ? 3 : 2)
+  assert.equal(report.known, 2 + Number(installed.includes('agents')) + Number(installed.includes('billing')))
   assert.deepEqual(report.pending, [])
   assert.deepEqual(report.applied.map(({ id, name }) => ({ id, name })), migrations.map(({ id, name }) => ({ id, name })))
   for (const record of report.applied) assert(Number.isSafeInteger(record.appliedAt) && record.appliedAt > 0)
@@ -198,6 +198,19 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
       DB.prepare('DROP TABLE approvals'), // @only agents
       DB.prepare(legacyApprovals), // @only agents
       DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
+      // @module billing
+      DB.prepare('DROP TABLE redeem_campaign_claims'),
+      DB.prepare('DROP TABLE redeem_claims'),
+      DB.prepare('DROP TABLE redeem_codes'),
+      DB.prepare('DROP TABLE redeem_campaigns'),
+      DB.prepare(`CREATE TABLE redeem_codes (
+        code TEXT NOT NULL PRIMARY KEY, amount INTEGER NOT NULL, limit_count INTEGER NOT NULL,
+        used_count INTEGER NOT NULL, expires_at INTEGER NOT NULL, plan_id TEXT REFERENCES plans(id),
+        plan_name TEXT, member_days INTEGER,
+        CHECK (limit_count > 0 AND used_count BETWEEN 0 AND limit_count)
+      )`),
+      DB.prepare("INSERT INTO redeem_codes (code, amount, limit_count, used_count, expires_at) VALUES ('OLD', 2, 1, 0, 100)"),
+      // @end
       DB.prepare(`INSERT INTO users(id,email,name,role,verified,created_at)
         VALUES ('a','a@example.org','甲','user',1,1),('z','z@example.org','乙','user',1,2)`),
       DB.prepare("INSERT INTO workspaces VALUES ('a','甲','personal','a',1),('z','乙','personal','z',2)"),
@@ -214,6 +227,7 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
     assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
     await Promise.all([openD1(DB, 'production'), openD1(DB, 'production')])
     await migrationHistory(db)
+    assert.deepEqual(await DB.prepare("SELECT campaign_id FROM redeem_codes WHERE code='OLD'").first(), { campaign_id: null }) // @only billing
     assert.equal(await DB.prepare('SELECT updated_at FROM roles').first('updated_at'), 22)
     assert.equal(await DB.prepare('SELECT user_id FROM approvals').first('user_id'), 'a') // @only agents
     const versions = async () => (await db.rows(sql`SELECT version FROM workspaces ORDER BY id`)).map(r => r.version)
@@ -298,10 +312,17 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
         ALTER TABLE roles DROP COLUMN updated_at;
         INSERT INTO roles VALUES ('r','客服','[]',2,22)`)
       await pool.query('ALTER TABLE approvals DROP COLUMN user_id') // @only agents
+      // @module billing
+      await pool.query(`DROP TABLE redeem_campaign_claims;
+        ALTER TABLE redeem_codes DROP COLUMN campaign_id;
+        DROP TABLE redeem_campaigns;
+        INSERT INTO redeem_codes (code, amount, limit_count, used_count, expires_at) VALUES ('OLD', 2, 1, 0, 100)`)
+      // @end
       const legacy = await access(db, repo => inspectMigrations(repo.rows, true))
       assert.equal(legacy.legacyMissingTable, true)
       assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
       await migrationHistory(await openPostgres(pool, 'sandbox'))
+      assert.deepEqual((await pool.query("SELECT campaign_id FROM redeem_codes WHERE code='OLD'")).rows, [{ campaign_id: null }]) // @only billing
       assert.equal((await db.orm.query.roles.findFirst())?.updatedAt, 22)
       await assert.rejects(openPostgres(pool, 'production'), status(503))
       await db.transaction(async tx => {

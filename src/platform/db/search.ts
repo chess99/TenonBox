@@ -86,6 +86,14 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const { userId, status, query, roleId, limit = 25, offset = 0 } = filter
   const where: SQL[] = []
   if (workspace) where.push(sql`workspace_id=${workspace}`)
+  // @module billing
+  const suffix = sql`substr(code, length(code)-5)`
+  if (name === 'redeem.list' && filter.campaignId) where.push(sql`campaign_id=${filter.campaignId}`)
+  if (name === 'redeem.campaignClaims') {
+    check(filter.campaignId, '请指定兑换活动')
+    where.push(sql`code IN (SELECT code FROM redeem_codes WHERE campaign_id=${filter.campaignId})`)
+  }
+  // @end
   const provider = repo.json('checkout_json', 'provider') // @only billing
   const separator = repo.pg ? sql`strpos(email,'@')` : sql`instr(email,'@')`
   const mask = sql`CASE WHEN ${separator}>2 THEN substr(email,1,1) ELSE '' END || '***' ||
@@ -120,8 +128,12 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @end
     'affiliate.withdrawals': ['withdrawals', sql`id,user_id,amount,account,status,created_at`, ['id', 'user_id', 'account']], // @only affiliate
     // @module billing
-    'redeem.list': ['redeem_codes', sql`code,amount,limit_count AS "limit",used_count AS used,expires_at,plan_id,plan_name,member_days`,
+    'redeem.list': ['redeem_codes', sql`code,amount,limit_count AS "limit",used_count AS used,expires_at,plan_id,plan_name,member_days,campaign_id`,
       ['code', 'plan_id', 'plan_name']],
+    'redeem.campaigns': ['redeem_campaigns', sql`id,name,status,policy,created_at,
+      CAST((SELECT COUNT(*) FROM redeem_codes c WHERE c.campaign_id=redeem_campaigns.id) AS INTEGER) AS code_count,
+      CAST((SELECT COALESCE(SUM(used_count), 0) FROM redeem_codes c WHERE c.campaign_id=redeem_campaigns.id) AS INTEGER) AS claim_count`, ['id', 'name']],
+    'redeem.campaignClaims': ['redeem_claims', sql`user_id,claimed_at,${suffix} AS code_suffix`, ['user_id']],
     // @end
     // @module agents
     'approval.list': ['approvals', sql`id,user_id,agent_id,operation,input_json,quote_json,status,created_at,decided_at,
@@ -160,6 +172,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     const pattern = likePattern(query)
     const matches = match.map(k => sql`lower(${sql.identifier(k)}) LIKE ${pattern} ESCAPE '!'`)
     if (name === 'admin.users') matches.push(sql`lower(email)=${query.toLowerCase()}`)
+    if (name === 'redeem.campaignClaims') matches.push(sql`lower(${suffix}) LIKE ${pattern} ESCAPE '!'`) // @only billing
     if (table === 'orders') matches.push(sql`lower(${provider}) LIKE ${pattern} ESCAPE '!'`) // @only billing
     if (withEmail) matches.push(sql`EXISTS(SELECT 1 FROM users WHERE ${owner} AND lower(email) LIKE ${pattern} ESCAPE '!')`)
     // @module support
@@ -177,6 +190,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @module billing
     'billing.payments': sql`paid_at DESC, id DESC`, 'billing.refunds': sql`refunded_at DESC, id DESC`,
     'billing.plans': sql`sort_order, id`, 'redeem.list': sql`expires_at DESC, code DESC`,
+    'redeem.campaignClaims': sql`claimed_at DESC, code DESC, user_id DESC`,
     // @end
     'post.list': sql`updated_at DESC, id DESC`, // @only content
   }

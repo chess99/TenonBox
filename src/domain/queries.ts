@@ -14,7 +14,7 @@ export type HistoryKey = keyof typeof history
 export const historyKeys = Object.keys(history) as HistoryKey[]
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { id?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { campaignId?: string; id?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -40,7 +40,12 @@ export const queries = [
   operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read), // @only billing
   query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected"]), // @only showcase
   query("affiliate.withdrawals", "查询提现申请", ["pending", "paid", "rejected"]), // @only affiliate
-  operation("admin", "redeem.list", "查询兑换码及使用次数", {}, page, (_s, _ctx, a) => a, read), // @only billing
+  operation("admin", "redeem.list", "查询兑换码及使用次数", {}, { ...page, campaignId: str() }, (_s, _ctx, a) => a, read), // @only billing
+  // @module billing
+  operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "redeem.campaignClaims", "查询指定兑换活动的领取记录", { campaignId: str() }, page,
+    (_s, _ctx, a) => a, read),
+  // @end
   query("approval.list", "查询审批请求及报价", ["pending", "approved", "rejected"]), // @only agents
   operation("admin", "audit.list", "查询审计记录", {}, filters, (_s, _ctx, a) => a, read),
   operation("admin", "delivery.list", "查询通知投递状态", {},

@@ -153,9 +153,11 @@ export type DomainState = {
   })[]
   ownSubmissions?: DomainState["submissions"]
   referrals: (Owned & { code: string; invitedBy?: string })[]
+  redeemCampaigns?: { id: string; name: string; policy: string; status: string; createdAt: number }[]
+  redeemCampaignClaims?: { campaignId: string; userId: string; code: string }[]
   codes: {
     code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]; usedCount?: number
-    planId?: string; planName?: string; memberDays?: number
+    planId?: string; planName?: string; memberDays?: number; campaignId?: string
   }[]
   withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]
   timeline: (Owned & { body: string })[]

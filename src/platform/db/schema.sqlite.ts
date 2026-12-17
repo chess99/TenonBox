@@ -216,7 +216,15 @@ export const referrals = sqliteTable('referrals', {
 // @end
 
 // @module billing
+export const redeemCampaigns = sqliteTable('redeem_campaigns', {
+  id: text('id').primaryKey().notNull(), name: text('name').notNull(),
+  policy: text('policy').notNull(), status: text('status').notNull(),
+  createdAt: time('created_at').notNull(),
+}, () => [check('redeem_campaign_policy', sql`policy IN ('once','per-code')`),
+  check('redeem_campaign_status', sql`status IN ('active','paused')`)])
+
 export const redeemCodes = sqliteTable('redeem_codes', {
+  campaignId: text('campaign_id').references(() => redeemCampaigns.id),
   code: text('code').primaryKey().notNull(), amount: integer('amount').notNull(),
   limitCount: integer('limit_count').notNull(), usedCount: integer('used_count').notNull(), expiresAt: expires(),
   planId: text('plan_id').references(() => plans.id), planName: text('plan_name'), memberDays: integer('member_days'),
@@ -226,6 +234,11 @@ export const redeemClaims = sqliteTable('redeem_claims', {
   code: text('code').notNull().references(() => redeemCodes.code), userId: user(), workspaceId: workspace(),
   claimedAt: time('claimed_at').notNull(),
 }, t => [primaryKey({ columns: [t.code, t.userId] })])
+
+export const redeemCampaignClaims = sqliteTable('redeem_campaign_claims', {
+  campaignId: text('campaign_id').notNull().references(() => redeemCampaigns.id),
+  userId: user(), code: text('code').notNull().references(() => redeemCodes.code),
+}, t => [primaryKey({ columns: [t.campaignId, t.userId] })])
 // @end
 
 // @module affiliate

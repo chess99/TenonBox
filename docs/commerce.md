@@ -31,6 +31,9 @@
 
 - 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。redeem.list 返回的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。
 - 用户沿用 credits.redeem {code}。过期、用尽或重复时不发放。管理员 billing.gift {userId,planId,memberDays} 直接授予指定用户会员。赠送、兑换均发放一次完整方案积分，积分到期时间为该次权益的终止时间。不会创建付款订单或产生推广佣金。
+- 批量创建时可选填 `campaignName`（最多 80 字）；同一次签发的码归属一个新活动，响应附加 `campaignId`。同名可创建独立活动，不会自动合并。默认 `campaignPolicy: "once"`（每个账户整个活动限领一次），也可选 `"per-code"`（每码限领一次）。未命名码仍沿用原规则。
+- 管理员用 `redeem.campaigns {query?,offset?,limit?}` 查询活动及签发码数、成功领取次数；`redeem.list` 可通过 `campaignId` 查指定活动的码；`redeem.campaignClaims {campaignId,query?,offset?,limit?}` 分页查询指定活动，记录只有账户 ID、领取时间及兑换码末六位。用 `redeem.campaignState {id,status}` 切换 `active` / `paused`，操作记入审计。暂停仅拦截后续领取；恢复不重置有效期、次数或已领权益。
+- 启用命名活动之前，先完成数据库升级并下线仍以旧版执行兑换的实例。旧码不会迁入活动。
 - data.membership 为最近一笔独立会员权益，包含 id、planId、name、credits、createdAt、expiresAt、status（active 或 expired）、source（gift 或 code），无记录时为 null。同一套餐叠加时长，积分即刻发放。已有未到期的赠送会员时，其他套餐的会员码可等到期后再兑换。付费订阅与独立会员可并存，互不覆盖。到期时间点起失效。
 
 ## 联盟佣金

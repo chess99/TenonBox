@@ -102,6 +102,16 @@ function inspect(archive: Archive) {
   ensure(retained === undefined || (scope !== 'installed' && plain(retained)), invalid)
   // 早期 TENONDB2 快照没有迁移记录，恢复时沿用目标库的记录。
   const data: Data = { schema_migrations: [], ...archive.tables }
+  // @module billing
+  const legacyRedeem = !Object.hasOwn(data, 'redeem_campaigns') && !Object.hasOwn(data, 'redeem_campaign_claims') &&
+      !Object.hasOwn(retained ?? {}, 'redeem_campaigns') && !Object.hasOwn(retained ?? {}, 'redeem_campaign_claims')
+  if (legacyRedeem) {
+    data.redeem_campaigns = []
+    data.redeem_campaign_claims = []
+    if (Array.isArray(data.redeem_codes))
+      data.redeem_codes = data.redeem_codes.map(row => plain(row) ? { campaign_id: null, ...row } : row)
+  }
+  // @end
   const skippedRetainedTables: string[] = []
   for (const [name, rows] of Object.entries(retained ?? {})) {
     ensure(tableOwners.has(name) && Array.isArray(rows) && rows.every(row => plain(row) &&
@@ -114,7 +124,9 @@ function inspect(archive: Archive) {
       ensure(Array.isArray(data[name]) && (!rows.length || !data[name].length), invalid)
       if (!rows.length) continue
     }
-    data[name] = normalize(name, rows.map(row => ({ ...row })))
+    const copy = rows.map(row => ({ ...row }))
+    if (legacyRedeem && name === 'redeem_codes') for (const row of copy) { if (!Object.hasOwn(row, 'campaign_id')) row.campaign_id = null } // @only billing
+    data[name] = normalize(name, copy)
   }
   ensure(Object.keys(data).length === tables.length && tables.every(t => Array.isArray(data[t])), invalid)
   ensure(data.tenon_meta.length === 1 && data.tenon_meta[0]?.id === 1, invalid)
@@ -156,6 +168,16 @@ function inspect(archive: Archive) {
       'SELECT 1 FROM task_holds h JOIN tasks t ON h.task_id=t.id JOIN credit_batches b ON h.batch_id=b.id WHERE t.workspace_id<>b.workspace_id', // @only ai
       'SELECT 1 FROM tasks t WHERE cost<>(SELECT COALESCE(SUM(amount),0) FROM task_holds h WHERE h.task_id=t.id)', // @only ai
       'SELECT 1 FROM redeem_codes c WHERE used_count<>(SELECT COUNT(*) FROM redeem_claims r WHERE r.code=c.code)', // @only billing
+      // @module billing
+      `SELECT 1 FROM redeem_campaign_claims g JOIN redeem_codes c ON c.code=g.code
+        JOIN redeem_campaigns campaign ON campaign.id=g.campaign_id
+        WHERE c.campaign_id IS NULL OR c.campaign_id<>g.campaign_id OR campaign.policy<>'once'
+        OR NOT EXISTS (SELECT 1 FROM redeem_claims r WHERE r.code=g.code AND r.user_id=g.user_id)`,
+      `SELECT 1 FROM redeem_claims r JOIN redeem_codes c ON c.code=r.code
+        JOIN redeem_campaigns campaign ON campaign.id=c.campaign_id
+        WHERE campaign.policy='once' AND NOT EXISTS (SELECT 1 FROM redeem_campaign_claims g
+          WHERE g.campaign_id=campaign.id AND g.code=r.code AND g.user_id=r.user_id)`,
+      // @end
       'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id', // @only agents
       'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id', // @only billing
       'SELECT 1 FROM submissions s JOIN orders o ON s.order_id=o.id WHERE s.workspace_id<>o.workspace_id', // @only showcase

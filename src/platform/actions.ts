@@ -76,11 +76,23 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     // 在执行事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
     // @end
-    record(s, owner.id, item.operation, agent.id)
+    let event = item.operation
+    event = campaignAudit(event, result) // @only billing
+    record(s, owner.id, event, agent.id)
   }
   item.status = input.approve ? 'approved' : 'rejected'
   item.decidedAt = Date.now()
   return { status: item.status }
+}
+// @end
+
+// @module billing
+function campaignAudit(name: string, result: unknown) {
+  if (result && typeof result === 'object' && 'campaignId' in result) {
+    const status = 'status' in result ? '.' + result.status : ''
+    return name + '.' + result.campaignId + status
+  }
+  return name
 }
 // @end
 
@@ -244,6 +256,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     // @end
     else check(false, '操作不存在', 404)
 
+    event = campaignAudit(event, result) // @only billing
     record(s, user.id, event, agent?.id, roleChange)
     // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
     const cached =

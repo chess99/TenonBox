@@ -181,6 +181,71 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     }
   })
 
+  await t.test('named campaign: cross-code race, scoped history, pause/resume and per-code opt-out', async () => {
+    const client = await register()
+    const other = await register()
+    const issue = { limit: 4, amount: 17, days: 1, count: 4, campaignName: 'Audit test' }
+    const { campaignId, codes } = await admin.ok('redeem.create', issue)
+    const handles = instances ?? [api]
+    const outcomes = await Promise.all(codes.map((code: string, i: number) =>
+      client.send('credits.redeem', { code }, handles[i % handles.length])))
+    assert.deepEqual(outcomes.map(r => r.status).sort(), [200, 409, 409, 409])
+    for (const response of outcomes.filter(r => !r.ok)) assert.equal((await response.json()).error, '已参加该兑换活动')
+
+    const winner = codes[outcomes.findIndex(r => r.ok)]
+    const history = await admin.ok('redeem.campaignClaims', { campaignId, limit: 1, query: winner.slice(-6) })
+    assert.equal(history.total, 1)
+    assert.deepEqual(Object.keys(history.items[0]).sort(), ['claimedAt', 'codeSuffix', 'userId'])
+    assert.equal(history.items[0].userId, client.id)
+    assert.equal(history.items[0].codeSuffix, winner.slice(-6))
+    assert.equal((await client.send('redeem.campaignClaims', { campaignId })).status, 403)
+    assert.equal((await client.send('redeem.campaigns', {})).status, 403)
+    assert.equal((await client.send('redeem.campaignState', { id: campaignId, status: 'paused' })).status, 403)
+    assert.equal((await rows(sql`SELECT code FROM redeem_campaign_claims WHERE campaign_id=${campaignId}`))[0].code, winner)
+    assert.equal((await client.state()).balance, 17)
+    assert.equal(Number((await rows(sql`SELECT SUM(used_count) AS n FROM redeem_codes WHERE campaign_id=${campaignId}`))[0].n), 1)
+    const state = { id: campaignId, status: 'paused' }
+    const [before] = await rows(sql`SELECT expires_at FROM redeem_codes WHERE code=${winner}`)
+    if (db.kind === 'd1') {
+      beforeBatch = async () => { await admin.ok('redeem.campaignState', state) }
+      assert.equal((await other.send('credits.redeem', { code: winner })).status, 409)
+    } else {
+      await admin.ok('redeem.campaignState', state)
+      assert.equal((await other.send('credits.redeem', { code: winner })).status, 409)
+    }
+    assert.equal((await other.state()).balance, 0)
+    assert.equal((await client.state()).balance, 17)
+    const campaign = (await admin.ok('redeem.campaigns', { query: campaignId })).items[0]
+    assert.deepEqual([campaign.status, Number(campaign.codeCount), Number(campaign.claimCount)], ['paused', 4, 1])
+    assert.equal((await admin.ok('redeem.list', { campaignId })).total, 4)
+    await admin.ok('redeem.campaignState', { id: campaignId, status: 'active' })
+    await other.ok('credits.redeem', { code: winner })
+    const [after] = await rows(sql`SELECT expires_at FROM redeem_codes WHERE code=${winner}`)
+    assert.deepEqual(after, before)
+    assert.equal((await admin.ok('redeem.campaignClaims', { campaignId, limit: 1, offset: 1 })).items.length, 1)
+    const perCode = await admin.ok('redeem.create', { ...issue, campaignPolicy: 'per-code' })
+    for (const code of perCode.codes.slice(0, 2)) await other.ok('credits.redeem', { code })
+    assert.equal((await other.send('credits.redeem', { code: perCode.codes[0] })).status, 409)
+    assert.equal((await other.state()).balance, 51)
+    assert.equal((await admin.ok('redeem.campaignClaims', { campaignId: perCode.campaignId })).total, 2)
+    assert.equal((await rows(sql`SELECT code FROM redeem_campaign_claims WHERE campaign_id=${perCode.campaignId}`)).length, 0)
+    const member = await register()
+    const namedMember = await admin.ok('redeem.create', {
+      campaignName: 'Temporary member', planId: 'studio-month', memberDays: 3, days: 1, limit: 2, count: 2,
+    })
+    await member.ok('credits.redeem', { code: namedMember.codes[0] })
+    assert.equal((await member.send('credits.redeem', { code: namedMember.codes[1] })).status, 409)
+    assert.equal((await rows(sql`SELECT source FROM memberships WHERE user_id=${member.id}`))[0].source, 'code')
+    assert.equal((await rows(sql`SELECT id FROM orders WHERE user_id=${member.id}`)).length, 0)
+    const audit = await rows(sql`SELECT operation FROM audit_logs WHERE user_id=${admin.id}
+      AND operation LIKE ${'%'+campaignId+'%'} ORDER BY operation`)
+    assert.deepEqual(audit.map(row => row.operation), [
+      'redeem.campaignState.' + campaignId + '.active',
+      'redeem.campaignState.' + campaignId + '.paused',
+      'redeem.create.' + campaignId,
+    ])
+  })
+
   if (enabled('ai')) await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
     await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30, submissionPrice: 500 })
     const clients = []

@@ -151,6 +151,47 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   if (enabled('agents')) assert(state.agent_tokens[0].revoked_at)
 })
 
+// @module billing
+test('campaign backup restores paused state and gates; older backup preserves unnamed codes', { skip: !enabled('billing') }, async t => {
+  const source = await sqliteStore(':memory:')
+  const target = await sqliteStore(':memory:')
+  const older = await sqliteStore(':memory:')
+  t.after(async () => { await source.close(); await target.close(); await older.close() })
+  await seed(source)
+  const now = Date.now()
+  const legacy = { code: 'UNNAMED', amount: 3, limit: 4, expiresAt: now + 60_000, usedBy: ['u'] }
+  await write(source, async () => {}, s => { s.domain.codes.push(legacy) })
+  const password = crypto.randomUUID()
+  const oldArchive = verify(await backup(source, password), password)
+  const oldRows = oldArchive.tables.redeem_codes
+  delete oldRows[0].campaign_id
+  // Exercise legacy data found in the retained billing tables of a smaller deployment.
+  delete oldArchive.tables.redeem_codes
+  oldArchive.retained = { redeem_codes: oldRows }
+  delete oldArchive.tables.redeem_campaigns
+  delete oldArchive.tables.redeem_campaign_claims
+  await restore(older, oldArchive, true)
+  const oldState = await snapshot(older)
+  assert.equal(oldState.redeem_codes[0].campaign_id, null)
+  assert.equal(oldState.redeem_claims[0].code, legacy.code)
+  assert.deepEqual(oldState.redeem_campaigns, [])
+  await write(source, async () => {}, s => {
+    s.domain.redeemCampaigns = [{ id: 'campaign', name: 'Synth', status: 'paused', policy: 'once', createdAt: now }]
+    s.domain.codes.push({ ...legacy, code: 'NAMED', campaignId: 'campaign' })
+    s.domain.redeemCampaignClaims = [{ campaignId: 'campaign', userId: 'u', code: 'NAMED' }]
+  })
+  const archive = verify(await backup(source, password), password)
+  const broken = structuredClone(archive)
+  broken.tables.redeem_campaign_claims[0].code = legacy.code
+  await assert.rejects(restore(target, broken, true))
+  await restore(target, archive, true)
+  const result = await snapshot(target)
+  assert.equal(result.redeem_campaigns[0].status, 'paused')
+  assert.deepEqual(result.redeem_campaign_claims.map(row => ({ ...row })), archive.tables.redeem_campaign_claims)
+  assert.equal(result.redeem_codes.find(row => row.code === 'NAMED')?.expires_at, legacy.expiresAt)
+})
+// @end
+
 test('原生 Node 备份命令只创建新文件，离线校验不连接数据库', async t => {
   const dir = resolve('.data')
   mkdirSync(dir, { recursive: true })

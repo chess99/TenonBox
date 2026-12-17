@@ -235,51 +235,101 @@ export function Catalog() {
   )
 }
 
+type Campaign = { id: string; name: string; status: string; policy: string; createdAt: number; codeCount: number; claimCount: number }
+type CampaignClaim = { userId: string; claimedAt: number; codeSuffix: string }
+
 export function Codes() {
   const { t, run } = useUi()
   const [open, set] = useState(false),
     [member, choose] = useState(false),
-    [batch, result] = useState<string[]>([])
+    [batch, result] = useState<string[]>([]),
+    [campaignName, setCampaignName] = useState(''),
+    [selected, select] = useState<Campaign>(),
+    [codeCampaign, filterCodes] = useState<Campaign>()
   return (
     <>
       <div className="row">
-        <small>{t('每个账户每个码限用一次。', 'One redemption per account per code.')}</small>
-        <button className="primary" onClick={() => set(true)}>
+        <small>{t('未命名的兑换码仍按每人每码限领一次。', 'Unnamed codes still allow one claim per account per code.')}</small>
+        <button className="primary" onClick={() => { setCampaignName(''); set(true) }}>
           <Plus />
           {t('生成兑换码', 'Create codes')}
         </button>
       </div>
-      <AdminList<RedeemCode>
-        operation="redeem.list"
-        placeholder={t('搜索兑换码或商品编号', 'Search codes or plan IDs')}
-        render={(page) => (
-          <Table
-            columns={[
-              t('兑换码', 'Code'),
-              t('权益', 'Benefit'),
-              t('已用 / 限额', 'Used / limit'),
-              t('到期日', 'Expires'),
-            ]}
-            rows={page.map((c) => [
+      <section aria-labelledby="redeem-campaigns-heading">
+        <h3 id="redeem-campaigns-heading">{t('兑换活动', 'Redemption campaigns')}</h3>
+        <AdminList<Campaign>
+          operation="redeem.campaigns"
+          placeholder={t('搜索活动名称或 ID', 'Search campaign name or ID')}
+          render={(page) => <Table
+            columns={[t('活动', 'Campaign'), t('领取规则', 'Claim rule'), t('码数 / 领取次数', 'Codes / claims'), t('状态', 'Status'), t('操作', 'Actions')]}
+            rows={page.map(c => [
+              <div>{c.name}<br /><small>{date(c.createdAt)}</small></div>,
+              c.policy === 'once' ? t('每人每活动一次', 'Once per account per campaign') : t('每人每码一次', 'Once per account per code'),
+              c.codeCount + ' / ' + c.claimCount,
+              c.status === 'active' ? t('未暂停', 'Not paused') : t('已暂停', 'Paused'),
               <div className="group">
-                <code>{c.code}</code>
-                <Copy value={c.code} />
+                <button onClick={() => filterCodes(c)}>{t('查看码', 'View codes')}</button>
+                <button onClick={() => select(c)}>{t('领取记录', 'Claims')}</button>
+                <button onClick={() => void run('redeem.campaignState',
+                  { id: c.id, status: c.status === 'active' ? 'paused' : 'active' })}>
+                  {c.status === 'active' ? t('暂停领取', 'Pause claims') : t('恢复领取', 'Resume claims')}
+                </button>
               </div>,
-              c.planId
-                ? c.planId + ' · ' + c.memberDays + t(' 天', ' days') + ' · ' + c.amount + t(' 积分', ' credits')
-                : c.amount + t(' 积分', ' credits'),
-              c.used + ' / ' + c.limit,
-              date(c.expiresAt),
             ])}
-          />
-        )}
-      />
+          />}
+        />
+      </section>
+      {selected && <Modal title={selected.name + ' · ' + t('领取记录', 'Claims')} close={() => select(undefined)}>
+        <AdminList<CampaignClaim>
+          operation="redeem.campaignClaims"
+          campaignId={selected.id}
+          placeholder={t('搜索账户 ID 或码尾号', 'Search account ID or code suffix')}
+          render={page => <Table
+            columns={[t('账户 ID', 'Account ID'), t('领取时间', 'Claimed at'), t('兑换码尾号', 'Code suffix')]}
+            rows={page.map(c => [c.userId, new Date(c.claimedAt).toLocaleString(), c.codeSuffix])}
+          />}
+        />
+      </Modal>}
+      <section aria-labelledby="redeem-codes-heading">
+        <h3 id="redeem-codes-heading">{t('兑换码', 'Redemption codes')}</h3>
+        {codeCampaign && <div className="row">
+          <small>{codeCampaign.name}</small>
+          <button onClick={() => filterCodes(undefined)}>{t('查看全部兑换码', 'Show all codes')}</button>
+        </div>}
+        <AdminList<RedeemCode>
+          key={codeCampaign?.id}
+          campaignId={codeCampaign?.id}
+          operation="redeem.list"
+          placeholder={t('搜索兑换码或商品编号', 'Search codes or plan IDs')}
+          render={(page) => (
+            <Table
+              columns={[
+                t('兑换码', 'Code'),
+                t('权益', 'Benefit'),
+                t('已用 / 限额', 'Used / limit'),
+                t('到期日', 'Expires'),
+              ]}
+              rows={page.map((c) => [
+                <div className="group">
+                  <code>{c.code}</code>
+                  <Copy value={c.code} />
+                </div>,
+                c.planId
+                  ? c.planId + ' · ' + c.memberDays + t(' 天', ' days') + ' · ' + c.amount + t(' 积分', ' credits')
+                  : c.amount + t(' 积分', ' credits'),
+                c.used + ' / ' + c.limit,
+                date(c.expiresAt),
+              ])}
+            />
+          )}
+        />
+      </section>
       {open && (
         <Modal title={t('生成兑换码', 'Create codes')} close={() => set(false)}>
           <form
             className="stack"
             onSubmit={(e) => {
-              const { amount, days, limit, count, planId, memberDays } = values(e)
+              const { amount, days, limit, count, planId, memberDays, campaignPolicy } = values(e)
               void run(
                 'redeem.create',
                 {
@@ -287,6 +337,7 @@ export function Codes() {
                   days: +days,
                   limit: +limit,
                   count: +count,
+                  ...(campaignName.trim() && { campaignName: campaignName.trim(), campaignPolicy }),
                 },
                 (r) => {
                   set(false)
@@ -295,6 +346,17 @@ export function Codes() {
               )
             }}
           >
+            <label>
+              {t('活动名称（可选）', 'Campaign name (optional)')}
+              <input value={campaignName} maxLength={80} onChange={e => setCampaignName(e.target.value)} />
+            </label>
+            {campaignName.trim() && <label>
+              {t('领取规则', 'Claim rule')}
+              <select name="campaignPolicy" defaultValue="once">
+                <option value="once">{t('每人每活动一次', 'Once per account per campaign')}</option>
+                <option value="per-code">{t('每人每码一次', 'Once per account per code')}</option>
+              </select>
+            </label>}
             <label>
               {t('权益类型', 'Benefit')}
               <select onChange={(e) => choose(e.target.value === 'plan')} value={member ? 'plan' : 'credits'}>

@@ -80,10 +80,10 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
   }
 })
 
-test('架构门禁对齐两套方言的 35 张表、全部操作和查询', () => {
+test('架构门禁对齐两套方言的 37 张表、全部操作和查询', () => {
   const result = checkArch('.')
   assert.equal(result.status, 0, result.stderr)
-  assert.ok(result.stdout.includes('7 个模块，35 张表'))
+  assert.ok(result.stdout.includes('7 个模块，37 张表'))
   assert.ok(result.stdout.includes(operations.length + ' 个操作'))
   for (const query of queries) assert.ok(operations.includes(query.meta))
 })
@@ -106,7 +106,7 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   put('src/ui/routes.ts', read('src/ui/routes.ts').replace("'/chat':", "'/reviews': 'ai', '/chat':"))
   const clean = checkArch(root)
   assert.equal(clean.status, 0, clean.stderr)
-  assert.match(clean.stdout, /36 张表.*67 个操作，13 个路由入口/)
+  assert.match(clean.stdout, /38 张表.*70 个操作，13 个路由入口/)
   const pg = 'src/platform/db/schema.pg.ts'
   const schema = read(pg)
   put(pg, schema.replace("pgTable('reviews', { id: id(), userId: user()", "pgTable('reviews', { id: id()"))
@@ -314,12 +314,23 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
     return JSON.parse(proc.stdout)
   }
   assert.deepEqual(db('status').installedTables, {})
-  assert.equal(db('migrate', '--dry-run').pendingMigrations.length, 3)
+  assert.equal(db('migrate', '--dry-run').pendingMigrations.length, 4)
   assert(!existsSync(file))
-  assert.equal(db('migrate').appliedNow.length, 3)
+  assert.equal(db('migrate').appliedNow.length, 4)
   const legacy = new DatabaseSync(file)
   legacy.exec(`DROP TABLE schema_migrations;
     ALTER TABLE workspaces DROP COLUMN version;
+    DROP TABLE redeem_campaign_claims;
+    DROP TABLE redeem_claims;
+    DROP TABLE redeem_codes;
+    DROP TABLE redeem_campaigns;
+    CREATE TABLE redeem_codes (
+      code TEXT NOT NULL PRIMARY KEY, amount INTEGER NOT NULL, limit_count INTEGER NOT NULL,
+      used_count INTEGER NOT NULL, expires_at INTEGER NOT NULL, plan_id TEXT REFERENCES plans(id),
+      plan_name TEXT, member_days INTEGER,
+      CHECK (limit_count > 0 AND used_count BETWEEN 0 AND limit_count)
+    );
+    INSERT INTO redeem_codes (code,amount,limit_count,used_count,expires_at) VALUES ('LEGACY',5,1,0,100);
     INSERT INTO roles VALUES ('r','用户','[]',1,5,42)`)
   legacy.close()
   const bytes = readFileSync(file)
@@ -334,23 +345,24 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
   assert.deepEqual(readFileSync(file), bytes)
   assert.deepEqual(readdirSync(root), ['tenon.sqlite'])
   const report = db('migrate')
-  assert.deepEqual(report.appliedNow, ['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id'])
+  assert.deepEqual(report.appliedNow, ['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id', '0004_redeem_campaign'])
   assert.deepEqual(report.pendingMigrations, [])
   const repeat = db('migrate')
   assert.deepEqual(repeat.appliedNow, [])
   assert.deepEqual(repeat.alreadyApplied, report.appliedNow)
   assert.deepEqual(repeat.appliedMigrations, report.appliedMigrations)
-  assert.equal(db('status').installedTables.schema_migrations, 3)
+  assert.equal(db('status').installedTables.schema_migrations, 4)
   const upgraded = new DatabaseSync(file, { readOnly: true })
   try {
     assert(upgraded.prepare("SELECT 1 FROM pragma_table_info('workspaces') WHERE name='version'").get())
+    assert.equal(upgraded.prepare("SELECT campaign_id FROM redeem_codes WHERE code='LEGACY'").get()?.campaign_id, null)
     assert.equal(upgraded.prepare('SELECT updated_at FROM roles').get()?.updated_at, 42)
   } finally { upgraded.close() }
   const active = new DatabaseSync(file)
   try {
     active.exec("DELETE FROM schema_migrations WHERE id='0002_roles_updated_at'")
     assert.equal(db('status').pendingMigrations[0].id, '0002_roles_updated_at')
-    assert.equal(db('migrate', '--dry-run').appliedMigrations.length, 2)
+    assert.equal(db('migrate', '--dry-run').appliedMigrations.length, 3)
   } finally { active.close() }
 })
 
