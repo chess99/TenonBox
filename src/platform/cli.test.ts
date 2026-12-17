@@ -275,7 +275,25 @@ test('最小项目加装模块后可补齐旧账户，移除后的快照默认�
   try {
     assert.deepEqual(restored.prepare('SELECT * FROM referrals').get(), referral)
     assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM plans WHERE enabled=1').get()?.n, 3)
+    for (let i = 1; i <= 6; i++) {
+      const id = 'u' + i
+      restored.prepare("INSERT INTO users (id,email,name,role,verified,created_at) VALUES (?,?,?,'user',1,2)")
+        .run(id, id + '@example.org', id)
+      restored.prepare("INSERT INTO workspaces (id,name,kind,owner_user_id,created_at) VALUES (?,?,'personal',?,2)")
+        .run(id, id, id)
+      restored.prepare("INSERT INTO workspace_members VALUES (?,?,'owner')").run(id, id)
+    }
   } finally { restored.close() }
+  assert.deepEqual(db('reconcile', '--batch-size', '2'), { ...idle, referralsBackfilled: 2, remainingReferrals: 4 })
+  assert.deepEqual(db('reconcile', '--drain', '--batch-size', '2', '--dry-run'),
+    { ...idle, remainingReferrals: 4, dryRun: true })
+  assert.deepEqual(db('reconcile', '--batch-size', '2', '--drain'), { ...idle, referralsBackfilled: 4 })
+  assert.deepEqual(db('reconcile', '--drain'), idle)
+  const complete = open()
+  try {
+    assert.equal(complete.prepare('SELECT COUNT(*) AS n FROM referrals').get()?.n, 7)
+    assert.equal(complete.prepare("SELECT 1 FROM app_config WHERE key='module:affiliate:cursor'").get(), undefined)
+  } finally { complete.close() }
 })
 
 test('开关保留安装范围，离线移除和恢复文章模块保留原库与历史记录', t => {

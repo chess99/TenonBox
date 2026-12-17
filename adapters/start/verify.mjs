@@ -34,9 +34,11 @@ async function publish(url) {
   })
   if (enabled('showcase')) {
     const project = { title: '版画作品集', body: '第一期作品', url: 'https://example.org/' }
-    const { id, orderId } = await action('submission.create', project)
-    await action('billing.pay', { orderId })
-    await action('submission.review', { id, approve: true })
+    for (let i = 1; i <= 13; i++) {
+      const { id, orderId } = await action('submission.create', { ...project, title: project.title + ' ' + i })
+      await action('billing.pay', { orderId })
+      await action('submission.review', { id, approve: true })
+    }
     await action('submission.create', { ...project, title: '尚未公开的投稿' })
   }
 }
@@ -53,6 +55,10 @@ async function checkHtml(url, scripts) {
       continue
     }
     const route = path === '/' ? product.home : path
+    if (['/docs', '/pricing', '/privacy'].includes(route)) {
+      assert(Buffer.byteLength(html) < 100 * 1024, path)
+      assert.doesNotMatch(html, /版画作品集|第一期作品/)
+    }
     const canonical = url + (route === product.home ? '/' : route)
     assert(html.includes('<link rel="canonical" href="' + canonical + '"'), path)
     assert(html.includes('property="og:url" content="' + canonical + '"'), path)
@@ -75,7 +81,10 @@ async function checkHtml(url, scripts) {
     }
     if (route === '/help') assert.match(body, /<h3>如何验证邮箱？<\/h3>/)
     if (route === '/showcase') {
-      assert.match(body, /版画作品集/)
+      assert.match(body, /版画作品集 13/)
+      assert.match(body, /第一期作品/)
+      assert.equal(body.match(/版画作品集 /g)?.length, 12)
+      assert.doesNotMatch(body, /版画作品集 1(?!\d)/)
       assert.doesNotMatch(html, /尚未公开的投稿|editor@example.org/)
     }
   }
@@ -143,6 +152,26 @@ async function checkBrowser(url) {
         if (route !== '/pricing') assert.doesNotMatch(file, /\/[Pp]ricing-/)
         if (!['/blog', article, '/cases'].includes(route)) assert.doesNotMatch(file, /\/(Journal|blog\.[^/]+|cases)-/, path + ' ' + file)
         if (route !== article) assert.doesNotMatch(file, /\/react-markdown-/)
+      }
+      if (route === '/showcase') {
+        for (const width of [1440, 375]) {
+          await client.setViewportSize({ width, height: 900 })
+          if (width === 375) {
+            await client.getByTitle('简体中文').click()
+            await client.getByTitle('切换主题').click()
+          }
+          const search = client.getByRole('searchbox')
+          const cards = client.locator('article')
+          await client.getByRole('button', { name: width === 375 ? '下一页' : 'Next', exact: true }).click()
+          await cards.getByRole('link', { name: '版画作品集 1', exact: true }).waitFor()
+          assert.equal(await cards.count(), 1)
+          await search.fill('作品集 13')
+          await cards.getByRole('link', { name: '版画作品集 13', exact: true }).waitFor()
+          assert.equal(await cards.count(), 1)
+          await search.fill('')
+          await cards.nth(11).waitFor()
+          assert(await client.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+        }
       }
     }
     assert.deepEqual(errors, [])

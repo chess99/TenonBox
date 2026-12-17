@@ -24,7 +24,7 @@ function Shell() {
   if (!page) return <Outlet />
   return (
     <TenonShell initialState={page.state as unknown as State} origin={page.info.origin}
-      initialPosts={page.posts} initialArticle={page.info.article}>
+      initialPosts={page.posts} initialShowcase={page.showcase} initialArticle={page.info.article}>
       {page.missing ? <Content missing /> : <Outlet />}
     </TenonShell>
   )

@@ -7,7 +7,7 @@
 - post.list 查询已发布文章摘要，post.get {slug} 读取正文。post.publish {id?,title,slug,body,category?} 支持编辑，post.remove {id} 下架。tickets 为本人，status 为 open、closed，附 userId、createdAt。ticket.close {id}，作者和管理员均可回复或关闭。
 - referralCode 为个人邀请码，注册时 ref 传入。credits.redeem {code}。管理员 redeem.create {amount,limit,days} 返回 {code}，limit 为总次数，每人限一次，days 为有效天数。
 - affiliate 为 {invited,available,pending,paid}，符合条件的美元订单默认按实付金额的 20% 计算佣金，withdrawals 为 [{id,userId,amount,account,status,createdAt}]，affiliate.withdraw {amount,account} 最低 100 分。管理员 affiliate.decide {id,approve:boolean} 确认已线下支付或驳回，status 为 pending、paid、rejected。
-- submissionPrice 为 500。submission.create {title,url,body} 返回 {id,orderId}，走订单支付。submissions 为本人提交 [{id,userId,title,url,body,orderId,status,createdAt}]，status 为 unpaid、pending、approved、rejected。showcase 为公开已通过 [{id,title,url,body,createdAt}]。管理员 submission.review {id,approve:boolean}，沙盒驳回自动退款。提交订单 planId 为 submission。
+- submissionPrice 默认为 500。submission.create {title,url,body} 返回 {id,orderId}，走订单支付。my.submissions 返回本人投稿，status 为 unpaid、pending、approved、rejected。管理员通过 submission.review {id,approve:boolean} 审核，沙盒驳回自动退款。提交订单 planId 为 submission。已通过的项目由 `GET /api/showcase` 分页公开，字段见[公开项目](contract.md#公开项目)。
 - 首屏 timeline 为 [{id,body,createdAt}]，notifications 为 [{id,title,createdAt,read:boolean}]，my.notifications 返回通知正文，notification.read {} 全部标为已读。state.data.admin 仅管理员可见，包含 plans、funnel 和 overview。全站明细通过[分页操作](commerce.md)查询。
 - Agent 可调用 workspace.read {} 读取本人视图，管理员另可调用 admin.read {}。system.* 为服务端专用，含 signup {ref?}、pay {orderId,amount,currency:'USD',reference}、refund {orderId}、finish {taskId,success:boolean,output?,error?}。用户 API key 由平台负责。
 

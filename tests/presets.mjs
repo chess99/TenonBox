@@ -284,6 +284,7 @@ try{
       }
     }
     assert.equal((await page.request.get('/api/posts')).status(),features.includes('content')?200:404)
+    assert.equal((await page.request.get('/api/showcase')).status(),features.includes('showcase')?200:404)
     if(features.includes('content')){
       assert((await post('actions/post.publish',{title:'首篇',slug:'first',body:'正文'})).ok())
       assert.equal((await (await page.request.get('/api/posts/first')).json()).body,'正文')

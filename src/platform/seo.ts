@@ -1,7 +1,9 @@
 import { access } from './db/repo.ts'
 import { enabled, product } from '../product.ts'
 import { article as findPost, search } from './db/search.ts' // @only content
+import { showcase as searchShowcase } from './db/search.ts' // @only showcase
 import { read, reconcile } from './db/select.ts'
+import { requestSettings, settingsEnabled } from './settings.ts'
 import { view, type DomainState } from '../domain/index.ts'
 import { publicProviders, visible } from './features.ts'
 import { check, context, oauthNames, sandbox, type Settings } from './model.ts'
@@ -18,6 +20,7 @@ const titles = new Map([
 type Post = Omit<DomainState['posts'][number], 'userId'>
 type Summary = Omit<Post, 'body'> & { excerpt: string }
 type PostsPage = { total: number; items: Summary[]; categories: string[] }
+type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'createdAt'>
 type Article = Post & { related: Summary[] }
 
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
@@ -59,14 +62,17 @@ export function jsonLd(info: Awaited<ReturnType<typeof pageInfo>>) {
 
 export async function publicPageData(url: URL, store: RelationalDb, env: Settings) {
   const info = await pageInfo(url, store, env)
-  await reconcile(store)
-  // 无身份的 view 只读取公共配置、商品与已通过的投稿，跳过个人工作区。
-  const records = await read(store, q => q.view(undefined, false), { workspaces: [] })
+  if (info.route === '/pricing' && enabled('billing')) await reconcile(store, true) // @only billing
+  const records = await read(store, async q => {
+    await q.publicView(info.route)
+    if (settingsEnabled(env)) await q.credentials()
+  }, { workspaces: [] })
+  const effectiveEnv = await requestSettings(store, env, records)
   const domain = visible(records.domain)
   const state = {
-    user: null, permissions: [], agents: [], sandbox: sandbox(env), oauth: oauthNames(env),
-    providers: publicProviders(domain, env),
-    data: view(domain, context(records, env, null)),
+    user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv),
+    providers: publicProviders(domain, effectiveEnv),
+    data: view(domain, context(records, effectiveEnv, null)),
   }
   let posts: PostsPage | undefined
   // @module content
@@ -74,7 +80,13 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
     posts = await access(store, repo => search(repo, 'post.list', { limit: 10, offset: 0 }), { global: true }) as PostsPage
   }
   // @end
-  return { info, state, posts }
+  let showcase: { total: number; items: ShowcaseItem[] } | undefined
+  // @module showcase
+  if (enabled('showcase') && info.route === '/showcase') {
+    showcase = await access(store, repo => searchShowcase(repo, { limit: 12, offset: 0 }), { global: true })
+  }
+  // @end
+  return { info, state, posts, showcase }
 }
 
 export async function renderPage(template: string, url: URL, store: RelationalDb, env: Settings) {

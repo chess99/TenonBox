@@ -48,7 +48,10 @@ test('公开首屏只序列化匿名视图和文章公开字段', { skip: !enabl
   assert.deepEqual(list.state.agents, [])
   assert(!('admin' in list.state || 'admin' in list.state.data))
   const anonymous = await (await execute('state')).json()
-  assert.deepEqual(JSON.parse(JSON.stringify(list.state.data)), anonymous.data)
+  assert.deepEqual(JSON.parse(JSON.stringify(list.state.data)), {
+    ...anonymous.data,
+    plans: [], // @only billing
+  })
   assert.deepEqual(list.posts?.categories, ['设计'])
   assert.equal(list.posts?.total, 2)
   assert(!list.posts?.items.some(item => 'body' in item))

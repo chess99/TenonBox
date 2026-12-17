@@ -233,6 +233,7 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
         // 未恢复商品时不能留下已初始化标记，否则以后安装计费模块会得到空目录。
         if (table === 'app_config' && original.key === 'module:billing:seeded' &&
             !keys.has('plans') && archive.retained?.plans?.length !== 0) continue
+        if (table === 'app_config' && original.key === 'module:affiliate:cursor' && !keys.has('referrals')) continue
         const row = { ...original }
         if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
         await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
@@ -274,16 +275,17 @@ async function preview(env: NodeJS.ProcessEnv) {
 }
 
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- inspect | reconcile [--batch-size 1..1000] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
+  const usage = '用法 npm run db -- inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
     if (command === 'reconcile') {
-      let batchSize: number | undefined, dryRun = false
+      let batchSize: number | undefined, dryRun = false, drain = false
       const flags = path === undefined ? [] : [path, ...options]
       while (flags.length) {
         const flag = flags.shift()
         if (flag === '--dry-run' && !dryRun) dryRun = true
+        else if (flag === '--drain' && !drain) drain = true
         else if (flag === '--batch-size' && batchSize === undefined) {
           const value = flags.shift()
           ensure(value && /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000, usage)
@@ -292,7 +294,7 @@ async function main([command, path, ...options]: string[]) {
       }
       if (dryRun) return output(await preview(process.env))
       store = await localStore(process.env)
-      return output(await reconcileModules(store, { batchSize, drain: batchSize === undefined }))
+      return output(await reconcileModules(store, { batchSize, drain: drain || batchSize === undefined }))
     }
     if (command === 'inspect') {
       ensure(path === undefined, usage)

@@ -11,7 +11,7 @@ import {
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
 import { enabled, product } from '../product'
 import { auth, profile, restricted, useMetadata, visible } from './routes'
-import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type State } from './common'
+import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { Footer } from './Integrations'
 import { Content } from './Content'
 import './base.css'
@@ -217,12 +217,13 @@ export function Pages() {
 type ShellProps = {
   initialState?: State
   initialPosts?: PostsPage
+  initialShowcase?: ShowcasePage
   initialArticle?: ArticleData
   origin?: string
   children?: ReactNode
 }
 
-export function TenonShell({ initialState, initialPosts, initialArticle, origin, children }: ShellProps) {
+export function TenonShell({ initialState, initialPosts, initialShowcase, initialArticle, origin, children }: ShellProps) {
   const path = useLocation({ select: l => l.pathname === '/' ? product.home : l.pathname.replace(/\/$/, '') })
   const navigate = useNavigate()
   const [state, set] = useState(initialState),
@@ -364,7 +365,7 @@ export function TenonShell({ initialState, initialPosts, initialArticle, origin,
     )
   return (
     <Context.Provider
-      value={{ state, article, initialPosts, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
+      value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
       <Header language={switchLanguage} theme={theme} toggle={switchTheme} />
       <Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense>

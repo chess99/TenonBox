@@ -3,6 +3,7 @@ import { media, mediaType } from '../domain/render.ts'
 import type { Task } from '../domain/model.ts'
 // @end
 import { article, search } from './db/search.ts' // @only content
+import { showcase as searchShowcase } from './db/search.ts' // @only showcase
 import { access } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
 import { ensureReferral } from './db/select.ts' // @only affiliate
@@ -17,7 +18,7 @@ import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
-import { requestSettings, settingsSummary, changeSetting } from './settings.ts'
+import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
 import { channels } from './outbox.ts'
 import { oauth } from './oauth.ts'
 import { openapi } from './protocol.ts'
@@ -69,6 +70,17 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const { user, agent } = actor(state)
       return Response.json(permitted(state, user, agent))
     }
+    // @module showcase
+    if (enabled('showcase') && path === '/api/showcase') {
+      const params = url.searchParams
+      const query = params.get('query')?.trim()
+      const limit = Number(params.get('limit') ?? 12), offset = Number(params.get('offset') ?? 0)
+      check(!query || query.length <= 254, '搜索词过长')
+      check(Number.isSafeInteger(limit) && limit > 0 && limit <= 50 && Number.isSafeInteger(offset) && offset >= 0,
+        '分页参数无效')
+      return Response.json(await access(store, repo => searchShowcase(repo, { query, limit, offset }), { global: true }))
+    }
+    // @end
     // @module content
     if (enabled('content') && path === '/api/posts') {
       const params = url.searchParams
@@ -121,7 +133,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       await q.identity({ session }, deployment.TENON_SETTINGS_ENABLED === 'true')
       const user = sessionUser(q.s, session)
       await q.repo.window?.global(user?.role === 'admin')
-      if (deployment.TENON_SETTINGS_ENABLED === 'true' && !sandbox(env)) await q.credentials()
+      if (settingsEnabled(deployment)) await q.credentials()
       const offset = Number(url.searchParams.get('offset'))
       await q.view(user?.id, user?.role === 'admin', true,
         Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0)
@@ -143,6 +155,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
       // @end
       ledger: data.ledger.map(({ userId, sourceId, ...item }) => item), // @only billing
+      submissions: data.submissions.map(({ body, ...item }) => item), // @only showcase
       notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
       timeline: data.timeline.map(({ userId, ...item }) => item),
     }

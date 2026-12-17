@@ -58,7 +58,11 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 生产切换前先结清交易、预占和待审批事项，按需撤销令牌并制作完整备份。移除模块后可用 `npm run db -- inspect` 核对历史表与行数。[加密快照](databases.md)默认包含这些表。旧版指纹没有 `modules`，按全量安装处理，先使用新发行版 `update`，再执行物理移除。
 
-已有账户的项目新增或启用计费、推广模块后，服务会自动初始化商品目录并分批补齐邀请码。开放流量前可先用 `npm run db -- reconcile --dry-run` 查看是否需要初始化商品和待补码人数。执行 `npm run db -- reconcile --batch-size 200` 只处理一批，批量可选 1 至 1000 的整数。省略 `--batch-size` 时每批处理 200 人，直至 `remainingReferrals` 为 0。详见[数据库维护](databases.md#模块变更)。
+已有账户的项目新增或启用计费、推广模块后，服务会自动初始化商品目录并分批补齐邀请码。开放流量前可用 `npm run db -- reconcile [--batch-size 1..1000] [--drain] [--dry-run]` 手动处理。
+
+- `--dry-run` 只查看是否需要初始化商品和待补码人数，可与其他参数组合。
+- `--batch-size 100` 只处理一批，最多 100 人。加上 `--drain` 后每批最多 100 人，直至补齐。
+- 省略 `--batch-size` 时每批最多 200 人，连续处理至完成。中断后重新执行可继续上次进度。详见[数据库维护](databases.md#模块变更)。
 
 ## 上线自查范围
 

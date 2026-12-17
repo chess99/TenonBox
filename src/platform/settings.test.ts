@@ -11,6 +11,7 @@ import { newPassword } from './auth.ts'
 import { sqliteStore } from './local.ts'
 import { sha, type Settings } from './model.ts'
 import { requestSettings } from './settings.ts'
+import { publicPageData } from './seo.ts' // @only billing
 
 const read = (db: RelationalDb) => select(db, async q => {
   await q.credentials()
@@ -54,6 +55,25 @@ async function fixture() {
   }
   return { env, store, db, client }
 }
+
+// @module billing
+test('定价页与访客状态使用同一组数据库支付凭据，只公开能力', { skip: !enabled('billing') }, async t => {
+  const { db, env, client } = await fixture()
+  t.after(async () => db.close?.())
+  const { set, send } = client()
+  const fields = { STRIPE_SECRET_KEY: crypto.randomUUID(), STRIPE_WEBHOOK_SECRET: crypto.randomUUID() }
+  for (const [id, value] of Object.entries(fields)) assert.equal((await set({ id, value })).status, 200)
+  const state = await (await send('state', 'visitor')).json()
+  const page = await publicPageData(new URL(origin + '/pricing'), db, env)
+  assert(state.providers.payments.includes('stripe'))
+  assert.deepEqual(page.state.providers, state.providers)
+  const serialized = JSON.stringify([state, page])
+  for (const value of [env.TENON_SETTINGS_KEY, ...Object.keys(fields), ...Object.values(fields)])
+    assert(!serialized.includes(value))
+  for (const { box, iv } of Object.values((await read(db)).credentials!))
+    assert(!serialized.includes(box) && !serialized.includes(iv))
+})
+// @end
 
 test('管理开关关闭不读取额外数据，只有密码所有者可写固定字段', async t => {
   const { env, store, db, client } = await fixture()

@@ -38,6 +38,7 @@ SQLite 使用立即事务，PostgreSQL 使用可串行化事务，支付前对�
 npm run db -- inspect
 npm run db -- reconcile --dry-run
 npm run db -- reconcile --batch-size 100
+npm run db -- reconcile --batch-size 100 --drain
 npm run db -- reconcile
 ```
 
@@ -45,8 +46,9 @@ npm run db -- reconcile
 
 `reconcile` 只处理已启用的模块。已有用户且商品目录从未初始化时写入三个默认商品，已有商品保持原样。初始化后清空目录，前台和后台都显示空目录。推广模块按注册时间和用户编号排序，仅给有个人工作区且缺少邀请码的用户分配新码，不追溯邀请关系。空库不写入模块数据。
 
-- `--dry-run` 只预估本次是否需要写入默认商品（`billingSeeded`）及待补码人数（`remainingReferrals`）。可以同时指定批量。预演不建表，`referralsBackfilled` 为 0。
-- `--batch-size N` 限定本次只处理一批，N 为 1 至 1000 的整数。省略时每批最多 200 人，逐批提交直至补齐。中断后可重新执行。结果中 `billingSeeded` 表示本次是否写入默认商品，`referralsBackfilled` 是本次新增邀请码总数，`remainingReferrals` 是剩余人数。
+- `--dry-run` 只预估本次是否需要写入默认商品（`billingSeeded`）及待补码人数（`remainingReferrals`）。与其他参数组合时仍只预演，不建表、不更新游标，`referralsBackfilled` 为 0。
+- 单独指定 `--batch-size N` 时只处理一批，N 为 1 至 1000 的整数。加上 `--drain` 后按指定批量逐批提交，直至补齐。省略批量时默认每批最多 200 人，连续处理至完成。
+- 每个满批的进度随邀请码一起提交到 `app_config` 的 `module:affiliate:cursor`。中断后重新执行可从上次位置继续，处理到末尾后清除游标。`referralsBackfilled` 是本次新增邀请码总数，`remainingReferrals` 是剩余人数。
 - API 自动补齐时每次最多处理 50 人，定时维护每次最多处理 100 人。登录后读取工作区状态时可单独补齐本人的邀请码。批量导入后可手动运行命令核对结果。
 
 从 `minimal` 加装 `billing,affiliate` 后，重新构建并用原数据库启动。已有用户可用原账户下单或邀请新用户，系统不会补发注册赠送的积分。使用邀请码注册的新用户完成付款后，邀请人按当前规则获得佣金。重复执行 `reconcile` 不会重置商品或改写邀请码。

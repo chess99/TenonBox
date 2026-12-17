@@ -81,7 +81,7 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
     files: [
-      'src/domain/showcase.test.ts',
+      'src/domain/showcase.test.ts', 'src/platform/showcase.test.ts',
       'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'adapters/start/src/routes/showcase.tsx',
     ],
     npmDeps: [],

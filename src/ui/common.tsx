@@ -55,6 +55,8 @@ export type Timeline = Entry & { body: string }
 export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
 export type Summary = Post & { excerpt: string }
 export type PostsPage = { items: Summary[]; categories: string[]; total: number }
+export type ShowcaseItem = { id: string; title: string; url: string; body: string; createdAt: number }
+export type ShowcasePage = { total: number; items: ShowcaseItem[] }
 export type ArticleData = Post & { body: string; related: Summary[] }
 type Lists = {
   conversations: ConversationSummary[]
@@ -63,7 +65,7 @@ type Lists = {
   notifications: { id: string; createdAt: number; title: string; body?: string; read: boolean }[]
   orders: Order[]
   tickets: Ticket[]
-  submissions: Submission[]
+  submissions: Omit<Submission, 'body'>[]
   withdrawals: Withdrawal[]
   timeline: Timeline[]
 }
@@ -144,7 +146,7 @@ export type State = {
       paid: number
     }
     submissionPrice: number
-    showcase: Submission[]
+    showcase: ShowcaseItem[]
     admin?: {
       plans: Plan[]
       overview: {
@@ -184,6 +186,7 @@ type Ui = {
   refresh: () => Promise<void>
   pay: (orderId: string, order?: Order) => void
   initialPosts?: PostsPage
+  initialShowcase?: ShowcasePage
   origin: string
   article: Remote<ArticleData>
   notify: (message: string) => void

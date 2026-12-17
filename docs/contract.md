@@ -11,6 +11,7 @@
 | `POST /api/ai/run` | 本人浏览器会话 | 正式环境领取或查询任务，返回当前状态 |
 | `GET /api/posts` | 访客或登录用户 | 搜索已发布文章，返回摘要页和分类 |
 | `GET /api/posts/:slug` | 访客或登录用户 | 返回单篇正文及同分类文章摘要 |
+| `GET /api/showcase` | 公开 | 搜索审核通过的项目，按页返回 |
 | `GET /api/operations` | 会话或 Bearer 令牌 | 当前身份在已启用模块中可用的操作及 JSON Schema |
 | `GET /api/openapi.json` | 开发者 | 业务操作 OpenAPI 描述 |
 | `POST /api/actions/{name}` | 会话或 Bearer 令牌 | 按操作定义读取数据或提交写请求 |
@@ -23,6 +24,14 @@
 内容模块启用时，`GET /api/posts?query=版画&category=设计&limit=10&offset=0` 返回 `{items,total,categories}`。`query` 最长 254 字符，匹配标题、正文、分类或路径中的字面子串。`category` 最长 40 字符，精确匹配。两者留空表示不限。`limit` 默认 25，范围 1–100，`offset` 默认 0，须为非负整数。结果按更新时间和编号倒序，`total` 为筛选后的总数，`categories` 为全部已发布文章的非空分类去重列表。
 
 摘要字段为 `id、slug、title、category、createdAt、updatedAt、excerpt`，未分类时省略 `category`。`GET /api/posts/:slug` 按编码后的路径查找，直接返回单篇文章对象，含 `body` 和最多三条 `related` 摘要，未命中返回 404。两种响应均排除作者账户编号。登录会话和已授权令牌可调用 `post.list` 查询同样的摘要页，或用 `post.get {slug}` 获取单篇正文，后者不附关联列表。
+
+## 公开项目
+
+启用展示模块后，`GET /api/showcase?query=版画&limit=12&offset=0` 返回 `{total,items}`。查询只读，无需登录或审批。筛选范围仅含已通过的投稿，按创建时间、编号倒序排列。每项仅含 `id、title、url、body、createdAt`。
+
+`query` 去除首尾空白后最长 254 字符，按字面子串匹配名称或简介，留空表示不限。`limit` 默认为 12，允许 1 至 50 的整数。`offset` 默认为 0，须为非负整数。`total` 为匹配总数，跳过全部结果后 `items` 为空数组。
+
+`GET /api/state` 的 `data.showcase` 和 `workspace.read` 的 `showcase` 保留为空数组。浏览器首屏的 `data.submissions` 只含本人投稿摘要，省略简介。完整记录可通过 `my.submissions` 分页读取。
 
 ## 订单和个人历史
 

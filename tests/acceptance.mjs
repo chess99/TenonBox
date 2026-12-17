@@ -202,6 +202,17 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'refunded')
     assert.equal(data.submissions.find(o=>o.id===entry.id).status,'rejected')
     assert.equal((await visitor.state()).data.showcase.length,0)
+    assert.deepEqual(await visitor.request('showcase'),{total:0,items:[]})
+    const project={title:'公开练习',body:'已通过的作品',url:'https://example.org/approved'}
+    const approved=await buyer.do('submission.create',project)
+    await buyer.do('billing.pay',{orderId:approved.orderId})
+    await admin.do('submission.review',{id:approved.id,approve:true})
+    const {total,items}=await visitor.request('showcase')
+    assert.equal(total,1)
+    assert.deepEqual(items,[{...project,id:approved.id,createdAt:items[0].createdAt}])
+    assert.deepEqual(await visitor.request('showcase?query=本地练习'),{total:0,items:[]})
+    assert.deepEqual((await visitor.state()).data.showcase,[])
+    assert.deepEqual((await read()).showcase,[])
   })
   await t.test('限用一次的兑换码在两个账户之间只有一次生效',async () => {
     const {code}=await admin.do('redeem.create',{amount:15,days:1,limit:1})

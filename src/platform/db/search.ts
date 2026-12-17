@@ -9,6 +9,23 @@ import { decode, type Repo } from './repo.ts'
 export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
   CAST((SELECT COUNT(*) FROM user_roles WHERE role_id=roles.id) AS INTEGER) AS member_count`
 
+const likePattern = (query: string) => '%' + query.toLowerCase().replace(/[!%_]/g, '!$&') + '%'
+
+// @module showcase
+type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'createdAt'>
+export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Filter) {
+  const where = sql`WHERE status='approved'`
+  if (query) {
+    const pattern = likePattern(query)
+    where.append(sql` AND (lower(title) LIKE ${pattern} ESCAPE '!' OR lower(body) LIKE ${pattern} ESCAPE '!')`)
+  }
+  const [count] = await repo.rows(sql`SELECT COUNT(*) AS n FROM submissions ${where}`)
+  const items = await repo.list<ShowcaseItem>('submissions',
+    sql`${where} ORDER BY created_at DESC, id DESC LIMIT ${limit} OFFSET ${offset}`, sql`id,title,url,body,created_at`)
+  return { total: Number(count.n), items }
+}
+// @end
+
 // @module content
 const postFields = sql`id,slug,title,category,created_at,updated_at`
 const summary = sql`${postFields},substr(body,1,350) AS excerpt`
@@ -140,7 +157,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const account = withEmail ? sql`,(SELECT email FROM users WHERE ${owner}) AS email` :
     withName ? sql`,(SELECT name FROM users WHERE ${owner}) AS user_name` : sql``
   if (query) {
-    const pattern = '%' + query.toLowerCase().replace(/[!%_]/g, '!$&') + '%'
+    const pattern = likePattern(query)
     const matches = match.map(k => sql`lower(${sql.identifier(k)}) LIKE ${pattern} ESCAPE '!'`)
     if (name === 'admin.users') matches.push(sql`lower(email)=${query.toLowerCase()}`)
     if (table === 'orders') matches.push(sql`lower(${provider}) LIKE ${pattern} ESCAPE '!'`) // @only billing

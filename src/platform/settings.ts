@@ -32,7 +32,7 @@ type Field = typeof fields[number][0]
 type Sealed = { iv: string; box: string }
 export type CredentialVault = Partial<Record<Field, Sealed>>
 
-function on(env: Settings) {
+export function settingsEnabled(env: Settings) {
   return !sandbox(env) && env.TENON_SETTINGS_ENABLED === 'true'
 }
 function active(env: Settings) {
@@ -45,7 +45,7 @@ function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is 
 }
 
 export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null) {
-  if (!on(env) || !isOwner(s, env, user)) return undefined
+  if (!settingsEnabled(env) || !isOwner(s, env, user)) return undefined
   return {
     fields: active(env).map(([id, service, label]) => ({
       id, service, label,
@@ -95,7 +95,7 @@ async function open(key: CryptoKey, id: Field, entry: Sealed) {
 
 // 每次请求从数据库加载一份独立快照。任何解密错误都中止本请求，不使用陈旧值。
 export async function requestSettings(store: RelationalDb, deployment: Settings, state?: SelectedRecords): Promise<Settings> {
-  if (!on(deployment)) return deployment
+  if (!settingsEnabled(deployment)) return deployment
   const { key } = await derive(deployment)
   const { credentials } = state ?? await read(store, q => q.credentials(), { workspaces: [] })
   if (!credentials) return deployment
@@ -110,7 +110,7 @@ export async function requestSettings(store: RelationalDb, deployment: Settings,
 }
 
 export async function changeSetting(store: RelationalDb, env: Settings, req: Request, input: Input) {
-  check(on(env) && !req.headers.has('authorization') && new URL(req.url).protocol === 'https:',
+  check(settingsEnabled(env) && !req.headers.has('authorization') && new URL(req.url).protocol === 'https:',
     '未开放凭据管理', 403)
   const session = await sessionDigest(req)
   const state = await read(store, async q => {

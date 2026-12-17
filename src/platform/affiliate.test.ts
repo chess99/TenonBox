@@ -37,9 +37,11 @@ test('预演只读，登录用户按需补码，指定批次和连续补齐均�
   assert.equal((await preview()).remainingReferrals, 4)
   assert.deepEqual(await reconcileModules(db, { batchSize: 2 }),
     { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 2 })
+  assert((await snapshot(db)).app_config.some(c => c.key === 'module:affiliate:cursor'))
   assert.deepEqual(await reconcileModules(db, { batchSize: 1, drain: true }),
     { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 0 })
   const final = await snapshot(db)
+  assert(!final.app_config.some(c => c.key === 'module:affiliate:cursor'))
   assert.equal(new Set(final.referrals.map(r => r.code)).size, 5)
   assert.equal(final.referrals.find(r => r.user_id === user.id)?.code, state.data.referralCode)
   assert.equal((await preview()).remainingReferrals, 0)
@@ -57,13 +59,20 @@ test('自动补齐按创建时间和编号排序，请求最多 50 人、维护�
     }
   })
   assert.equal((await execute('state')).status, 200)
+  const cursor = async () => {
+    const row = (await snapshot(db)).app_config.find(c => c.key === 'module:affiliate:cursor')
+    return row && JSON.parse(String(row.value_json))
+  }
   const first = (await snapshot(db)).referrals.map(r => r.user_id).sort()
   assert.equal(first.length, 50)
   assert.deepEqual(first.slice(-2), ['048', '150'])
+  assert.deepEqual(await cursor(), { id: '048', createdAt: 2 })
   await maintain(db)
   assert.equal((await snapshot(db)).referrals.length, 150)
+  assert.deepEqual(await cursor(), { id: '148', createdAt: 2 })
   assert.equal((await execute('state')).status, 200)
   assert.equal((await snapshot(db)).referrals.length, 151)
+  assert.equal(await cursor(), undefined)
 })
 
 test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
