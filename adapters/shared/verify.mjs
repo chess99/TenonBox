@@ -18,17 +18,24 @@ export async function withSandbox(name, command, inspect) {
   const child = spawn(process.execPath, command(port),
     { env, stdio: 'inherit', windowsHide: true })
   try {
+    let ready = false
     for (let i = 0; i < 100; i++) {
       assert.equal(child.exitCode, null, name + ' 提前退出')
       try {
         const state = await fetch(url + '/api/state', { signal: AbortSignal.timeout(1000) })
-        if (state.ok && (await state.json()).sandbox) break
+        ready = state.ok && (await state.json()).sandbox === true
       } catch {}
+      if (ready) break
       await delay(200)
     }
+    assert.ok(ready, name + ' 本机沙盒未就绪 ' + url)
     await inspect(url, env)
   } finally {
-    if (child.exitCode === null) child.kill()
+    if (child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, 'exit')
+      child.kill()
+      await stopped
+    }
   }
 }
 

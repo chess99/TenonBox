@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {spawn,spawnSync,execFileSync,execSync} from 'node:child_process'
-import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync} from 'node:fs'
-import {resolve,join} from 'node:path'
+import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,symlinkSync,rmSync} from 'node:fs'
+import {resolve,join,dirname} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import {chromium} from '@playwright/test'
@@ -14,7 +14,8 @@ import {distribution} from '../cli/files.mjs'
 const cli=resolve('cli/tenonbox.mjs')
 const tool=(...args)=>JSON.parse(execFileSync(process.execPath,[cli,...args,'--json'],{encoding:'utf8',windowsHide:true}))
 const run=(cwd,...args)=>execFileSync(process.execPath,args,{cwd,stdio:'inherit',windowsHide:true})
-const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || undefined})
+const channel=process.env.PLAYWRIGHT_CHANNEL || (existsSync(chromium.executablePath()) ? undefined : 'chrome')
+let browser
 const read=path=>JSON.parse(readFileSync(path,'utf8'))
 mkdirSync('.data',{recursive:true})
 const root=mkdtempSync(resolve('.data','presets-'))
@@ -28,6 +29,13 @@ const tests={
   saas:['billing','support','affiliate','agents'],
   api:['billing','agents','support'],
   noSupport:['ai','agents','content','affiliate','showcase','billing'],
+}
+function presetArgs(name){
+  return {
+    noSupport: ['studio','--without','support'],
+    journal: ['content','--without','billing,showcase'],
+    creator: ['minimal','--with','ai'],
+  }[name] ?? [name]
 }
 async function freePort(){
   const socket=createServer().listen(0,'127.0.0.1')
@@ -72,7 +80,7 @@ async function withServer(dir,check){
 
 function unitTests(dir){
   const result=spawnSync(process.execPath,['--import','tsx','--test','--test-reporter=tap','src/**/*.test.ts'],{
-    cwd:dir,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','inherit'],
+    cwd:dir,env:{...process.env,TEST_POSTGRES_URL:''},encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','inherit'],
   })
   const report=result.stdout
   assert.equal(result.status,0,report)
@@ -127,20 +135,13 @@ function build(dir){
   run(dir,resolve('node_modules/vite/bin/vite.js'),'build','--logLevel','error')
 }
 
-const actions={ai:'ai.create',support:'ticket.open',content:'post.publish',affiliate:'affiliate.withdraw',showcase:'submission.create',billing:'billing.checkout'}
-try{
- assert(tool('create',source).ok)
- for(const [name,features] of Object.entries(tests)){
-  const dir=join(root,name)
-  const options = {
-    noSupport: ['studio','--without','support'],
-    journal: ['content', '--without', 'billing,showcase'],
-    creator: ['minimal', '--with', 'ai'],
-  }[name] ?? [name]
-  assert(tool('create',dir,'--preset',...options,'--source',source).ok)
-  assert(!['.git','.env','.dev.vars','dist','.data','node_modules'].some(file=>existsSync(join(dir,file))))
-  if(name==='minimal')writeFileSync(join(dir,'src/ui/ReviewPage.tsx'),'export const ReviewPage = () => <main />')
-  assert.doesNotMatch(readFileSync(join(dir,'.github/workflows/verify.yml'),'utf8'),/adapters\//)
+function checkProject(dir,framework,name,features){
+  const ci=readFileSync(join(dir,'.github/workflows/verify.yml'),'utf8')
+  if(framework==='vite')assert.doesNotMatch(ci,/adapters\//)
+  for(const adapter of ['start','next']){
+    assert.equal(ci.includes('adapters/'+adapter),framework===adapter)
+    assert.equal(existsSync(join(dir,'adapters',adapter)),framework===adapter)
+  }
   for(const test of ['src/domain/core.test.ts','src/platform/core.test.ts','src/platform/storage.test.ts',
     'src/platform/settings.test.ts','src/platform/db/schema.test.ts','src/platform/databases.test.ts',
     'tests/e2e.ts','tests/core.spec.ts'])assert.ok(existsSync(join(dir,test)),test)
@@ -158,13 +159,14 @@ try{
   const config=read(join(dir,'src/product.json'))
   assert.deepEqual(config.features.toSorted(),features.toSorted())
   const manifest=read(join(dir,'.tenonbox.json'))
+  assert.equal(manifest.framework,framework)
   assert.deepEqual(manifest.modules,config.features)
   const pkg=read(join(dir,'package.json'))
   const lock=read(join(dir,'package-lock.json'))
   for(const [key,spec] of Object.entries(modules)){
     for(const file of spec.files){
-      const included=features.includes(key) && !file.startsWith('adapters/')
-      assert.equal(existsSync(join(dir,file)),included,name+' '+file)
+      const included=features.includes(key) && (!file.startsWith('adapters/') || file.startsWith('adapters/'+framework+'/'))
+      assert.equal(existsSync(join(dir,file)),included,dir+' '+file)
       assert.equal(Object.hasOwn(manifest.files,file),included,file)
     }
     for(const dep of spec.npmDeps){
@@ -173,15 +175,59 @@ try{
     }
   }
   assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content'))
-  const files=distribution('vite',features)
+  const files=distribution(framework,features)
   assert.deepEqual([...Object.keys(manifest.files),'src/product.json'].sort(),files.sort())
-  assert(tool('check','--dir',dir,'--source',source).ok)
+  const report=tool('check','--dir',dir,'--source',framework==='vite'?source:'.')
+  assert.deepEqual(report.plan,{add:[],replace:[],remove:[],preserve:[],conflicts:[]})
   execSync('npm run check:arch',{cwd:dir,stdio:'inherit',windowsHide:true})
+  return {files,pkg}
+}
+
+function checkAdapter(framework,name){
+  const dir=join(root,framework+'-'+name)
+  const adapter='adapters/'+framework
+  // 默认生成的 Vite 发行副本没有适配器，创建和加装均从完整仓库读取。
+  assert(tool('create',dir,'--framework',framework,'--preset',...presetArgs(name),'--source','.').ok)
+  for(const path of ['node_modules',adapter+'/node_modules']){
+    assert.ok(existsSync(path),'缺少依赖，请先执行 npm ci --prefix '+dirname(path))
+    symlinkSync(resolve(path),join(dir,path),'junction')
+  }
+  function verify(features){
+    console.log(framework,name,features)
+    checkProject(dir,framework,name,features)
+    const options={cwd:dir,stdio:'inherit',windowsHide:true,env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'}}
+    execSync('npm run build --prefix '+adapter,options)
+    execSync('npm test --prefix '+adapter,options)
+  }
+  verify(tests[name])
+  if(name==='noSupport')unitTests(dir)
+  if(framework==='start' && name==='minimal'){
+    const result=tool('add','billing','--dir',dir,'--source','.')
+    assert.ok(result.plan.add.includes('adapters/start/src/routes/pricing.tsx'))
+    verify(['billing'])
+  }
+}
+
+const actions={ai:'ai.create',support:'ticket.open',content:'post.publish',affiliate:'affiliate.withdraw',showcase:'submission.create',billing:'billing.checkout'}
+try{
+ for(const framework of ['start','next']){
+  checkAdapter(framework,'minimal')
+  checkAdapter(framework,'journal')
+ }
+ checkAdapter('start','noSupport')
+ browser=await chromium.launch({channel})
+ assert(tool('create',source).ok)
+ for(const [name,features] of Object.entries(tests)){
+  const dir=join(root,name)
+  assert(tool('create',dir,'--preset',...presetArgs(name),'--source',source).ok)
+  assert(!['.git','.env','.dev.vars','dist','.data','node_modules'].some(file=>existsSync(join(dir,file))))
+  if(name==='minimal')writeFileSync(join(dir,'src/ui/ReviewPage.tsx'),'export const ReviewPage = () => <main />')
+  const {files,pkg}=checkProject(dir,'vite',name,features)
   build(dir)
   if(name==='minimal'||name==='noSupport')unitTests(dir)
   if(name==='minimal'){
     execFileSync(process.execPath,[resolve('node_modules/@playwright/test/cli.js'),'test','tests/core.spec.ts'],{
-      cwd:dir,env:{...process.env,TENON_E2E_PORT:await freePort()},stdio:'inherit',windowsHide:true,
+      cwd:dir,env:{...process.env,PLAYWRIGHT_CHANNEL:channel,TENON_E2E_PORT:await freePort()},stdio:'inherit',windowsHide:true,
     })
   }
   const users=[{name:'Review',email:'review@example.org',password:randomUUID()},
@@ -273,4 +319,9 @@ try{
   })
   if(name==='minimal')await checkUpgrade(dir,users)
  }
-}finally{await browser.close()}
+}finally{
+  try{await browser?.close()}finally{
+    assert.equal(dirname(root),resolve('.data'))
+    rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:200})
+  }
+}

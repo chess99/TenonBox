@@ -355,7 +355,9 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
 
 test('生成项目按框架和数据库装配 CI，更新、加装和移除保持指纹一致', t => {
   const root = temporaryRoot(t)
-  for (const [framework, database] of [['vite', 'sqlite'], ['next', 'pg'], ['start', 'd1'], ['vite', 'pg'], ['vite', 'd1']]) {
+  const matrix = ['vite', 'start', 'next'].flatMap(framework =>
+    ['sqlite', 'pg', 'd1'].map(database => ({ framework, database })))
+  for (const { framework, database } of matrix) {
     const dir = join(root, framework + '-' + database)
     assert.ok(run('create', dir, '--preset', 'minimal', '--framework', framework, '--database', database).ok)
     const workflow = () => readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8')
@@ -368,6 +370,8 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
     assert.ok(!ci.includes('docker build'))
     assert.equal(ci.includes('adapters/'), framework !== 'vite')
     for (const adapter of ['next', 'start']) {
+      assert.equal(existsSync(join(dir, 'adapters', adapter)), framework === adapter)
+      assert.equal(ci.includes('adapters/' + adapter), framework === adapter)
       for (const command of ['npm ci', 'npm run build', 'npm test', 'npm run test:e2e'])
         assert.equal(ci.includes(command + ' --prefix adapters/' + adapter), framework === adapter)
     }
@@ -380,7 +384,7 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
       assert.equal(workflow(), ci)
     }
     check()
-    if (framework === 'start') {
+    if (framework === 'start' && database === 'd1') {
       const routes = ['blog.index', 'blog.$slug', 'cases', 'pricing', 'showcase']
       const checkRoutes = (installed: boolean) => {
         for (const route of routes) assert.equal(existsSync(join(dir, 'adapters/start/src/routes', route + '.tsx')), installed)

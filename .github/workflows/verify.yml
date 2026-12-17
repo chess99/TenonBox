@@ -50,8 +50,30 @@ jobs:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: node tests/presets.mjs
       - run: npx wrangler deploy --dry-run --outdir .data/worker
+
+  presets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            adapters/start/package-lock.json
+            adapters/next/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix adapters/start
+      - run: npm ci --prefix adapters/next
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/presets.mjs
 
   frameworks:
     strategy:

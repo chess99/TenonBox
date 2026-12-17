@@ -41,4 +41,6 @@ npm test --prefix adapters/next
 npm run test:e2e --prefix adapters/next
 ```
 
-两者均启动独立的本机 Next.js 进程和沙盒数据库。第一条在生成项目中验证沙盒、接口、站点地图、私有页面与静态资源。发行仓库还执行 HTTP 业务验收并核对文章元数据和无脚本正文。第二条按安装模块运行桌面和移动端操作测试，占用本机 4193 端口。生成的临时数据位于 `adapters/next/.data`。
+两者均启动独立的本机 Next.js 进程和 SQLite 沙盒。第一条由 `adapters/shared/verify.mjs` 选择空闲端口，在生成项目中验证沙盒、接口、站点地图、私有页面与静态资源。发行仓库还执行 HTTP 业务验收并核对文章元数据和无脚本正文。第二条按安装模块运行桌面和移动端操作测试，占用本机 4193 端口。生成的临时数据位于 `adapters/next/.data`。
+
+Next.js 通过 `app/[[...route]]/page.tsx` 共用页面入口。发行仓库的[预设测试](testing.md#预设与生命周期)会分别生成 `minimal` 和仅保留 `content` 的项目，在各自目录执行架构检查、Next.js 生产构建和沙盒测试。

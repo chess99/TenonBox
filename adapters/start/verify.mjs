@@ -10,6 +10,7 @@ const product = JSON.parse(readFileSync('../../src/product.json', 'utf8'))
 const enabled = key => product.features.includes(key)
 const slug = '制作海报'
 const article = '/blog/' + encodeURIComponent(slug)
+const plans = [['Spark', '$9'], ['Studio', '$19'], ['Studio', '$190']]
 const pages = ['/', '/docs', '/help', '/changelog', '/privacy', '/terms']
 if (enabled('content')) pages.push('/blog', article, '/cases')
 if (enabled('billing')) pages.push('/pricing')
@@ -68,7 +69,10 @@ async function checkHtml(url, scripts) {
       assert.equal(schema.headline, slug)
       assert.match(body, /<h1>制作海报<\/h1>.*<article>.*<h2>版画入门<\/h2>.*<strong>层次<\/strong>.*<\/article>/s)
     }
-    if (route === '/pricing') assert.match(body, /<h2>Spark<\/h2>.*<strong>\$9<\/strong>/s)
+    if (route === '/pricing') {
+      const cards = [...body.matchAll(/<h2>([^<]+)<\/h2>\s*<div><strong>([^<]+)<\/strong>/g)]
+      assert.deepEqual(cards.map(([, name, price]) => [name, price]), plans, path)
+    }
     if (route === '/help') assert.match(body, /<h3>如何验证邮箱？<\/h3>/)
     if (route === '/showcase') {
       assert.match(body, /版画作品集/)
@@ -100,7 +104,14 @@ async function checkBrowser(url) {
           assert.equal(await page.locator('article strong').innerText(), '层次')
         }
         if (path === '/blog') assert(await page.getByRole('link', { name: /制作海报/ }).isVisible())
-        if (path === '/pricing') assert(await page.getByText('$9', { exact: true }).isVisible())
+        if (path === '/pricing') {
+          const cards = page.locator('.pricing section')
+          assert.equal(await cards.count(), plans.length)
+          for (const [i, [name, price]] of plans.entries()) {
+            assert(await cards.nth(i).getByRole('heading', { name, exact: true }).isVisible())
+            assert(await cards.nth(i).getByText(price, { exact: true }).isVisible())
+          }
+        }
         if (path === '/help') assert(await page.getByText('如何验证邮箱？', { exact: true }).isVisible())
       }
     }
@@ -125,12 +136,13 @@ async function checkBrowser(url) {
       client.off('request', record)
       assert.equal(await client.locator('html').getAttribute('lang'), 'en')
       assert.equal(await client.locator('html').getAttribute('data-theme'), 'dark')
-      if (path !== '/') {
-        for (const file of loaded) {
-          assert.doesNotMatch(file, /\/(Admin|Creator|Chat|Billing)-/)
-          if (path !== '/pricing') assert.doesNotMatch(file, /\/Pricing-/)
-          if (path !== article) assert.doesNotMatch(file, /\/react-markdown-/)
-        }
+      const route = path === '/' ? product.home : path
+      for (const file of loaded) {
+        assert.doesNotMatch(file, /\/(Admin|Chat|Billing)-/)
+        if (route !== '/') assert.doesNotMatch(file, /\/Creator-/)
+        if (route !== '/pricing') assert.doesNotMatch(file, /\/[Pp]ricing-/)
+        if (!['/blog', article, '/cases'].includes(route)) assert.doesNotMatch(file, /\/(Journal|blog\.[^/]+|cases)-/, path + ' ' + file)
+        if (route !== article) assert.doesNotMatch(file, /\/react-markdown-/)
       }
     }
     assert.deepEqual(errors, [])

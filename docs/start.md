@@ -47,7 +47,9 @@ npm test --prefix adapters/start
 npm run test:e2e --prefix adapters/start
 ```
 
-第一条启动独立本机沙盒，检查接口、图标和站点地图。发行仓库还执行 HTTP 业务验收。另一份空库用于检查原始 HTML、关闭脚本后的桌面和手机布局、英文深色模式水合及实际脚本请求。第二条在 4194 端口按安装模块运行浏览器验收。临时数据保存在 `adapters/start/.data`。
+第一条通过 `adapters/shared/verify.mjs` 为两个本机沙盒分别选择空闲端口和 SQLite 目录。第一个在生成项目中检查接口、图标、站点地图和私有页面，在发行仓库中执行完整 HTTP 业务验收。第二个检查原始 HTML、关闭脚本后的桌面和手机布局、英文深色模式水合及实际脚本请求。第二条命令在 4194 端口按安装模块运行浏览器验收。临时数据保存在 `adapters/start/.data`。
+
+默认 `studio` 检查 11 个公开地址。基础页面为 `/`、`/docs`、`/help`、`/changelog`、`/privacy` 和 `/terms`。启用 `content` 后增加 `/blog`、一篇新发布的中文文章和 `/cases`，核对列表链接以及 Markdown 标题和加粗正文。`billing` 增加 `/pricing`，检查三个默认套餐的名称和价格。`showcase` 增加 `/showcase`，核对已审核投稿并排除未公开内容。
 
 构建和验收使用 `scripts/check-bundle.mjs` 统计入口和静态依赖。验收还会沿 HTML 脚本与模块预加载标签检查依赖，排除无关的后台、创作、对话和账单代码。压缩大小按文件使用 Node gzip 计算后求和，与 Vite 的压缩估算略有差异。
 

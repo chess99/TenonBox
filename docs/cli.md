@@ -21,9 +21,11 @@ node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --dat
 
 ## 测试和持续集成
 
-每个项目都包含核心单测、数据库契约测试、`tests/core.spec.ts` 和 `.github/workflows/verify.yml`。模块的专属测试与源码一起安装或移除。例如从 `studio` 排除 `support` 后，工单测试随之移除，计费、创作、文章、令牌和核心浏览器场景保留。生成目录可以添加自己的页面和测试，`check:arch` 仍会检查代码分层。
+每个项目都包含核心单测、数据库契约测试、`tests/core.spec.ts` 和 `.github/workflows/verify.yml`。模块的专属测试与源码一起安装或移除。例如从 `studio` 排除 `support` 后，工单测试随之移除，计费、创作、文章、令牌和核心浏览器场景保留。
 
-工作流在 Node.js 24 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。选择 `pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`。选择 `d1` 会执行 Wrangler 本地打包预演。选择 `next` 或 `start` 时还会安装、构建并验证对应入口。Vite 项目仅运行根目录的验证步骤。
+选择 `--framework start` 后，`adapters/start/src/routes/` 下的文件路由也随模块增减。`content` 管理 `blog.index.tsx`、`blog.$slug.tsx` 和 `cases.tsx`，`billing` 管理 `pricing.tsx`，`showcase` 管理 `showcase.tsx`。例如 `minimal` 加装 `billing` 后会补入定价路由并更新 `.tenonbox.json`。运行 `npm run check:arch` 可核对分发文件和指纹范围，再构建 Start 以重新生成路由树。自定义页面和测试也要遵守分层约束。
+
+工作流在 Node.js 24 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。默认 `sqlite` 无需数据库服务。`pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`，`d1` 会执行 Wrangler 本地打包预演。Vite 项目仅运行根目录的验证步骤。`next` 和 `start` 项目只追加所选适配器的安装、构建、沙盒测试和浏览器测试。
 
 `check`、`update`、`add` 和 `remove` 使用清单里的框架和数据库生成工作流并比较指纹。生成项目用作发行源时，只能提供自身包含的模块和框架文件。跨框架生成请使用完整发行目录。
 

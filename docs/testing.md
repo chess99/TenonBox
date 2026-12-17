@@ -16,22 +16,27 @@
 | agents | 令牌、审批和 MCP 权限 | `agents.spec.ts` 令牌翻页、筛选与撤销 |
 | showcase、affiliate | 投稿审核、佣金、提现、邀请码补齐及跨模块通知 | 在相关模块启用时检查移动页面 |
 
-模块独占测试在 `src/contracts/modules.ts` 中随模块登记。共享断言按已启用功能选择适用场景。完整仓库额外保留 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs` 和 `tests/presets.mjs`。
+模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs` 和 `tests/presets.mjs`，生成项目不分发这四个文件。
 
 ## 发行仓库发布前检查
 
-在项目根目录，使用 Node.js 24.12 或更高版本和 npm。以下步骤需要从仓库根目录执行。
+使用 Node.js 24.12 或更高版本。从仓库根目录为根工程、`adapters/start` 和 `adapters/next` 分别按锁文件安装依赖。准备 Playwright Chromium 或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。发行仓库 CI 在独立的 `presets` 任务中安装这三套依赖并运行裁剪矩阵。
 
 ```sh
-npm ci
 npm run check:arch
 npm run build
 npm test
 node tests/matrix.mjs sqlite d1
-npx playwright install chromium
 npm run test:e2e
 node tests/presets.mjs
+npm run build --prefix adapters/start
+npm test --prefix adapters/start
+npm run test:e2e --prefix adapters/start
+npm run build --prefix adapters/next
+npm test --prefix adapters/next
+npm run test:e2e --prefix adapters/next
 npx wrangler deploy --dry-run --outdir .data/worker
+git diff --check
 ```
 
 ## 架构检查
@@ -40,11 +45,37 @@ npx wrangler deploy --dry-run --outdir .data/worker
 
 发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查所有适配器、7 个模块、34 张表、66 个领域操作和 12 个路由入口。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
 
+## 构建与首屏脚本
+
+`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行类型检查、服务端编译、Vite 生产构建和入口预算检查。实际镜像构建由发行仓库 CI 的 Docker 任务执行。
+
+`scripts/check-bundle.mjs` 从客户端入口递归解析静态导入和再导出，按文件去重，累计原始字节和逐文件 gzip 字节。动态导入只在页面实际预加载对应脚本时计入该页预算。
+
+| 检查范围 | 原始上限（字节） | gzip 上限（字节） |
+| --- | ---: | ---: |
+| Vite 入口及静态依赖 | 360,000 | 120,000 |
+| Start 入口及静态依赖 | 415,000 | 140,000 |
+| Start 单页脚本和模块预加载的静态依赖 | 445,000 | 150,000 |
+
+单页预算检查 `/docs`、`/admin`、`/studio` 和已启用的 `/blog`、`/pricing`。[Start 验收](start.md#验收)另检查默认产品的 11 个公开地址。先核对原始响应的标题、正文、规范链接、分享元数据和 JSON-LD，再关闭 JavaScript，以 1440 和 375 像素宽度检查可见内容与横向溢出。开启脚本后检查英文、深色主题、水合错误和各页实际请求的脚本，包括映射到产品首页的 `/`。
+
 ## 预设与生命周期
 
-`node tests/presets.mjs` 覆盖五个预设、纯内容站、最小项目追加 AI 和移除工单的创作站。每个目录检查模块文件及锁文件，执行 `npm run check:arch`、`tsc --noEmit`、`tsc -p tsconfig.server.json` 和 `vite build`，启动独立 Node 服务并在首次注册后读取磁盘 SQLite 的 `sqlite_schema`。按名称核对全部物理表，同时检查首页、后台汇总、工作区、已安装模块写入、OpenAPI 和缺失模块的拒绝响应。最小项目添加自定义页面后运行核心单测和浏览器用例。随后注册两名用户，停止服务，加装计费与推广，重新构建并连接原库，验证旧账户购买、三人的邀请码及新用户付款返佣。移除工单的创作站还会核对测试文件并运行完整的剩余单测。测试目录位于 `.data/presets-*`。
+`node tests/presets.mjs` 在 `.data/presets-*` 下生成项目，逐一核对模块源码与测试、依赖和锁文件、指纹清单、工作流及 CLI 更新计划，再运行架构检查。Start 和 Next.js 直接从完整仓库生成，分别链接根目录和对应适配器的依赖。每次启动沙盒都选择本机空闲端口。脚本退出时清理本次创建的临时目录。
 
-`src/platform/cli.test.ts` 在临时目录验证各框架和数据库的工作流、旧测试文件迁移、依赖冲突、只读预演、本地修改保护和升级冲突。文章场景在真实库写入历史行，依次停用、启用、离线移除、恢复模块，重新初始化后检查原记录。根仓库保留完整验收集，裁剪项目只分发适用的测试。需要复测所有预设时从完整发行目录运行。
+| 入口 | 生成组合 | 运行检查 |
+| --- | --- | --- |
+| Vite | 五个预设，另加纯内容站、最小项目加 AI、创作站去工单 | 类型检查、服务端编译、Vite 构建、注册和 SQLite 实表检查 |
+| Start | `minimal`，同目录加装 `billing` 后复测 | 基础 6 页，加装后恢复定价文件路由并验证 7 页，禁用脚本核对三个套餐 |
+| Start | `content --without billing,showcase` | 9 页，含博客、中文文章 Markdown 正文及案例，检查未请求计费和创作脚本 |
+| Start | `studio --without support` | 11 页，核对工单文件已移除，运行剩余单测 |
+| Next.js | `minimal`、`content --without billing,showcase` | 两次生产构建和生成项目沙盒检查 |
+
+各适配器在生成目录执行对应的构建和测试脚本。Start 会先生成路由树，再核对入口预算、类型和服务端渲染。Next.js 核对匿名状态、接口、站点地图、私有页索引规则和静态资源。完整 HTTP 业务验收和两套适配器的端到端测试在发行仓库单独运行。
+
+Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、OpenAPI 和缺失模块的拒绝响应。最小项目添加自定义页面后运行单测和核心浏览器用例。随后注册两名用户，停服加装计费与推广，重新构建并连接原库，验证旧账户购买、三人的邀请码及新用户付款返佣。移除工单的创作站也会运行剩余单测。
+
+`src/platform/cli.test.ts` 交叉检查三种框架与 `sqlite`、`pg`、`d1` 生成的九份工作流，核对适配器路径、PostgreSQL 服务和 Wrangler 打包步骤。另测旧测试文件迁移、依赖冲突、只读预演、本地修改保护和升级冲突。文章场景在真实库写入历史行，依次停用、启用、离线移除、恢复模块，重新初始化后检查原记录。
 
 ## 本机验收
 
@@ -78,7 +109,7 @@ npx wrangler deploy --dry-run --outdir .data/worker
 | `tests/acceptance.mjs` | HTTP 注册、用户隔离、并发支付、佣金撤回、任务预占和退回、订阅取消、博客、工单、付费审核、兑换竞争 |
 | `tests/acceptance.mjs` 的 MCP 用例 | 令牌只看到授权工具，预览没有副作用，人工批准后发放积分，撤销令牌立即生效 |
 | `tests/*.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆，对话历史与删除，中文文章搜索与服务端元数据 |
-| `tests/presets.mjs` | 生成八种项目，逐个编译、启动和注册，核对源码、依赖、真实表、操作及页面 |
+| `tests/presets.mjs` | 三种框架的裁剪、构建和沙盒验证，Vite 与 Start 的加装回归 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
 根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。预设测试复用上级目录的依赖和编译器，独立分发时还应把生成目录放在其他位置执行一次 `npm ci` 和 `npm run build`。
@@ -91,28 +122,22 @@ npx wrangler deploy --dry-run --outdir .data/worker
 
 MySQL 与 libSQL 当前只做协议测试，服务端连接与迁移范围见[存储与迁移](databases.md)。
 
-## 0.1.0 验收记录
+## M4-C 验收记录
 
-2026 年 12 月 16 日，在 Windows、Node.js 24.12.0、Chrome 158 上执行。下表区分本机真实运行、模拟协议和需要运营者在目标环境验证的项目。复测时以当前代码、锁文件与测试日志为准。
+2026 年 12 月 18 日在 Windows、Node.js 24.12.0 和 npm 11.6.2 下执行。三个入口的端到端测试均使用 Chrome，根工程设置了 `TENON_E2E_PORT=31895`。
 
-| 验收对象 | 结果与方法 | 覆盖边界 |
-| --- | --- | --- |
-| 根工程 | TypeScript 严格检查与 Vite 生产构建通过 | 包含业务规则、平台、CLI、存储与模拟外部协议 |
-| 默认 Node 服务 | SQLite、PostgreSQL 17.12 分别通过同一套 HTTP 验收 | 每次使用空白本机实例，未在托管数据库上测压 |
-| Workers | Wrangler 本地 D1 通过同一套 HTTP 验收，发布包 dry run 通过 | 未部署到远端，未验证付费额度、CPU 限额与公网回调 |
-| Next.js 与 TanStack Start | 分别完成生产构建、HTTP 验收、公开页面元数据与无脚本文章检查 | 使用常驻 Node 服务和本地 SQLite |
-| 三个 Web 入口 | 每个入口均通过 5 条 Chrome 旅程 | 注册保留输入、作品下载、购买与工单、多轮对话、文章检索、发布套餐、移动布局 |
-| 五种预设 | 分别生成默认框架项目、编译、启动、访问首页并检查禁用模块 | 可选框架做 Studio 场景，未穷举所有模块组合 |
-| 依赖审计 | 根目录、Next.js、TanStack Start 的 npm audit 均无已知告警 | 只反映检查当时的公告和锁文件 |
-| Turso | HTTP v3 协议模拟测试 | 未使用线上数据库 |
-| Docker | 在镜像文件清单范围内验证应用构建 | 本地 Docker 引擎不可用，未执行镜像构建与运行 |
+| 验收对象 | 本机结果 |
+| --- | --- |
+| 架构检查 | 214 个分发文件、7 个模块、34 张表、50 条外键、66 个操作、12 个路由入口 |
+| 根工程单测 | 119 项通过、0 项失败、8 项跳过。6 项需要停用相应模块，2 项需要 `TEST_POSTGRES_URL`。Docker 构建上下文和九种工作流组合均通过 |
+| 生产构建 | Vite、Start、Next.js 均通过。Vite 入口及静态依赖为 340,883 B，gzip 112,459 B。Start 为 401,851 B，gzip 132,571 B |
+| HTTP 验收 | Node SQLite、Wrangler 本地 D1、Start 和 Next.js 各通过 15 项，均含父测试 |
+| Chrome 端到端 | Vite、Start、Next.js 各通过 17 项 |
+| 预设与加装 | Vite 8 种、Start 3 种、Next.js 2 种生成组合全部通过。Vite 加装计费与推广、Start 加装计费后复测通过。去工单的 Vite 和 Start 各有 105 项单测通过、8 项跳过 |
+| Start 公开页 | 完整项目通过 11 页。裁剪矩阵中最小项目、加装计费、纯内容站和去工单创作站依次通过 6、7、9、11 页 |
+| Workers 打包预演 | Wrangler 4.173.1 识别 DB 和 ASSETS 绑定，报告 453.95 KiB，gzip 110.32 KiB |
 
-HTTP 验收在每个环境报告 13 项通过，其中包括一个父测试和 12 个子场景。四个重点复核点如下。
-
-- 对同一订单同时提交四次支付确认，只发放一次积分。退款同时撤销对应佣金。
-- 生成失败时释放预占，生成成功时返回可下载的作品。删除对话不返还已完成任务的消费。
-- 旧订单沿用建单报价，新增申请按最新目录校验。人工审批期间套餐权益发生变化，审批被拒绝。
-- 临时客服可以查询和申请回复工单。撤销权限组后，已有令牌和待审回复同时失效。
+本次未连接 PostgreSQL，未构建或运行 Docker 镜像，未部署远端 Worker。数据库工作流检查、Docker 构建上下文测试和本机 D1 验收的覆盖范围见上文。
 
 ### 上线前仍需复核
 
