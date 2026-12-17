@@ -4,7 +4,7 @@ export const secretPattern = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:sk_live
 
 // 正向清单。新模块须显式登记，所有源文件和目标路径都经逐级检查。
 const files = {
-  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
+  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE NOTICE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
   '.github/workflows': 'verify.yml',
   cli: 'tenonbox.mjs assemble.mjs files.mjs modules.mjs',
   docs: 'settings.md start.md next.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',

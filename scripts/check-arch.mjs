@@ -70,7 +70,7 @@ if (project) {
   }
 }
 for (const file of files) {
-  if (/\.(?:[cm]?[jt]sx?|css|scss|less|html?|svg|mdx?|txt|ya?ml|jsonc?|toml|sql|sh|ps1|py|xml|rst|vue|svelte|pem|key|gitignore|dockerignore|gitattributes)$|(?:^|\/)(?:Dockerfile|LICENSE)$/i.test(file)) {
+  if (/\.(?:[cm]?[jt]sx?|css|scss|less|html?|svg|mdx?|txt|ya?ml|jsonc?|toml|sql|sh|ps1|py|xml|rst|vue|svelte|pem|key|gitignore|dockerignore|gitattributes)$|(?:^|\/)(?:Dockerfile|LICENSE|NOTICE)$/i.test(file)) {
     const lines = read(file).split('\n')
     for (const [i, line] of lines.entries()) if (secretPattern.test(line)) fail(file, i + 1, '疑似含有私密凭据')
   }
