@@ -34,6 +34,7 @@ import { AdminList } from './AdminList'
 import { Catalog, Codes } from './AdminCommerce' // @only billing
 import { Commission } from './AdminCommerce' // @only affiliate
 import { History, People, UserDetails } from './AdminPeople'
+import { useLocalOrder } from './AdminPeople' // @only showcase
 import { Records } from './AdminPeople' // @only billing
 import { Posts } from './Journal' // @only content
 import { Modal, Status, money, stamp, useUi } from './common'
@@ -136,6 +137,66 @@ function Overview({ choose }: { choose: Choose }) {
   )
 }
 
+// @module showcase
+function SubmissionOrder({ orderId, userId, contentStatus, close }: {
+  orderId: string; userId: string; contentStatus: Submission['status']; close: () => void
+}) {
+  const { t } = useUi()
+  const { result, refresh } = useLocalOrder(orderId, userId)
+  const record = typeof result === 'object' && result.order.planId === 'submission' ? result : undefined
+  return (
+    <Modal title={t('投稿订单', 'Submission order')} close={close}>
+      <p>{t('内容状态（审核列表）', 'Content status (review list)')}: <Status value={contentStatus} /></p>
+      <p>{t('这里只读取本站订单。本站状态不能确认支付渠道是否已完成退款。',
+        'This only reads the site’s order record. Local status cannot confirm that the payment provider completed a refund.')}</p>
+      <div className="row">
+        <span role="status">
+          {t('本地订单状态', 'Local order status')}: {record
+            ? <Status value={record.order.status} />
+            : result === 'error' ? t('读取失败，请重试', 'Could not read the order. Try again.')
+              : result ? t('未知（无法查看此订单）', 'Unknown (order unavailable)')
+                : t('正在读取…', 'Reading…')}
+        </span>
+        <button disabled={!result} onClick={refresh}>{t('刷新本地记录', 'Refresh local record')}</button>
+      </div>
+      {record && <small>{t('本地记录读取时间', 'Local record checked')}: {stamp(record.at)}</small>}
+    </Modal>
+  )
+}
+
+function SubmissionReviewRow({ submission: s, actions }: { submission: Submission; actions: ReactNode }) {
+  const { t, state: { sandbox, admin, permissions = [] } } = useUi()
+  const [open, setOpen] = useState(false)
+  const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
+  return (
+    <div className="row">
+      <div>
+        <a className="accent" href={s.url} target="_blank" rel="noreferrer">
+          {s.title} <ArrowUpRight />
+        </a>{' '}
+        <span>{t('内容状态', 'Content status')}: <Status value={s.status} /></span>
+        <p>{s.body}</p>
+        <small>{s.email ?? s.userId}</small>
+        <div>
+          {canReadOrder
+            ? <button className="plain accent" onClick={() => setOpen(true)}>
+                {t('查看本地订单状态', 'Check local order status')}
+              </button>
+            : <small>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
+        </div>
+        {!sandbox && s.status === 'pending' && <p>{t(
+          '正式模式不能在这里拒绝投稿或办理退款。如需核实退款，请由有权限的人员到支付渠道商户后台查询；以渠道记录为准。',
+          'Rejection and refunds are unavailable here in live mode. If refund verification is needed, an authorized operator should check the payment provider’s merchant dashboard; rely on the provider’s record.',
+        )}</p>}
+      </div>
+      {actions}
+      {open && canReadOrder && <SubmissionOrder key={s.orderId + ':' + s.userId}
+        orderId={s.orderId} userId={s.userId} contentStatus={s.status} close={() => setOpen(false)} />}
+    </div>
+  )
+}
+// @end
+
 function Operations({ section, initial }: { section: string; initial?: string }) {
   const {
     state: { sandbox, admin },
@@ -198,17 +259,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
           render={(page) => (
             <div className="list">
               {page.map((s) => (
-                <div className="row" key={s.id}>
-                  <div>
-                    <a className="accent" href={s.url} target="_blank" rel="noreferrer">
-                      {s.title} <ArrowUpRight />
-                    </a>{' '}
-                    <Status value={s.status} />
-                    <p>{s.body}</p>
-                    <small>{s.email ?? s.userId}</small>
-                  </div>
-                  {s.status === 'pending' && decisions('submission.review', s.id)}
-                </div>
+                <SubmissionReviewRow key={s.id} submission={s}
+                  actions={s.status === 'pending' && decisions('submission.review', s.id)} />
               ))}
             </div>
           )}

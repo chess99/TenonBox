@@ -210,3 +210,55 @@ test('order detail refresh reads the scoped local order without settling or refu
   await refresh.click()
   await expect(dialog.getByRole('button',{name:'退款',exact:true})).toBeVisible()
 })
+
+test('投稿审核按关联买家读取订单并刷新本地状态',async({page,request,baseURL})=>{
+  test.skip(!enabled('showcase'),'showcase disabled')
+  const headers={Origin:baseURL!}
+  const email='review-'+randomUUID()+'@example.org'
+  expect((await request.post('/api/auth/register',{headers,data:{email,name:'Review buyer',password:randomUUID()}})).ok()).toBeTruthy()
+  const buyer=(await (await request.get('/api/state')).json()).user.id
+  const action=async(op:string,data:object)=>{
+    const response=await request.post('/api/actions/'+op,{headers:{...headers,'Idempotency-Key':randomUUID()},data})
+    expect(response.ok()).toBeTruthy()
+    return response.json()
+  }
+  const {orderId}=await action('submission.create',{title:'Local review exercise',body:'Synthetic review',url:'https://example.org/'})
+  await action('billing.pay',{orderId})
+  expect((await page.request.post('/api/auth/login',{headers,
+    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  let result:'real'|'mismatch'|'forbidden'='real'
+  const reads:unknown[]=[]
+  await page.route('**/api/actions/billing.orders',async route=>{
+    reads.push(route.request().postDataJSON())
+    if(result==='mismatch') await route.fulfill({json:{items:[{id:orderId,userId:'wrong-buyer',planId:'submission',status:'refunded'}]}})
+    else if(result==='forbidden') await route.fulfill({status:403,json:{}})
+    else await route.continue()
+  })
+  await page.goto('/admin?section=submissions')
+  const row=page.locator('.list .row').filter({hasText:'Local review exercise'})
+  await expect(row).toContainText('内容状态')
+  await expect(row.getByRole('button',{name:'通过',exact:true})).toBeVisible()
+  expect(reads).toEqual([])
+  await row.getByRole('button',{name:'查看本地订单状态'}).click()
+  const dialog=page.getByRole('dialog',{name:'投稿订单'})
+  const orderStatus=dialog.getByRole('status').filter({hasText:'本地订单状态'})
+  await expect(orderStatus).toContainText('已付款')
+  await expect(dialog).toContainText('内容状态（审核列表）')
+  expect(reads).toEqual([{orderId,userId:buyer,limit:1}])
+  result='mismatch'
+  await dialog.getByRole('button',{name:'刷新本地记录'}).click()
+  await expect(orderStatus).toContainText('未知')
+  await expect(orderStatus.locator('.badge')).toHaveCount(0)
+  result='forbidden'
+  await dialog.getByRole('button',{name:'刷新本地记录'}).click()
+  await expect(orderStatus).toContainText('未知')
+  await expect(orderStatus.locator('.badge')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  result='real'
+  page.once('dialog',d=>d.accept())
+  await row.getByRole('button',{name:'拒绝',exact:true}).click()
+  await expect(row.locator('.badge')).toHaveText('已拒绝')
+  await row.getByRole('button',{name:'查看本地订单状态'}).click()
+  await expect(orderStatus).toContainText('已退款')
+  expect(reads).toHaveLength(4)
+})

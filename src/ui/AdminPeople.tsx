@@ -166,13 +166,9 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
   )
 }
 
-function RecordDetail({ initial, transactions, refreshable, userId, close }: {
-  initial: Order | Job; transactions: boolean; refreshable: boolean; userId?: string; close: () => void
-}) {
-  const { t, run, state: { admin, sandbox } } = useUi()
+export function useLocalOrder(id: string, userId: string | undefined, refreshable = true) {
   const [attempt, retry] = useState(0)
   const [result, set] = useState<{ order: Order; at: number } | 'unavailable' | 'error'>()
-  const id = initial.id
   useEffect(() => {
     if (!refreshable) return
     const controller = new AbortController()
@@ -203,6 +199,15 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
     return () => controller.abort()
   }, [id, userId, refreshable, attempt])
 
+  return { result, refresh: () => { set(undefined); retry(n => n + 1) } }
+}
+
+function RecordDetail({ initial, transactions, refreshable, userId, close }: {
+  initial: Order | Job; transactions: boolean; refreshable: boolean; userId?: string; close: () => void
+}) {
+  const { t, run, state: { admin, sandbox } } = useUi()
+  const id = initial.id
+  const { result, refresh } = useLocalOrder(id, userId, refreshable)
   const current = typeof result === 'object' ? result : undefined
   const detail = refreshable ? current?.order : initial
   return (
@@ -220,7 +225,7 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
               : result === 'unavailable' ? t('订单不存在或无权查看。', 'This order is unavailable.')
                 : result === 'error' ? t('本地记录读取失败，请重试。', 'Could not read the local record. Try again.')
                   : t('正在读取本地记录…', 'Reading the local record…')}</span>
-            <button disabled={!result} onClick={() => { set(undefined); retry(n => n + 1) }}>
+            <button disabled={!result} onClick={refresh}>
               {t('刷新本地记录', 'Refresh local record')}
             </button>
           </div>
