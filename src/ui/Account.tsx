@@ -46,6 +46,11 @@ export function Auth() {
     <div className="auth card stack">
       <img src="/tenon.svg" alt="" width="42" />
       <h1>{title}</h1>
+      {path === '/login' && query.get('error') === 'oauth' && (
+        <p role="alert">
+          {t('第三方登录未完成。请重试，或用邮箱和密码登录。', 'Third-party sign-in didn’t complete. Try again or log in with your email and password.')}
+        </p>
+      )}
       {/* @module billing */}
       {register && enabled('billing') && data.signupCredits > 0 && (
         <p>

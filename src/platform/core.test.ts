@@ -78,10 +78,26 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   const state = new URL(begin.headers.get('location')!).searchParams.get('state')
   const cookie = begin.headers.get('set-cookie')!.split(';')[0]
   const callback = (state: string) => execute('auth/oauth/google/callback?code=test&state=' + state, undefined, { cookie })
-  const mock = t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(
-    url.includes('token') ? { access_token: 'only-on-server' } : { email_verified: true, email: person.email }))
-  assert.equal((await callback('fake')).headers.get('location'), '/?error=oauth')
+  let tokenAvailable = false
+  const mock = t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.includes('token') && !tokenAvailable ? new Response('internal provider details', { status: 503 }) :
+      Response.json(url.includes('token') ? { access_token: 'only-on-server' } : { email_verified: true, email: person.email }))
+  async function assertFailure(response: Response) {
+    assert.equal(response.status, 302)
+    assert.equal(response.headers.get('location'), '/login?error=oauth')
+    const cookies = response.headers.getSetCookie()
+    assert.equal(cookies.length, 1)
+    assert.match(cookies[0], /^tenon_google=;.*Max-Age=0/)
+    assert.equal(await response.text(), '')
+  }
+  const canceled = 'error=access_denied&error_description=private-details&return=https://example.invalid&state=' + state
+  await assertFailure(await execute('auth/oauth/google/callback?' + canceled, undefined, { cookie }))
+  await assertFailure(await callback('fake'))
   assert.equal(mock.mock.callCount(), 0)
+  await assertFailure(await callback(state!))
+  assert.equal(mock.mock.callCount(), 1)
+  assert.equal((await snapshot(db)).users.length, 0)
+  tokenAvailable = true
   const response = await callback(state!)
   assert.equal(response.headers.get('location'), '/')
   assert(response.headers.getSetCookie().some(v => v.startsWith('tenon_session=')))

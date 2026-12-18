@@ -43,7 +43,7 @@ export async function oauth(store: RelationalDb, env: Settings, req: Request) {
       location: config.authorize + '?' + query, 'set-cookie': cookie(req, cookieName, verifier, 600),
     } })
   }
-  const headers = new Headers({ 'set-cookie': cookie(req, cookieName, '', 0), location: '/?error=oauth' })
+  const headers = new Headers({ 'set-cookie': cookie(req, cookieName, '', 0), location: '/login?error=oauth' })
   try {
     const verifier = cookieValue(req, cookieName)
     const code = url.searchParams.get('code')
