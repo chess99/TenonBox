@@ -151,3 +151,56 @@ test("管理员查询分权、分页与脱敏，禁止使用隐藏字段检索",
     assert.ok(!payments.items.some(o => key in o))
   }
 })
+
+test('exact local order reads keep scopes, projection and persisted state unchanged', {
+  skip: !enabled('billing'),
+}, async t => {
+  const { db, execute, register } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), member = await register(other)
+  const write = async (action: string, args: object, headers = member.headers) => {
+    const response = await execute('actions/' + action, args, headers)
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  const { orderId } = await write('billing.checkout', { planId: 'spark' })
+  await write('billing.checkout', { planId: 'spark' }, owner.headers)
+  const lookup = (args: object, headers = owner.headers) => execute('actions/billing.orders', args, headers)
+  const exact = { orderId, userId: member.user.id, limit: 1 }
+  const snapshot = () => db.unit(async tx => {
+    const rows = []
+    for (const table of ['orders', 'credit_ledger', 'credit_batches', 'audit_logs',
+      'outbox_deliveries', 'idempotency_receipts']) {
+      rows.push(await tx.rows(sql`SELECT * FROM ${sql.identifier(table)} ORDER BY 1`))
+    }
+    return rows
+  })
+  const pending = await snapshot()
+  const first = await (await lookup(exact)).json()
+  assert.equal(first.total, 1)
+  assert.equal(first.items[0].status, 'pending')
+  assert.deepEqual(await (await lookup({ query: orderId, userId: member.user.id })).json(), first)
+  for (const filter of [{ orderId: orderId.slice(0, 8) }, { orderId: 'missing' }, { orderId: 'spark' },
+    { orderId: orderId + '%_' }, { userId: owner.user.id }, { status: 'paid' },
+    { query: 'no-such-plan' }]) {
+    assert.deepEqual(await (await lookup({ ...exact, ...filter })).json(), { total: 0, items: [] })
+  }
+  assert.deepEqual(await (await lookup({ ...exact, offset: 1 })).json(), { total: 1, items: [] })
+  for (const invalid of [17, '', '   ', 'x'.repeat(129)]) {
+    assert.equal((await lookup({ orderId: invalid })).status, 400)
+  }
+  assert.equal((await lookup(exact, member.headers)).status, 403)
+  assert.equal((await execute('actions/billing.orders', exact)).status, 401)
+  assert.equal((await execute('actions/billing.payments', { orderId }, owner.headers)).status, 400)
+  assert.deepEqual(await snapshot(), pending)
+
+  await write('billing.pay', { orderId })
+  const paid = await snapshot()
+  const second = await (await lookup(exact)).json()
+  assert.equal(second.items[0].status, 'paid')
+  assert.ok(second.items[0].paidAt)
+  for (const field of ['checkout', 'reference', 'invoiceId', 'commission', 'email']) {
+    assert.ok(!(field in second.items[0]), field)
+  }
+  assert.deepEqual(await snapshot(), paid)
+})

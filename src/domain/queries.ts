@@ -14,7 +14,7 @@ export type HistoryKey = keyof typeof history
 export const historyKeys = Object.keys(history) as HistoryKey[]
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { campaignId?: string; id?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { campaignId?: string; id?: string; orderId?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -57,7 +57,8 @@ export const queries = [
     (_s, _ctx, args) => args, read),
   query("ai.tasks", "查询任务状态与积分消耗，不返回生成内容", ["pending", "succeeded", "failed"]), // @only ai
   // @module billing
-  query("billing.orders", "查询订单状态和金额", ["pending", "paid", "refunded"]),
+  operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
+    { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
   query("billing.payments", "查询支付记录，包括后续退回的付款", ["paid", "refunded"]),
   query("billing.refunds", "查询全额退款记录", ["refunded"]),
   // @end

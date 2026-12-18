@@ -56,8 +56,7 @@ export function History({ events, inspect }: { events: Event[]; inspect?: (id: s
 export function Records({ operation, userId }: { operation: Activity; userId?: string }) {
   const {
     t,
-    run,
-    state: { admin, sandbox },
+    state: { admin },
   } = useUi()
   const transactions = operation !== 'ai.tasks'
   const labels = transactions
@@ -67,10 +66,11 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
         ? ['paid', 'refunded']
         : undefined
     : ['pending', 'succeeded', 'failed']
-  const [detail, open] = useState<Order | Job>()
+  const [detail, open] = useState<{ scope: string; row: Order | Job }>()
   const [selected, select] = useState<User>()
   const [choosing, choose] = useState(false)
   const person = userId ?? selected?.id ?? ''
+  const scope = operation + ':' + person
   return (
     <>
       {admin && !userId && (
@@ -141,7 +141,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                 : row.finishedAt
               return [
                 <div>
-                  <button className="plain accent" onClick={() => open(row)}>
+                  <button className="plain accent" onClick={() => open({ scope, row })}>
                     {order ? row.planId : row.kind}
                   </button>
                   <small>
@@ -157,18 +157,84 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
           />
         )}
       />
+      {detail?.scope === scope && (
+        <RecordDetail key={scope + ':' + detail.row.id} initial={detail.row}
+          transactions={transactions} refreshable={operation === 'billing.orders'}
+          userId={person || undefined} close={() => open(active => active === detail ? undefined : active)} />
+      )}
+    </>
+  )
+}
+
+function RecordDetail({ initial, transactions, refreshable, userId, close }: {
+  initial: Order | Job; transactions: boolean; refreshable: boolean; userId?: string; close: () => void
+}) {
+  const { t, run, state: { admin, sandbox } } = useUi()
+  const [attempt, retry] = useState(0)
+  const [result, set] = useState<{ order: Order; at: number } | 'unavailable' | 'error'>()
+  const id = initial.id
+  useEffect(() => {
+    if (!refreshable) return
+    const controller = new AbortController()
+    async function refresh() {
+      try {
+        const response = await fetch('/api/actions/billing.orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: id, userId, limit: 1 }),
+          signal: controller.signal,
+        })
+        if ([401, 403, 404].includes(response.status)) {
+          if (!controller.signal.aborted) set('unavailable')
+          return
+        }
+        if (!response.ok) throw Error()
+        const { items }: { items: Order[] } = await response.json()
+        const order = items[0]
+        if (!controller.signal.aborted) {
+          set(order && order.id === id && (!userId || order.userId === userId)
+            ? { order, at: Date.now() } : 'unavailable')
+        }
+      } catch {
+        if (!controller.signal.aborted) set('error')
+      }
+    }
+    void refresh()
+    return () => controller.abort()
+  }, [id, userId, refreshable, attempt])
+
+  const current = typeof result === 'object' ? result : undefined
+  const detail = refreshable ? current?.order : initial
+  return (
+    <Modal
+      title={transactions ? t('订单详情', 'Order details') : t('任务详情', 'Task details')}
+      close={close}
+    >
+      {refreshable && (
+        <>
+          <p>{t('仅查看本站记录。刷新不访问支付服务商，也不确认渠道的收款或退款结果。',
+            'This is the site\'s local record. Refresh does not contact the payment provider or confirm payment or refund there.')}</p>
+          <div className="row">
+            <span role="status">{current
+              ? t('本地记录读取时间', 'Local record checked') + ': ' + stamp(current.at)
+              : result === 'unavailable' ? t('订单不存在或无权查看。', 'This order is unavailable.')
+                : result === 'error' ? t('本地记录读取失败，请重试。', 'Could not read the local record. Try again.')
+                  : t('正在读取本地记录…', 'Reading the local record…')}</span>
+            <button disabled={!result} onClick={() => { set(undefined); retry(n => n + 1) }}>
+              {t('刷新本地记录', 'Refresh local record')}
+            </button>
+          </div>
+        </>
+      )}
       {detail && (
-        <Modal
-          title={transactions ? t('订单详情', 'Order details') : t('任务详情', 'Task details')}
-          close={() => open(undefined)}
-        >
+        <>
           <div className="row">
             <code>{detail.id}</code>
             <Copy value={detail.id} />
           </div>
           <div className="row">
             {detail.userName ?? detail.userId}
-            <Status value={detail.status} />
+            <span>{refreshable && <>{t('本地状态', 'Local status')}: </>}<Status value={detail.status} /></span>
           </div>
           <div className="row">
             {t('创建时间', 'Created')}
@@ -194,15 +260,16 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                   <b>{detail.paymentProvider}</b>
                 </div>
               )}
+              {refreshable && <p>{providerCheck(detail.paymentProvider, t)}</p>}
               {detail.paidAt && (
                 <div className="row">
-                  {t('支付时间', 'Paid')}
+                  {refreshable ? t('本地入账时间', 'Recorded payment time') : t('支付时间', 'Paid')}
                   <span>{stamp(detail.paidAt)}</span>
                 </div>
               )}
               {detail.refundedAt && (
                 <div className="row">
-                  {t('退款时间', 'Refunded')}
+                  {refreshable ? t('本地退款时间', 'Recorded refund time') : t('退款时间', 'Refunded')}
                   <span>{stamp(detail.refundedAt)}</span>
                 </div>
               )}
@@ -210,7 +277,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                 <button
                   onClick={() =>
                     confirm(t('确认全额退款？', 'Refund entire order?')) &&
-                    run('billing.refund', { orderId: detail.id }, () => open(undefined))
+                    run('billing.refund', { orderId: detail.id }, close)
                   }
                 >
                   {t('退款', 'Refund')}
@@ -233,10 +300,27 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
               )}
             </>
           )}
-        </Modal>
+        </>
       )}
-    </>
+    </Modal>
   )
+}
+
+function providerCheck(provider: string | undefined, t: (zh: string, en: string) => string) {
+  const dashboard = {
+    stripe: ['Stripe 后台', 'the Stripe Dashboard'],
+    creem: ['Creem 后台', 'the Creem Dashboard'],
+    paypal: ['PayPal 商户后台', 'the PayPal merchant dashboard'],
+    alipay: ['支付宝商家平台', 'the Alipay merchant platform'],
+    wechat: ['微信支付商户平台', 'the WeChat Pay merchant platform'],
+  }
+  const channel = provider && Object.hasOwn(dashboard, provider)
+    ? dashboard[provider as keyof typeof dashboard] : undefined
+  return channel
+    ? t('要确认实际收款或退款，请到 ' + channel[0] + ' 核对原交易、金额和币种。',
+      'To confirm a payment or refund, check the original transaction, amount and currency in ' + channel[1] + '.')
+    : t('本站未记录可识别的支付渠道。如果是真实付款，请从原支付凭证确认渠道，再在商户后台核对。',
+      'The local record has no recognized payment provider. For a real payment, identify the provider from the original receipt and check its merchant dashboard.')
 }
 // @end
 

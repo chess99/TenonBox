@@ -110,7 +110,14 @@ test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enab
   const checkout = await execute('actions/billing.checkout', { planId: 'spark' }, member.headers)
   const { orderId } = await checkout.json()
   await execute('actions/billing.pay', { orderId }, member.headers)
-  const result = await call('tools/call', { name: 'billing.orders', arguments: { userId: member.user.id } })
+  const listing = await call('tools/call', { name: 'billing.orders', arguments: { userId: member.user.id } })
+  const result = await call('tools/call', { name: 'billing.orders', arguments: { userId: member.user.id, orderId } })
+  assert.deepEqual(result.structuredContent, listing.structuredContent)
+  assert.deepEqual((await call('tools/call', { name: 'billing.orders', arguments: { orderId, userId: owner.user.id } }))
+    .structuredContent, { total: 0, items: [] })
+  for (const field of ['credits', 'planName', 'userName', 'checkout', 'reference']) {
+    assert.ok(!(field in result.structuredContent.items[0]), field)
+  }
   assert.equal(result.structuredContent.total, 1)
   assert.equal(result.structuredContent.items[0].id, orderId)
   assert.ok(!JSON.stringify(result).includes('sandbox:'))

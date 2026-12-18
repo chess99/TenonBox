@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {enabled} from '../src/product'
-import {fit,ensureAdmin,adminPassword} from './e2e'
+import {fit,ensureAdmin,adminPassword,historySandbox} from './e2e'
 
 test.skip(!enabled('billing'), 'billing 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -176,4 +176,37 @@ test('扫码支付通过单笔订单轮询，入账后刷新工作区',async({pa
   await expect(dialog).toBeHidden()
   await expect(page).toHaveURL(/\/billing/)
   await expect(page.locator('a.balance')).toContainText('130')
+})
+
+test('order detail refresh reads the scoped local order without settling or refunding it',async({page,baseURL})=>{
+  const action=await historySandbox(page,baseURL)
+  const {orderId}=await action('billing.checkout',{planId:'spark'})
+  const userId=(await action('billing.order',{orderId})).userId
+  await page.goto('/admin?section=orders')
+  await page.getByRole('button',{name:'筛选用户'}).click()
+  await page.getByRole('dialog').locator('.row').filter({hasText:'history@example.org'}).getByRole('button').click()
+  const observed=page.waitForResponse(r=>r.url().endsWith('/api/actions/billing.orders') &&
+    r.request().postDataJSON().orderId===orderId)
+  await page.getByRole('button',{name:'spark',exact:true}).click()
+  expect((await observed).request().postDataJSON()).toEqual({orderId,userId,limit:1})
+  const dialog=page.getByRole('dialog')
+  const refresh=dialog.getByRole('button',{name:'刷新本地记录'})
+  await expect(dialog.getByRole('status')).toContainText('本地记录读取时间')
+  await expect(dialog.getByRole('button',{name:'退款',exact:true})).toHaveCount(0)
+  expect((await action('billing.order',{orderId})).status).toBe('pending')
+  await action('billing.pay',{orderId})
+  await refresh.click()
+  await expect(dialog).toContainText('本地入账时间')
+  await expect(dialog.getByRole('button',{name:'退款',exact:true})).toBeVisible()
+  expect((await action('billing.order',{orderId})).status).toBe('paid')
+
+  await page.route('**/api/actions/billing.orders',async route=>{
+    if(route.request().postDataJSON().orderId===orderId) await route.fulfill({status:503,json:{error:'test'}})
+    else await route.fallback()
+  }, {times:1})
+  await refresh.click()
+  await expect(dialog.getByRole('status')).toContainText('本地记录读取失败')
+  await expect(dialog.getByRole('button',{name:'退款',exact:true})).toHaveCount(0)
+  await refresh.click()
+  await expect(dialog.getByRole('button',{name:'退款',exact:true})).toBeVisible()
 })

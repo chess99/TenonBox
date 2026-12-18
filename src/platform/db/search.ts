@@ -159,6 +159,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     else where.push(sql`status=${status}`)
   }
   // @module billing
+  if (name === 'billing.orders' && filter.orderId) where.push(sql`id=${filter.orderId}`)
   if (name === 'billing.payments') where.push(sql`status IN ('paid','refunded')`)
   if (name === 'billing.refunds') where.push(sql`status='refunded'`)
   // @end
