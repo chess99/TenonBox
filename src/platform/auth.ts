@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { check, context, cookie, cookieValue, day, hex, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
+import { accountMail } from './account-mail.ts'
 import type { User } from '../domain/index.ts'
 
 export function emailOf(value: unknown) {
@@ -74,6 +75,8 @@ export async function issueSession(store: RelationalDb, req: Request, email: str
 }
 
 async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
+  const mail = accountMail(env)
+  if (mail.mode === 'unavailable') return {}
   const token = secret()
   const digest = await sha(token)
   await write(store, async q => {
@@ -86,15 +89,14 @@ async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'v
     s.codes.push({ purpose, digest, userId: user.id, expiresAt: Date.now() + 30 * 60_000 })
   }, { workspaces: [] })
   const path = '/' + purpose + '?token=' + token
-  if (sandbox(env)) return { previewUrl: path }
-  if (!env.APP_URL || !env.EMAIL_FROM || !env.RESEND_API_KEY) return {}
+  if (mail.mode === 'sandbox') return { previewUrl: path }
   const subject = purpose === 'reset' ? '重置 ' + product.brand + ' 密码' : '验证 ' + product.brand + ' 邮箱'
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.RESEND_API_KEY },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject,
-        text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, env.APP_URL) }),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + mail.key },
+      body: JSON.stringify({ from: mail.from, to: [user.email], subject,
+        text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, mail.origin) }),
     })
     if (!res.ok) console.error('邮件服务响应异常', res.status)
   } catch { console.error('邮件服务不可用') }
@@ -109,7 +111,11 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     const s = await read(store, q => q.account(email), { workspaces: [] })
     const account = s.users.find(v => v.email === email)
     if (name === 'forgot') {
-      const preview = account && !s.disabled[account.id] ? await deliver(store, env, 'reset', account, s.passwords[account.id]) : {}
+      let preview = {}
+      if (account && !s.disabled[account.id]) {
+        try { preview = await deliver(store, env, 'reset', account, s.passwords[account.id]) }
+        catch { console.error('无法签发密码重置链接') }
+      }
       return Response.json({ ok: true, ...preview })
     }
     const signupHash = name === 'register' ? await newPassword(input.password) : undefined

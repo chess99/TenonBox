@@ -103,6 +103,7 @@ export type State = {
   }
   user: User | null
   sandbox: boolean
+  accountMail: 'sandbox' | 'configured' | 'unavailable'
   oauth: string[]
   agents: Agent[]
   admin?: {

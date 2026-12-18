@@ -16,6 +16,7 @@ import { provider } from '../providers/index.ts' // @only billing
 import { action, identify, permitted } from './actions.ts'
 import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
+import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
@@ -160,7 +161,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       timeline: data.timeline.map(({ userId, ...item }) => item),
     }
     return Response.json({
-      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env),
+      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode,
       providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,
@@ -186,7 +187,16 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   const identity = path.startsWith('/api/auth/')
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
-  env = await requestSettings(store, deployment)
+  const authName = identity ? path.slice('/api/auth/'.length) : ''
+  if (!identity) env = await requestSettings(store, deployment)
+  else if (['register', 'forgot', 'resend'].includes(authName)) {
+    try { env = await requestSettings(store, deployment) }
+    catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 503) throw error
+      // Broken credential configuration must not make password authentication unusable.
+      env = { ...deployment, RESEND_API_KEY: undefined }
+    }
+  }
   // @module billing
   let modelRequest = false
   modelRequest = path === '/api/ai/run' // @only ai
@@ -218,7 +228,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
     check(!agent, '身份接口不接受令牌', 403)
-    return auth(store, env, req, path.slice('/api/auth/'.length), input)
+    return auth(store, env, req, authName, input)
   }
   if (path === '/api/mcp') return mcp(store, env, req, input) // @only agents
   check(path.startsWith('/api/actions/'), '接口不存在', 404)

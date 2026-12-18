@@ -8,10 +8,15 @@ const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }
 const Keys = lazy(() => import('./Keys').then(m => ({ default: m.Keys }))) // @only agents
 const Rewards = lazy(() => import('./Rewards').then(m => ({ default: m.Rewards }))) // @only affiliate
 
+const unavailableZh = '本站暂未启用账户邮件。已有且未过期的链接仍可使用；如需帮助，请联系站点管理员。'
+const unavailableEn = 'Account email is unavailable. Existing valid links still work. Contact the site administrator if you need help.'
+const sandboxZh = '沙盒仅提供本地链接，不会发送邮件。'
+const sandboxEn = 'Sandbox only provides local links. No email is sent.'
+
 export function Auth() {
   const {
     t,
-    state: { oauth, data },
+    state: { oauth, data, accountMail },
     path,
     run,
     go,
@@ -51,7 +56,9 @@ export function Auth() {
         </p>
       )}
       {/* @end */}
-      {message ? (
+      {(login || register || forgot) && accountMail === 'unavailable' && <p>{t(unavailableZh, unavailableEn)}</p>}
+      {(register || forgot) && accountMail === 'sandbox' && <p>{t(sandboxZh, sandboxEn)}</p>}
+      {forgot && accountMail === 'unavailable' ? null : message ? (
         <>
           <p>{message}</p>
           {url && (
@@ -73,8 +80,10 @@ export function Auth() {
               })
             if (forgot)
               return void run('auth/forgot', fields, (r) => {
-                set(t('若该邮箱已注册，你将收到密码重置链接。', 'If registered, you will receive a reset link.'))
-                preview(r.previewUrl || '')
+                set(accountMail === 'sandbox'
+                  ? t('可用的重置链接会显示在这里。', 'Any available reset link appears here.')
+                  : t('已处理请求。符合条件的账户可能会收到重置邮件。', 'Request processed. Eligible accounts may receive a reset email.'))
+                preview(accountMail === 'sandbox' ? r.previewUrl || '' : '')
               })
             void run(register ? 'auth/register' : 'auth/login', { ...fields, ref }, (r) => {
               setPreviewUrl(r.previewUrl || '')
@@ -112,13 +121,13 @@ export function Auth() {
               />
             </label>
           )}
-          {login && (
+          {login && accountMail !== 'unavailable' && (
             <Link className="accent" to="/forgot">
               {t('忘记密码？', 'Forgot password?')}
             </Link>
           )}
           <Send>
-            {forgot ? t('发送重置链接', 'Send reset link') : title}
+            {forgot ? (accountMail === 'sandbox' ? t('预览重置链接', 'Preview reset link') : t('请求重置链接', 'Request reset link')) : title}
             <ArrowRight />
           </Send>
         </form>
@@ -140,7 +149,7 @@ export function Auth() {
 
 export function Account() {
   const {
-    state: { user },
+    state: { user, accountMail },
     run,
     t,
     path,
@@ -163,19 +172,24 @@ export function Account() {
               <Check />
               {t('邮箱已验证', 'Verified')}
             </span>
+          ) : accountMail === 'unavailable' ? (
+            <p>{t(unavailableZh, unavailableEn)}</p>
           ) : (
             <>
+              {accountMail === 'sandbox' && <p>{t(sandboxZh, sandboxEn)}</p>}
               <button
                 onClick={() =>
                   run('auth/resend', {}, (r) => {
                     setPreviewUrl(r.previewUrl || '')
-                    notify(t('验证邮件已生成', 'Verification requested'))
+                    notify(accountMail === 'sandbox'
+                      ? t('已请求本地验证链接', 'Local verification link requested')
+                      : t('已请求验证邮件，尚未确认送达', 'Verification requested. Delivery is not confirmed.'))
                   })
                 }
               >
-                {t('重新发送验证邮件', 'Send verification email')}
+                {accountMail === 'sandbox' ? t('生成本地验证链接', 'Generate local verification link') : t('请求验证邮件', 'Request verification email')}
               </button>
-              {previewUrl && <a href={previewUrl}>{t('打开验证链接', 'Open verification link')}</a>}
+              {accountMail === 'sandbox' && previewUrl && <a href={previewUrl}>{t('打开验证链接', 'Open verification link')}</a>}
             </>
           )}
           <form className="stack" onSubmit={(e) => run('account.update', values(e))}>

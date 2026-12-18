@@ -1,3 +1,4 @@
+import { accountMail } from './account-mail.ts'
 import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
 import { providers } from '../providers/index.ts'
@@ -39,7 +40,7 @@ export function services(env: Settings) {
     status('wecom', '企业微信', env.WECOM_WEBHOOK_URL),
     status('feishu', '飞书', env.FEISHU_WEBHOOK_URL),
     status('telegram', 'Telegram', env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN),
-    status('email', 'Resend', env.RESEND_API_KEY && env.EMAIL_FROM && env.APP_URL, true),
+    status('email', 'Resend', accountMail(env).mode === 'configured', true),
     status('google', 'Google OAuth', env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL),
     status('github', 'GitHub OAuth', env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.APP_URL),
     status('stripe', 'Stripe', payments.includes('stripe'), true), // @only billing
@@ -54,7 +55,7 @@ export function services(env: Settings) {
 export async function testService(env: Settings, id: unknown) {
   check(services(env).some(v => v.id === id && v.testable), '此服务暂不可测试')
   const endpoints = [
-    ['email', 'https://api.resend.com/domains', env.RESEND_API_KEY],
+    ['email', 'https://api.resend.com/domains', env.RESEND_API_KEY?.trim()],
     ['stripe', 'https://api.stripe.com/v1/balance', env.STRIPE_SECRET_KEY], // @only billing
     ['openai', 'https://api.openai.com/v1/models', env.OPENAI_API_KEY], // @only ai
     ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models', env.GEMINI_API_KEY], // @only ai

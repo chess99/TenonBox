@@ -139,6 +139,8 @@ test('独立实例使用最新密钥，幂等写入和审计不泄露敏感值',
   })
   // 为只读连接检查补齐发件人配置。所有网络调用都被模拟。
   const config = { ...env, EMAIL_FROM: 'test@example.org' }
+  assert.equal((await (await client(config).send('state')).json()).accountMail, 'configured')
+  assert.equal((await (await client({ ...config, RESEND_API_KEY: '' }).send('state')).json()).accountMail, 'unavailable')
   for (const candidate of [config, { ...config, RESEND_API_KEY: value }]) {
     const response = await client(candidate).send('actions/service.test', 'owner', { id: 'email' })
     assert.deepEqual(await response.json(), { ok: true })
@@ -146,6 +148,7 @@ test('独立实例使用最新密钥，幂等写入和审计不泄露敏感值',
   assert.deepEqual(auth, ['Bearer ' + next, 'Bearer ' + value])
   assert.equal((await writer.set({ id, remove: true })).status, 200)
   assert.equal((await requestSettings(store, env))[id], undefined)
+  assert.equal((await (await client(config).send('state')).json()).accountMail, 'unavailable')
 })
 
 test('主密钥不匹配、密文替换或自定义模型地址不能外发凭据', { skip: !enabled('ai') }, async t => {

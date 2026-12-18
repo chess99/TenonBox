@@ -81,3 +81,36 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   }
   expect(errors).toEqual([])
 })
+
+test('account mail guidance follows capability in Chinese and English', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 375, height: 810 })
+  await page.goto('/forgot')
+  await expect(page.getByText('沙盒仅提供本地链接，不会发送邮件。')).toBeVisible()
+  const headers = { Origin: baseURL! }
+  const result = await page.request.post('/api/auth/register', {
+    headers, data: { email: 'mail-guidance@example.org', name: 'Mail guidance', password: randomUUID() },
+  })
+  expect(result.ok()).toBeTruthy()
+  await page.goto('/settings')
+  await expect(page.getByRole('button', { name: '生成本地验证链接' })).toBeVisible()
+  await page.route('**/api/state?*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), accountMail: 'unavailable' } })
+  })
+  await page.reload()
+  await expect(page.getByText(/本站暂未启用账户邮件/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '生成本地验证链接' })).toHaveCount(0)
+  await page.getByTitle('English').click()
+  await expect(page.getByText(/Account email is unavailable/)).toBeVisible()
+  await fit(page)
+  expect((await page.request.post('/api/auth/logout', { headers, data: {} })).ok()).toBeTruthy()
+  await page.goto('/login')
+  await expect(page.getByText(/Account email is unavailable/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveCount(0)
+  await page.goto('/forgot')
+  await expect(page.getByText(/Existing valid links still work/)).toBeVisible()
+  await expect(page.locator('form')).toHaveCount(0)
+  await page.getByTitle('简体中文').click()
+  await expect(page.getByText(/已有且未过期的链接仍可使用/)).toBeVisible()
+  await fit(page)
+})

@@ -341,7 +341,11 @@ function Operations({ section, initial }: { section: string; initial?: string })
               {page.map((s) => (
                 <div key={s.id} className="row">
                   <b>{s.name}</b>
-                  <span>{s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
+                  <span>{s.id === 'email'
+                    ? s.configured
+                      ? t('已配置，未验证送达', 'Configured; delivery not verified')
+                      : t('账户邮件不可用或仅本地预览', 'Account email unavailable or local preview only')
+                    : s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
                   {s.testable && (
                     <button disabled={!s.configured} onClick={() => run('service.test', { id: s.id })}>
                       {t('测试连接', 'Test connection')}

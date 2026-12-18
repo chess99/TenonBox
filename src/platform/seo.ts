@@ -3,6 +3,7 @@ import { enabled, product } from '../product.ts'
 import { article as findPost, search } from './db/search.ts' // @only content
 import { showcase as searchShowcase } from './db/search.ts' // @only showcase
 import { read, reconcile } from './db/select.ts'
+import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
 import { view, type DomainState } from '../domain/index.ts'
 import { publicProviders, visible } from './features.ts'
@@ -70,7 +71,7 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   const effectiveEnv = await requestSettings(store, env, records)
   const domain = visible(records.domain)
   const state = {
-    user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv),
+    user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode,
     providers: publicProviders(domain, effectiveEnv),
     data: view(domain, context(records, effectiveEnv, null)),
   }
