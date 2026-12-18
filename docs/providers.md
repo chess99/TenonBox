@@ -58,7 +58,9 @@ POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。�
 
 POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 时建议每 5 秒再查一次。刷新后可由历史任务恢复。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。状态恢复依赖下一次请求或业务写入，不需要常驻调度器。
 
-模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
+Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。离开页面后没有后台交付保证。
+
+模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。不可重试的下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 
 所有协议测试均使用本地模拟数据。可运行 `npm test`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。
 

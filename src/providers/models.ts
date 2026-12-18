@@ -90,14 +90,28 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
 async function fetchOutput(env: ProviderEnv, provider: Queue, task: Task, output: unknown) {
   const url = https(Array.isArray(output) ? output[0] : output)
   ensure(allowedOutput(provider, url))
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(30000) })
+  const signal = AbortSignal.timeout(30000)
+  // 只重试明确的下载超时，不把重定向或其他网络错误当作暂时故障。
+  const read = <T>(operation: Promise<T>) => operation.catch((error: unknown) => {
+    if (signal.aborted && (error === signal.reason ||
+        (error instanceof DOMException && error.name === "AbortError"))) return undefined
+    throw error
+  })
+  const response = await read(fetch(url, { redirect: "error", signal }))
+  if (!response) return
+  if (response.status === 408 || response.status === 429 ||
+      (response.status >= 500 && response.status < 600)) {
+    void response.body?.cancel().catch(() => {})
+    return
+  }
   const max = 24 * 1024 * 1024
   ensure(response.ok && response.body && Number(response.headers.get("content-length")) <= max)
   const reader = response.body.getReader()
   const blocks: Uint8Array[] = []
   let length = 0
   while (true) {
-    const next = await reader.read()
+    const next = await read(reader.read())
+    if (!next) return
     if (next.done) break
     length += next.value.length
     if (length > max) {
@@ -160,7 +174,10 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
     } else {
       const result = await poll(provider, env, predictionId)
       pending = result.state === "pending"
-      if (result.state === "complete") output = await fetchOutput(env, provider, task, result.output)
+      if (result.state === "complete") {
+        output = await fetchOutput(env, provider, task, result.output)
+        pending = output === undefined
+      }
     }
   } catch {
     // 不泄露上游鉴权信息、文件签名或用户内容。终态异常统一释放预占。

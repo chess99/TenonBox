@@ -190,7 +190,7 @@ test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", {
 })
 
 test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外域下载和超时回退", { skip: !enabled("ai") || !enabled("billing") }, async t => {
-  let launches = 0, checks = 0, writes = 0, invalid = false
+  let launches = 0, checks = 0, downloads = 0, writes = 0, invalid = false
   const { run, send, ctx, state } = setup(t, (url, opts) => {
     if (url.endsWith("/predictions")) {
       launches++
@@ -201,7 +201,11 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
       return { id: "prediction1", status: "succeeded", output: invalid ?
         "https://example.invalid/x" : "https://media.replicate.delivery/output" }
     }
-    if (url === "https://media.replicate.delivery/output") return new Response("....ftypisom")
+    if (url === "https://media.replicate.delivery/output") {
+      assert.equal(opts.redirect, "error")
+      assert.equal(new Headers(opts.headers).get("authorization"), null)
+      return ++downloads === 1 ? new Response(null, { status: 503 }) : new Response("....ftypisom")
+    }
     if (url.startsWith("https://s3.invalid/tenon/")) {
       assert.equal(opts.method, "PUT")
       assert.match(new Headers(opts.headers).get("authorization")!, /AWS4-HMAC-SHA256/)
@@ -219,9 +223,16 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   await Promise.all([poll(task), poll(task)])
   assert.equal(launches, 1)
   assert.equal((await poll(task)).pending, true)
+  assert.deepEqual(await poll(task), { taskId: task.taskId, status: "pending", pending: true })
+  assert.equal(downloads, 1)
+  assert.equal(writes, 0)
+  assert.equal(state().reserved, 10)
   await Promise.all([poll(task), poll(task)])
   await poll(task)
+  assert.equal(launches, 1)
+  assert.equal(downloads, 2)
   assert.equal(writes, 1)
+  assert.equal(state().ledger.filter(v => v.sourceId === task.taskId && v.type === "consume").length, 1)
   assert.equal(state().balance, 20)
   assert.match(state().tasks[0].output!, /^https:\/\/media\.invalid\/.+\.mp4$/)
   invalid = true
@@ -235,6 +246,66 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   assert.deepEqual(await poll(late), { taskId: late.taskId, status: "failed", pending: false, error: "等待生成超时" })
   assert.equal(state().reserved, 0)
   assert.equal(state().balance, 20)
+})
+
+test("仅明确的媒体下载暂时故障可重查，且不延长任务期限", { skip: !enabled("ai") || !enabled("billing") }, async t => {
+  let scenario = "", downloads = 0, writes = 0
+  let deadline: AbortController
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, "timeout", (ms: number) => {
+    if (ms !== 30_000) return timeout(ms)
+    deadline = new AbortController()
+    return deadline.signal
+  })
+  const { run, send, state, ctx } = setup(t, (url, opts) => {
+    if (url.endsWith("/predictions")) return { id: "saved", status: "starting" }
+    if (url.endsWith("/predictions/saved")) return { id: "saved", status: "succeeded",
+      output: "https://media.replicate.delivery/fixture" }
+    if (url.startsWith("https://store.invalid/write/")) {
+      writes++
+      return new Response(null, { status: 503 })
+    }
+    assert.equal(url, "https://media.replicate.delivery/fixture")
+    assert.equal(opts.redirect, "error")
+    downloads++
+    if (scenario === "fetch-timeout" || scenario === "read-timeout") {
+      const fail = () => {
+        deadline.abort(new DOMException("测试下载超时", "TimeoutError"))
+        return deadline.signal.reason
+      }
+      if (scenario === "fetch-timeout") throw fail()
+      return new Response(new ReadableStream({
+        pull(controller) { controller.error(fail()) },
+      }))
+    }
+    if (scenario === "unknown-fetch") throw new TypeError("fetch failed")
+    if (scenario === "unknown-read") return new Response(new ReadableStream({
+      pull(controller) { controller.error(new TypeError("read failed")) },
+    }))
+    if (/^\d+$/.test(scenario)) return new Response(null, { status: Number(scenario) })
+    if (scenario === "oversized") return new Response("....ftypisom",
+      { headers: { "content-length": String(24 * 1024 * 1024 + 1) } })
+    return new Response(scenario === "wrong-type" ? "not media" : "....ftypisom")
+  }, false, { REPLICATE_API_TOKEN: "test", REPLICATE_VIDEO_VERSION: "test" })
+  for (scenario of ["408", "429", "599", "fetch-timeout", "read-timeout", "302", "404", "unknown-fetch",
+    "unknown-read", "oversized", "wrong-type", "write-failed"]) {
+    const { taskId } = run("ai.create", { kind: "video", prompt: "星河" })
+    const ask = async () => (await send("ai/run", { taskId, provider: "replicate" })).json()
+    const started = ctx.now
+    const before = downloads
+    await ask()
+    const transient = ["408", "429", "599", "fetch-timeout", "read-timeout"].includes(scenario)
+    assert.deepEqual(await ask(), transient ? { taskId, status: "pending", pending: true } :
+      { taskId, status: "failed", pending: false, error: "媒体生成未完成" }, scenario)
+    ctx.now = started + 3_600_001
+    assert.deepEqual(await ask(), { taskId, status: "failed", pending: false,
+      error: transient ? "等待生成超时" : "媒体生成未完成" }, scenario)
+    assert.equal(downloads, before + 1)
+    assert.equal(state().reserved, 0)
+    assert.equal(state().balance, 30)
+    assert.equal(state().ledger.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
+  }
+  assert.equal(writes, 1)
 })
 
 test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端点", { skip: !enabled("ai") || !enabled("billing") }, async t => {
