@@ -12,7 +12,7 @@ export default async function prepareOperator(config:FullConfig) {
     expect(state.ok()).toBeTruthy()
     expect((await state.json()).sandbox).toBe(true)
     await ensureAdmin(request,baseURL)
-    const cookie=(await request.storageState()).cookies.find(item=>item.name==='tenon_session')
+    const cookie=(await request.storageState()).cookies.find(item=>item.name==='better-auth.session_token')
     expect(cookie).toBeTruthy()
     // One real sandbox sign-in per run; reuse it for fixture setup, not for login coverage.
     process.env.TENON_E2E_OPERATOR_SESSION=JSON.stringify({baseURL,cookie})
@@ -23,7 +23,7 @@ export async function ensureAdmin(request:APIRequestContext,baseURL:string|undef
   const saved=process.env.TENON_E2E_OPERATOR_SESSION
   if(saved) {
     const {baseURL:origin,cookie}=JSON.parse(saved)
-    if(origin===baseURL && cookie?.name==='tenon_session') {
+    if(origin===baseURL && cookie?.name==='better-auth.session_token') {
       if(context) await context.addCookies([cookie])
       return
     }

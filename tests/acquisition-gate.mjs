@@ -2,18 +2,17 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 
 // The app receives fixture responses entirely inside the local test harness. No identity provider is contacted.
-export async function syntheticIdentity(req) {
+export async function syntheticIdentity(req, testIdentity) {
   const url=new URL(req.url)
-  if (!['https://oauth2.googleapis.com/token','https://openidconnect.googleapis.com/v1/userinfo'].includes(url.href)) return
+  if (!['https://oauth2.googleapis.com/token','https://www.googleapis.com/oauth2/v3/certs'].includes(url.href)) return
   if (req.headers.has('cookie') || req.headers.has('referer') || url.search) throw Error('Unexpected identity data')
   if (url.hostname==='oauth2.googleapis.com') {
     const body=new URLSearchParams(await req.text())
-    if (body.get('client_id')!=='gate-client' || body.get('code')!=='gate-code' ||
-      [...body.keys()].some(k=>!['client_id','client_secret','code','code_verifier','grant_type','redirect_uri'].includes(k))) throw Error('Unexpected token request')
-    return Response.json({access_token:'gate-access'})
+    if (body.get('code')!=='gate-code' || !body.get('code_verifier') ||
+      !body.get('redirect_uri')?.endsWith('/api/identity/callback/google')) throw Error('Unexpected token request')
+    return Response.json({access_token:'gate-access',token_type:'Bearer',expires_in:300,id_token:testIdentity.token})
   }
-  if (req.headers.get('authorization')!=='Bearer gate-access') throw Error('Invalid fixture authorization')
-  return Response.json({name:'Social signup',email:'social-gate@example.invalid',email_verified:true})
+  return Response.json({keys:[testIdentity.key]})
 }
 
 export async function acquisitionGate({browser,origin,api,query,outbound,target}) {
@@ -86,7 +85,7 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       const dest=new URL(first.headers().location)
       assert.equal(dest.origin,'https://accounts.google.com')
       assert(!dest.href.includes(sentinel) && !dest.href.includes(channel))
-      const done=await c.request.get(origin+'/api/auth/oauth/google/callback?'+new URLSearchParams({code:'gate-code',state:dest.searchParams.get('state')}),{maxRedirects:0})
+      const done=await c.request.get(origin+'/api/identity/callback/google?'+new URLSearchParams({code:'gate-code',state:dest.searchParams.get('state')}),{maxRedirects:0})
       assert.equal(done.headers().location,'/')
     }
     const social=await context(false,store)

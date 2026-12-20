@@ -14,11 +14,11 @@ const server = resolve('.output-worker/server'), config=JSON.parse(readFileSync(
 const modules=[config.main,...readdirSync(server,{recursive:true}).filter(s=>!s.startsWith('.')&&s.endsWith('.mjs')&&s!==config.main)]
   .map(s=>({type:'ESModule',path:join(server,s),contents:readFileSync(join(server,s),'utf8')}))
 const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
-const site='http://127.0.0.1'
+const site='http://127.0.0.1', testAuthSecret=randomUUID()+randomUUID()
 function worker() {
   return new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,host:'127.0.0.1',cf:false,
     compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-    hyperdrives:{HYPERDRIVE:url.href},bindings:{TENON_SANDBOX:'true',APP_URL:site},
+    hyperdrives:{HYPERDRIVE:url.href},bindings:{BETTER_AUTH_SECRET:testAuthSecret,TENON_SANDBOX:'true',APP_URL:site},
     outboundService:async () => new Response('external service not part of test',{status:503})}))
 }
 let mf

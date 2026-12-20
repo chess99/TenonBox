@@ -37,7 +37,7 @@ export const credentials = sqliteTable('credentials', {
 export const users = sqliteTable('users', {
   id: id(), email: text('email').notNull(), name: text('name').notNull(),
   role: text('role', { enum: ['admin', 'user'] }).notNull(), verified: flag('verified'),
-  passwordHash: text('password_hash'), disabledAt: time('disabled_at'), createdAt: created(),
+  disabledAt: time('disabled_at'), createdAt: created(),
 }, t => [uniqueIndex('users_email').on(t.email), index('users_created').on(t.createdAt, t.id),
   check('user_role', sql`role IN ('admin', 'user')`)])
 
@@ -61,10 +61,6 @@ const owned = () => ({ id: id(), workspaceId: workspace(), userId: user() })
 export const workspaceMembers = sqliteTable('workspace_members', {
   workspaceId: workspace(), userId: user(), role: text('role').notNull(),
 }, t => [primaryKey({ columns: [t.workspaceId, t.userId] }), index('members_user').on(t.userId)])
-
-export const sessions = sqliteTable('sessions', {
-  digest: text('digest').primaryKey().notNull(), userId: user(), expiresAt: expires(), createdAt: created(),
-}, t => [index('sessions_user').on(t.userId), index('sessions_expiry').on(t.expiresAt)])
 
 export const verificationCodes = sqliteTable('verification_codes', {
   digest: text('digest').primaryKey().notNull(), userId: user(),
@@ -326,3 +322,11 @@ export const inboxMessages = sqliteTable('inbox_messages', {
 }, t => [index('inbox_user_created').on(t.userId, t.createdAt)])
 
 export { user as identityUsers, session as identitySessions, account as identityAccounts, verification as identityVerifications } from '../identity/sqlite.ts'
+
+export const identityInvitations = sqliteTable('identity_invitations', {
+  id: id(), digest: text('digest').notNull(), createdBy: text('created_by').notNull().references(() => users.id),
+  createdAt: created(), expiresAt: expires(), usedAt: time('used_at'), revokedAt: time('revoked_at'),
+}, t => [uniqueIndex('identity_invitation_digest').on(t.digest), index('identity_invitation_created').on(t.createdAt)])
+export const identityChallenges = sqliteTable('identity_challenges', {
+  id: id(), nonceHash: text('nonce_hash').notNull(), expiresAt: expires(),
+}, t => [index('identity_challenge_expiry').on(t.expiresAt)])

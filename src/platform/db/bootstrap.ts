@@ -1,3 +1,4 @@
+import { priorPasswordColumnLite, priorIdentitySql } from '../identity/prior.ts'
 import type { D1Database } from '@cloudflare/workers-types'
 import { getTableName } from 'drizzle-orm'
 import type { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
@@ -76,5 +77,9 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
   await db.batch(sqliteDDL.map(statement => db.prepare(statement)))
+  if (await db.prepare(priorPasswordColumnLite).first()) {
+    try { await db.batch(priorIdentitySql(false).map(stmt=>db.prepare(stmt))) }
+    catch (error) { if (await db.prepare(priorPasswordColumnLite).first()) throw error }
+  }
   await migrateD1(db)
 }

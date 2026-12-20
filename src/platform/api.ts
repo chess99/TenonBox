@@ -24,7 +24,8 @@ import { check, context, oauthNames, object, record, sandbox, throttle, type Set
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
-import { oauth } from './oauth.ts'
+import { installLookup, social } from './identity/bridge.ts'
+import { adminInvitations, policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
 import { openapi } from './protocol.ts'
 import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
@@ -48,6 +49,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
   }
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
+  installLookup(store,env,req)
   const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
   await reconcile(store, personalRequest)
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
@@ -60,10 +62,13 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
   if (req.method === 'GET') {
-    if (path.startsWith('/api/auth/oauth/')) {
-      await throttle(store, 'oauth:' + address, 30)
-      return oauth(store, env, req)
+    const start=/^\/api\/auth\/oauth\/(google|github)$/.exec(path), callback=/^\/api\/identity\/callback\/(google|github)$/.exec(path)
+    if(start || callback) {
+      await throttle(store,'oauth:'+address,30)
+      const effective=await requestSettings(store,deployment)
+      return social(store,effective,req,(start || callback)![1] as 'google'|'github',!!callback)
     }
+    if (path === '/api/admin/invitations') return Response.json(await adminInvitations(store,req,'list'))
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
       if (enabled('billing')) paths.push('/pricing') // @only billing
@@ -166,7 +171,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
     const s = await read(store, async q => {
-      await q.identity({ session }, deployment.TENON_SETTINGS_ENABLED === 'true')
+      await q.identity({ session }, true)
       const user = sessionUser(q.s, session)
       await q.repo.window?.global(user?.role === 'admin')
       if (settingsEnabled(deployment)) await q.credentials()
@@ -198,7 +203,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     const presentation = await readPresentation(store)
     const site = publicPresentation(presentation)
     return Response.json({
-      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode,
+      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
       providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,
@@ -208,6 +213,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       ...(user?.role === 'admin' && {
         admin: {
           ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
+          auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },
           settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
           roles: s.roleSummary, roleScopes: roleScopes(), services: serviceStatus(env),
         }
@@ -227,6 +233,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
   const authName = identity ? path.slice('/api/auth/'.length) : ''
   if (!identity && path !== '/api/admin/site-presentation') env = await requestSettings(store, deployment)
+  else if (authName === 'one-tap' || authName === 'one-tap/challenge') env = await requestSettings(store,deployment)
   else if (['register', 'forgot', 'resend'].includes(authName)) {
     try { env = await requestSettings(store, deployment) }
     catch (error) {

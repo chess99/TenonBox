@@ -1,3 +1,4 @@
+import { aliveAt } from '../identity/session.ts'
 import { safeFacts } from '../notification-text.ts'
 import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
@@ -16,7 +17,7 @@ import { access, Changes, columns, decode, insert, Repo, table, type Scope, type
 import { eligibleReferral } from '../acquisition.ts' // @only affiliate
 
 type Group = SelectedRecords['roles'][number]
-type Account = User & { passwordHash?: string; disabledAt?: number }
+type Account = User & { passwordHash?: string; credentialId?: string; disabledAt?: number }
 type Identity = { session?: string; bearer?: string }
 type Load = (q: Selection) => Promise<unknown>
 const newest = sql`ORDER BY created_at DESC, id DESC`
@@ -51,13 +52,13 @@ export class Selection {
 
   // 会话、订单、工单等入口直到查出记录才知道归属。必须在同一条查询捕获版本，
   // 否则可能用旧记录搭配新版本提交。随后读取的空集合、汇总和子表共享此窗口。
-  async owned<T>(key: Extract<Table, 'users' | 'sessions' | 'verificationCodes' | 'agentTokens' | 'orders' |
+  async owned<T>(key: Extract<Table, 'users' | 'identitySessions' | 'verificationCodes' | 'agentTokens' | 'orders' |
     'affiliatePartners' | // @only affiliate
     'subscriptions' | 'approvals' | 'withdrawals' | 'submissions' | 'tickets'>, tail: SQL, fields = sql`*`): Promise<T[]> {
     const window = this.repo.window
     if (!window) return this.repo.list(key, tail, fields)
     const owner = key === 'users' ? sql`r.id` : sql`r.user_id`
-    const byUser = key === 'users' || key === 'sessions' || key === 'verificationCodes'
+    const byUser = key === 'users' || key === 'identitySessions' || key === 'verificationCodes'
     const match = byUser ? sql`w.owner_user_id=${owner} AND w.kind='personal'` : sql`w.id=r.workspace_id`
     const rows = await this.repo.rows(sql`SELECT r.*, w.id AS space_id, w.version AS space_version
       FROM (SELECT ${fields} FROM ${table(key)} ${tail}) r LEFT JOIN workspaces w ON ${match}`)
@@ -69,10 +70,11 @@ export class Selection {
   }
 
   async users(tail: SQL, password = false) {
-    const fields = sql`id, email, name, verified, role, created_at, disabled_at${password ? sql`, password_hash` : sql``}`
+    const fields = sql`id, email, name, verified, role, created_at, disabled_at${password ? sql`, (SELECT password FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS password_hash, (SELECT id FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS credential_id` : sql``}`
     const rows = await this.owned<Account>('users', tail, fields)
     const seen = new Set(this.s.users.map(u => u.id))
-    for (const { passwordHash, disabledAt, ...user } of rows) {
+    for (const { passwordHash, credentialId, disabledAt, ...user } of rows) {
+      if (credentialId) this.s.credentialIds[user.id] = credentialId
       if (passwordHash) this.s.passwords[user.id] = passwordHash
       if (disabledAt) this.s.disabled[user.id] = disabledAt
       if (!seen.has(user.id)) this.s.users.push(user)
@@ -97,7 +99,8 @@ export class Selection {
   async identity({ bearer, session }: Identity, password = false) {
     const s = this.s
     if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer}`) // @only agents
-    if (!bearer && session) s.sessions = await this.owned('sessions', sql`WHERE digest=${session} AND expires_at>${this.now}`)
+    if (!bearer && session) s.sessions = await this.owned('identitySessions', sql`WHERE id=${session} AND expires_at>${aliveAt(this.repo.pg,this.now)}`,sql`id AS digest,user_id,expires_at`)
+    if (session && s.sessions[0]) this.repo.window?.guard(sql`EXISTS(SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${s.sessions[0].userId} AND expires_at>${this.now})`)
     const id = s.agents[0]?.userId ?? s.sessions[0]?.userId
     if (id) {
       await this.users(sql`WHERE id=${id}`, password)
@@ -154,8 +157,8 @@ export class Selection {
 
   async account(email: string, signup = false, login = false, ref?: unknown) {
     const [user] = await this.users(sql`WHERE email=${email}`, true)
-    if (login && user) this.s.sessions = await this.repo.list('sessions',
-      sql`WHERE user_id=${user.id} ORDER BY created_at DESC, digest DESC`)
+    if (login && user) this.s.sessions = await this.repo.list('identitySessions',
+      sql`WHERE user_id=${user.id} ORDER BY created_at DESC, id DESC`,sql`id AS digest,user_id,expires_at`)
     if (signup && !user) {
       // 已有账户登录只涉及本人。新建时锁定首位管理员判定，并覆盖查邮箱到读全局版本之间的插入。
       await this.repo.window?.global()
@@ -182,7 +185,7 @@ export class Selection {
   }
   async security(id: string, roles = false) {
     this.s.sessions = [...this.s.sessions.filter(v => v.userId !== id),
-      ...await this.repo.list<SelectedRecords['sessions'][number]>('sessions', sql`WHERE user_id=${id}`)]
+      ...await this.repo.list<SelectedRecords['sessions'][number]>('identitySessions', sql`WHERE user_id=${id}`,sql`id AS digest,user_id,expires_at`)]
     this.s.codes = await this.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
     this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`) // @only agents
     if (roles) await this.roles(sql`id IN (SELECT role_id FROM user_roles WHERE user_id=${id})`)
@@ -631,9 +634,10 @@ function project(s: SelectedRecords, now: number) {
   const set = new Changes()
   const d = s.domain
   for (const user of s.users) set.add('users', {
-    ...user, passwordHash: s.passwords[user.id], disabledAt: s.disabled[user.id],
+    ...user, disabledAt: s.disabled[user.id],
   })
-  for (const item of s.sessions) set.add('sessions', { createdAt: now, ...item })
+  for (const [userId,id] of Object.entries(s.credentialIds)) set.add('identityAccounts', { id, password:s.passwords[userId] })
+  for (const item of s.sessions) set.add('identitySessions', { id:item.digest, userId:item.userId, expiresAt:item.expiresAt })
   for (const item of s.codes) set.add('verificationCodes', { createdAt: now, ...item })
   for (const role of s.roles) {
     set.add('roles', role)
@@ -966,7 +970,9 @@ export async function maintain(db: RelationalDb) {
   if (enabled('affiliate')) await automaticBatch(db, 100) // @only affiliate
   const due = await access(db, async repo => {
     for (const [table, key, condition] of [
-      ['sessions', 'digest', sql`expires_at<=${now}`],
+      ['identity_sessions', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],
+      ['identity_verifications', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],
+      ['identity_challenges', 'id', sql`expires_at<=${now}`],
       ['verification_codes', 'digest', sql`expires_at<=${now}`],
       ['idempotency_receipts', 'key', sql`expires_at<=${now}`],
       ['audit_logs', 'id', sql`id IN (SELECT id FROM audit_logs ${newest} LIMIT 100 OFFSET 1000)`],
@@ -975,7 +981,7 @@ export async function maintain(db: RelationalDb) {
       const column = sql.identifier(key), source = sql.identifier(table)
       const range = sql`SELECT ${column} FROM ${source} WHERE ${condition} ORDER BY ${column} LIMIT 100`
       const expected = (await repo.rows(range)).length
-      if (expected && repo.window && (table === 'sessions' || table === 'verification_codes')) {
+      if (expected && repo.window && (table === 'identity_sessions' || table === 'verification_codes')) {
         const affected = await repo.rows(sql`SELECT id,version FROM workspaces WHERE kind='personal' AND owner_user_id IN
           (SELECT user_id FROM ${source} WHERE ${column} IN (${range}))`)
         for (const row of affected) repo.window.observe(String(row.id), Number(row.version))

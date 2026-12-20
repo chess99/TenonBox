@@ -1,0 +1,168 @@
+import { sql } from 'drizzle-orm'
+import { APIError } from 'better-auth/api'
+import { intake, clearIntake } from '../acquisition.ts'
+import { access } from '../db/repo.ts'
+import { read, write } from '../db/select.ts'
+import { signup, deliver } from '../auth.ts'
+import { check, cookie, cookieValue, nameOf, record, sandbox, secret, throttle, type Input, type Settings } from '../model.ts'
+import { HttpError, type RelationalDb } from '../storage.ts'
+import { identityService } from './config.ts'
+import { clearInvite, consumeChallenge, enabledOneTap, invitation, requireInvite } from './control.ts'
+import { sessionLookup } from './session.ts'
+
+const services = new WeakMap<Request, ReturnType<typeof identityService>>()
+const sandboxKeys = new WeakMap<object, Promise<string>>()
+
+async function signingKey(store: RelationalDb, env: Settings, request: Request) {
+  if (env.BETTER_AUTH_SECRET) { check(env.BETTER_AUTH_SECRET.length >= 32, '身份服务密钥配置不完整', 503); return env.BETTER_AUTH_SECRET }
+  check(sandbox(env) && store.mode === 'sandbox' && ['127.0.0.1','localhost','[::1]'].includes(new URL(request.url).hostname), '请配置身份服务密钥', 503)
+  const k = 'identity:sandbox-key'
+  if (!sandboxKeys.has(store)) {
+    const result = access(store, async r => {
+      const [row] = await r.rows(sql`SELECT value_json FROM app_config WHERE key=${k}`)
+      if (row) return String(JSON.parse(String(row.value_json)))
+      await r.window?.global()
+      const value = secret()
+      r.writes.push({ query:sql`INSERT INTO app_config(key,value_json,updated_at) VALUES(${k},${JSON.stringify(value)},${Date.now()}) ON CONFLICT(key) DO NOTHING`,expected:1 })
+      return value
+    }, { workspaces: [], queueKey:k }).catch(error => { sandboxKeys.delete(store); throw error })
+    sandboxKeys.set(store,result)
+  }
+  return (await sandboxKeys.get(store))!
+}
+
+export function installLookup(store: RelationalDb, env: Settings, request: Request) {
+  sessionLookup(request, async () => {
+    if (!request.headers.get('cookie')?.includes('better-auth.session_token')) return ''
+    const auth = await service(store,env,request)
+    const state = await auth.api.getSession({headers:request.headers,query:{ disableCookieCache:true, disableRefresh:true }})
+    return state?.session.id || ''
+  })
+}
+
+async function service(store: RelationalDb, env: Settings, req: Request, input: Input = {}) {
+  const prev = services.get(req)
+  if (prev) return prev
+  const origin = (sandbox(env) ? new URL(req.url).origin : (env.BETTER_AUTH_URL || env.APP_URL))
+  check(origin, '请配置身份服务站点地址', 503)
+  if (!sandbox(env) && env.APP_URL && env.BETTER_AUTH_URL) check(new URL(env.APP_URL).origin === new URL(env.BETTER_AUTH_URL).origin,'认证地址和应用地址不同源',503)
+  const key = await signingKey(store,env,req)
+  const orm = (store as RelationalDb & {orm?: Parameters<typeof identityService>[0]['database']}).orm
+  check(orm, '未挂接认证数据库', 503)
+  const token = invitation(req,input.invite)
+  const auth = identityService({ database:orm, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
+    google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,oneTap:!!enabledOneTap(env)} : undefined,
+    github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? {clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET} : undefined,
+    beforeUser: async email => {
+      try { await access(store, async repo => {
+        const existing = await repo.rows(sql`SELECT 1 FROM users WHERE email=${email}`)
+        check(!existing.length,'账户已存在，请使用现有登录方式',409)
+        await requireInvite(repo,env,token,email)
+      }, {workspaces:[]}) } catch (error) {
+        if (error instanceof HttpError) throw new APIError(error.status===409?'CONFLICT':'FORBIDDEN',{message:error.message})
+        throw error
+      }
+    },
+    afterSession: async (userId, sessionId) => {
+      await access(store, async r=>{
+        const [w]=await r.rows(sql`SELECT id,version FROM workspaces WHERE owner_user_id=${userId} AND kind='personal'`)
+        check(w,'账户工作区不可用',409)
+        r.window?.observe(String(w.id),Number(w.version))
+        const surplus = await r.rows(sql`SELECT id FROM identity_sessions WHERE user_id=${userId}
+          ORDER BY CASE WHEN id=${sessionId} THEN 0 ELSE 1 END,created_at DESC,id DESC LIMIT 100 OFFSET 10`)
+        if (surplus.length) r.writes.push({query:sql`DELETE FROM identity_sessions WHERE user_id=${userId} AND id IN (${sql.join(surplus.map(s=>sql`${s.id}`),sql`, `)})`,expected:surplus.length})
+      },{workspaces:[],queueKey:'identity:'+userId})
+    },
+    beforeSession: async id => {
+      try {
+        const [identity] = await access(store,r=>r.rows(sql`SELECT id,email,name,email_verified FROM identity_users WHERE id=${id}`),{workspaces:[]})
+        check(identity,'认证账户不存在',401)
+        const acquired = await intake(store,req,input.ref)
+        const email = String(identity.email), verified = !!identity.email_verified
+        await write(store,async q=>{
+          await q.account(email,true,true,acquired.ref)
+          if (!q.s.users.length) await requireInvite(q.repo,env,token,email,true)
+        }, s=>{
+          let u = s.users[0]
+          if (!u) u = signup(s,env,email,nameOf(identity.name),verified,acquired,id)
+          check(u.id===id && !s.disabled[id],'登录权限已变更',403)
+          record(s,u.id,'auth.login')
+        },{workspaces:[]})
+      } catch (error) {
+        if (error instanceof HttpError) throw new APIError('FORBIDDEN',{message:error.message})
+        throw error
+      }
+    },
+  })
+  services.set(req,auth)
+  return auth
+}
+
+function onlyCookies(response: Response) {
+  const headers = new Headers()
+  for (const value of response.headers.getSetCookie()) headers.append('set-cookie',value)
+  return headers
+}
+function nativeRequest(env: Settings, req: Request, path: string, body?: unknown) {
+  const origin = sandbox(env) ? new URL(req.url).origin : (env.BETTER_AUTH_URL || env.APP_URL)!
+  const headers = new Headers(req.headers)
+  headers.delete('content-length'); headers.delete('host')
+  if (body) {headers.set('content-type','application/json');headers.set('origin',origin)}
+  return new Request(new URL('/api/identity/'+path,origin), {method:body?'POST':'GET',headers, ...(body===undefined ? {} : {body:JSON.stringify(body)})})
+}
+
+export async function sign(store: RelationalDb, env: Settings, req: Request, action: 'register'|'login'|'logout'|'one-tap', input: Input) {
+  if (action==='register' || action==='login') {
+    check(typeof input.email==='string' && input.email.length<=254,'邮箱格式不正确')
+    await throttle(store,'email:'+action+':'+input.email.toLowerCase().trim(),12,600000)
+  }
+  const a = await service(store,env,req,input)
+  let native: Request
+  if (action==='logout') native=nativeRequest(env,req,'sign-out',{})
+  else if (action==='one-tap') {
+    check(enabledOneTap(env),'此登录方式未启用',404)
+    await consumeChallenge(store,req,input.idToken)
+    native=nativeRequest(env,req,'one-tap/callback',{idToken:input.idToken})
+  } else native=nativeRequest(env,req,action==='register'?'sign-up/email':'sign-in/email',{
+    email:String(input.email).trim().toLowerCase(),password:input.password,...(action==='register'&&{name:nameOf(input.name)})})
+  const result=await a.handler(native)
+  if(!result.ok) {
+    const code = result.status===422 && action==='register' ? 409 : result.status
+    // Never relay provider diagnostics, claims or submitted credentials.
+    const failed=await result.json().catch(()=>({})) as {code?:string;message?:string}
+    const safe=failed.message?.startsWith('邀请码') || failed.message==='需要当前有效的邀请码' ? failed.message : undefined
+    throw new HttpError(code,safe || (code===401?'账号或密码错误':code===403?'未获准登录':action==='register'?'未能完成注册':'登录未完成'))
+  }
+  const headers = onlyCookies(result)
+  if(action==='logout') return Response.json({ok:true},{headers})
+  const raw=await result.json() as {user:{id:string}}
+  const projection=await read(store,q=>q.users(sql`WHERE id=${raw.user.id}`,action==='register'),{workspaces:[]})
+  const user=projection.users[0]
+  check(user && !projection.disabled[user.id], '无法确认账户状态',403)
+  const extra=action==='register'?await deliver(store,env,'verify',user,projection.passwords[user.id]):{}
+  clearInvite(req,headers); clearIntake(req,headers)
+  return Response.json({ok:true,user,...extra},{headers})
+}
+
+export async function social(store:RelationalDb, env:Settings, req:Request, provider:'google'|'github', callback=false) {
+  const a=await service(store,env,req)
+  if (callback) {
+    const r=await a.handler(req)
+    const h=onlyCookies(r)
+    const location=r.headers.get('location')
+    const base = sandbox(env)?new URL(req.url).origin:new URL((env.BETTER_AUTH_URL||env.APP_URL)!).origin
+    const uri=location ? new URL(location,base) : undefined, zh=cookieValue(req,'tenon_oauth_lang')==='zh'
+    const success=uri?.origin===base && (uri.pathname==='/' || uri.pathname==='/zh/')
+    h.set('location',success?uri!.pathname:(zh?'/zh/login?error=oauth':'/login?error=oauth'))
+    h.append('set-cookie',cookie(req,'tenon_oauth_lang','',0))
+    if(success) { clearInvite(req,h);clearIntake(req,h) }
+    return new Response(null,{status:302,headers:h})
+  }
+  const zh=new URL(req.url).searchParams.get('lang')==='zh'
+  const out=await a.handler(nativeRequest(env,req,'sign-in/social',{provider,callbackURL:zh?'/zh/':'/',errorCallbackURL:zh?'/zh/login?error=oauth':'/login?error=oauth',disableRedirect:true}))
+  check(out.ok,'此登录方式不可用',404)
+  const payload=await out.json() as {url?:string}
+  check(payload.url,'未能启动第三方登录',503)
+  const h=onlyCookies(out);h.set('location',payload.url);h.append('set-cookie',cookie(req,'tenon_oauth_lang',zh?'zh':'en',600))
+  return new Response(null,{status:302,headers:h})
+}

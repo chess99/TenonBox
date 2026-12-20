@@ -85,9 +85,9 @@ function normalize(table: string, rows: Row[]) {
 async function readTables(rows: Reader, names: string[]) {
   const data: Data = Object.create(null)
   for (const name of names) {
-    if (name === 'identity_sessions' || name === 'identity_verifications') { data[name] = []; continue }
+    if (name === 'identity_sessions' || name === 'identity_verifications' || name === 'identity_challenges') { data[name] = []; continue }
     const records = await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
-    data[name] = keys.has(name) ? normalize(name, records) : records
+    data[name] = keys.has(name) ? normalize(name, name==='app_config'?records.filter(row=>row.key!=='identity:sandbox-key'):records) : records
   }
   return data
 }
@@ -132,7 +132,7 @@ function inspect(archive: Archive) {
   // @end
   // Only archives preceding the introduction of each complete group may omit it.
   const mediaGroups: [string,string[]][] = [
-    ['0080_identity', ['identity_users','identity_sessions','identity_accounts','identity_verifications']],
+    ['0081_identity_controls', ['identity_invitations','identity_challenges']],
     ['0010a_editorial', ['post_works','post_revisions','post_images']], // @only content
     ['0010b_ticket_files',['ticket_files']], // @only support
   ]
@@ -140,6 +140,20 @@ function inspect(archive: Archive) {
     if (Array.isArray(data.schema_migrations) && !data.schema_migrations.some(row => row?.id === marker) &&
       group.every(name => !Object.hasOwn(data,name) && !Object.hasOwn(retained ?? {},name)))
       for (const name of group) data[name] = []
+  }
+  const identityTables=['identity_users','identity_sessions','identity_accounts','identity_verifications']
+  if (identityTables.every(name=>!Object.hasOwn(data,name) && !Object.hasOwn(retained??{},name)) &&
+      Array.isArray(data.schema_migrations) && !data.schema_migrations.some(m=>m?.id==='0080_identity')) {
+    ensure(Array.isArray(data.users) && Array.isArray(data.sessions),invalid)
+    for (const name of identityTables) data[name]=[]
+    for (const u of data.users) {
+      ensure(plain(u) && Object.hasOwn(u,'password_hash'),invalid)
+      data.identity_users.push({id:u.id,email:u.email,name:u.name,email_verified:u.verified,image:null,created_at:u.created_at,updated_at:u.created_at})
+      if (u.password_hash!==null) data.identity_accounts.push({id:u.id,user_id:u.id,account_id:u.id,provider_id:'credential',password:u.password_hash,
+        access_token:null,refresh_token:null,id_token:null,access_token_expires_at:null,refresh_token_expires_at:null,scope:null,created_at:u.created_at,updated_at:u.created_at})
+    }
+    data.users=data.users.map(({password_hash,...u})=>u)
+    delete data.sessions
   }
   const skippedRetainedTables: string[] = []
   for (const [name, rows] of Object.entries(retained ?? {})) {
@@ -380,7 +394,7 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
     }
     const now = Date.now()
     for (const table of tables) {
-      if (['sessions', 'verification_codes', 'identity_sessions', 'identity_verifications', 'tenon_meta', 'schema_migrations'].includes(table)) continue
+      if (['verification_codes', 'identity_sessions', 'identity_verifications', 'identity_challenges', 'tenon_meta', 'schema_migrations'].includes(table)) continue
       for (const original of data[table]) {
         // 未恢复商品时不能留下已初始化标记，否则以后安装计费模块会得到空目录。
         if (table === 'app_config' && original.key === 'module:billing:seeded' &&

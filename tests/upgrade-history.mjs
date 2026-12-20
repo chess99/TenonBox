@@ -55,10 +55,11 @@ async function round(target, oldCode, current) {
     const prevHistory = await history()
     assert.equal(prevHistory.length, 3, '固定历史版本应只登记最初三项迁移')
     const account = name => ({ name, email: name + '@example.invalid', password: randomUUID() })
-    const { user: operator } = await admin.request('auth/register', account('operator'))
+    const a=account('operator'), b=account('reader')
+    const { user: operator } = await admin.request('auth/register', a)
     assert.equal(operator.role, 'admin')
     const ref = (await admin.state()).data.referralCode
-    const { user: member } = await buyer.request('auth/register', { ...account('reader'), ref })
+    const { user: member } = await buyer.request('auth/register', { ...b, ref })
     const { orderId } = await buyer.action('billing.checkout', { planId: 'spark' })
     await buyer.action('billing.pay', { orderId })
     const { codes } = await admin.action('redeem.create', { amount: 9, days: 2, limit: 1, count: 2 })
@@ -72,6 +73,10 @@ async function round(target, oldCode, current) {
     const migrated = await history()
     for (const row of prevHistory) assert.deepEqual(migrated.find(newer => newer.id === row.id), row)
     assert.ok(migrated.length > prevHistory.length)
+    assert.equal((await buyer.state()).user,null,'旧会话不能穿过认证切换')
+    assert.equal((await admin.state()).user,null)
+    await buyer.request('auth/login',{email:b.email,password:b.password})
+    await admin.request('auth/login',{email:a.email,password:a.password})
     const after = await buyer.state()
     assert.equal(after.user.id, member.id)
     assert.equal((await admin.state()).user.id, operator.id)
@@ -92,7 +97,7 @@ async function round(target, oldCode, current) {
     assert.equal((await buyer.state()).data.balance, 151)
     await buyer.action('credits.redeem', { code: promo.codes[1] }, 409)
     assert.equal((await buyer.action('billing.order', { orderId })).status, 'paid')
-    console.log(target + ': 旧会话、历史订单/账本、佣金、文章与兑换记录跨版本保留；新活动限领、二次初始化通过')
+    console.log(target + ': 旧会话作废且原账号重新登录、历史订单/账本、佣金、文章与兑换记录跨版本保留；新活动限领、二次初始化通过')
   } finally {
     try { await db?.close?.() } finally { await proxy?.dispose() }
   }

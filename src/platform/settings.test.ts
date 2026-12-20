@@ -22,7 +22,7 @@ const password = 'synthetic.' + crypto.randomUUID()
 const hash = newPassword(password)
 function setup() {
   return {
-    APP_URL: origin, ADMIN_EMAIL: 'owner@example.org',
+    BETTER_AUTH_SECRET: crypto.randomUUID()+crypto.randomUUID(), APP_URL: origin, ADMIN_EMAIL: 'owner@example.org',
     TENON_SETTINGS_ENABLED: 'true',
     TENON_SETTINGS_KEY: crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
   }
@@ -32,21 +32,22 @@ async function fixture() {
   const db = await sqliteStore(':memory:', 'production')
   const store = isolated(db, env)
   const users = ['owner', 'operator', 'member']
-  const digests = await Promise.all(users.map(sha))
-  const passwordHash = await hash
-  await write(store, async () => {}, s => {
-    users.forEach((id, i) => {
-      s.users.push({ id, name: id, email: id + '@example.org', role: id === 'operator' ? 'admin' : 'user', verified: true, createdAt: 1 })
-      s.sessions.push({ userId: id, digest: digests[i], expiresAt: Date.now() + 100000 })
-      s.passwords[id] = passwordHash
-    })
-  })
+  const cookies: Record<string,string> = {}
+  for (const name of users) {
+    const res=await createApi(db,env)(new Request(origin+'/api/auth/register',{method:'POST',
+      headers:{origin,'content-type':'application/json'},body:JSON.stringify({name,email:name+'@example.org',password})}))
+    assert.equal(res.status,200,await res.clone().text())
+    cookies[name]=res.headers.getSetCookie().find(c=>c.includes('better-auth.session_token='))!.split(';')[0]
+    const {user}=await res.json()
+    await db.atomic([{query:sql`UPDATE users SET verified=1,role=${name==='member'?'user':'admin'} WHERE id=${user.id}`,expected:1},
+      {query:sql`UPDATE identity_users SET email_verified=1 WHERE id=${user.id}`,expected:1}])
+  }
   function client(config: Settings = env) {
     const api = createApi(db, config)
     const send = (path: string, user = 'owner', input?: object, extra: Record<string, string> = {}) =>
       api(new Request(origin + '/api/' + path, {
         method: input ? 'POST' : 'GET',
-        headers: { origin, cookie: 'tenon_session=' + user, 'content-type': 'application/json',
+        headers: { origin, cookie: cookies[user] || '', 'content-type': 'application/json',
           'idempotency-key': crypto.randomUUID(), ...extra },
         body: input ? JSON.stringify(input) : undefined,
       }))
@@ -93,7 +94,7 @@ test('管理开关关闭不读取额外数据，只有密码所有者可写固�
   assert.equal((await set(field, 'owner', { authorization: 'Bearer demo' })).status, 403)
   assert.equal((await set(field, 'owner', { origin: 'https://other.invalid' })).status, 403)
   assert.equal((await set({ ...field, password: 'not-the-owner' })).status, 401)
-  for (const id of ['OPENAI_BASE_URL', 'ADMIN_EMAIL', 'DATABASE_URL', 'GOOGLE_CLIENT_SECRET', '__proto__'])
+  for (const id of ['OPENAI_BASE_URL', 'ADMIN_EMAIL', 'DATABASE_URL', 'GOOGLE_REDIRECT_URI', '__proto__'])
     assert.equal((await set({ ...field, id })).status, 403)
   assert.equal((await set({ ...field, url: 'https://other.invalid' })).status, 400)
   assert.equal((await set({ ...field, value: 'header\r\nforged' })).status, 400)

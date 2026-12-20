@@ -3,7 +3,7 @@
 export const core = {
   tables: [
     'tenon_meta', 'schema_migrations', 'tenon_limits', 'app_config', 'credentials', 'users', 'signup_origins', 'workspaces', 'workspace_members',
-    'identity_users', 'identity_sessions', 'identity_accounts', 'identity_verifications', 'sessions', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
+    'identity_invitations', 'identity_challenges', 'identity_users', 'identity_sessions', 'identity_accounts', 'identity_verifications', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
     'outbox_deliveries', 'timeline_events', 'inbox_messages',
   ],
   operations: [

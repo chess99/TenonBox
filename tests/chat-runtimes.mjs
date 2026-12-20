@@ -14,7 +14,7 @@ const [target,entry]=process.argv.slice(2)
 assert(['node','d1'].includes(target),'node tests/chat-runtimes.mjs node|d1 [built entry or Worker server directory]')
 const site='https://chat.example.invalid', provider='https://model.example.invalid/v1/chat/completions'
 await mkdir('.data',{recursive:true})
-const dir=await mkdtemp(resolve('.data','stream-'+target+'-')), bindings={APP_URL:site,OPENAI_API_KEY:'fixture-only',OPENAI_BASE_URL:'https://model.example.invalid/v1',OPENAI_CHAT_MODELS:'small,large',TENON_SANDBOX:'false'}
+const dir=await mkdtemp(resolve('.data','stream-'+target+'-')), bindings={BETTER_AUTH_SECRET:randomUUID()+randomUUID(),APP_URL:site,OPENAI_API_KEY:'fixture-only',OPENAI_BASE_URL:'https://model.example.invalid/v1',OPENAI_CHAT_MODELS:'small,large',TENON_SANDBOX:'false'}
 const e=new TextEncoder(), packet=value=>e.encode('data: '+(typeof value==='string'?value:JSON.stringify(value))+'\n\n')
 const delta=text=>({choices:[{index:0,delta:{content:text},finish_reason:null}]})
 let posts=0, release, mf, child, closed, cookie='', actual, unexpected=[], fixtureErrors=[]
@@ -131,6 +131,9 @@ try{
     assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,1)
   }
   const end=(await json('state')).data;assert.equal(end.reserved,0);assert.equal(end.balance,initial.data.balance-1)
+  const stale=cookie
+  await json('auth/logout',{})
+  assert.equal((await call('ai/stream',{taskId:one.taskId},{cookie:stale})).status,401)
   assert.deepEqual(unexpected,[])
   console.log(target+': durable reserve, visible partial, client reconnect, same final after restart, interrupted claim releases once; mock upstream POST count '+posts)
 } finally {release?.();await stop();upstream.closeAllConnections();await new Promise(r=>upstream.close(r));await rm(dir,{recursive:true,force:true})}

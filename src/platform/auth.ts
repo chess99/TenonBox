@@ -1,14 +1,17 @@
+import { sessionId } from './identity/session.ts'
+import { sign } from './identity/bridge.ts'
+import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
-import { check, context, cookie, cookieValue, day, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
+import { check, context, day, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 export { derive, newPassword, verifyPassword } from './password-codec.ts'
 import { newPassword, verifyPassword } from './password-codec.ts'
 import { accountMail } from './account-mail.ts'
 import type { User } from '../domain/index.ts'
 
-import { clearIntake, intake, type Intake } from './acquisition.ts'
+import type { Intake } from './acquisition.ts'
 
 export function emailOf(value: unknown) {
   check(typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), '请填写有效邮箱')
@@ -21,16 +24,14 @@ export function sessionUser(s: SelectedRecords, digest: string) {
   return s.users.find(v => v.id === session?.userId) ?? null
 }
 
-export async function sessionDigest(req: Request) {
-  return sha(cookieValue(req, 'tenon_session') ?? '')
-}
+export const sessionDigest = sessionId
 export function grantRole(user: User, env: Settings) {
   if (user.verified && user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) user.role = 'admin'
 }
-export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, acquired: Intake = {}) {
+export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, acquired: Intake = {}, userId = crypto.randomUUID() as string) {
   check(!s.users.some(v => v.email === email), '邮箱已注册', 409)
   const user: User = {
-    id: crypto.randomUUID(), name, email, createdAt: Date.now(), verified,
+    id: userId, name, email, createdAt: Date.now(), verified,
     role: sandbox(env) && !s.ownerId ? 'admin' : 'user',
   }
   grantRole(user, env)
@@ -43,22 +44,7 @@ export function signup(s: SelectedRecords, env: Settings, email: string, name: s
   s.domain.events.push({ eventType: 'auth.register', userId: user.id, aggregateId: user.id, occurredAt: user.createdAt })
   return user
 }
-export async function issueSession(store: RelationalDb, req: Request, email: string, signupAllowed: boolean, ref: unknown, select: (s: SelectedRecords) => User) {
-  const token = secret()
-  const digest = await sha(token)
-  const user = await write(store, q => q.account(email, signupAllowed, true, ref), s => {
-    const user = select(s)
-    check(!s.disabled[user.id], '账户已停用', 403)
-    s.sessions.unshift({ userId: user.id, digest, expiresAt: Date.now() + day * 14 })
-    let n = 0
-    s.sessions = s.sessions.filter(v => v.userId !== user.id || ++n <= 10)
-    record(s, user.id, 'auth.login')
-    return user
-  }, { workspaces: [] })
-  return { user, cookie: cookie(req, 'tenon_session', token, 14 * day / 1000) }
-}
-
-async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
+export async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
   const mail = accountMail(env)
   if (mail.mode === 'unavailable') return {}
   const token = secret()
@@ -110,43 +96,21 @@ async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'v
 
 export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input) {
   const session = await sessionDigest(req)
-  if (name === 'register' || name === 'login' || name === 'forgot') {
-    const email = emailOf(input.email)
-    await throttle(store, 'email:' + name + ':' + email, name === 'forgot' ? 4 : 12, 600_000)
-    const s = await read(store, q => q.account(email), { workspaces: [] })
-    const account = s.users.find(v => v.email === email)
-    if (name === 'forgot') {
-      let preview = {}
-      if (account && !s.disabled[account.id]) {
-        try { preview = await deliver(store, env, 'reset', account, s.passwords[account.id]) }
-        catch { console.error('无法签发密码重置链接') }
-      }
-      return Response.json({ ok: true, ...preview })
-    }
-    const signupHash = name === 'register' ? await newPassword(input.password) : undefined
-    if (!signupHash) await verifyPassword(input.password, account && s.passwords[account.id])
-    const acquired = signupHash ? await intake(store,req,input.ref) : {}
-    const result = await issueSession(store, req, email, !!signupHash, acquired.ref, draft => {
-      if (signupHash) {
-        const user = signup(draft, env, email, nameOf(input.name), false, acquired)
-        draft.passwords[user.id] = signupHash
-        return user
-      }
-      check(account && draft.passwords[account.id] === s.passwords[account.id], '登录信息已变化', 401)
-      return draft.users.find(v => v.id === account.id)!
-    })
-    const preview = signupHash ? await deliver(store, env, 'verify', result.user, signupHash) : {}
-    const headers=new Headers({'set-cookie':result.cookie})
-    clearIntake(req,headers)
-    return Response.json({ user: result.user, ...preview }, {headers})
-  }
-  if (name === 'logout') {
-    await write(store, q => q.identity({ session }), s => {
-      const user = sessionUser(s, session)
-      if (user) record(s, user.id, 'auth.logout')
-      s.sessions = s.sessions.filter(v => v.digest !== session)
-    }, { workspaces: [] })
-    return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, 'tenon_session', '', 0) } })
+  if (name === 'invitation') return stageInvite(store,env,req,input)
+  if (name === 'one-tap/challenge') return oneTapChallenge(store,env,req)
+  if (name === 'admin/invitations' || name === 'admin/invitations/revoke')
+    return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':'issue',input))
+  if (name === 'admin/password') return Response.json(await adminPassword(store,env,req,input))
+  if (name === 'register' || name === 'login' || name === 'logout' || name === 'one-tap') return sign(store,env,req,name,input)
+  if (name === 'forgot') {
+    const email=emailOf(input.email)
+    await throttle(store,'email:forgot:'+email,4,600000)
+    const s=await read(store,q=>q.account(email),{workspaces:[]})
+    const user=s.users.find(u=>u.email===email)
+    let preview={}
+    if(user && !s.disabled[user.id]) try { preview=await deliver(store,env,'reset',user,s.passwords[user.id]) }
+    catch { console.error('无法签发密码找回链接') }
+    return Response.json({ok:true,...preview})
   }
   if (name === 'resend') {
     const s = await read(store, q => q.identity({ session }, true), { workspaces: [] })
@@ -167,12 +131,14 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       const id = link.userId
       await q.users(sql`WHERE id=${id}`, true)
       await q.security(id)
+      q.repo.writes.push({ query:sql`UPDATE identity_users SET email_verified=${true} WHERE id=${id}`,expected:1 })
     }
   }, s => {
     const code = s.codes.find(v => v.digest === digest && v.purpose === name && v.expiresAt > Date.now() && !s.disabled[v.userId])
     check(code, '链接无效或已过期')
     const user = s.users.find(v => v.id === code.userId)!
     if (password) {
+      check(s.credentialIds[user.id], '当前账号尚无密码，使用原登录方式', 400)
       s.passwords[user.id] = password
       s.sessions = s.sessions.filter(v => v.userId !== user.id)
       for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()

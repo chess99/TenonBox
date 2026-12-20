@@ -68,7 +68,7 @@ async function openWorker() {
   mf = new Miniflare(convertV4MiniflareOptions({
     modulesRoot:server, modules:outputModules, compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
     cf: false, host: '127.0.0.1', d1Databases: { DB: 'worker-refund' }, resourcePersistencePath: dir,
-    outboundService: merchant, bindings: { APP_URL: site, PAYMENT_TEST_MODE: 'true',
+    outboundService: merchant, bindings: { BETTER_AUTH_SECRET:hookSecret+hookSecret, APP_URL: site, PAYMENT_TEST_MODE: 'true',
       STRIPE_SECRET_KEY: 'synthetic-test-key', STRIPE_WEBHOOK_SECRET: hookSecret, ADMIN_EMAIL: operatorEmail },
   }))
   await mf.ready

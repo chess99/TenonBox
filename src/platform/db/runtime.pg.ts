@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { priorPasswordColumnPG, priorIdentitySql } from '../identity/prior.ts'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { createDDL, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
@@ -20,6 +21,7 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     await client.query(pgSeed, [mode, version, Date.now()])
     ensureEnvMode(mode, (await client.query(read)).rows[0])
     await client.query(ddl.join(';\n'))
+    if ((await client.query(priorPasswordColumnPG)).rowCount) for (const stmt of priorIdentitySql(true)) await client.query(stmt)
     for (const migration of migrations) {
       const { table, column } = migration.check
       const existing = await client.query('SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2', [table, column])

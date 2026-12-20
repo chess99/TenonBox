@@ -1,3 +1,4 @@
+import { googleFixture } from '../../tests/google-identity.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
@@ -5,7 +6,7 @@ import { sql } from 'drizzle-orm'
 import { reconcileModules, write } from './db/select.ts'
 import { backup, snapshot, verify } from './backup.ts'
 import { createApi } from './api.ts'
-import { fixture, read, origin, person, other, restrictedLists } from './fixtures.ts'
+import { fixture, read, origin, person, other, restrictedLists, identityTestConfig } from './fixtures.ts'
 
 test('邮箱验证、重置、旧会话与一次性令牌', async () => {
   const { db, execute, register } = await fixture()
@@ -48,7 +49,7 @@ test('生产管理员需验证，环境配置变更即时撤销权限，密钥�
   assert.equal(state.user.role, 'admin')
   assert(!JSON.stringify(state).includes(env.RESEND_API_KEY))
   assert.equal((await execute('actions/service.test', { id: 'email' }, headers)).status, 200)
-  const api = createApi(db, { ...env, ADMIN_EMAIL: other.email })
+  const api = createApi(db, { ...identityTestConfig, ...env, ADMIN_EMAIL: other.email })
   assert.equal((await (await api(new Request(origin + '/api/state', { headers }))).json()).user, null)
   const login = await api(new Request(origin + '/api/auth/login', {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(person),
@@ -74,33 +75,41 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
 
 test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
   const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', APP_URL: origin })
-  const begin = await execute('auth/oauth/google')
-  const state = new URL(begin.headers.get('location')!).searchParams.get('state')
-  const cookie = begin.headers.get('set-cookie')!.split(';')[0]
-  const callback = (state: string) => execute('auth/oauth/google/callback?code=test&state=' + state, undefined, { cookie })
-  let tokenAvailable = false
-  const mock = t.mock.method(globalThis, 'fetch', async (url: string) =>
-    url.includes('token') && !tokenAvailable ? new Response('internal provider details', { status: 503 }) :
-      Response.json(url.includes('token') ? { access_token: 'only-on-server' } : { email_verified: true, email: person.email }))
-  async function assertFailure(response: Response) {
-    assert.equal(response.status, 302)
-    assert.equal(response.headers.get('location'), '/login?error=oauth')
-    const cookies = response.headers.getSetCookie()
-    assert.equal(cookies.length, 1)
-    assert.match(cookies[0], /^tenon_google=;.*Max-Age=0/)
-    assert.equal(await response.text(), '')
+  t.after(()=>db.close())
+  const begin=async () => {
+    const r=await execute('auth/oauth/google?lang=zh')
+    assert.equal(r.status,302,await r.clone().text())
+    const go=new URL(r.headers.get('location')!)
+    assert.equal(go.origin,'https://accounts.google.com')
+    assert.equal(go.searchParams.get('redirect_uri'),origin+'/api/identity/callback/google')
+    return { state:go.searchParams.get('state')!, cookie:r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ') }
   }
-  const canceled = 'error=access_denied&error_description=private-details&return=https://example.invalid&state=' + state
-  await assertFailure(await execute('auth/oauth/google/callback?' + canceled, undefined, { cookie }))
-  await assertFailure(await callback('fake'))
-  assert.equal(mock.mock.callCount(), 0)
-  await assertFailure(await callback(state!))
-  assert.equal(mock.mock.callCount(), 1)
-  assert.equal((await snapshot(db)).users.length, 0)
-  tokenAvailable = true
-  const response = await callback(state!)
-  assert.equal(response.headers.get('location'), '/')
-  assert(response.headers.getSetCookie().some(v => v.startsWith('tenon_session=')))
+  const provider=googleFixture('public',person.email)
+  let accept=false;const outbound:string[]=[]
+  t.mock.method(globalThis,'fetch',async (url:RequestInfo|URL,init?:RequestInit)=>{
+    const req=new Request(url,init);outbound.push(req.url)
+    if(req.url==='https://oauth2.googleapis.com/token')
+      return accept?Response.json({access_token:'only-on-server',token_type:'Bearer',expires_in:300,id_token:provider.issue()}):new Response(null,{status:503})
+    if(req.url==='https://www.googleapis.com/oauth2/v3/certs')return Response.json({keys:[provider.key]})
+    throw new Error('unexpected external request')
+  })
+  const fail=async (source:{state:string;cookie:string},query:URLSearchParams) => {
+    const r=await execute('identity/callback/google?'+query,undefined,{cookie:source.cookie})
+    assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/zh/login?error=oauth')
+    assert(!r.headers.getSetCookie().some(v=>v.includes('better-auth.session_token=')))
+    assert.equal(await r.text(),'')
+  }
+  const a=await begin();await fail(a,new URLSearchParams({state:a.state,error:'access_denied'}))
+  const b=await begin();await fail(b,new URLSearchParams({code:'local-code',state:'wrong'}))
+  assert.equal(outbound.length,0)
+  const c=await begin();await fail(c,new URLSearchParams({code:'local-code',state:c.state}))
+  assert.ok(outbound.includes('https://oauth2.googleapis.com/token'))
+  assert.equal((await snapshot(db)).users.length,0)
+  accept=true
+  const d=await begin()
+  const response=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:d.state}),undefined,{cookie:d.cookie})
+  assert.equal(response.headers.get('location'),'/zh/')
+  assert(response.headers.getSetCookie().some(v=>v.startsWith('__Secure-better-auth.session_token=')))
   const rows = await snapshot(db)
   assert.equal(rows.workspaces.length, 1)
   assert.equal(rows.workspaces[0].kind, 'personal')
@@ -243,7 +252,7 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
   const adminFields = ['funnel', 'overview']
   adminFields.push('plans') // @only billing
   assert.deepEqual(Object.keys(state.data.admin).sort(), adminFields)
-  assert.deepEqual(Object.keys(state.admin).sort(), ['roleScopes', 'roles', 'services'])
+  assert.deepEqual(Object.keys(state.admin).sort(), ['auth', 'roleScopes', 'roles', 'services'])
 })
 
 test('登录只保留十个会话，退出立即撤销当前会话', async t => {
@@ -256,7 +265,7 @@ test('登录只保留十个会话，退出立即撤销当前会话', async t => 
     assert.equal(login.status, 200)
     cookie = login.headers.get('set-cookie')!.split(';')[0]
   }
-  assert.equal((await snapshot(db)).sessions.length, 10)
+  assert.equal(Number((await db.unit(t=>t.rows(sql`SELECT COUNT(*) AS n FROM identity_sessions`)))[0].n), 10)
   const who = async (headers: Record<string, string>) => (await (await execute('state', undefined, headers)).json()).user
   assert.equal(await who(first.headers), null)
   assert.equal((await who({ cookie })).id, first.user.id)
@@ -264,7 +273,7 @@ test('登录只保留十个会话，退出立即撤销当前会话', async t => 
   assert.equal(logout.status, 200)
   assert.match(logout.headers.get('set-cookie')!, /Max-Age=0/)
   assert.equal(await who({ cookie }), null)
-  assert.equal((await snapshot(db)).sessions.length, 9)
+  assert.equal(Number((await db.unit(t=>t.rows(sql`SELECT COUNT(*) AS n FROM identity_sessions`)))[0].n), 9)
 })
 
 test('公开接口、个人历史与权限组授权范围一致', async t => {

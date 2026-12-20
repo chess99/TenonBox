@@ -22,7 +22,7 @@ export function decode(row: Row) {
     const key = field.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
     if (key.endsWith('Json')) result[key.slice(0, -4)] = JSON.parse(String(value))
     else if (['enabled', 'read', 'verified', 'refunded', 'member'].includes(key)) result[key] = Boolean(value)
-    else result[key] = /(_at|period_start|period_end|invite_until|until_ms)$/.test(field) ? Number(value) : value
+    else result[key] = /(_at|period_start|period_end|invite_until|until_ms)$/.test(field) ? (typeof value === 'string' && !/^-?\d+$/.test(value) ? Date.parse(value) : Number(value)) : value
   }
   return result
 }
@@ -42,7 +42,7 @@ function encode(key: Table, data: Row) {
 }
 
 const keys: Partial<Record<Table, string[]>> = {
-  sessions: ['digest'], verificationCodes: ['digest'], idempotencyReceipts: ['key'], appConfig: ['key'],
+  verificationCodes: ['digest'], idempotencyReceipts: ['key'], appConfig: ['key'],
   userRoles: ['role_id', 'user_id'], workspaceMembers: ['workspace_id', 'user_id'],
   taskHolds: ['task_id', 'batch_id'], // @only ai
   redeemCodes: ['code'], redeemClaims: ['code', 'user_id'], redeemCampaignClaims: ['campaign_id', 'user_id'], // @only billing
@@ -68,6 +68,7 @@ export class Changes {
       const changed = Object.keys(row).filter(k => row[k] !== after[k])
       if (!changed.length) continue
       if ('status' in row) where.append(sql` AND status = ${row.status}`)
+      if (key === 'identityAccounts' && changed.includes('password')) where.append(sql` AND password = ${row.password}`)
       if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
       // @module billing
       if (key === 'redeemCodes' && changed.includes('used_count')) where.append(sql` AND disabled_at IS NULL AND used_count < limit_count AND expires_at > ${now}

@@ -5,6 +5,7 @@ import { taskTimedOut, type Task } from '../domain/model.ts'
 import { streamAnswer } from '../providers/chat-stream.ts'
 import { chatModels } from '../providers/types.ts'
 import { sessionDigest, sessionUser } from './auth.ts'
+import { activeSession } from './identity/session.ts'
 import { access } from './db/repo.ts'
 import { read, write } from './db/select.ts'
 import { check, sandbox, type Settings } from './model.ts'
@@ -34,16 +35,15 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     check(t && t.kind === 'text' && t.conversationId && t.chatModel, '对话任务不存在', 404)
     return t
   }
-  const scopedRows = () => sql`EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-    JOIN workspaces w ON w.owner_user_id=u.id AND w.kind='personal'
-    WHERE s.digest=${session} AND s.expires_at>${Date.now()} AND u.disabled_at IS NULL
-      AND u.id=tasks.user_id AND w.id=tasks.workspace_id)`
+  let t = owned(await read(store, load(), scope))
+  const ownerId = t.userId
+  const scopedRows = () => sql`user_id=${ownerId} AND ${activeSession(store.kind === 'postgres', session, ownerId)}
+    AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id=tasks.workspace_id AND w.owner_user_id=${ownerId} AND w.kind='personal')`
   const observe = async () => {
     const [task] = await access(store, repo => repo.list<Task>('tasks', sql`WHERE id=${id} AND ${scopedRows()}`),scope)
     check(task, '对话任务不可读取', 404)
     return task
   }
-  let t = owned(await read(store, load(), scope))
   if (t.status === 'pending' && (t.dispatchedAt === undefined || taskTimedOut(t, Date.now()))) {
     const claim = await write(store, load(true), s => {
       const task = owned(s), now = Date.now()

@@ -140,7 +140,7 @@ export async function landing(req:Request, db:()=>Promise<RelationalDb>, now=Dat
   const headers=new Headers()
   const finish=()=>({headers,redirect:tagged ? new Response(null,{status:303,headers:new Headers(headers)}) : null})
   if (tagged) {headers.set('location',url.pathname);headers.set('referrer-policy','no-referrer');headers.set('cache-control','private, no-store')}
-  if (cookieValue(req,'tenon_session')) return finish()
+  if (cookieValue(req,'better-auth.session_token') || cookieValue(req,'__Secure-better-auth.session_token')) return finish()
   const ref=enabled('affiliate') && options.referral ? refCode(url.searchParams.get('ref')) : undefined
   const source=options.measure ? referrer(req,url) : 'internal'
   const measure=options.measure && route!=='/privacy' && (source!=='internal' || tagged) && !cookieValue(req,names.origin)

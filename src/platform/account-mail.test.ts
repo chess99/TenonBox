@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import { accountMail } from './account-mail.ts'
 import { createApi } from './api.ts'
 import { write } from './db/select.ts'
-import { fixture, origin, person, other } from './fixtures.ts'
+import { fixture, origin, person, other, identityTestConfig } from './fixtures.ts'
 import { publicPageData } from './seo.ts'
 import { sql } from 'drizzle-orm'
 
-const configured = { APP_URL: origin, EMAIL_FROM: 'Test Site <test@example.org>', RESEND_API_KEY: 'fake-key-123' }
+const configured = { ...identityTestConfig, APP_URL: origin, EMAIL_FROM: 'Test Site <test@example.org>', RESEND_API_KEY: 'fake-key-123' }
 const unavailable = { ...configured, RESEND_API_KEY: '' }
 
 test('account mail checks configuration locally and conservatively', () => {

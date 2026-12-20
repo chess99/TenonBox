@@ -23,7 +23,7 @@ for (const backend of ['sqlite','local-d1']) test(backend + '：管理员退款�
   const close = async (db: RelationalDb) => { if ('close' in db) await (db as Awaited<ReturnType<typeof sqliteStore>>).close() }
   let db = await open()
   t.after(async () => { await close(db); await proxy?.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  const env = { APP_URL: origin, STRIPE_SECRET_KEY: 'synthetic-key', STRIPE_WEBHOOK_SECRET: 'fixture-hook', PAYMENT_TEST_MODE: 'true' }
+  const env = { BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(), APP_URL: origin, STRIPE_SECRET_KEY: 'synthetic-key', STRIPE_WEBHOOK_SECRET: 'fixture-hook', PAYMENT_TEST_MODE: 'true' }
   let api = createApi(db, env)
   const send = (path: string, body: object, headers: Record<string,string> = {}) => api(new Request(origin + '/api/' + path,
     { method: 'POST', headers: { origin, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID(), ...headers },

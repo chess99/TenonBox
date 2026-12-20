@@ -26,6 +26,11 @@ const fields = [
   ['KIE_API_KEY', 'Kie', 'API 密钥', 'ai'],
   ['REPLICATE_API_TOKEN', 'Replicate', 'API 令牌', 'ai'],
   // @end
+  ['GOOGLE_CLIENT_ID', 'Google OAuth', 'Client ID', 'identity'],
+  ['GOOGLE_CLIENT_SECRET', 'Google OAuth', 'Client secret', 'identity'],
+  ['GITHUB_CLIENT_ID', 'GitHub OAuth', 'Client ID', 'identity'],
+  ['GITHUB_CLIENT_SECRET', 'GitHub OAuth', 'Client secret', 'identity'],
+  ['GOOGLE_ONE_TAP', 'Google One Tap', 'Enabled (true/false)', 'identity'],
   ['RESEND_API_KEY', 'Resend', 'API 密钥', 'email'],
 ] as const
 type Field = typeof fields[number][0]
@@ -37,7 +42,7 @@ export function settingsEnabled(env: Settings) {
 }
 function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
-    (module === 'email' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
+    (module === 'email' || module === 'identity' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
 }
 function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
   return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&
@@ -125,7 +130,7 @@ export async function changeSetting(store: RelationalDb, env: Settings, req: Req
   const names = ['id', 'password', remove ? 'remove' : 'value']
   check(Object.keys(input).every(k => names.includes(k)), '请求字段无效')
   const value = remove ? null : input.value
-  check(remove || (typeof value === 'string' && /^[!-~]{8,2048}$/.test(value)), '凭据应为 8 至 2048 个可见 ASCII 字符')
+  check(remove || (typeof value === 'string' && (id === 'GOOGLE_ONE_TAP' ? ['true','false'].includes(value) : /^[!-~]{8,2048}$/.test(value))), '凭据应为 8 至 2048 个可见 ASCII 字符')
   const token = req.headers.get('idempotency-key')
   check(token && /^[!-~]{1,128}$/.test(token), '缺少有效的幂等键')
   await throttle(store, 'settings:' + owner.id, 15, 600000)

@@ -14,7 +14,11 @@ import { chromium } from '@playwright/test'
 
 const [target, entry, option] = process.argv.slice(2)
 const acquisition = option === '--acquisition' ? await import('./acquisition-gate.mjs') : null
-const identity = acquisition ? {GOOGLE_CLIENT_ID:'gate-client',GOOGLE_CLIENT_SECRET:'fixture-only'} : {}
+const signer=acquisition ? (await import('./google-identity.ts')).googleFixture('gate-client','social-gate@example.invalid') : null
+const oidc=signer ? {key:signer.key,token:signer.issue()} : null
+const bootInvite=randomUUID()+randomUUID()
+const authGate=option==='--identity'
+const identity = authGate ? {TENON_REGISTRATION:'invite',TENON_BOOTSTRAP_INVITE:bootInvite,ADMIN_EMAIL:'owner@example.invalid'} : acquisition ? {GOOGLE_CLIENT_ID:'gate-client',GOOGLE_CLIENT_SECRET:'fixture-only'} : {}
 assert(entry && ['node','d1'].includes(target), 'Usage: node tests/start-gate.mjs (node|d1) BUILT_ENTRY_OR_CONFIG')
 const marker = randomUUID()
 const socket = createServer().listen(0,'127.0.0.1')
@@ -32,7 +36,7 @@ async function start() {
     const allowed = ['path','systemroot','windir','temp','tmp','tmpdir','userprofile','localappdata','home']
     const system = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowed.includes(k.toLowerCase())))
     const guard = `const f=globalThis.fetch;globalThis.fetch=(r,o)=>{const u=new URL(r.url??r);if(u.origin!==${JSON.stringify(origin)}){console.error('TENON_GATE_BLOCKED_EGRESS '+u.origin);throw Error('Nonlocal request blocked')}return f(r,o)};`
-    const identityGuard=acquisition ? `const fixture=${acquisition.syntheticIdentity.toString()};const g=globalThis.fetch;globalThis.fetch=async(r,o)=>{const req=new Request(r,o);return await fixture(req)??g(r,o)};` : ''
+    const identityGuard=acquisition ? `const fixture=${acquisition.syntheticIdentity.toString()};const g=globalThis.fetch;globalThis.fetch=async(r,o)=>{const req=new Request(r,o);return await fixture(req,${JSON.stringify(oidc)})??g(r,o)};` : ''
     const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(guard+identityGuard), resolve(entry)], {
       windowsHide: true, stdio: ['ignore','pipe','pipe'], env: { ...system, ...identity,
         NITRO_HOST:'127.0.0.1', HOST:'127.0.0.1', PORT:String(port), NITRO_PORT:String(port),
@@ -75,7 +79,7 @@ async function start() {
     ...w, modulesRules:undefined, modules, modulesRoot:root,
     host:'127.0.0.1', port, cf:acquisition ? {country:'CA'} : false, resourcePersistencePath:dir,
     bindings:{ ...identity, TENON_SANDBOX:'true', APP_URL:origin },
-    async outboundService(req) { const response=await acquisition?.syntheticIdentity(req); if(response) return response; outbound.push(new URL(req.url).origin); return Response.error() },
+    async outboundService(req) { const response=await acquisition?.syntheticIdentity(req,oidc); if(response) return response; outbound.push(new URL(req.url).origin); return Response.error() },
   }))
   server = { close:() => mf.dispose(), db: () => mf.getD1Database('DB') }
   assert.equal((await mf.ready).origin, origin)
@@ -90,10 +94,11 @@ async function api(path, input, cookie='', status=200) {
   })
   assert.equal(res.status,status,path+' HTTP '+res.status)
   const data=await res.json()
-  if (path === 'auth/register' || path === 'auth/login') {
-    const value=res.headers.getSetCookie().find(v=>v.startsWith('tenon_session='))
+  if (status===200 && (path === 'auth/register' || path === 'auth/login')) {
+    const value=res.headers.getSetCookie().find(v=>v.startsWith('better-auth.session_token='))
     assert.match(value ?? '', /;\s*HttpOnly\b/i, 'Expected an HTTP-only login session')
-    return {user:data.user, cookie:value.split(';')[0]}
+    assert.equal(data.token,undefined)
+    return {...data, cookie:value.split(';')[0]}
   }
   return data
 }
@@ -160,7 +165,35 @@ try {
   await start()
   assert.equal((await api('state')).sandbox,true)
   // SSR 失败也继续验证账户与重启持久化；任何一项失败都不能通过总验收。
-  if(acquisition) {
+  if(authGate) {
+    const owner={email:'owner@example.invalid',name:'Owner',password:randomUUID()}
+    const b={email:'reader@example.invalid',name:'Reader',password:randomUUID()}
+    await api('auth/register',b,'',403)
+    const a=await api('auth/register',{...owner,invite:bootInvite})
+    await api('auth/verify',{token:new URL(a.previewUrl,origin).searchParams.get('token')},a.cookie)
+    const invite=await api('auth/admin/invitations',{days:1},a.cookie)
+    const states=await Promise.all([b,{...b,email:'another@example.invalid'}].map(async person=>{
+      const r=await fetch(origin+'/api/auth/register',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({...person,invite:invite.invite})})
+      return {person,r,status:r.status}
+    }))
+    assert.equal(states.filter(s=>s.status===200).length,1,'Only one invitation can grant a workspace')
+    assert(states.every(s=>[200,403,409].includes(s.status)),states.map(s=>s.status).join(','))
+    const {r,person}=states.find(s=>s.status===200)
+    const cookie=r.headers.getSetCookie().find(v=>v.startsWith('better-auth.session_token=')).split(';')[0]
+    const {user}=await r.json()
+    assert.equal((await api('state',undefined,cookie)).user.id,user.id)
+    const replacement=randomUUID()
+    await api('auth/admin/password',{userId:user.id,password:owner.password,newPassword:replacement},a.cookie)
+    assert.equal((await api('state',undefined,cookie)).user,null)
+    await api('auth/login',person,'',401)
+    const logged=await api('auth/login',{...person,password:replacement})
+    await stop();await start()
+    assert.equal((await api('state',undefined,logged.cookie)).user.id,user.id)
+    await api('auth/logout',{},logged.cookie)
+    assert.equal((await api('state',undefined,logged.cookie)).user,null)
+    assert.deepEqual(outbound,[])
+    console.log('PASS',target,'real HTTP invitation race + admin reset + revocation + login persistence + logout without external traffic')
+  } else if(acquisition) {
     browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || undefined})
     const query=async (sql,...params)=>{
       if(server.db) return (await (await server.db()).prepare(sql).bind(...params).all()).results

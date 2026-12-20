@@ -5,6 +5,8 @@ import { workersPassword } from '../password-codec.ts'
 import * as sqlite from './sqlite.ts'
 import * as pg from './pg.ts'
 
+const ephemeralProviderFields = { accessToken:null,refreshToken:null,idToken:null,scope:null,accessTokenExpiresAt:null,refreshTokenExpiresAt:null }
+
 type AdapterDb = Parameters<typeof drizzleAdapter>[0]
 export type IdentityConfig = {
   database: AdapterDb
@@ -15,6 +17,7 @@ export type IdentityConfig = {
   github?: { clientId: string; clientSecret: string }
   beforeUser(email: string): Promise<void>
   beforeSession(userId: string): Promise<void>
+  afterSession?(userId: string,sessionId: string): Promise<void>
   verified?(userId: string): Promise<void>
 }
 
@@ -43,7 +46,7 @@ export function identityService(config: IdentityConfig) {
     },
     plugins: config.google?.oneTap ? [oneTap({ clientId: config.google.clientId })] : [],
     session: { expiresIn: 14 * 86400, cookieCache: { enabled: false } },
-    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+    account: { accountLinking: { enabled: true, requireLocalEmailVerified: true, allowDifferentEmails: false }, encryptOAuthTokens: true },
     advanced: {
       ipAddress: { disableIpTracking: true },
       database: { generateId: () => crypto.randomUUID() },
@@ -51,13 +54,18 @@ export function identityService(config: IdentityConfig) {
     },
     // The application runs its atomic database throttles before the public handler.
     rateLimit: { enabled: false },
-    telemetry: { enabled: false },
+    telemetry: { enabled: false }, logger: { disabled: true },
     databaseHooks: {
+      // Authentication is the only requested OAuth scope of work. Drop tokens before durable storage.
+      account: {
+        create: { before: async a => ({data:{...a,...ephemeralProviderFields}}) },
+        update: { before: async a => ({data:{...a,...ephemeralProviderFields}}) },
+      },
       user: { create: { before: async user => { await config.beforeUser(user.email) } } },
       session: { create: { before: async data => {
         await config.beforeSession(data.userId)
         return { data: { ...data, ipAddress: null, userAgent: null } }
-      } } },
+      }, after:async data=>{await config.afterSession?.(data.userId,data.id)} } },
     },
   })
 }

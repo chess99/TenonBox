@@ -18,6 +18,7 @@ export const read = (db: RelationalDb) => select(db, async q => {
 })
 
 export const origin = 'https://localhost'
+export const identityTestConfig = { BETTER_AUTH_SECRET: crypto.randomUUID()+crypto.randomUUID(), BETTER_AUTH_URL: origin }
 export const person = { email: 'owner@example.org', name: '橙子', password: 'Unique-Password-For-Tests' }
 export const other = { ...person, email: 'user@example.org' }
 export async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
@@ -25,7 +26,7 @@ export async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
   return fixtureDb(db,env)
 }
 export function fixtureDb<T extends RelationalDb>(db:T, env:Settings) {
-  const handle = createApi(db, env)
+  const handle = createApi(db, { ...identityTestConfig, ...env })
   const execute = (path: string, data?: object, headers: Record<string, string> = {}) =>
     handle(new Request(origin + '/api/' + path, {
       method: data ? 'POST' : 'GET',
@@ -35,8 +36,8 @@ export function fixtureDb<T extends RelationalDb>(db:T, env:Settings) {
   const register = async (data: typeof person & { ref?: string } = person) => {
     const result = await execute('auth/register', data)
     assert.equal(result.status, 200)
-    const cookie = result.headers.get('set-cookie')!
-    assert.match(cookie, /HttpOnly; SameSite=Lax;.*Secure/)
+    const cookie = result.headers.getSetCookie().find(v=>v.startsWith('__Secure-better-auth.session_token='))!
+    assert.match(cookie, /HttpOnly/i); assert.match(cookie, /SameSite=Lax/i); assert.match(cookie, /; Secure/i)
     return { headers: { cookie: cookie.split(';')[0] }, ...await result.json() }
   }
   return { db, execute, register, store: isolated(db, env) }

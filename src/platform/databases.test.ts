@@ -18,7 +18,6 @@ async function seed(source: import('./db/runtime.ts').RelationalDb) {
   await write(source, async () => {}, s => {
     const session = { userId: 'u', digest: 'sensitive', expiresAt: Date.now() + 600000 }
     s.users.push({ id: 'u', email: 'private@example.org', name: '用户', verified: true, role: 'user', createdAt: 1 })
-    s.sessions.push(session)
     s.codes.push({ ...session, purpose: 'reset' })
     if (enabled('agents')) s.agents.push({ ...session, id: 'a', name: 'key', createdAt: 1, scopes: ['workspace.read'] })
   })
@@ -143,7 +142,7 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   assert.deepEqual(state.schema_migrations, history)
   assert.equal(state.users[0].id, 'u')
   assert.equal(state.workspaces[0].version, 0)
-  assert.deepEqual(state.sessions, [])
+  assert.deepEqual(state.identity_sessions, [])
   assert.deepEqual(state.verification_codes, [])
   if (enabled('agents')) assert(state.agent_tokens[0].revoked_at)
 })

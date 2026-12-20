@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as pause } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 const site = 'https://shop.example.invalid', hook = 'https://events.example.invalid/receive'
-const cfg = { APP_URL:site, TENON_SANDBOX:'false', NOTIFY_WEBHOOK_URL:hook, NOTIFY_SECRET:'synthetic-outbox-test' }
+const cfg = { BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(), APP_URL:site, TENON_SANDBOX:'false', NOTIFY_WEBHOOK_URL:hook, NOTIFY_SECRET:'synthetic-outbox-test' }
 const dir = mkdtempSync(join(tmpdir(),'tenon-outbox-'))
 const payload = { name:'Example', email:'outbox@example.invalid', password:crypto.randomUUID() }
 const post = { method:'POST', headers:{ origin:site, 'content-type':'application/json' }, body:JSON.stringify(payload), signal:AbortSignal.timeout(30_000) }

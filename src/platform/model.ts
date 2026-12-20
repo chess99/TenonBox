@@ -7,6 +7,7 @@ import { HttpError, type RelationalDb } from './storage.ts'
 
 export type Input = Record<string, unknown>
 export type Settings = ProviderEnv & {
+  BETTER_AUTH_SECRET?: string; BETTER_AUTH_URL?: string; TENON_REGISTRATION?: string; TENON_BOOTSTRAP_INVITE?: string; GOOGLE_ONE_TAP?: string
   ADMIN_EMAIL?: string; TENON_SANDBOX?: string; APP_URL?: string
   GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string
   GITHUB_CLIENT_ID?: string; GITHUB_CLIENT_SECRET?: string
@@ -45,6 +46,7 @@ export type SelectedRecords = {
   users: User[]
   ownerId?: string
   disabled: Record<string, number>
+  credentialIds: Record<string, string>
   passwords: Record<string, string>
   sessions: Session[]
   codes: (Session & { purpose: 'reset' | 'verify' })[]
@@ -55,7 +57,7 @@ export type SelectedRecords = {
 }
 
 export function emptyRecords(): SelectedRecords {
-  return { roles: [], deliveries: [], domain: initial(), users: [], disabled: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
+  return { roles: [], deliveries: [], domain: initial(), users: [], disabled: {}, credentialIds: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
 }
 export function sandbox(env: Settings) { return env.TENON_SANDBOX === 'true' }
 export function oauthNames(env: Settings) {
