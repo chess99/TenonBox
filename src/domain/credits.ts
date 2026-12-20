@@ -149,8 +149,8 @@ export const credits: Fulfillment = {
   },
   refunded(s, order, now) {
     if (!order.credits) return
-    if (order.stripeRefund?.state === "succeeded") {
-      // Stripe 有渠道实据时仅收回该订单尚未使用的余额。预占按原任务结算，失败也不复活已退款批次。
+    if (order.stripeRefund?.state === "succeeded" || order.checkout?.refund?.state === "succeeded") {
+      // 已核实渠道全额退款时，只收回该订单尚未使用的余额。预占按原任务结算。
       for (const batch of s.batches.filter(b => b.orderId === order.id && !b.refunded)) {
         record(s, batch.userId, now, "refund", -batch.remaining, "全额退款，收回本单剩余积分", order.id)
         batch.remaining = 0

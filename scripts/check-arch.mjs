@@ -25,7 +25,7 @@ const files = new Set()
 function walk(dir = '') {
   for (const entry of readdirSync(dir || '.', { withFileTypes: true })) {
     const file = dir ? dir + '/' + entry.name : entry.name
-    if (entry.isDirectory() && !ignored.has(entry.name)) walk(file)
+    if (entry.isDirectory() && file !== 'adapters' && !ignored.has(entry.name)) walk(file)
     if (entry.isFile() && !generated.has(file)) files.add(file)
   }
 }
@@ -44,6 +44,11 @@ if (!project) {
   const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
   const sources = new Set([...files, ...(tracked.stdout?.split('\0').filter(file => existsSync(file)) ?? [])])
   for (const file of sources) {
+    // 本地可能保留退役目录；已跟踪的退役源码仍由 retiredFiles 检查。
+    if (file.startsWith('adapters/')) {
+      fail(file, 1, '退役的 adapters 不得重新进入 Git')
+      continue
+    }
     if (!file.split('/').some(part => ignored.has(part)) && /^(src|scripts|cli|tests|docs|adapters)\//.test(file) &&
         !listed.has(file) && !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file))
       fail(file, 1, '未登记到 cli/files.mjs')

@@ -3,7 +3,7 @@ import test from "node:test"
 import { a, b, admin, start, setup } from "./fixtures.ts"
 import type { User } from "./index.ts"
 import { builtins } from "./fulfillment.modules.ts"
-import { confirmStripeRefund } from "./commerce.ts"
+import { confirmProviderRefund, confirmStripeRefund } from "./commerce.ts"
 import { day } from "./model.ts"
 import { registerFulfillment } from "./fulfillment.ts"
 import { enabled } from "../product.ts"
@@ -221,6 +221,38 @@ test("Stripe 退款只收回来源批次的剩余积分，已消费、在途任�
   assert.equal(state().balance, 100)
   assert.equal(state().reserved, 0)
 })
+
+for (const provider of ["creem", "paypal", "alipay", "wechat"]) {
+  test(provider + " confirmed refund only recovers available order credits", {
+    skip: !enabled("billing") || !enabled("ai"),
+  }, () => {
+    const { ctx, order, run, records, generate, state } = setup()
+    const paid = order()
+    run(a, "billing.pay", paid)
+    const finished = generate(), failing = generate(), succeeding = generate()
+    run(a, "ai.finish", { taskId: finished.taskId, success: true })
+    run(a, "billing.pay", order())
+    const original = records().orders.find(o => o.id === paid.orderId)!
+    original.checkout = { provider, key: "fixture", automatic: false, startedAt: ctx.now,
+      refund: { revision: 1, account: "fixture", charge: "fixture", gross: original.amount,
+        checkedAt: ctx.now, state: "succeeded" } }
+    const proof = original.checkout.refund!
+    confirmProviderRefund(records(), original, ctx.now, proof)
+    assert.equal(original.status, "refunded")
+    assert.equal(proof.effects?.credits, 88)
+    assert.deepEqual(records().ledger.filter(e => e.sourceId === paid.orderId && e.type === "refund")
+      .map(e => e.amount), [-88])
+    assert.equal(state().balance, 100)
+    assert.equal(state().reserved, 8)
+    run(a, "ai.finish", { taskId: failing.taskId, success: false })
+    run(a, "ai.finish", { taskId: succeeding.taskId, success: true })
+    assert.equal(state().balance, 100)
+    assert.equal(state().reserved, 0)
+    const batch = records().batches.find(b => b.orderId === paid.orderId)!
+    assert.equal(batch.spent, 8)
+    assert.equal(batch.remaining, 0)
+  })
+}
 
 test("Stripe 退款保留或重算本地账期，不修改自动续费设置；已保留账期经后续退款仍有效", {
   skip: !enabled("billing"),
