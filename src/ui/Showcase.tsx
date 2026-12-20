@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ui/confirmation'
 import { useState } from 'react'
 import { ArrowUpRight, Plus } from 'lucide-react'
 import {
@@ -12,6 +13,7 @@ import { Button } from '../components/ui/button'
 import { Input, Textarea } from '../components/ui/input'
 
 export function Showcase() {
+  const ask = useConfirmation()
   const {
     state: { user, data, sandbox, providers },
     initialShowcase,
@@ -86,7 +88,7 @@ export function Showcase() {
               {s.reviewNote && <p className="rounded-control border-s-2 border-mark bg-accent p-3">{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
               {['correction', 'withdrawn'].includes(s.status) && <Button variant="outline" onClick={() => { edit(s.id); set(true) }}>
                 {t('修改并送审', 'Revise and resubmit')}</Button>}
-              {s.status === 'approved' && <Button variant="outline" onClick={() => confirm(t('下架后读者将看不到此项目。原订单保留。', 'Remove this listing from public view? The order is unchanged.')) &&
+              {s.status === 'approved' && <Button variant="outline" onClick={async () => (await ask(t('下架后读者将看不到此项目。原订单保留。', 'Remove this listing from public view? The order is unchanged.'))) &&
                 run('submission.withdraw', { id: s.id, revision: s.reviewVersion ?? 0 })}>{t('下架项目', 'Take down listing')}</Button>}
               {s.status === 'unpaid' && <Button variant="outline" onClick={() => pay(s.orderId)}>{t('继续支付', 'Pay')}</Button>}
             </div>

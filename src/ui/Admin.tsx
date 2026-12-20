@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ui/confirmation'
 import { Textarea } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useState, type ReactNode } from 'react'
@@ -183,6 +184,7 @@ function SubmissionOrder({ orderId, userId, contentStatus, close }: {
 }
 
 function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
+  const ask = useConfirmation()
   const { t, run, busy, state: { admin, permissions = [] } } = useUi()
   const [decision, decide] = useState<'correct' | 'hide'>()
   const [note, writeNote] = useState('')
@@ -210,7 +212,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
       </div>
       <div className={ui.group}>
         {s.status === 'pending' && <>
-          <AdminButton variant="secondary" disabled={busy} onClick={() => confirm(t('通过后会公开项目。继续吗？', 'Publish this listing?')) &&
+          <AdminButton variant="secondary" disabled={busy} onClick={async () => (await ask(t('通过后会公开项目。继续吗？', 'Publish this listing?'))) &&
             run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</AdminButton>
           <AdminButton onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</AdminButton>
         </>}
@@ -238,6 +240,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
 // @end
 
 function Operations({ section, initial }: { section: string; initial?: string }) {
+  const ask = useConfirmation()
   const {
     state: { admin },
     run,
@@ -248,8 +251,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
       <div className={ui.group}>
         <AdminButton
           variant="secondary"
-          onClick={() =>
-            confirm(t('确认通过并执行？', 'Approve and execute?')) && run(name, { id, approve: true })
+          onClick={async () =>
+            (await ask(t('确认通过并执行？', 'Approve and execute?'))) && run(name, { id, approve: true })
           }
         >
           {
@@ -257,7 +260,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
             t('通过', 'Approve')
           }
         </AdminButton>
-        <AdminButton onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
+        <AdminButton onClick={async () => (await ask(t('确认拒绝？', 'Reject request?'))) && run(name, { id, approve: false })}>
             {t('拒绝', 'Reject')}
           </AdminButton>
       </div>
@@ -384,8 +387,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
                     <small className={ui.note}>{a.revokedAt ? t('已撤销', 'Revoked') : t('已过期', 'Expired')}</small>
                   ) : (
                     <AdminButton
-                      onClick={() =>
-                        confirm(t('确定撤销令牌？', 'Revoke key?')) && run('agent.revoke', { id: a.id })
+                      onClick={async () =>
+                        (await ask(t('确定撤销令牌？', 'Revoke key?'))) && run('agent.revoke', { id: a.id })
                       }
                     >
                       {t('撤销', 'Revoke')}

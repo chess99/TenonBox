@@ -13,7 +13,7 @@ test('品牌首页：区块、双语明暗主题、手机注册并继续原旅�
   await expect(page.locator('main [data-slot=kicker]').first()).toContainText(product.brand)
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
   const classes = await page.locator('main > section').evaluateAll(nodes => nodes.map(e => e.getAttribute('data-block')))
-  expect(classes).toEqual(['hero', ...blocks])
+  expect(classes).toEqual(['hero','features','proof', ...(enabled('billing')?['pricing']:[]), ...blocks,'cta'])
   await fit(page)
   await page.getByRole('link', { name: 'EN', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -22,8 +22,8 @@ test('品牌首页：区块、双语明暗主题、手机注册并继续原旅�
   await page.setViewportSize({ width: 375, height: 812 })
   await fit(page)
   if (blocks.includes('faq')) {
-    await page.locator('main summary').click()
-    await expect(page.locator('main details')).toHaveAttribute('open', '')
+    await page.locator('main summary').first().click()
+    await expect(page.locator('main details').first()).toHaveAttribute('open', '')
   }
   if (directory || enabled('billing')) {
     await page.getByRole('link', { name: directory ? 'Browse the directory' : 'See pricing' }).click()
@@ -45,4 +45,26 @@ test('品牌首页：区块、双语明暗主题、手机注册并继续原旅�
     await expect(page.getByRole('dialog')).toContainText('Sandbox payment')
   }
   await fit(page)
+})
+
+test('marketing page includes navigable proof, pricing and localized answers without fabricated endorsements', async ({page})=>{
+  for(const [route,language] of [['/welcome','en'],['/zh/welcome','zh-CN']]){
+    await page.goto(route)
+    await expect(page.locator('html')).toHaveAttribute('lang',language)
+    await expect(page.locator('[data-block=proof] a')).toHaveCount(2)
+    await expect(page.locator('[data-block=pricing]')).toHaveCount(enabled('billing')?1:0)
+    if(enabled('billing')){
+      const html=await (await page.request.get(route)).text()
+      // Anonymous SSR, before the client refreshes its wallet/catalog.
+      expect(html.split('data-block="pricing"')[1].split('</section>')[0]).toContain('<article')
+    }
+    await expect(page.getByRole('contentinfo')).toBeVisible()
+    await expect(page.locator('[data-block=cta] a')).toBeVisible()
+    if((product.blocks??['faq']).includes('faq')){
+      const answers=page.locator('[data-block=faq] details');expect(await answers.count()).toBeGreaterThan(1)
+      await answers.last().locator('summary').press('Enter')
+      await expect(answers.last()).toHaveAttribute('open','')
+    }
+    await fit(page)
+  }
 })

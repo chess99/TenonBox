@@ -13,21 +13,22 @@ export function SearchField({label, ...props}: Omit<ComponentProps<'input'>, 'ty
 }
 
 type Choice = { label: string; value: string }
-export function ChoiceField({label, choices, name, value, defaultValue, change, hideLabel}: {
+export function ChoiceField({label, choices, name, value, defaultValue, change, hideLabel, placeholder, disabled, required, hint}: {
   label: string; choices: Choice[]; name?: string; value?: string; defaultValue?: string;
-  change?: (value: string) => void; hideLabel?: boolean
+  change?: (value: string) => void; hideLabel?: boolean; placeholder?: string; disabled?: boolean; required?: boolean; hint?: string
 }) {
   const labelId = useId()
   return <div className={fieldLabel}>
     <span id={labelId} className={hideLabel ? 'sr-only' : undefined}>{label}</span>
-    <Select<string> name={name} items={choices} value={value} defaultValue={defaultValue}
+    <Select<string> name={name} required={required} disabled={disabled} items={choices} value={value} defaultValue={defaultValue}
       onValueChange={v => { if (v !== null) change?.(v) }}>
-      <SelectTrigger aria-labelledby={labelId} className="min-w-0 font-normal">
-        <SelectValue className="truncate"/>
+      <SelectTrigger aria-labelledby={labelId} aria-describedby={hint ? labelId+'-hint' : undefined} className="min-w-0 font-normal">
+        <SelectValue placeholder={placeholder} className="truncate"/>
       </SelectTrigger>
       <SelectContent className="max-w-[92vw] font-normal">
         {choices.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
       </SelectContent>
     </Select>
+    {hint && <small id={labelId+'-hint'} className="font-normal text-muted-foreground">{hint}</small>}
   </div>
 }

@@ -583,6 +583,10 @@ export class Selection {
     this.s.domain.catalog = []
     if (!enabled('billing')) return
     if (route === '/pricing') await this.catalogPreview()
+    if (route === '/welcome') {
+      await this.catalogPage(await this.repo.list('plans', sql`WHERE enabled=1 ORDER BY sort_order, id LIMIT 3`,
+        sql`id,name,price,cny_price,credits,"interval",enabled`), true)
+    }
     if (route === '/pricing' || (route === '/' && enabled('ai'))) await this.config('settings')
     if (route === '/showcase' && enabled('showcase')) await this.config('settings') // @only showcase
     // @end

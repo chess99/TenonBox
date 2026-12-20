@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ui/confirmation'
 import { Input, Textarea } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useState } from 'react'
@@ -64,6 +65,7 @@ const names: Record<string, [string, string]> = {
 }
 
 function EditRole({ role, close }: { role?: Role; close: () => void }) {
+  const ask = useConfirmation()
   const {
     run,
     t,
@@ -89,17 +91,17 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
     <AdminDialog wide close={close} title={role ? t('编辑权限组', 'Edit role') : t('新建权限组', 'Create role')}>
       <form
         className={ui.stack}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           const { name } = values(e)
           const removing = role?.scopes.some((s) => !scopes.includes(s))
           if (
             removing &&
-            !confirm(
+            !(await ask(
               t(
                 '减少权限会同步收回成员不再拥有的令牌范围和待审批请求，确定保存？',
                 'Removing access may revoke token scopes and pending requests. Save changes?',
               ),
-            )
+            ))
           )
             return
           void run('role.save', { id: role?.id, name, scopes, revision: role?.revision }, () => {
@@ -155,6 +157,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
 }
 
 function Members({ role, close }: { role: Role; close: () => void }) {
+  const ask = useConfirmation()
   const {
     state: { sandbox },
     run,
@@ -196,9 +199,9 @@ function Members({ role, close }: { role: Role; close: () => void }) {
                     <AdminButton
                       disabled={busy}
                       variant={member ? 'outline' : 'secondary'}
-                      onClick={() => {
+                      onClick={async () => {
                         const action = member ? t('移除权限', 'Remove access') : t('授予权限', 'Grant access')
-                        if (!confirm(action + ' · ' + role.name + ' · ' + u.email + '?')) return
+                        if (!(await ask(action + ' · ' + role.name + ' · ' + u.email + '?'))) return
                         void run(
                           'role.assign',
                           { id: role.id, userId: u.id, assigned: !member, revision: role.revision },
@@ -220,6 +223,7 @@ function Members({ role, close }: { role: Role; close: () => void }) {
 }
 
 export function Roles() {
+  const ask = useConfirmation()
   const {
     state: { admin },
     run,
@@ -260,10 +264,10 @@ export function Roles() {
                   </AdminButton>
                   <AdminButton onClick={() => edit(r.id)}>{t('编辑', 'Edit')}</AdminButton>
                   <AdminButton
-                    onClick={() =>
-                      confirm(
+                    onClick={async () =>
+                      (await ask(
                         t('确定撤销此权限组和所有成员的关联授权？', 'Revoke this role and all associated access?'),
-                      ) && run('role.revoke', { id: r.id, revision: r.revision })
+                      )) && run('role.revoke', { id: r.id, revision: r.revision })
                     }
                   >
                     {t('撤销', 'Revoke')}
@@ -284,6 +288,7 @@ export function Roles() {
 
 // @module support
 export function TeamTickets() {
+  const ask = useConfirmation()
   const {
     state: { permissions = [] },
     t,
@@ -296,10 +301,10 @@ export function TeamTickets() {
     return (
       <form
         className={ui.section}
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           const { id, body } = values(e)
           if (canReply) void run('ticket.respond', { id, body })
-          else if (canClose && confirm(t('确认关闭工单？', 'Close ticket?'))) void run('ticket.resolve', { id })
+          else if (canClose && (await ask(t('确认关闭工单？', 'Close ticket?')))) void run('ticket.resolve', { id })
         }}
       >
         <label className={ui.label}>
@@ -317,9 +322,9 @@ export function TeamTickets() {
           {canReply && canClose && (
             <AdminButton
               type="button"
-              onClick={(e) => {
+              onClick={async (e) => {
                 const id = new FormData(e.currentTarget.form!).get('id')
-                if (id && confirm(t('确认关闭工单？', 'Close ticket?'))) void run('ticket.resolve', { id })
+                if (id && (await ask(t('确认关闭工单？', 'Close ticket?')))) void run('ticket.resolve', { id })
               }}
             >
               {t('关闭工单', 'Close ticket')}

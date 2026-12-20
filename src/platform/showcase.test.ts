@@ -59,12 +59,12 @@ test('51 份长投稿按页公开，首屏只带本人投稿摘要', { skip: !en
     assert.equal((await execute('showcase?' + param)).status, 400)
 
   const ssr = (path: string) => publicPageData(new URL(path, origin), db, env)
-  for (const path of ['/docs', '/pricing', '/privacy']) {
+  for (const path of ['/docs', '/pricing', '/welcome', '/privacy']) {
     const data = await ssr(path)
     const raw = JSON.stringify(data)
     assert(raw.length < 16 * 1024 && !raw.includes(marker), path)
     assert.equal(data.showcase, undefined)
-    assert.equal(data.state.data.plans.length, path === '/pricing' ? 3 : 0)
+    assert.equal(data.state.data.plans.length, ['/pricing','/welcome'].includes(path) ? 3 : 0)
     if (path === '/pricing') assert.equal(data.state.data.signupCredits, 17)
   }
   const explore = await ssr('/showcase')

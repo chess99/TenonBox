@@ -1,9 +1,9 @@
-import { useLocation } from '@tanstack/react-router'
+import { useConfirmation } from '../components/ui/confirmation'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useEffect, useState } from 'react'
 import { domestic, expected, price } from './Pricing'
-import { Link } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
 import {
@@ -208,6 +208,7 @@ export function Billing() {
   const focusedOrder = orderParam && /^[a-zA-Z0-9_-]{1,128}$/.test(orderParam) ? orderParam : ''
   const focused = useRemote<Order>(focusedOrder ? 'actions/billing.order' : '',{orderId:focusedOrder})
 
+  const ask = useConfirmation()
   const {
     state: {
       data: { plans, membership, subscription: s, balance, reserved },
@@ -293,8 +294,8 @@ export function Billing() {
                     !s.cancelRequested ? (
                       <Button
                         variant="outline"
-                        onClick={() =>
-                          confirm(t('确认停止渠道自动续费？', 'Stop automatic renewal at the payment provider?')) &&
+                        onClick={async () =>
+                          (await ask(t('确认停止渠道自动续费？', 'Stop automatic renewal at the payment provider?'))) &&
                           run('payments/' + (s.provider === 'creem' ? 'creem' : 'stripe') + '/cancel')
                         }
                       >
@@ -309,13 +310,13 @@ export function Billing() {
                     s.status === 'active' && (
                       <Button
                         variant="outline"
-                        onClick={() =>
-                          confirm(
+                        onClick={async () =>
+                          (await ask(
                             t(
                               '确认取消订阅？本期权益将保留至到期日。',
                               'Cancel subscription? Benefits remain until expiry.',
                             ),
-                          ) && run('billing.cancel')
+                          )) && run('billing.cancel')
                         }
                       >
                         {t('取消订阅', 'Cancel subscription')}

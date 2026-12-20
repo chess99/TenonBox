@@ -1,4 +1,5 @@
 import { siteFetch } from './common'
+import { ChoiceField } from '../components/blocks/editorial-fields'
 import { Promotions } from './Promotions'
 import { Badge } from '../components/ui/feedback'
 import { Button, buttonVariants } from '../components/ui/button'
@@ -18,21 +19,7 @@ export function MemberFields() {
   const plans = data.plans.filter((p) => p.interval !== 'once' && p.enabled !== false)
   return (
     <>
-      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-        {t('会员套餐', 'Membership plan')}
-        <select className="tb-input font-normal" name="planId" required defaultValue="">
-          <option disabled value="">
-            {plans.length
-              ? t('选择套餐', 'Choose plan')
-              : t('当前无可用会员套餐', 'No membership plans available')}
-          </option>
-          {plans.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} · {p.id} · {p.credits} {t('积分', 'credits')}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ChoiceField label={t('会员套餐', 'Membership plan')} name="planId" required placeholder={plans.length ? t('选择套餐', 'Choose plan') : t('当前无可用会员套餐', 'No membership plans available')} choices={plans.map(p => ({value:p.id,label:p.name+' · '+p.id+' · '+p.credits+' '+t('积分','credits')}))} />
       <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
         {t('会员有效期（天）', 'Membership duration (days)')}
         <Input name="memberDays" type="number" min="1" max="3650" defaultValue={30} required />
@@ -198,21 +185,7 @@ export function Catalog() {
               />
             </label>
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-                {t('周期', 'Interval')}
-                <select
-                  className="tb-input font-normal"
-                  name="interval"
-                  disabled={!!plan}
-                  defaultValue={plan?.interval ?? 'once'}
-                >
-                  {Object.entries(intervals).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ChoiceField label={t('周期', 'Interval')} name="interval" disabled={!!plan} defaultValue={plan?.interval ?? 'once'} choices={Object.entries(intervals).map(([value,label])=>({value,label}))} />
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('积分', 'Credits')}
                 <Input name="credits" type="number" min="1" max="1000000" required defaultValue={plan?.credits} />
@@ -504,24 +477,8 @@ export function Codes() {
               {t('活动名称（可选）', 'Campaign name (optional)')}
               <Input value={campaignName} maxLength={80} onChange={(e) => setCampaignName(e.target.value)} />
             </label>
-            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-              {t('领取规则', 'Claim rule')}
-              <select className="tb-input font-normal" name="campaignPolicy" defaultValue="once">
-                <option value="once">{t('每人每活动一次', 'Once per account per campaign')}</option>
-                <option value="per-code">{t('每人每码一次', 'Once per account per code')}</option>
-              </select>
-            </label>
-            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-              {t('权益类型', 'Benefit')}
-              <select
-                className="tb-input font-normal"
-                onChange={(e) => choose(e.target.value === 'plan')}
-                value={member ? 'plan' : 'credits'}
-              >
-                <option value="credits">{t('积分', 'Credits')}</option>
-                <option value="plan">{t('会员', 'Membership')}</option>
-              </select>
-            </label>
+            <ChoiceField label={t('领取规则', 'Claim rule')} name="campaignPolicy" defaultValue="once" choices={[{value:'once',label:t('每人每活动一次','Once per account per campaign')},{value:'per-code',label:t('每人每码一次','Once per account per code')}]} />
+            <ChoiceField label={t('权益类型', 'Benefit')} value={member ? 'plan' : 'credits'} change={v=>choose(v === 'plan')} choices={[{value:'credits',label:t('积分','Credits')},{value:'plan',label:t('会员','Membership')}]} />
             {member ? (
               <MemberFields />
             ) : (
@@ -666,14 +623,7 @@ export function Commission() {
             defaultValue={policy.basisPoints / 100}
           />
         </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-          {t('适用订单', 'Eligible orders')}
-          <select className="tb-input font-normal" value={mode} onChange={(e) => set(e.target.value)}>
-            <option value="all">{t('全部订单', 'All orders')}</option>
-            <option value="first">{t('首单', 'First order')}</option>
-            <option value="firstN">{t('前 N 单', 'First N orders')}</option>
-          </select>
-        </label>
+        <ChoiceField label={t('适用订单', 'Eligible orders')} value={mode} change={set} choices={[{value:'all',label:t('全部订单','All orders')},{value:'first',label:t('首单','First order')},{value:'firstN',label:t('前 N 单','First N orders')}]} />
         {mode === 'firstN' && (
           <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('订单数量', 'Order count')}

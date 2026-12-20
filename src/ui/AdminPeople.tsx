@@ -1,4 +1,5 @@
 import { siteFetch } from './common'
+import { useConfirmation } from '../components/ui/confirmation'
 import { OperatorPassword } from './OperatorPassword'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
 import { Input } from '../components/ui/input'
@@ -229,6 +230,7 @@ export function useLocalOrder(id: string, userId: string | undefined, refreshabl
 function RecordDetail({ initial, transactions, refreshable, userId, close }: {
   initial: Order | Job; transactions: boolean; refreshable: boolean; userId?: string; close: () => void
 }) {
+  const ask = useConfirmation()
   const { t, run, state: { admin, sandbox } } = useUi()
   const id = initial.id
   const { result, refresh } = useLocalOrder(id, userId, refreshable)
@@ -306,8 +308,8 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
                 <PaymentRefund key={detail.id} order={detail} refresh={refresh} />}
               {admin && sandbox && detail.status === 'paid' && (
                 <AdminButton
-                  onClick={() =>
-                    confirm(t('确认全额退款？', 'Refund entire order?')) &&
+                  onClick={async () =>
+                    (await ask(t('确认全额退款？', 'Refund entire order?'))) &&
                     run('billing.refund', { orderId: detail.id }, close)
                   }
                 >
@@ -389,6 +391,7 @@ export function UserDetails({ id, close }: { id: string; close: () => void }) {
 }
 
 function AccountPanel({ target, close }: { target: User; close: () => void }) {
+  const ask = useConfirmation()
   const {
     state: { user, admin },
     t,
@@ -434,25 +437,25 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           <>
             {canReset && <AdminButton onClick={()=>select('password')}>{t('重置账户密码','Reset account password')}</AdminButton>}
             <AdminButton
-              onClick={() =>
-                confirm(
+              onClick={async () =>
+                (await ask(
                   t(
                     '确认变更此账户权限？现有令牌与会话将失效。',
                     'Change role and revoke active sessions and keys?',
                   ),
-                ) && run('user.update', { id: target.id, role: target.role === 'admin' ? 'user' : 'admin' })
+                )) && run('user.update', { id: target.id, role: target.role === 'admin' ? 'user' : 'admin' })
               }
             >
               {target.role === 'admin' ? t('取消管理员', 'Remove admin') : t('设为管理员', 'Make admin')}
             </AdminButton>
             <AdminButton
-              onClick={() =>
-                confirm(
+              onClick={async () =>
+                (await ask(
                   t(
                     '确认变更账户状态？现有令牌与会话将失效。',
                     'Change status and revoke active sessions and keys?',
                   ),
-                ) && run('user.update', { id: target.id, disabled: !target.disabledAt })
+                )) && run('user.update', { id: target.id, disabled: !target.disabledAt })
               }
             >
               {target.disabledAt ? t('启用', 'Enable') : t('禁用', 'Disable')}
@@ -519,12 +522,12 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
       ) : tab === 'member' ? (
         <form
           className={ui.stack}
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             const { planId, memberDays } = values(e)
             if (
-              confirm(
+              (await ask(
                 t('确认赠送会员并发放完整套餐积分？', 'Grant this membership and its full credit allowance?'),
-              )
+              ))
             )
               void run('billing.gift', { userId: target.id, planId, memberDays: +memberDays }, done)
           }}

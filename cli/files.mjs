@@ -13,7 +13,7 @@ const files = {
   src: 'product.ts product.json cloudflare.d.ts locale.ts router.tsx server.tsx ssr.ts',
   'src/styles': 'globals.css',
   'src/lib': 'utils.ts',
-  'src/components/ui': 'button.tsx dialog.tsx feedback.tsx input.tsx select.tsx table.tsx tabs.tsx',
+  'src/components/ui': 'button.tsx confirmation.tsx confirm-dialog.tsx preference-radios.tsx switch.tsx sheet.tsx tooltip.tsx toast.tsx dialog.tsx feedback.tsx input.tsx select.tsx table.tsx tabs.tsx',
   'src/components/blocks': 'editorial-fields.tsx listing-cover.tsx admin-controls.tsx app-dialog.tsx navigation.tsx launch-print.tsx document-page.tsx',
   'src/routes': '__root.tsx index.tsx docs.tsx help.tsx changelog.tsx terms.tsx privacy.tsx $.tsx blog.index.tsx blog.$slug.tsx cases.tsx pricing.tsx showcase.tsx api.$.ts sitemap[.]xml.ts robots[.]txt.ts llms[.]txt.ts',
   'src/contracts': 'site-origin.ts timeline.ts modules.ts ownership.ts site-presentation.ts',

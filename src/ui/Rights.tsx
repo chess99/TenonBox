@@ -1,3 +1,5 @@
+import { ChoiceField } from '../components/blocks/editorial-fields'
+import { useConfirmation } from '../components/ui/confirmation'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useId, useState } from 'react'
@@ -43,6 +45,7 @@ function creditLabel(label: string, t: (zh: string, en: string) => string) {
   return Object.hasOwn(en, label) ? t(label, en[label]) : label
 }
 export function Rights({ userId }: { userId?: string }) {
+  const ask = useConfirmation()
   const { t, run, state } = useUi()
   const [inviting, set] = useState(false)
   const formId = useId()
@@ -76,19 +79,7 @@ export function Rights({ userId }: { userId?: string }) {
             void run('trial.invite', { userId, planId, memberDays: +days }, () => set(false))
           }}
         >
-          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-            {t('试用套餐', 'Trial plan')}
-            <select className="tb-input font-normal" required name="planId" defaultValue="">
-              <option value="" disabled>
-                {t('选择套餐', 'Choose a plan')}
-              </option>
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {p.id} · {p.credits} {t('积分', 'credits')}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChoiceField label={t('试用套餐', 'Trial plan')} name="planId" required placeholder={t('选择套餐','Choose a plan')} choices={plans.map(p=>({value:p.id,label:p.name+' · '+p.id+' · '+p.credits+' '+t('积分','credits')}))} />
           <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('试用天数', 'Trial days')}
             <Input type="number" name="days" required min="1" max="30" defaultValue="7" />
@@ -141,14 +132,14 @@ export function Rights({ userId }: { userId?: string }) {
                       <Button
                         variant="outline"
                         className="text-destructive"
-                        onClick={() => {
+                        onClick={async () => {
                           if (
-                            confirm(
+                            (await ask(
                               t(
                                 '撤销这个邀请或试用？仅收回本次剩余可用积分，已花积分和其他权益不变。',
                                 'End this invitation or trial? Only its unused available credits are removed. Spent credits and other benefits are unchanged.',
                               ),
-                            )
+                            ))
                           )
                             void run('trial.revoke', { id: v.id, userId })
                         }}

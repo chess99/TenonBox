@@ -55,7 +55,7 @@ export function Chat() {
       setUncertain(item)
     } catch {sessionStorage.removeItem(intentKey)}
   },[intentKey])
-  const [remove, confirm] = useState(false)
+  const [remove, showDeleteDialog] = useState(false)
   const [historyOpen, showHistory] = useState(false)
   const messageInput = useRef<HTMLTextAreaElement>(null)
   const [sending, submit] = useState(false)
@@ -176,7 +176,7 @@ export function Chat() {
           <h1 id="chat-heading" title={active?.title} className="min-w-0 truncate text-lg font-bold tracking-tight">{active?.title || t('AI 对话', 'AI chat')}</h1>
           {active && (
             <Button variant="ghost" size="icon" disabled={busy || pending}
-              title={t('删除对话', 'Delete chat')} onClick={() => confirm(true)}>
+              title={t('删除对话', 'Delete chat')} onClick={() => showDeleteDialog(true)}>
               <Trash2 aria-hidden="true" />
             </Button>
           )}
@@ -269,14 +269,14 @@ export function Chat() {
         </Modal>
       )}
       {remove && active && (
-        <Modal title={t('删除对话', 'Delete chat')} close={() => confirm(false)}>
+        <Modal title={t('删除对话', 'Delete chat')} close={() => showDeleteDialog(false)}>
           <div className="grid gap-5">
             <p className="text-muted-foreground">{t('对话删除后无法恢复。', 'This conversation will be permanently deleted.')}</p>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={() => confirm(false)}>{t('取消', 'Cancel')}</Button>
+              <Button variant="outline" onClick={() => showDeleteDialog(false)}>{t('取消', 'Cancel')}</Button>
               <Button variant="destructive" disabled={busy}
                 onClick={() => run('ai.deleteChat', { id: active.id }, () => {
-                  confirm(false)
+                  showDeleteDialog(false)
                   choose('')
                 })}>
                 {t('确认删除', 'Delete permanently')}

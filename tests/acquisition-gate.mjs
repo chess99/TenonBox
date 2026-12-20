@@ -38,11 +38,11 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
     const page=await nojs.newPage()
     await page.goto(origin+'/zh/privacy')
     const submitted=page.waitForResponse(r=>r.url()===origin+'/api/acquisition/preferences')
-    await page.locator('select[name=measure]').selectOption('1')
+    await page.locator('input[name=measure][value="1"]').check()
     await page.locator('form[action="/api/acquisition/preferences"] button').click()
     const chosen=await submitted
     assert.equal(chosen.status(),303,'native preferences POST: '+chosen.status()+' / '+page.url())
-    assert.equal(await page.locator('select[name=measure]').inputValue(),'1')
+    assert.equal(await page.locator('input[name=measure]:checked').inputValue(),'1')
     console.log('  no-JS privacy preferences saved')
     await page.goto(origin+'/zh/docs?ref='+channel+'&utm_source=newsletter&utm_medium=email&utm_campaign='+sentinel+'&email='+sentinel,
       {referer:'https://github.com/private/'+sentinel})
@@ -110,7 +110,7 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       assert.equal((await query('SELECT COUNT(*) AS n FROM signup_origins WHERE id=?',winner.user.id))[0].n,1)
     } finally {await again.close()}
     await page.goto(origin+'/zh/privacy')
-    for(const k of ['measure','referral'])await page.locator('select[name='+k+']').selectOption('0')
+    for(const k of ['measure','referral'])await page.locator('input[name='+k+'][value="0"]').check()
     await page.locator('form[action="/api/acquisition/preferences"] button').click()
     await page.goto(origin+'/docs?ref='+own+'&utm_source=github')
     assert(!(await nojs.cookies()).some(c=>['tenon_invite','tenon_origin'].includes(c.name)))

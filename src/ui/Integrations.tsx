@@ -75,7 +75,7 @@ export function Footer() {
     set(choice)
     open('')
   }
-  if (path === '/' || path === '/chat') return null
+  if (path === '/chat') return null
   return (
     <footer className="mx-auto flex max-w-[1064px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-[22px] pt-6 pb-8 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
       <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{state.site.brand}</b>

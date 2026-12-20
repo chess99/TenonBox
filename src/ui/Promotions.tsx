@@ -1,3 +1,4 @@
+import { ChoiceField } from '../components/blocks/editorial-fields'
 import { Input } from '../components/ui/input'
 import { Button } from '../components/ui/button'
 import { stamp, useUi, values, type Plan } from './common'
@@ -14,7 +15,7 @@ export function Promotions({plans}:{plans:Plan[]}) {
         startsAt:f.from ? new Date(f.from).getTime():Date.now(),expiresAt:new Date(f.to).getTime()})
     }}>
       <label>{t('促销码','Promotion code')}<Input name="code" minLength={3} maxLength={32} pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,31}" required /></label>
-      <label>{t('适用商品','Eligible product')}<select className="tb-input" name="plan" required>{plans.filter(p=>p.enabled!==false).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+      <ChoiceField label={t('适用商品','Eligible product')} name="plan" required defaultValue={plans.find(p=>p.enabled!==false)?.id} choices={plans.filter(p=>p.enabled!==false).map(p=>({value:p.id,label:p.name}))} />
       <label>{t('减免百分比','Percent off')}<Input name="rate" type="number" min=".01" max="99.99" step=".01" required /></label>
       <label>{t('生效时间（留空立即生效）','Starts (blank for now)')}<Input name="from" type="datetime-local" /></label>
       <label>{t('截止时间（本地时间）','Ends (local time)')}<Input name="to" type="datetime-local" required /></label>

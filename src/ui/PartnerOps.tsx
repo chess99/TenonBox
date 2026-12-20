@@ -1,3 +1,4 @@
+import { ChoiceField } from '../components/blocks/editorial-fields'
 import { Button } from '../components/ui/button'
 import { Input, Textarea } from '../components/ui/input'
 import { useState } from 'react'
@@ -198,13 +199,7 @@ export function PartnerReview() {
               )
             }}
           >
-            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-              {t('审核结果', 'Decision')}
-              <select className="tb-input font-normal" name="decision">
-                <option value="approve">{t('通过', 'Approve')}</option>
-                <option value="reject">{t('退回', 'Return')}</option>
-              </select>
-            </label>
+            <ChoiceField label={t('审核结果', 'Decision')} name="decision" defaultValue="approve" choices={[{value:'approve',label:t('通过','Approve')},{value:'reject',label:t('退回','Return')}]} />
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('审核说明（退回时必填）', 'Review note (required for return)')}
               <Input name="note" maxLength={240} />

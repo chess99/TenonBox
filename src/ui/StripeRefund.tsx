@@ -1,4 +1,6 @@
 import { siteFetch } from './common'
+import { ChoiceField } from '../components/blocks/editorial-fields'
+import { useConfirmation } from '../components/ui/confirmation'
 import { Alert } from '../components/ui/feedback'
 import { Button } from '../components/ui/button'
 import { useEffect, useState } from 'react'
@@ -48,6 +50,7 @@ async function request(provider: string, orderId: string, action: string, period
   return body as Receipt
 }
 export function PaymentRefund({ order, refresh }: { order: Order; refresh: () => void }) {
+  const ask = useConfirmation()
   const { t: translate } = useUi()
   const provider = order.paymentProvider ?? 'stripe'
   const name = provider === 'paypal' ? 'PayPal' : provider === 'creem' ? 'Creem' : provider === 'wechat' ? 'WeChat Pay' : provider === 'alipay' ? 'Alipay' : 'Stripe'
@@ -70,11 +73,11 @@ export function PaymentRefund({ order, refresh }: { order: Order; refresh: () =>
   async function act(action: 'check' | 'submit') {
     if (
       action === 'submit' &&
-      !confirm(
-        t('向 Stripe 原路全额退回 ', 'Refund the entire original payment of ') +
+      !(await ask(
+        t('原路全额退回 ', 'Refund the entire original payment of ') +
           money(receipt?.amount ?? order.amount, order.currency) +
           t('？此操作不可撤销。', '? This cannot be undone.'),
-      )
+      ))
     )
       return
     wait(true)
@@ -159,21 +162,10 @@ export function PaymentRefund({ order, refresh }: { order: Order; refresh: () =>
             </p>
             {provider === 'alipay' && <small>{t('支付宝只查本站退款号；不含商家后台其他退款号。', 'Alipay checks this site’s refund number only; other merchant-created numbers are not listed.')}</small>}
             {receipt.recurring && (
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-                {t('本单订阅权益', 'Access for this period')}
-                <select className="tb-input font-normal" value={period} onChange={(e) => choose(e.target.value)}>
-                  <option value="keep">{t('保留至原到期日', 'Keep until original expiry')}</option>
-                  <option value="withdraw">
-                    {t('按其余有效账期重算到期日', 'Recalculate expiry from other valid periods')}
-                  </option>
-                </select>
-                <small className="block text-sm leading-relaxed text-muted-foreground">
-                  {t(
+              <ChoiceField label={t('本单订阅权益', 'Access for this period')} value={period} change={choose} choices={[{value:'keep',label:t('保留至原到期日','Keep until original expiry')},{value:'withdraw',label:t('按其余有效账期重算到期日','Recalculate expiry from other valid periods')}]} hint={t(
                     '两种选择都不会取消 Stripe 自动续费。',
                     'Neither choice cancels automatic renewal at Stripe.',
-                  )}
-                </small>
-              </label>
+                  )} />
             )}
             <Button variant="destructive" disabled={busy} onClick={() => act('submit')}>
               {t('全额退回 ', 'Refund ') + money(receipt?.amount ?? order.amount, order.currency)}

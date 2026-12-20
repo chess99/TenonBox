@@ -3,7 +3,7 @@ import {
   useLocation,
   useNavigate,
 } from '@tanstack/react-router'
-import { X } from 'lucide-react'
+import { Toast } from '../components/ui/toast'
 import { Header } from '../components/blocks/navigation'
 import { Button } from '../components/ui/button'
 import '../styles/globals.css'
@@ -11,6 +11,7 @@ import { localized, unprefixed } from '../locale'
 import { enabled, product } from '../product'
 import { auth, profile, restricted, visible } from './routes'
 import { Busy, Context, request, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
+import { ConfirmationProvider } from '../components/ui/confirmation'
 import { Footer } from './Integrations'
 import { Content } from './Content'
 import { Launch } from './Launch'
@@ -219,6 +220,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
     <Context.Provider
       value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
+      <ConfirmationProvider en={en}>
       <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2">{t('跳至主要内容', 'Skip to content')}</a>
       <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
@@ -230,13 +232,9 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       )}
       {/* @end */}
       {toast && (
-        <div role="status" className="toast fixed bottom-6 left-1/2 z-30 flex max-w-[95vw] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-4 text-card shadow-paper">
-          {toast}
-          <Button variant="ghost" size="icon" className="text-card hover:bg-card/15 hover:text-card" title={t('关闭', 'Close')} onClick={() => notify('')}>
-            <X aria-hidden="true"/>
-          </Button>
-        </div>
+        <Toast message={toast} closeLabel={t('关闭', 'Close')} dismiss={() => notify('')} />
       )}
+      </ConfirmationProvider>
     </Context.Provider>
   )
 }

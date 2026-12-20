@@ -21,7 +21,7 @@ node cli/tenonbox.mjs create ./my-site --preset launch --brand "Field Notes" --b
 node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier" --blocks workflow,faq
 ```
 
-创建时指定品牌还会生成首字图标和带品牌名的分享图；这些素材归项目所有，升级时保留。新版预设首页均保留主标题与注册按钮，`blocks` 控制其下方区块的顺序及取舍：story（说明）、workflow（使用流程）、faq（常见问题）。生成后可在 `src/product.json` 改顺序或置空；旧配置没有该字段时采用默认排列。关闭展示模块后不再显示投稿和目录的承诺；关闭支付后不再链接定价。要自定义首页主文案，在同一文件添加 `"launchCopy":{"title":["中文标题","English title"],"summary":["中文简介","English description"]}`；此配置也用于分享摘要。自主编辑的介绍需与实际启用的模块一致。切换中英文及明暗主题可预览两套布局。已有预设的默认首页不变。
+创建时指定品牌还会生成首字图标和带品牌名的分享图；这些素材归项目所有，升级时保留。新版预设首页均保留主标题与注册按钮，`blocks` 控制可选说明区块的顺序及取舍：story（说明）、workflow（使用流程）、faq（常见问题）。生成后可在 `src/product.json` 改顺序或置空；旧配置没有该字段时采用默认排列。关闭展示模块后不再显示投稿和目录的承诺；关闭支付后不再链接定价。要自定义首页主文案，在同一文件添加 `"launchCopy":{"title":["中文标题","English title"],"summary":["中文简介","English description"]}`；此配置也用于分享摘要。自主编辑的介绍需与实际启用的模块一致。切换中英文及明暗主题可预览两套布局。已有预设的默认首页不变。
 
 ## 模块边界
 
@@ -38,3 +38,5 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 `schema_migrations` 随核心分发。工作区版本和角色更新时间适用于所有预设，审批归属迁移只随 `agents` 安装。移除模块后旧库保留历史记录，使用 `npm run db -- status` 只读核对。品牌、站点文案和图标属于 `starter`，切换模块不会用发行版覆盖定制内容。详见[文件归属与升级](cli.md#升级)。
 
 独占文件及各模块的单测和浏览器用例由 `src/contracts/modules.ts` 声明。`cli/files.mjs` 登记全部分发文件，保留核心测试，排除发行专用的验收脚本。共享 TypeScript 入口中的单行使用行尾 `// @only 模块名`，连续区段用独立的 `// @module 模块名` 和 `// @end`，JSX 子节点用同义的 JSX 注释。标记直接围住完整导入、注册项、语句或组件。保留的代码仍是普通 TypeScript，可在没有发行源时继续移除模块。两种数据库方言都要同步标记，并通过架构检查验证。
+
+品牌首页的功能入口、可信信息、可购套餐和底部行动区随当前模块/渠道显示；停卖商品不出现在首页。默认可信信息指向站点自身的更新和隐私记录，不会生成虚构评价。仅在取得公开引用授权时，才在 `src/product.json` 设置 `launchTestimonial`（`author` 为真实署名，`quote` 为中文及英文两段原话或经同意的译文）；移除此配置即可撤下引用。

@@ -74,7 +74,7 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   const site = publicPresentation(await readPresentation(store))
   const info = await pageInfo(url, store, env, site)
-  if (info.route === '/pricing' && enabled('billing')) await reconcile(store, true) // @only billing
+  if ((info.route === '/pricing' || info.route === '/welcome') && enabled('billing')) await reconcile(store, true) // @only billing
   const records = await read(store, async q => {
     await q.publicView(info.route)
     if (settingsEnabled(env)) await q.credentials()

@@ -111,6 +111,10 @@ function imports(file) {
     edges.push({ line, name, path })
   }
   function visit(node) {
+    if (file.endsWith('.tsx') && (
+      ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(source) === 'select') ||
+      (ts.isCallExpression(node) && ['confirm','window.confirm','globalThis.confirm'].includes(node.expression.getText(source)))
+    )) fail(file, source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, '使用 ChoiceField、隐私单选组或 useConfirmation 代替原生 select / confirm')
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) add(node.moduleSpecifier)
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) add(node.argument.literal)
     if (ts.isExternalModuleReference(node)) add(node.expression)

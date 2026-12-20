@@ -1,5 +1,6 @@
 import { ImageUploader } from './ImageUploader'
 import { siteFetch } from './common'
+import { useConfirmation } from '../components/ui/confirmation'
 import { useRef, useState, type ComponentType } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FilePenLine, Plus } from 'lucide-react'
@@ -19,6 +20,7 @@ type Result = {id: string; version: number; head: number; published: number | nu
 type EditorProps = {Preview: Preview; changed: () => void; close: () => void; canArchive: boolean}
 
 export function EditorialDesk({Preview}: {Preview: Preview}) {
+  const ask = useConfirmation()
   const {t, state, run} = useUi()
   const [editing, edit] = useState(''), [query, search] = useState(''), [page, turn] = useState(0)
   const publish = !!state.admin || !!state.permissions?.includes('post.publish')
@@ -27,8 +29,8 @@ export function EditorialDesk({Preview}: {Preview: Preview}) {
   if (!publish) return <AdminList<Meta> operation="post.list" render={items => items.map(p =>
     <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3">
       <Link className="font-semibold text-accent-foreground hover:underline" to={'/blog/' + encodeURIComponent(p.slug)}>{p.title}</Link>
-      {remove && <Button variant="outline" size="sm" className="text-destructive" onClick={() =>
-        confirm(t('移除文章？', 'Remove article?')) && run('post.remove', {id:p.id})}>{t('移除', 'Remove')}</Button>}
+      {remove && <Button variant="outline" size="sm" className="text-destructive" onClick={async () =>
+        (await ask(t('移除文章？', 'Remove article?'))) && run('post.remove', {id:p.id})}>{t('移除', 'Remove')}</Button>}
     </div>)}/>
   return <section className="grid min-w-0 gap-4" aria-label={t('文章工作台', 'Editorial desk')}>
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -60,6 +62,7 @@ function Editor({id, ...rest}: EditorProps & {id: string}) {
 }
 
 function Form({initial, Preview, changed, close, canArchive}: EditorProps & {initial?: Draft}) {
+  const ask = useConfirmation()
   const {t} = useUi()
   const [id, setId] = useState(initial?.id ?? ''), [version, ver] = useState(initial?.version), [head, setHead] = useState(initial?.head ?? 0)
   const [title, setTitle] = useState(initial?.title ?? ''), [slug, setSlug] = useState(initial?.slug ?? ''), [category, setCategory] = useState(initial?.category ?? '')
@@ -88,9 +91,9 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
     setBody(body.slice(0, start) + markdown + body.slice(end)); show(false)
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(start + markdown.length, start + markdown.length) })
   }
-  function loadRevision(value: string) {
+  async function loadRevision(value: string) {
     const seq = Number(value)
-    if (!seq || !confirm(t('将此版本复制到编辑器？未保存的编辑会被替换。', 'Copy this revision into the editor? Unsaved edits will be replaced.'))) return
+    if (!seq || !(await ask(t('将此版本复制到编辑器？未保存的编辑会被替换。', 'Copy this revision into the editor? Unsaved edits will be replaced.')))) return
     void job(async () => {
       const r = await request('editorial/' + id + '?revision=' + seq) as Draft
       setTitle(r.title); setCategory(r.category); setBody(r.body); setCover(r.cover)
@@ -141,8 +144,8 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
           const r = await save(); note(t('草稿已保存', 'Draft saved') + ' · v' + r.head)
         })}>{t('保存草稿', 'Save draft')}</Button>
         <Button type="submit" disabled={!body.trim()}>{t('发布', 'Publish')}</Button>
-        {canArchive && persisted && <Button className="ms-auto text-destructive" variant="ghost" onClick={() => {
-          if (confirm(t('归档将下架公开页面和图片，保留所有修订。继续？', 'Archive the public page and its images? All revisions are retained.')))
+        {canArchive && persisted && <Button className="ms-auto text-destructive" variant="ghost" onClick={async () => {
+          if ((await ask(t('归档将下架公开页面和图片，保留所有修订。继续？', 'Archive the public page and its images? All revisions are retained.'))))
             void job(async () => { await request('editorial/' + id + '/archive', {version}); close() })
         }}>{t('归档', 'Archive')}</Button>}
       </div>
