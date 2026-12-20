@@ -65,7 +65,7 @@ const actions = [
     }),
   operation("user", "billing.cancel", "取消到期续费", {}, {}, (s, { user, now }) => {
     const sub = requireItem(s.subscriptions.find(x => x.userId === user.id))
-    check(!sub.stripeId, "请通过 Stripe 停止自动续费", 409)
+    check(!sub.stripeId && !sub.providerBinding, "请通过原支付渠道停止自动续费", 409)
     check(sub.expiresAt > now && sub.canceledAt === undefined, "订阅未生效", 409)
     sub.canceledAt = now
     log(s, user.id, now, "订阅将在本期结束时终止", "已取消续费")

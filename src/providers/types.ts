@@ -10,7 +10,7 @@ export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T, target: Ta
 export type ProviderEnv = Partial<Record<
   "APP_URL" | "FAL_KEY" | "KIE_API_KEY" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |
   "OPENAI_CHAT_MODELS" | "GEMINI_CHAT_MODELS" | "GEMINI_API_KEY" | "GEMINI_MODEL" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_AUTO_RENEW" |
-  "CREEM_API_KEY" | "CREEM_WEBHOOK_SECRET" | "PAYPAL_CLIENT_ID" | "PAYPAL_CLIENT_SECRET" |
+  "CREEM_API_KEY" | "CREEM_WEBHOOK_SECRET" | "CREEM_RECURRING_PRODUCTS" | "PAYPAL_CLIENT_ID" | "PAYPAL_CLIENT_SECRET" |
   "PAYPAL_WEBHOOK_ID" | "PAYMENT_TEST_MODE" | "IMAGE_PUT_URL" | "IMAGE_WRITE_TOKEN" |
   "IMAGE_PUBLIC_URL" | "CREEM_PRODUCTS" | "S3_ENDPOINT" | "S3_REGION" | "S3_BUCKET" |
   "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY" | "S3_PUBLIC_URL" | "S3_SESSION_TOKEN" |
@@ -21,6 +21,14 @@ export type ProviderEnv = Partial<Record<
   "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>>
 
 // @module billing
+export function creemRecurring(env: ProviderEnv): Record<string,string> {
+  try {
+    const map = JSON.parse(env.CREEM_RECURRING_PRODUCTS ?? '{}')
+    if (!map || Array.isArray(map) || typeof map !== 'object') return {}
+    return Object.fromEntries(Object.entries(map).filter(([plan,id]) => /^[a-z][a-z0-9-]{0,31}$/.test(plan) &&
+      typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id))) as Record<string,string>
+  } catch { return {} }
+}
 function prices(raw?: string) {
   const result: Record<string, number> = {}
   if (!raw) return result
@@ -55,6 +63,7 @@ export function providers(env: ProviderEnv) {
   const replicate: string[] = []
   const imageProviders: string[] = []
   let images = false
+  let recurringPlans: string[] = []
   let cnyPrices: Record<string, number> = {}
   // @module ai
   if (env.OPENAI_API_KEY) models.push("openai")
@@ -63,7 +72,8 @@ export function providers(env: ProviderEnv) {
   // @module billing
   if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET) payments.push("stripe")
   if (env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID) payments.push("paypal")
-  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && env.CREEM_PRODUCTS) payments.push("creem")
+  recurringPlans = Object.keys(creemRecurring(env))
+  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && (env.CREEM_PRODUCTS || recurringPlans.length)) payments.push("creem")
   cnyPrices = prices(env.CNY_PRICES)
   if (Object.keys(cnyPrices).length && env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
     if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
@@ -88,7 +98,7 @@ export function providers(env: ProviderEnv) {
   if (storage && env.FAL_KEY) imageProviders.push("fal")
   if (storage && env.KIE_API_KEY) imageProviders.push("kie")
   // @end
-  return { payments, models,
+  return { payments, recurringPlans, models,
     chatModels: chatModels(env), // @only ai
     images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

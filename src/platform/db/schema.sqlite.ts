@@ -144,7 +144,7 @@ export const trialInvitations = sqliteTable('trial_invitations', {
 // 到期重订会产生新记录，保留工作区的历史订阅。
 export const subscriptions = sqliteTable('subscriptions', {
   ...owned(), planId: plan(), expiresAt: expires(), canceledAt: time('canceled_at'),
-  stripeId: text('stripe_id'), createdAt: created(),
+  stripeId: text('stripe_id'), providerBindingJson: text('provider_binding_json'), createdAt: created(),
 }, t => [
   index('subscriptions_workspace_created').on(t.workspaceId, t.createdAt),
   uniqueIndex('subscriptions_stripe_id').on(t.stripeId),

@@ -153,7 +153,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
               {' · '}
               {domestic(key) ? money(order.cnyPrice!, 'CNY') : money(order.amount)}
               {repeat &&
-                (key === 'stripe' && providers.stripeAuto && !order.manualRenewal
+                ((key === 'stripe' && providers.stripeAuto || key === 'creem' && providers.creemAutoPlans?.includes(order.planId)) && !order.manualRenewal
                   ? t(' · ' + period + '自动续费', ' · Renews ' + period)
                   : t(' · 仅本期', ' · One period'))}
             </Button>
@@ -285,8 +285,8 @@ export function Billing() {
                       <Button
                         variant="outline"
                         onClick={() =>
-                          confirm(t('确认停止 Stripe 自动续费？', 'Stop Stripe auto-renewal?')) &&
-                          run('payments/stripe/cancel')
+                          confirm(t('确认停止渠道自动续费？', 'Stop automatic renewal at the payment provider?')) &&
+                          run('payments/' + (s.provider === 'creem' ? 'creem' : 'stripe') + '/cancel')
                         }
                       >
                         {t('停止自动续费', 'Stop auto-renewal')}

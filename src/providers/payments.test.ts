@@ -204,3 +204,55 @@ test('Creem 回跳核对合法环境和含税交易，已退和待付不会发�
   assert.equal((await (await send('payments/status',{orderId})).json()).status,'paid')
   assert.equal(state().balance,130)
 })
+
+test('Creem 自动续期核对商品与每期资金；乱序、重复通知和期末取消不重收费', {skip:!enabled('billing')}, async t=>{
+  const productId='prod_month', sessionId='chk_sub', subscriptionId='sub_creem'
+  const p={id:productId,currency:'USD',status:'active',mode:'test',billing_type:'recurring',billing_period:'every-month',price:1900}
+  let metadata:Record<string,string>={}, subscriptionStatus='active', creates=0,cancels=0
+  const {send,open,orderId,state,ctx}=setup(t,(url,opts)=>{
+    const u=new URL(url)
+    assert.equal(u.origin,'https://test-api.creem.io')
+    if(u.pathname==='/v1/products/'+productId)return p
+    if(u.pathname==='/v1/checkouts'&&opts.method==='POST'){
+      creates++;const f=JSON.parse(String(opts.body));assert.equal(f.product_id,productId)
+      assert.ok(!('custom_price' in f));assert.equal(f.request_id,orderId);metadata=f.metadata
+      return {id:sessionId,checkout_url:'https://test.creem.io/subscription'}
+    }
+    if(u.pathname==='/v1/checkouts')return {id:sessionId,mode:'test',status:'completed',request_id:orderId,
+      product:productId,subscription:subscriptionId,order:{transaction:'tx_initial'}}
+    if(u.pathname==='/v1/subscriptions/'+subscriptionId+'/cancel') {
+      assert.deepEqual(JSON.parse(String(opts.body)),{mode:'scheduled'});cancels++;subscriptionStatus='scheduled_cancel'
+      throw Error('cancel ack lost')
+    }
+    assert.equal(u.pathname,'/v1/subscriptions');assert.equal(u.searchParams.get('subscription_id'),subscriptionId)
+    return {id:subscriptionId,mode:'test',status:subscriptionStatus,metadata}
+  },true,{CREEM_RECURRING_PRODUCTS:JSON.stringify({'studio-month':productId})})
+  const hook=(type:string,data:object)=>{
+    const event={eventType:type,object:data}
+    return send('payments/creem/webhook',event,{'creem-signature':hmac('creem-hook',JSON.stringify(event))})
+  }
+  const prev=ctx.now-60*86400_000, mid=ctx.now-30*86400_000, end=ctx.now+86400_000
+  const e=(i:string,start:number,finish:number)=>({id:subscriptionId,mode:'test',metadata,product:p,items:[{product_id:productId,units:1}],
+    last_transaction_id:i,current_period_start_date:new Date(start).toISOString(),current_period_end_date:new Date(finish).toISOString(),
+    last_transaction:{id:i,mode:'test',type:'invoice',subscription:subscriptionId,status:'paid',currency:'USD',amount:1900,amount_paid:2090,tax_amount:190,
+      period_start:start,period_end:finish}})
+  p.price=2000;await assert.rejects(open('creem'));assert.equal(creates,0)
+  p.price=1900;await open('creem');await open('creem');assert.equal(creates,1)
+  await hook('checkout.completed',{id:sessionId,subscription:subscriptionId})
+  assert.equal(state().orders.filter(x=>x.status==='paid').length,0)
+  await assert.rejects(hook('subscription.paid',e('tx_future',mid,end)))
+  await assert.rejects(hook('subscription.paid',{...e('tx_initial',prev,mid),metadata:{...metadata,tenonBinding:'wrong'}}))
+  await hook('subscription.paid',e('tx_initial',prev,mid))
+  await hook('subscription.paid',e('tx_future',mid,end))
+  await hook('subscription.paid',e('tx_future',mid,end))
+  assert.equal(state().orders.filter(x=>x.status==='paid').length,2)
+  assert.equal(state().subscription?.expiresAt,end)
+  assert.equal(state().subscription?.provider,'creem')
+  assert.equal(state().subscription?.automatic,true)
+  await assert.rejects(hook('subscription.paid',e('tx_duplicate',mid,end)))
+  await send('payments/creem/cancel',{});await send('payments/creem/cancel',{});assert.equal(cancels,1)
+  assert.equal(state().subscription?.cancelRequested,true);assert.equal(state().subscription?.expiresAt,end)
+  subscriptionStatus='active';await hook('subscription.scheduled_cancel',{id:subscriptionId,mode:'test',metadata})
+  assert.equal(state().subscription?.cancelRequested,false)
+  assert.ok(!JSON.stringify(state().subscription).includes(subscriptionId))
+})

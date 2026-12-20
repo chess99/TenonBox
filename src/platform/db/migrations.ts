@@ -87,6 +87,10 @@ export const migrations: MigrationSpec[] = [
     check: { table: 'tasks', column: 'chat_draft' },
     sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
   // @end
+  // @module billing
+  { id:'0060_subscription_binding', name:'渠道订阅绑定',reversible:false,
+    check:{table:'subscriptions',column:'provider_binding_json'},sql:['ALTER TABLE subscriptions ADD COLUMN provider_binding_json TEXT'] },
+  // @end
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

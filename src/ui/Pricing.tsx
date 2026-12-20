@@ -88,8 +88,8 @@ export function Pricing() {
                       )
                     : p.interval === 'once'
                       ? t('长期有效', 'No expiration')
-                      : providers.stripeAuto
-                        ? t('Stripe 自动续费', 'Stripe auto-renewal')
+                      : providers.stripeAuto || providers.creemAutoPlans?.includes(p.id)
+                        ? t('可选自动续费', 'Automatic renewal available')
                         : t('到期手动续订', 'Renew manually')}
                 </li>
               </ul>

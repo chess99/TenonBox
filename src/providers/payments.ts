@@ -1,3 +1,5 @@
+import { creemRecurring } from "./types.ts"
+import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
 import { merchantRefundEffects } from "./merchant-refund.ts"
 import { confirmProviderRefund } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
@@ -33,27 +35,42 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
 }
 
 async function creem(env: ProviderEnv, row: Order, back: string) {
-  const product = object(JSON.parse(env.CREEM_PRODUCTS!))[row.planId]
+  const recurring = row.checkout?.automatic
+  const product = recurring ? row.checkout?.creemProduct : object(JSON.parse(env.CREEM_PRODUCTS || "{}"))[row.planId]
   ensure(typeof product === "string" && product, "未配置该套餐的商品编号", 400)
   const host = env.PAYMENT_TEST_MODE === "true" ? "test-api" : "api"
   const session = await post("https://" + host + ".creem.io/v1/checkouts", { "x-api-key": env.CREEM_API_KEY! },
-    { request_id: row.id, product_id: product, custom_price: row.amount, units: 1, success_url: back })
+    { request_id: row.id, product_id: product, ...(recurring ? {metadata:{orderId:row.id,tenonBinding:row.checkout!.key}} : {custom_price:row.amount}), units: 1, success_url: back })
   return { id: session.id, url: session.checkout_url }
 }
 
 export async function checkout(provider: string, env: ProviderEnv, mutate: Mutate, orderId: unknown, locale?: unknown) {
   const site = https(env.APP_URL).origin
+  // 收款前读商户商品价格，避免定价不同却让买家先扣款。数据库事务内不调用服务商。
+  let product: string | undefined, expectedPlan: string | undefined, expectedAmount: number | undefined
+  if (provider === 'creem') {
+    const info = await mutate((s, ctx) => {
+      const o=s.orders.find(o=>o.id===orderId && o.userId===ctx.user?.id)
+      ensure(o, '订单不存在', 404)
+      return {plan:o.planId, interval:o.interval, amount:o.amount, existing:!!o.checkout, manual:!!o.subscriptionId}
+    },{orderId})
+    product = !info.existing && !info.manual && info.interval!=='once' ? creemRecurring(env)[info.plan] : undefined
+    if(product) { await creemProduct(env,product,info.amount,info.interval); expectedPlan=info.plan; expectedAmount=info.amount }
+  }
   const row = await mutate((s, ctx) => {
     const row = s.orders.find(o => o.id === orderId && o.userId === ctx.user?.id)
     ensure(row, "订单不存在", 404)
     ensure(row.status === "pending", "订单已结束", 409)
     if (row.checkout) {
       ensure(row.checkout.provider === provider, "订单已绑定其他渠道", 409)
+      ensure(provider!=='creem' || !row.checkout.automatic || row.checkout.sessionId,
+        '订阅结账结果未知，请先核对商户记录，勿重复创建',409)
       if (!row.checkout.url) ensure(ctx.now - row.checkout.startedAt > 60_000, "结账请求正在处理", 409)
     }
-    const automatic = provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" &&
+    ensure(!product || (row.planId === expectedPlan && row.amount === expectedAmount),'订单报价已变化',409)
+    const automatic = (provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" || provider === "creem" && !!product) &&
       row.interval !== "once" && !row.subscriptionId
-    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID() }
+    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(product && {creemProduct:product}) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return row
   }, { orderId })
@@ -98,11 +115,13 @@ async function stripeNotice(req: Request, raw: string, env: ProviderEnv, mutate:
     orderId: string(row.client_reference_id), amount: row.amount_total }
 }
 
-async function creemNotice(req: Request, raw: string, env: ProviderEnv): Promise<Receipt> {
+async function creemNotice(req: Request, raw: string, env: ProviderEnv, mutate: Mutate): Promise<Receipt> {
   const signature = req.headers.get("creem-signature") ?? ""
   ensure(await verify(env.CREEM_WEBHOOK_SECRET!, raw, signature), "回调签名无效", 400)
   const event = object(JSON.parse(raw))
   const row = object(event.object)
+  if (await creemEvent(env, mutate, event.eventType, row)) return null
+  if (event.eventType === "checkout.completed" && row.subscription) return null
   if (event.eventType === "refund.created" && row.status === "succeeded") {
     const tx = object(row.transaction)
     if (tx.status !== "refunded" || tx.amount_paid !== tx.refunded_amount) return null
@@ -120,7 +139,7 @@ async function creemNotice(req: Request, raw: string, env: ProviderEnv): Promise
 
 export async function webhook(provider: string, req: Request, raw: string, env: ProviderEnv, mutate: Mutate) {
   const receipt = provider === "stripe" ? await stripeNotice(req, raw, env, mutate)
-    : provider === "creem" ? await creemNotice(req, raw, env) : await paypalWebhook(req, raw, env, mutate)
+    : provider === "creem" ? await creemNotice(req, raw, env, mutate) : await paypalWebhook(req, raw, env, mutate)
   if (!receipt) return { ok: true }
   const reference = provider + ":" + receipt.reference
   await mutate((s, ctx) => {

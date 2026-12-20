@@ -33,7 +33,8 @@ export const subscription: Fulfillment = {
     const sub = requireItem(s.subscriptions.find(x => x.id === order.subscriptionId))
     const periods = s.orders.filter(o => o.subscriptionId === sub.id && (o.status === "paid" ||
       (o.stripeRefund ?? o.checkout?.refund)?.effects?.period === "keep"))
-    sub.expiresAt = periods.reduce((end, o) => Math.max(end, o.periodEnd!), sub.createdAt)
+    // 迟到的首期入账可能晚于历史账期结束。剩余权益以真实账期为准，不用本地建档时间延长。
+    sub.expiresAt = periods.length ? periods.reduce((end, o) => Math.max(end, o.periodEnd!), 0) : Math.min(sub.createdAt, order.periodStart ?? sub.createdAt)
     for (const pending of s.orders) {
       if (pending.subscriptionId === sub.id && pending.status === "pending") pending.periodStart = sub.expiresAt
     }

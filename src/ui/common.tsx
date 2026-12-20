@@ -103,6 +103,7 @@ export type State = {
   providers: {
     cnyPrices?: Record<string, number>
     payments: string[]
+    creemAutoPlans?: string[]
     stripeAuto: boolean
     replicate?: string[]
     chatModels?: string[]
@@ -140,6 +141,7 @@ export type State = {
     reserved: number
     subscription: {
       planId: string
+      provider?: string
       automatic: boolean
       cancelRequested: boolean
       status: string

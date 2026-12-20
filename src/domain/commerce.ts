@@ -9,8 +9,8 @@ export function subscription(s: DomainState, userId: string, now: number) {
   const current = s.subscriptions.find(sub => sub.userId === userId)
   if (!current) return null
   const status = current.expiresAt <= now ? "expired" : current.canceledAt !== undefined ? "canceled" : "active"
-  const { stripeId, ...data } = current
-  return { ...data, status, automatic: !!stripeId, cancelRequested: current.canceledAt !== undefined }
+  const { stripeId, providerBinding, ...data } = current
+  return { ...data, status, automatic: !!(stripeId || providerBinding), ...(stripeId ? { provider:'stripe' } : providerBinding ? {provider:providerBinding.provider} : {}), cancelRequested: current.canceledAt !== undefined }
 }
 
 export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
@@ -96,7 +96,8 @@ export type Invoice = {
   orderId: string
   binding: string
   invoiceId: string
-  stripeId: string
+  stripeId?: string
+  creemId?: string
   reference: string
   start: number
   end: number
@@ -109,7 +110,9 @@ export type Invoice = {
 // 迟到的旧账期可以补记，但不能缩短当前权益、覆盖取消标记或重复发放。
 export function payInvoice(s: DomainState, bill: Invoice, now: number) {
   const first = requireItem(s.orders.find(o => o.id === bill.orderId))
-  check(first.checkout?.provider === "stripe" && first.checkout.automatic && first.checkout.key === bill.binding,
+  const provider = bill.creemId ? "creem" : "stripe"
+  check(!!bill.creemId !== !!bill.stripeId, "订阅渠道绑定无效", 409)
+  check(first.checkout?.provider === provider && first.checkout.automatic && first.checkout.key === bill.binding,
     "订阅和结账会话不符", 409)
   check(first.interval === bill.interval && first.interval !== "once" && first.amount === bill.amount,
     "订阅价格或间隔不符", 409)
@@ -120,12 +123,12 @@ export function payInvoice(s: DomainState, bill: Invoice, now: number) {
       replay.periodEnd === bill.end && first.subscriptionId === replay.subscriptionId, "发票与历史记录不符", 409)
     return
   }
-  let sub = s.subscriptions.find(x => x.stripeId === bill.stripeId)
+  let sub = s.subscriptions.find(x => bill.creemId ? x.providerBinding?.id === bill.creemId && x.providerBinding.orderId === first.id : x.stripeId === bill.stripeId)
   const { userId, planId, interval, amount, credits } = first
   let order: Order
   if (bill.initial) {
     check(!sub && first.status === "pending", "首次付款已处理", 409)
-    sub = { ...owned(userId, now), planId, expiresAt: bill.end, stripeId: bill.stripeId }
+    sub = { ...owned(userId, now), planId, expiresAt: bill.end, ...(bill.creemId ? { providerBinding: {provider:"creem",id:bill.creemId,orderId:first.id} } : {stripeId:bill.stripeId}) }
     s.subscriptions.unshift(sub)
     order = first
   } else {
@@ -135,6 +138,10 @@ export function payInvoice(s: DomainState, bill: Invoice, now: number) {
     order = { ...owned(userId, now), planId, planName: first.planName, interval, amount, credits, status: "pending" }
     s.orders.unshift(order)
     sub.expiresAt = Math.max(sub.expiresAt, bill.end)
+  }
+  if (bill.creemId) {
+    // 保留首期会话，续期按本期交易凭证核对。不要复制首期退款记录。
+    order.checkout = { ...first.checkout, refund:undefined, creemSubscription:bill.creemId, sourceOrderId:first.id }
   }
   order.invoiceId = bill.invoiceId
   order.subscriptionId = sub.id

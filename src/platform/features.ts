@@ -61,6 +61,7 @@ export function publicProviders(domain: DomainState, env: Settings) {
   return {
     // @module billing
     cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(domain, services.cnyPrices) : {},
+    creemAutoPlans:enabled('billing') && services.payments.includes('creem') ? services.recurringPlans : [],
     stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
     // @end
     // @module ai

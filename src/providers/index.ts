@@ -1,5 +1,6 @@
 // @module billing
 import { domestic } from "./domestic.ts"
+import { cancelCreem } from "./creem-subscriptions.ts"
 import { merchantRefund } from "./merchant-refund.ts"
 import { adminStripeRefund } from "./stripe-refunds.ts"
 import { cancel } from "./subscriptions.ts"
@@ -36,6 +37,10 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
       const input = object(JSON.parse(raw))
       ensure(input.action === "record" || providers(env).payments.includes("stripe"), "Stripe 未启用", 409)
       return Response.json(await adminStripeRefund(env, mutate, input))
+    }
+    if (path === "/api/payments/creem/cancel") {
+      ensure(env.CREEM_API_KEY, 'Creem 未配置', 404)
+      return Response.json(await cancelCreem(env,mutate))
     }
     if (path === "/api/payments/stripe/cancel") {
       ensure(env.STRIPE_SECRET_KEY, "Stripe 未启用", 404)

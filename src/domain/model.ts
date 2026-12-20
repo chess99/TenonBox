@@ -60,7 +60,7 @@ export type Order = Owned & {
   refundedAt?: number
   stripeRefund?: StripeRefundRecord
   reference?: string
-  checkout?: { refund?: StripeRefundRecord & { gross: number }; provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
+  checkout?: { creemProduct?: string; creemSubscription?: string; sourceOrderId?: string; refund?: StripeRefundRecord & { gross: number }; provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
   subscriptionId?: string
   invoiceId?: string
   periodStart?: number
@@ -162,7 +162,7 @@ export type DomainState = {
   trials?: Trial[]
   memberships?: Membership[]
   orders: Order[]
-  subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string })[]
+  subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string; providerBinding?: { provider: "creem"; id: string; orderId: string } })[]
   batches: Batch[]
   ledger: Entry[]
   tasks: Task[]

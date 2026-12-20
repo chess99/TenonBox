@@ -29,7 +29,7 @@ function creemApi(env: ProviderEnv) {
   }
 }
 type Evidence = { state:State; account:string; gross:number }
-async function check(env:ProviderEnv, provider:Channel, orderId:string, session:string, txId:string, baseAmount:number):Promise<Evidence> {
+async function check(env:ProviderEnv, provider:Channel, orderId:string, session:string, txId:string, baseAmount:number, recurring?:{subscription:string; source:string}):Promise<Evidence> {
   if (provider === 'paypal') {
     const pp=await paypalClient(env), o=await pp.read('/v2/checkout/orders/'+encodeURIComponent(session))
     match(o.id===session && o.status==='COMPLETED' && o.intent==='CAPTURE' && Array.isArray(o.purchase_units) && o.purchase_units.length===1)
@@ -45,12 +45,14 @@ async function check(env:ProviderEnv, provider:Channel, orderId:string, session:
   }
   const api=creemApi(env), c=await api.read('checkouts?checkout_id='+encodeURIComponent(session))
   const mode=env.PAYMENT_TEST_MODE==='true'?'test':'prod'
-  match(c.id===session && c.mode===mode && c.request_id===orderId && c.status==='completed' && !c.subscription)
+  match(c.id===session && c.mode===mode && c.request_id===(recurring?.source??orderId) && c.status==='completed' && (recurring ? (typeof c.subscription==='string'?c.subscription:object(c.subscription).id)===recurring.subscription : !c.subscription))
   const o=object(c.order), t=await api.read('transactions?transaction_id='+encodeURIComponent(txId))
-  match(o.transaction===txId && o.amount===baseAmount && o.currency==='USD' && o.amount_due===o.amount_paid &&
-    Number.isSafeInteger(o.amount_paid) && Number(o.amount_paid)>=baseAmount && t.id===txId && t.mode===mode &&
-    t.amount===baseAmount && t.currency==='USD' && t.order===string(o.id) && t.amount_paid===o.amount_paid)
-  const gross=Number(o.amount_paid), credit=t.refunded_amount
+  match(t.id===txId && t.mode===mode && t.amount===baseAmount && t.currency==='USD' &&
+    Number.isSafeInteger(t.amount_paid) && Number(t.amount_paid)>=baseAmount)
+  if(recurring) match(t.subscription===recurring.subscription && t.type==='invoice')
+  else match(o.transaction===txId && o.amount===baseAmount && o.currency==='USD' && o.amount_due===o.amount_paid &&
+    t.order===string(o.id) && t.amount_paid===o.amount_paid)
+  const gross=Number(t.amount_paid), credit=t.refunded_amount
   const state= t.status==='refunded' && credit===gross ? 'succeeded' :
     t.status==='partialRefund' && Number.isSafeInteger(credit) && Number(credit)>0 && Number(credit)<gross ? 'partial' :
     t.status==='paid' && (credit===0 || credit===null) ? 'none' : 'review'
@@ -68,10 +70,10 @@ async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:stri
   }
   const start=await mutate((s,c)=>{
     const {o,binding,ref}=guard(s,c)
-    return { result:status(o), session:binding.sessionId!, ref, amount:o.amount, rev:binding.refund?.revision??0 }
+    return { result:status(o), session:binding.sessionId!, ref, amount:o.amount, recurring:binding.creemSubscription && binding.sourceOrderId ? {subscription:binding.creemSubscription,source:binding.sourceOrderId}:undefined, rev:binding.refund?.revision??0 }
   },target)
   if(action==='record') return start.result
-  const e=await check(env,provider,id,start.session,start.ref,start.amount)
+  const e=await check(env,provider,id,start.session,start.ref,start.amount,start.recurring)
   const decision=await mutate((s,c)=>{
     const {o,binding,ref}=guard(s,c), prior=binding.refund
     match(start.session===binding.sessionId && start.ref===ref && start.amount===o.amount &&
