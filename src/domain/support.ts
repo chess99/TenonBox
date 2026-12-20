@@ -16,6 +16,8 @@ function handleTicket(s: DomainState, { user, now, machine }: Context & { user: 
   const ticket = openTicket(s, user, input.id, operator || (!machine && user.role === "admin"))
   if (input.body !== undefined) {
     ticket.messages.push({ userId: user.id, createdAt: now, body: input.body })
+    s.events.push({ eventType: 'ticket.reply', userId: ticket.userId, aggregateId: ticket.id, occurredAt: now,
+      facts: machine ? { actorRole: 'agent' } : { actorId: user.id, actorRole: user.id === ticket.userId ? 'customer' : 'support' } })
     log(s, ticket.userId, now, "工单有新回复", ticket.userId === user.id ? undefined : "客服回复")
   } else {
     ticket.status = "closed"
@@ -30,7 +32,7 @@ export const support = [
       messages: [{ userId: user.id, createdAt: now, body: a.body }],
     }
     s.tickets.unshift(row)
-    s.events.push({ eventType: "ticket.open", userId: user.id, aggregateId: row.id, occurredAt: now })
+    s.events.push({ eventType: "ticket.open", userId: user.id, aggregateId: row.id, occurredAt: now, facts: { actorId: user.id } })
     log(s, user.id, now, "已提交工单")
     return { id: row.id }
   }),

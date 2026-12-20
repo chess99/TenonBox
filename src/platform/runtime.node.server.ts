@@ -25,7 +25,7 @@ async function start() {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))
     }, 15000).unref()
   }
-  return { store, handle: createApi(store, settings) }
+  return { store, handle: createApi(store, settings, task => { void task }) }
 }
 export function instance() {
   return cache.tenonboxRuntime ??= start().catch(error => { delete cache.tenonboxRuntime; throw error })

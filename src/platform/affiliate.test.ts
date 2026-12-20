@@ -294,7 +294,15 @@ test('显式事件按渠道入队，审计、预演、幂等重放和回滚均�
   for (const row of rows) {
     const event = row.payload!
     assert.equal(event.eventType, row.operation)
-    assert.deepEqual(event, events.get(event.eventId))
+    const { facts: _chatOnly, ...envelope } = event
+    const { facts: _otherChat, ...sameEvent } = events.get(event.eventId)!
+    assert.deepEqual(envelope, sameEvent)
+    if (row.channel === 'webhook') assert.equal(event.facts, undefined)
+    else if (event.eventType === 'order.paid' || event.eventType === 'order.refunded') {
+      assert.deepEqual(event.facts, { amount: saved.orders[0].amount, currency:'USD', actorId:buyer.user.id, actorRole:'customer' })
+    } else if (event.eventType === 'affiliate.withdraw') {
+      assert.deepEqual(event.facts, { amount:100, currency:'USD', actorId:parent.user.id })
+    }
     const entity = entities.get(row.operation)
     if (entity) {
       assert.equal(event.workspaceId, entity.workspace_id)

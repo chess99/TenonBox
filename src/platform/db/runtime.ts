@@ -16,7 +16,7 @@ type TransactionalDb = {
   atomic(writes: Writes): Promise<void>
 }
 export type RelationalDb = (TransactionalDb | Awaited<ReturnType<typeof openD1>>) & {
-  policy?: { adminEmail?: string; channels: string[] }
+  policy?: { adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
   close?(): Promise<void>
 }
 export type Row = Record<string, unknown>

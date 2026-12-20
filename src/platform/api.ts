@@ -21,7 +21,7 @@ import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
-import { channels } from './outbox.ts'
+import { channels, flush } from './outbox.ts'
 import { oauth } from './oauth.ts'
 import { openapi } from './protocol.ts'
 import { mcp } from './protocol.ts' // @only agents
@@ -267,8 +267,11 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))
 }
 
-export function createApi(db: RelationalDb, env: Settings) {
+export function createApi(db: RelationalDb, env: Settings, defer?: (task: Promise<void>) => void) {
   const store = isolated(db, env)
+  if (store.policy && defer) store.policy.afterCommit = ids => defer(
+    flush(store, env, ids).catch(() => { console.error('通知投递等待定时重试') }),
+  )
   return async (req: Request, address = 'local') => {
     let response: Response
     try { response = await handle(store, env, req, address) }

@@ -235,6 +235,8 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
         s.approvals.unshift({ id, agentId: agent.id, operation: name, input,
           quote, // @only billing
           createdAt: Date.now(), status: 'pending' })
+        s.domain.events.push({ eventType: 'approval.pending', userId: user.id, aggregateId: id, occurredAt: s.approvals[0].createdAt,
+          facts: { actorId: agent.id, actorRole: 'agent' } })
         result = { approvalId: id, status: 'pending' }
         event = 'request.' + name
       }

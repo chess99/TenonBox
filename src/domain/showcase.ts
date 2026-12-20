@@ -48,7 +48,8 @@ export const publishing = [
       s.orders.unshift(order)
       s.submissions.unshift(entry)
       log(s, user.id, now, "创建展示申请")
-      s.events.push({ eventType: "submission.create", userId: user.id, aggregateId: entry.id, occurredAt: now })
+      s.events.push({ eventType: "submission.create", userId: user.id, aggregateId: entry.id, occurredAt: now,
+        facts: { actorId: user.id, orderId: order.id } })
       return { id: entry.id, orderId: order.id }
     }, { approval: true }),
   operation("user", "submission.mine", "读取本人投稿详情", { id }, {}, (s, { user }, a) =>

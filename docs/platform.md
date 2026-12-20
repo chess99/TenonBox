@@ -49,11 +49,15 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 | 企业微信 | WECOM_WEBHOOK_URL 为群机器人完整地址 |
 | Telegram | TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID |
 
-仅向已配置渠道发送注册、工单创建、提现申请、展示投稿、付款或退款事件。每条新投递的 `payload_json` 和 Webhook 正文均含 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version:1}`。其中 `workspaceId` 是实体所有者的个人工作区，`aggregateId` 分别为账户、工单、提现申请、投稿或订单编号，`occurredAt` 为事件发生时的 Unix 毫秒数。载荷不包含邮箱、金额、提示词、密钥或正文。升级前载荷为空对象的存量任务继续使用原有的 `{id,operation,createdAt}` 格式重投。
+业务变更与通知在同一事务提交。支持注册、创建及回复工单、代理请求待审批、提现申请、展示投稿、支付和退款。预览和事务回滚不产生通知。每个事件有一个稳定的 eventId，每个渠道各有自己的投递记录。
+
+Webhook 正文仍为 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version:1}`。workspaceId 是实体所有者的个人工作区，aggregateId 是实体编号，occurredAt 是事件发生时的 Unix 毫秒。升级前空载荷任务继续使用 `{id,operation,createdAt}`。签名正文不含金额、账号详情或工单内容。
+
+群机器人按事件显示订单金额、币种、后台编号、支付渠道或回复人角色等可用信息；不会转发姓名、邮箱、聊天正文、提现账户、审批输入或凭据。只有配置了有效 HTTPS APP_URL 才显示固定的本站后台入口，打开后仍需相应权限。语言默认英文，用 NOTIFY_LOCALE 设置默认语言，或用 FEISHU_LOCALE、WECOM_LOCALE、TELEGRAM_LOCALE 分别覆盖。支持 en/en-US、zh/zh-CN；无效覆盖值回退到默认语言。已有投递不会补采历史金额或个人信息。
 
 接收方用 NOTIFY_SECRET 对 `X-Tenon-Timestamp + "." + 原始请求体` 计算 HMAC-SHA256，取小写十六进制，前缀 `sha256=`，与 X-Tenon-Signature 恒时比较。时间戳单位为秒，建议拒绝超过五分钟的请求，并按 eventId 去重，旧格式使用 id。
 
-Node 每 15 秒检查一次，Workers 使用每分钟一次的 Cron Trigger。每次批量领取最多 4 条，租约 60 秒，异常退出后其他实例可以接续。交付语义为至少一次，外部系统接收成功后本进程未完成回写可能导致重复。失败按 1、2、4、8 分钟退避，五次失败后由管理员检查配置并执行 `delivery.retry {id}`。后台可查看失败原因和待重试任务，保留最近 100 条已送达记录。更换渠道账户前应检查未投递任务，重试使用当前配置。
+提交成功后立即唤醒同一个领取器；不等待外部网络返回。Workers 通过请求的 waitUntil 保持后台任务。唤醒失败、进程退出或平台超时不会撤销业务变更；定时任务继续领取已到期记录。Node 每 15 秒检查一次，Workers 使用每分钟一次的 Cron Trigger。每次批量领取最多 4 条，租约 60 秒，异常退出后其他实例可以接续。交付语义为至少一次，外部系统接收成功后本进程未完成回写可能导致重复。失败按 1、2、4、8 分钟退避，五次失败后由管理员检查配置并执行 `delivery.retry {id}`。后台可查看失败原因和待重试任务，保留最近 100 条已送达记录。更换渠道账户前应检查未投递任务，重试使用当前配置。
 
 ## 存储规模
 

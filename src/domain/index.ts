@@ -112,7 +112,8 @@ const actions = [
       check(a.amount <= account.available, "可提现佣金不足", 409)
       const w = { ...owned(user.id, now), ...a, status: "pending" as const }
       s.withdrawals.unshift(w)
-      s.events.push({ eventType: "affiliate.withdraw", userId: user.id, aggregateId: w.id, occurredAt: now })
+      s.events.push({ eventType: "affiliate.withdraw", userId: user.id, aggregateId: w.id, occurredAt: now,
+        facts: { actorId: user.id, amount: w.amount, currency: "USD" } })
       log(s, user.id, now, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),

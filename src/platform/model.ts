@@ -1,3 +1,4 @@
+import type { EventFacts } from '../domain/model.ts'
 import type { CredentialVault } from './settings.ts'
 import type { RoleGroup } from './roles.ts'
 import { providers, type ProviderEnv } from '../providers/index.ts'
@@ -9,6 +10,7 @@ export type Settings = ProviderEnv & {
   ADMIN_EMAIL?: string; TENON_SANDBOX?: string; APP_URL?: string
   GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string
   GITHUB_CLIENT_ID?: string; GITHUB_CLIENT_SECRET?: string
+  NOTIFY_LOCALE?: string; FEISHU_LOCALE?: string; WECOM_LOCALE?: string; TELEGRAM_LOCALE?: string
   NOTIFY_WEBHOOK_URL?: string; NOTIFY_SECRET?: string
   FEISHU_WEBHOOK_URL?: string; WECOM_WEBHOOK_URL?: string
   TELEGRAM_BOT_TOKEN?: string; TELEGRAM_CHAT_ID?: string
@@ -24,6 +26,7 @@ type Approval = {
 type Audit = { roleChange?: Input; id: string; userId: string; operation: string; agentId?: string; createdAt: number }
 type Receipt = { key: string; hash: string; result: unknown; expiresAt: number }
 export type EventPayload = {
+  facts?: EventFacts
   eventId: string; eventType: string; workspaceId: string; aggregateId: string; occurredAt: number; version: 1
 }
 export type Delivery = {

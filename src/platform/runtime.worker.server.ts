@@ -25,8 +25,9 @@ export async function scheduled(env: Bindings) {
 }
 
 export async function runtime(request: Request) {
-  const env = (request as Request & {runtime?: {cloudflare?: {env: Bindings}}}).runtime?.cloudflare?.env
-  if (!env?.DB) throw new Error('缺少 Workers D1 绑定')
+  const cf = (request as Request & {runtime?: {cloudflare?: {env: Bindings; context?: {waitUntil(task: Promise<void>): void}}}}).runtime?.cloudflare
+  const env = cf?.env
+  if (!cf || !env?.DB) throw new Error('缺少 Workers D1 绑定')
   const store = await database(env)
-  return { store, settings: env, handle: createApi(store, env), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
+  return { store, settings: env, handle: createApi(store, env, cf.context?.waitUntil.bind(cf.context)), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
 }

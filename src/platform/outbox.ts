@@ -1,3 +1,4 @@
+import { notificationText } from './notification-text.ts'
 import { write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
@@ -16,7 +17,7 @@ export function channels(env: Settings) {
 async function send(job: Delivery, env: Settings) {
   const { id, operation, createdAt, channel } = job
   const headers = new Headers({ 'content-type': 'application/json' })
-  const text = 'TenonBox · ' + operation + ' · ' + new Date(createdAt).toISOString() + ' · ' + id
+  const text = channel === 'webhook' ? '' : notificationText(job, env)
   let endpoint = ''
   let body = ''
   if (channel === 'webhook') {
@@ -57,12 +58,13 @@ async function send(job: Delivery, env: Settings) {
   return '通知渠道拒绝请求'
 }
 
-export async function flush(store: RelationalDb, env: Settings) {
+export async function flush(store: RelationalDb, env: Settings, committed?: string[]) {
   const active = channels(env)
-  if (!active.length) return
+  if (!active.length || committed?.length === 0) return
+  const targeted = committed ? sql`AND id IN (${sql.join(committed.map(id => sql`${id}`), sql`, `)})` : sql``
   const lease = crypto.randomUUID()
   const jobs = await write(store, async q => {
-    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE status='pending' AND next_at<=${q.now}
+    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE status='pending' AND next_at<=${q.now} ${targeted}
       AND channel IN (${sql.join(active.map(v => sql`${v}`), sql`, `)}) ORDER BY next_at, created_at, id LIMIT 4`)
   }, s => {
     const list = s.deliveries

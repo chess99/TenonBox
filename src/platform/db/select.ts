@@ -1,3 +1,4 @@
+import { safeFacts } from '../notification-text.ts'
 import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts' // @only billing
@@ -669,14 +670,16 @@ export function read(db: RelationalDb, load: Load, scope?: Scope) {
   }, scope)
 }
 
-export function write<T>(db: RelationalDb, load: Load, change: (records: SelectedRecords) => T, scope?: Scope) {
-  return access(db, async repo => {
+export async function write<T>(db: RelationalDb, load: Load, change: (records: SelectedRecords) => T, scope?: Scope) {
+  const { result, wake } = await access(db, async repo => {
     const q = new Selection(repo, db)
     await load(q)
     const { s, now } = q
     const before = project(s, now)
     const users = new Set(s.users.map(u => u.id))
+    const failed = new Set(s.deliveries.filter(d => d.status === 'failed').map(d => d.id))
     const result = change(s)
+    const wake = s.deliveries.filter(d => failed.has(d.id) && d.status === 'pending').map(d => d.id)
     const spaces = new Changes()
     for (const user of s.users) {
       if (users.has(user.id)) continue
@@ -689,13 +692,15 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
         s.domain.catalog = catalog(s.domain)
       // @end
     }
-    for (const { eventType, userId, aggregateId, occurredAt } of s.domain.events.splice(0)) {
+    for (const { eventType, userId, aggregateId, occurredAt, facts } of s.domain.events.splice(0)) {
       if (!db.policy?.channels.length) continue
       const payload = { eventId: crypto.randomUUID(), eventType, workspaceId: await q.space(userId),
         aggregateId, occurredAt, version: 1 as const }
       for (const channel of db.policy.channels) {
+        const id = crypto.randomUUID()
+        wake.push(id)
         s.deliveries.push({
-          id: crypto.randomUUID(), operation: eventType, payload, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
+          id, operation: eventType, payload: channel === 'webhook' || !facts ? payload : { ...payload, facts: safeFacts(facts) }, channel, attempts: 0, status: 'pending', createdAt: now, nextAt: now,
         })
       }
     }
@@ -718,8 +723,13 @@ export function write<T>(db: RelationalDb, load: Load, change: (records: Selecte
           columns(entry.key).some(c => c.name === 'workspace_id')) await q.space(String(row.user_id))
     }
     repo.writes.push(...before.diff(next, Date.now(), q.spaces))
-    return result
+    return { result, wake }
   }, scope)
+  // Transaction retries can discard candidate event IDs. Only the committed attempt may wake a claimant.
+  if (wake.length) {
+    try { db.policy?.afterCommit?.(wake) } catch { /* Request lifetime ended; cron will pick up pending rows. */ }
+  }
+  return result
 }
 
 // @module billing

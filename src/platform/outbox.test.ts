@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { sql } from 'drizzle-orm'
+import { fixture, person, read } from './fixtures.ts'
+import { flush } from './outbox.ts'
+import { notificationText, safeFacts } from './notification-text.ts'
+import { write } from './db/select.ts'
+import type { Delivery } from './model.ts'
+
+const uuid = () => crypto.randomUUID()
+const site = 'https://site.example.invalid'
+const env = { APP_URL: site, NOTIFY_LOCALE: 'zh-CN', FEISHU_LOCALE: 'en',
+  WECOM_WEBHOOK_URL: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture',
+  FEISHU_WEBHOOK_URL: 'https://open.feishu.cn/open-apis/bot/v2/hook/fixture',
+  TELEGRAM_BOT_TOKEN: 'fixture', TELEGRAM_CHAT_ID: 'fixture' }
+
+test('localized chat templates use only safe typed facts and fixed admin panels; legacy rows do not invent amounts', () => {
+  const event = { eventType: 'order.refunded', eventId: uuid(), aggregateId: uuid(), occurredAt: 12345, workspaceId: uuid(), version: 1 as const,
+    facts: { amount: 12001, currency: 'CNY' as const, provider: 'wechat', actorId: uuid(), actorRole: 'customer' as const } }
+  const job: Delivery = { id: uuid(), operation: event.eventType, payload: event, channel: 'feishu', createdAt: 12345, status: 'pending', attempts: 0, nextAt: 0 }
+  const en = notificationText(job, env)
+  for (const part of ['Full refund confirmed', 'Amount: CNY 120.01', 'Order: ' + event.aggregateId, 'Customer: ' + event.facts.actorId,
+    'Payment channel: WeChat Pay', site + '/admin?section=refunds', 'Event: ' + event.eventId]) assert.ok(en.includes(part), part)
+  for (const chan of ['telegram','wecom']) {
+    const zh = notificationText({ ...job, channel: chan }, { ...env, TELEGRAM_LOCALE:'fr', APP_URL: site + '/ignored?token=sensitive' })
+    assert.ok(zh.includes('订单已确认全额退款')); assert.ok(zh.includes(site + '/zh/admin?section=refunds'))
+    assert.ok(!zh.includes('sensitive'))
+  }
+  const legacy = notificationText({ ...job, payload:undefined }, { APP_URL:'https://name:password@outside.invalid' })
+  assert.ok(!legacy.includes('https:')); assert.ok(!legacy.includes('Amount')); assert.ok(legacy.includes(job.id))
+  assert.deepEqual(safeFacts({ ...event.facts, actorId: 'some@email.invalid', orderId: 'https://remote.invalid', provider: 'secret text',
+    actorRole: 'alien', amount: -1 } as unknown as typeof event.facts), {})
+})
+
+test('committed approvals and replies only; two destination languages, no raw ticket or agent inputs', async t => {
+  const sent: { url:string; value:string }[] = []
+  t.mock.method(globalThis, 'fetch', async (url:string, options:RequestInit) => {
+    sent.push({ url, value: String(options.body) })
+    const telegram = url.startsWith('https://api.telegram.org/')
+    return Response.json(telegram ? {ok:true} : {code:0, errcode:0})
+  })
+  const { db, store, register, execute } = await fixture({ ...env, APP_URL: "https://localhost" })
+  t.after(() => db.close())
+  const actor = await register(person)
+  const wakes:string[][] = []
+  store.policy!.afterCommit = ids => wakes.push(ids)
+  // Prove that failure during SQL application, after event collection, does not issue a wake.
+  await assert.rejects(write(store, async q => {
+    q.repo.writes.push({ query:sql`UPDATE users SET name=name WHERE id='absent'`, expected:1 })
+  }, s => { s.domain.events.push({ eventType:'ticket.open', aggregateId:uuid(), userId:actor.user.id, occurredAt:1 }) }))
+  assert.equal(wakes.length, 0)
+  const headers = actor.headers, secret = 'private customer narrative'
+  const post = async (action:string, input:object, h:Record<string,string> = headers) => {
+    const reply = await execute('actions/'+action, input, h)
+    assert.equal(reply.status, 200, action)
+    return await reply.json()
+  }
+  const { id } = await post('ticket.open', {subject:secret, body:secret})
+  const h = { ...headers, 'idempotency-key': uuid() }
+  await post('ticket.reply', {id, body:secret}, {...h, 'x-preview':'true'})
+  await post('ticket.reply', {id, body:secret}, h)
+  await post('ticket.reply', {id, body:secret}, h)
+  const agent = await post('agent.create', {name:secret, scopes:['billing.checkout']})
+  const ah = {authorization:'Bearer '+agent.token, 'idempotency-key':uuid()}
+  await post('billing.checkout', {planId:'spark'}, {...ah, 'x-preview':'true'})
+  await post('billing.checkout', {planId:'spark'}, ah)
+  await post('billing.checkout', {planId:'spark'}, ah)
+  const rows = (await read(store)).deliveries
+  assert.equal(rows.length, 12)
+  assert.deepEqual(rows.map(j=>j.operation).filter(op=>op==='ticket.reply' || op==='approval.pending').sort(),
+    [...Array(3).fill('approval.pending'), ...Array(3).fill('ticket.reply')])
+  for (let i=0;i<3;i++) await flush(store, env)
+  assert.equal(sent.length,12)
+  const texts = sent.map(s => s.value).join(' ')
+  for (const hidden of [secret, actor.user.email, agent.token, person.password]) {
+    assert.ok(!JSON.stringify(rows).includes(hidden)); assert.ok(!texts.includes(hidden))
+  }
+  for (const part of ['新回复','待审批','New ticket reply','awaiting approval','section=tickets','section=approvals',agent.id,id]) assert.ok(texts.includes(part),part)
+})
+
+test('lost acknowledgement / expired claimant can redeliver with same event ID but cannot overwrite the new result', async t => {
+  const config = { NOTIFY_WEBHOOK_URL:'https://event.invalid', NOTIFY_SECRET:'fixture' }
+  const { store, db, register } = await fixture(config)
+  t.after(() => db.close())
+  await register()
+  let accepted!: () => void, answer!: (response: Response) => void
+  const started = new Promise<void>(resolve => { accepted = resolve })
+  const slow = new Promise<Response>(resolve => { answer = resolve })
+  const receipts:string[]=[]
+  t.mock.method(globalThis, 'fetch', async (_url:string, options:RequestInit) => {
+    receipts.push(String(options.body))
+    if (receipts.length===1) { accepted(); return slow }
+    return new Response(null,{status:204})
+  })
+  const old = flush(store,config)
+  await started
+  await flush(store,config)
+  assert.equal(receipts.length,1)
+  const job=(await read(store)).deliveries[0]
+  await db.atomic([{query:sql`UPDATE outbox_deliveries SET next_at=0 WHERE id=${job.id}`,expected:1}])
+  await flush(store,config)
+  answer(new Response(null,{status:503})); await old
+  assert.equal(receipts.length,2); assert.equal(receipts[0],receipts[1])
+  const delivered=(await read(store)).deliveries[0]
+  assert.equal(delivered.id,job.id); assert.equal(delivered.status,'sent'); assert.equal(delivered.attempts,1)
+})

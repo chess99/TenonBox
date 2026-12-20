@@ -122,11 +122,17 @@ export function taskResult({ id, status, error }: Task) {
 }
 // @end
 
+// Only opaque server-issued IDs, enumerated roles/channels and settled minor units may cross into chat notifications.
+export type EventFacts = {
+  actorId?: string; actorRole?: 'customer' | 'support' | 'agent'; orderId?: string
+  amount?: number; currency?: 'USD' | 'CNY'; provider?: string
+}
 export type DomainEvent = {
+  facts?: EventFacts
   userId: string
   aggregateId: string
   occurredAt: number
-  eventType: "order.paid" | "order.refunded" | "auth.register" | "ticket.open" | "affiliate.withdraw" | "submission.create"
+  eventType: "order.paid" | "order.refunded" | "auth.register" | "ticket.open" | "affiliate.withdraw" | "submission.create" | "approval.pending" | "ticket.reply"
 }
 export type ConversationSummary = {
   id: string; title: string; turnCount: number; createdAt: number; updatedAt: number
