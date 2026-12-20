@@ -24,14 +24,15 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
     if (init?.method === 'POST' && url.endsWith('/checkout/sessions'))
       return Response.json({ id:'cs_1',url:'https://checkout.stripe.com/fixture' })
     if (init?.method === 'POST' && url.endsWith('/refunds')) {
-      submitted++; return Response.json({ id:'re_1', status:'pending' })
+      submitted++; if (mobile) throw new Error('Synthetic lost response')
+      return Response.json({ id:'re_1', status:'pending' })
     }
     const reply=refundReads(url,orderId,900)
     if (!reply) throw Error('Unknown fixture path')
     if ('latest_charge' in reply && reply.latest_charge && !settled) Object.assign(reply.latest_charge,
-      { refunded: submitted > 0, amount_refunded:submitted ? 900 : 0 })
+      { refunded: submitted > 0 && !mobile, amount_refunded:submitted && !mobile ? 900 : 0 })
     if ('data' in reply && reply.data && !settled) {
-      if (submitted) reply.data[0].status='pending'; else reply.data=[]
+      if (submitted && !mobile) reply.data[0].status='pending'; else reply.data=[]
     }
     return Response.json(reply)
   }
@@ -76,9 +77,20 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
     await expect(submit).toBeEnabled()
     page.once('dialog',d=>d.dismiss()); await submit.click(); expect(submitted).toBe(0)
     page.once('dialog',d=>d.accept()); await submit.click()
-    await expect(panel).toContainText(mobile?'渠道处理中':'Pending at Stripe')
+    await expect(panel).toContainText(mobile?'已保留请求，渠道结果未知':'Pending at Stripe')
     expect(submitted).toBe(1)
     await expect(submit).toHaveCount(0)
+    if (mobile) {
+      await expect(panel).toContainText('不要再次发起退款')
+      await page.keyboard.press('Escape')
+      await page.getByRole('button',{name:'spark',exact:true}).click()
+      await expect(panel).toContainText('已保留请求，渠道结果未知')
+      const reread=page.waitForResponse(r=>r.url().endsWith('/payments/stripe/refund') && r.request().postDataJSON().action==='check')
+      await check.click()
+      expect((await (await reread).json()).state).toBe('unknown')
+      await expect(submit).toHaveCount(0)
+      expect(submitted).toBe(1)
+    }
     settled=true
     await check.click()
     await expect(panel).toContainText(mobile?'渠道已全额退款':'Full refund confirmed by Stripe')

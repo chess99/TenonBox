@@ -1,3 +1,6 @@
+import { Badge } from '../components/ui/feedback'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Input, Textarea } from '../components/ui/input'
 import { useState } from 'react'
 import { Plus, Download, Pencil } from 'lucide-react'
 import { enabled } from '../product'
@@ -13,9 +16,9 @@ export function MemberFields() {
   const plans = data.plans.filter((p) => p.interval !== 'once' && p.enabled !== false)
   return (
     <>
-      <label>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
         {t('会员套餐', 'Membership plan')}
-        <select name="planId" required defaultValue="">
+        <select className="tb-input font-normal" name="planId" required defaultValue="">
           <option disabled value="">
             {plans.length
               ? t('选择套餐', 'Choose plan')
@@ -28,9 +31,9 @@ export function MemberFields() {
           ))}
         </select>
       </label>
-      <label>
+      <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
         {t('会员有效期（天）', 'Membership duration (days)')}
-        <input name="memberDays" type="number" min="1" max="3650" defaultValue={30} required />
+        <Input name="memberDays" type="number" min="1" max="3650" defaultValue={30} required />
       </label>
     </>
   )
@@ -52,13 +55,13 @@ export function Catalog() {
     once: t('一次性', 'One-time'),
   }
   return (
-    <>
-      <div className="row">
-        <h2>{t('商品目录', 'Catalog')}</h2>
-        <button className="primary" onClick={() => set('')}>
+    <div data-ui="modern" className="grid min-w-0 gap-6">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('商品目录', 'Catalog')}</h2>
+        <Button variant="default" onClick={() => set('')}>
           <Plus />
           {t('新增套餐', 'New plan')}
-        </button>
+        </Button>
       </div>
       <AdminList<Plan>
         operation="billing.plans"
@@ -76,27 +79,31 @@ export function Catalog() {
             rows={page.map((p) => [
               <div>
                 <b>{p.name}</b>
-                <small>{p.id}</small>
+                <small className="block text-sm leading-relaxed text-muted-foreground">{p.id}</small>
               </div>,
               <div>
                 {money(p.price)}
-                {p.cnyPrice ? <small>{money(p.cnyPrice, 'CNY')}</small> : null}
+                {p.cnyPrice ? (
+                  <small className="block text-sm leading-relaxed text-muted-foreground">
+                    {money(p.cnyPrice, 'CNY')}
+                  </small>
+                ) : null}
               </div>,
               intervals[p.interval],
               p.credits,
-              <span className={p.enabled === false ? 'badge' : 'badge active'}>
+              <Badge tone={p.enabled === false ? 'neutral' : 'success'}>
                 {p.enabled === false ? t('下架', 'Inactive') : t('在售', 'Active')}
-              </span>,
-              <button onClick={() => set(p.id)}>
+              </Badge>,
+              <Button variant="outline" onClick={() => set(p.id)}>
                 <Pencil />
                 {t('编辑', 'Edit')}
-              </button>,
+              </Button>,
             ])}
           />
         )}
       />
       <form
-        className="card stack"
+        className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
         key={[data.signupCredits, data.signupDays, data.submissionPrice].join('-')}
         onSubmit={(e) => {
           const { signupCredits, signupDays, submissionPrice } = values(e)
@@ -107,11 +114,13 @@ export function Catalog() {
           })
         }}
       >
-        <h2>{t('注册与投稿', 'Signup and submissions')}</h2>
-        <div className="form-grid">
-          <label>
+        <h2 className="text-xl leading-tight font-semibold tracking-tight">
+          {t('注册与投稿', 'Signup and submissions')}
+        </h2>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('注册赠送积分', 'Signup credits')}
-            <input
+            <Input
               type="number"
               name="signupCredits"
               required
@@ -120,14 +129,14 @@ export function Catalog() {
               defaultValue={data.signupCredits}
             />
           </label>
-          <label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('有效期（天）', 'Valid for (days)')}
-            <input type="number" name="signupDays" min="1" max="3650" required defaultValue={data.signupDays} />
+            <Input type="number" name="signupDays" min="1" max="3650" required defaultValue={data.signupDays} />
           </label>
           {enabled('showcase') && (
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('投稿费（美元）', 'Submission fee (USD)')}
-              <input
+              <Input
                 type="number"
                 min="0.01"
                 step=".01"
@@ -145,7 +154,8 @@ export function Catalog() {
       {editing !== undefined && (
         <Modal close={() => set(undefined)} title={plan ? t('编辑套餐', 'Edit plan') : t('新增套餐', 'New plan')}>
           <form
-            className="stack"
+            data-ui="modern"
+            className="grid min-w-0 gap-4"
             onSubmit={(e) => {
               const fields = values(e)
               if (!plan && plans.some((p) => p.id === fields.id)) {
@@ -169,13 +179,13 @@ export function Catalog() {
               )
             }}
           >
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('套餐名称', 'Plan name')}
-              <input name="name" maxLength={80} required defaultValue={plan?.name} />
+              <Input name="name" maxLength={80} required defaultValue={plan?.name} />
             </label>
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('商品编号', 'Plan ID')}
-              <input
+              <Input
                 name="id"
                 placeholder="example-month"
                 pattern="[a-z][a-z0-9]*(-[a-z0-9]+)*"
@@ -185,10 +195,15 @@ export function Catalog() {
                 required
               />
             </label>
-            <div className="form-grid">
-              <label>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('周期', 'Interval')}
-                <select name="interval" disabled={!!plan} defaultValue={plan?.interval ?? 'once'}>
+                <select
+                  className="tb-input font-normal"
+                  name="interval"
+                  disabled={!!plan}
+                  defaultValue={plan?.interval ?? 'once'}
+                >
                   {Object.entries(intervals).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
@@ -196,13 +211,13 @@ export function Catalog() {
                   ))}
                 </select>
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('积分', 'Credits')}
-                <input name="credits" type="number" min="1" max="1000000" required defaultValue={plan?.credits} />
+                <Input name="credits" type="number" min="1" max="1000000" required defaultValue={plan?.credits} />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('美元价格', 'USD price')}
-                <input
+                <Input
                   name="price"
                   type="number"
                   min=".01"
@@ -211,9 +226,9 @@ export function Catalog() {
                   defaultValue={plan ? plan.price / 100 : undefined}
                 />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('人民币价格', 'CNY price')}
-                <input
+                <Input
                   name="cnyPrice"
                   type="number"
                   min="0"
@@ -223,24 +238,45 @@ export function Catalog() {
                 />
               </label>
             </div>
-            <label className="checkline">
-              <input type="checkbox" name="enabled" value="yes" defaultChecked={plan?.enabled !== false} />
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input
+                className="size-4 accent-primary"
+                type="checkbox"
+                name="enabled"
+                value="yes"
+                defaultChecked={plan?.enabled !== false}
+              />
               {t('在定价页销售', 'List on pricing page')}
             </label>
             <Send>{t('保存套餐', 'Save plan')}</Send>
           </form>
         </Modal>
       )}
-    </>
+    </div>
   )
 }
 
-type Campaign = { id: string; name: string; status: string; policy: string; createdAt: number; codeCount: number; claimCount: number }
+type Campaign = {
+  id: string
+  name: string
+  status: string
+  policy: string
+  createdAt: number
+  codeCount: number
+  claimCount: number
+}
 type CampaignClaim = { userId: string; claimedAt: number; codeSuffix: string }
 
 export function Codes() {
-  const { t, run, notify } = useUi()
-  const [review, inspect] = useState<{ input: object; credits: number; claims: number; memberDays: number; unit: number; once: boolean }>()
+  const { t, run, notify, busy } = useUi()
+  const [review, inspect] = useState<{
+    input: object
+    credits: number
+    claims: number
+    memberDays: number
+    unit: number
+    once: boolean
+  }>()
   const [checking, checkingNow] = useState(false)
   const label = (c: Campaign) => c.name || t('未命名批次', 'Unnamed batch') + ' · ' + c.id.slice(0, 8)
   const [open, set] = useState(false),
@@ -250,55 +286,104 @@ export function Codes() {
     [selected, select] = useState<Campaign>(),
     [codeCampaign, filterCodes] = useState<Campaign>()
   return (
-    <>
-      <div className="row">
-        <small>{t('新批次默认每位用户限领一次。历史兑换码继续按原规则领取。', 'New batches default to one claim per account. Existing codes keep their original rules.')}</small>
-        <button className="primary" onClick={() => { setCampaignName(''); set(true) }}>
+    <div data-ui="modern" className="grid min-w-0 gap-6">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <small className="block text-sm leading-relaxed text-muted-foreground">
+          {t(
+            '新批次默认每位用户限领一次。历史兑换码继续按原规则领取。',
+            'New batches default to one claim per account. Existing codes keep their original rules.',
+          )}
+        </small>
+        <Button
+          variant="default"
+          onClick={() => {
+            setCampaignName('')
+            set(true)
+          }}
+        >
           <Plus />
           {t('生成兑换码', 'Create codes')}
-        </button>
+        </Button>
       </div>
-      <section aria-labelledby="redeem-campaigns-heading">
-        <h3 id="redeem-campaigns-heading">{t('兑换活动', 'Redemption campaigns')}</h3>
+      <section className="grid min-w-0 gap-3" aria-labelledby="redeem-campaigns-heading">
+        <h3 className="text-base font-semibold" id="redeem-campaigns-heading">
+          {t('兑换活动', 'Redemption campaigns')}
+        </h3>
         <AdminList<Campaign>
           operation="redeem.campaigns"
           placeholder={t('搜索活动名称或 ID', 'Search campaign name or ID')}
-          render={(page) => <Table
-            columns={[t('活动', 'Campaign'), t('领取规则', 'Claim rule'), t('码数 / 领取次数', 'Codes / claims'), t('状态', 'Status'), t('操作', 'Actions')]}
-            rows={page.map(c => [
-              <div>{label(c)}<br /><small>{date(c.createdAt)}</small></div>,
-              c.policy === 'once' ? t('每人每活动一次', 'Once per account per campaign') : t('每人每码一次', 'Once per account per code'),
-              c.codeCount + ' / ' + c.claimCount,
-              c.status === 'active' ? t('未暂停', 'Not paused') : t('已暂停', 'Paused'),
-              <div className="group">
-                <button onClick={() => filterCodes(c)}>{t('查看码', 'View codes')}</button>
-                <button onClick={() => select(c)}>{t('领取记录', 'Claims')}</button>
-                <button onClick={() => void run('redeem.campaignState',
-                  { id: c.id, status: c.status === 'active' ? 'paused' : 'active' })}>
-                  {c.status === 'active' ? t('暂停领取', 'Pause claims') : t('恢复领取', 'Resume claims')}
-                </button>
-              </div>,
-            ])}
-          />}
+          render={(page) => (
+            <Table
+              columns={[
+                t('活动', 'Campaign'),
+                t('领取规则', 'Claim rule'),
+                t('码数 / 领取次数', 'Codes / claims'),
+                t('状态', 'Status'),
+                t('操作', 'Actions'),
+              ]}
+              rows={page.map((c) => [
+                <div>
+                  {label(c)}
+                  <small className="block text-sm leading-relaxed text-muted-foreground">
+                    {date(c.createdAt)}
+                  </small>
+                </div>,
+                c.policy === 'once'
+                  ? t('每人每活动一次', 'Once per account per campaign')
+                  : t('每人每码一次', 'Once per account per code'),
+                c.codeCount + ' / ' + c.claimCount,
+                c.status === 'active' ? t('未暂停', 'Not paused') : t('已暂停', 'Paused'),
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Button variant="outline" onClick={() => filterCodes(c)}>
+                    {t('查看码', 'View codes')}
+                  </Button>
+                  <Button variant="outline" onClick={() => select(c)}>
+                    {t('领取记录', 'Claims')}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      void run('redeem.campaignState', {
+                        id: c.id,
+                        status: c.status === 'active' ? 'paused' : 'active',
+                      })
+                    }
+                  >
+                    {c.status === 'active' ? t('暂停领取', 'Pause claims') : t('恢复领取', 'Resume claims')}
+                  </Button>
+                </div>,
+              ])}
+            />
+          )}
         />
       </section>
-      {selected && <Modal title={label(selected) + ' · ' + t('领取记录', 'Claims')} close={() => select(undefined)}>
-        <AdminList<CampaignClaim>
-          operation="redeem.campaignClaims"
-          campaignId={selected.id}
-          placeholder={t('搜索账户 ID 或码尾号', 'Search account ID or code suffix')}
-          render={page => <Table
-            columns={[t('账户 ID', 'Account ID'), t('领取时间', 'Claimed at'), t('兑换码尾号', 'Code suffix')]}
-            rows={page.map(c => [c.userId, new Date(c.claimedAt).toLocaleString(), c.codeSuffix])}
-          />}
-        />
-      </Modal>}
-      <section aria-labelledby="redeem-codes-heading">
-        <h3 id="redeem-codes-heading">{t('兑换码', 'Redemption codes')}</h3>
-        {codeCampaign && <div className="row">
-          <small>{label(codeCampaign)}</small>
-          <button onClick={() => filterCodes(undefined)}>{t('查看全部兑换码', 'Show all codes')}</button>
-        </div>}
+      {selected && (
+        <Modal title={label(selected) + ' · ' + t('领取记录', 'Claims')} close={() => select(undefined)}>
+          <AdminList<CampaignClaim>
+            operation="redeem.campaignClaims"
+            campaignId={selected.id}
+            placeholder={t('搜索账户 ID 或码尾号', 'Search account ID or code suffix')}
+            render={(page) => (
+              <Table
+                columns={[t('账户 ID', 'Account ID'), t('领取时间', 'Claimed at'), t('兑换码尾号', 'Code suffix')]}
+                rows={page.map((c) => [c.userId, new Date(c.claimedAt).toLocaleString(), c.codeSuffix])}
+              />
+            )}
+          />
+        </Modal>
+      )}
+      <section className="grid min-w-0 gap-3" aria-labelledby="redeem-codes-heading">
+        <h3 className="text-base font-semibold" id="redeem-codes-heading">
+          {t('兑换码', 'Redemption codes')}
+        </h3>
+        {codeCampaign && (
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+            <small className="block text-sm leading-relaxed text-muted-foreground">{label(codeCampaign)}</small>
+            <Button variant="outline" onClick={() => filterCodes(undefined)}>
+              {t('查看全部兑换码', 'Show all codes')}
+            </Button>
+          </div>
+        )}
         <AdminList<RedeemCode>
           key={codeCampaign?.id}
           campaignId={codeCampaign?.id}
@@ -313,8 +398,8 @@ export function Codes() {
                 t('到期日', 'Expires'),
               ]}
               rows={page.map((c) => [
-                <div className="group">
-                  <code>{c.code}</code>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <code className="break-all rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{c.code}</code>
                   <Copy value={c.code} />
                 </div>,
                 c.planId
@@ -330,40 +415,59 @@ export function Codes() {
       {open && (
         <Modal title={t('生成兑换码', 'Create codes')} close={() => set(false)}>
           <form
-            className="stack"
+            data-ui="modern"
+            className="grid min-w-0 gap-4"
             onSubmit={async (e) => {
               const { amount, days, limit, count, planId, memberDays, campaignPolicy } = values(e)
-              const input = { ...(member ? { planId, memberDays: +memberDays } : { amount: +amount }),
-                days: +days, limit: +limit, count: +count, campaignPolicy,
-                ...(campaignName.trim() && { campaignName: campaignName.trim() }) }
+              const input = {
+                ...(member ? { planId, memberDays: +memberDays } : { amount: +amount }),
+                days: +days,
+                limit: +limit,
+                count: +count,
+                campaignPolicy,
+                ...(campaignName.trim() && { campaignName: campaignName.trim() }),
+              }
               checkingNow(true)
               try {
                 const response = await fetch('/api/actions/redeem.create', {
-                  method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Preview': 'true' },
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', 'X-Preview': 'true' },
                   body: JSON.stringify(input),
                 })
                 const reply = await response.json()
                 if (!response.ok) throw Error(reply.error || 'HTTP ' + response.status)
-                inspect({ input, ...reply.quote.gross, unit: reply.quote.credits, once: campaignPolicy === 'once' })
+                inspect({
+                  input,
+                  ...reply.quote.gross,
+                  unit: reply.quote.credits,
+                  once: campaignPolicy === 'once',
+                })
                 set(false)
-              } catch (err) { notify(err instanceof Error ? err.message : t('预览失败', 'Preview failed')) }
-              finally { checkingNow(false) }
+              } catch (err) {
+                notify(err instanceof Error ? err.message : t('预览失败', 'Preview failed'))
+              } finally {
+                checkingNow(false)
+              }
             }}
           >
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('活动名称（可选）', 'Campaign name (optional)')}
-              <input value={campaignName} maxLength={80} onChange={e => setCampaignName(e.target.value)} />
+              <Input value={campaignName} maxLength={80} onChange={(e) => setCampaignName(e.target.value)} />
             </label>
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('领取规则', 'Claim rule')}
-              <select name="campaignPolicy" defaultValue="once">
+              <select className="tb-input font-normal" name="campaignPolicy" defaultValue="once">
                 <option value="once">{t('每人每活动一次', 'Once per account per campaign')}</option>
                 <option value="per-code">{t('每人每码一次', 'Once per account per code')}</option>
               </select>
             </label>
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('权益类型', 'Benefit')}
-              <select onChange={(e) => choose(e.target.value === 'plan')} value={member ? 'plan' : 'credits'}>
+              <select
+                className="tb-input font-normal"
+                onChange={(e) => choose(e.target.value === 'plan')}
+                value={member ? 'plan' : 'credits'}
+              >
                 <option value="credits">{t('积分', 'Credits')}</option>
                 <option value="plan">{t('会员', 'Membership')}</option>
               </select>
@@ -371,50 +475,85 @@ export function Codes() {
             {member ? (
               <MemberFields />
             ) : (
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('每次兑换积分', 'Credits per redemption')}
-                <input name="amount" type="number" min="1" required />
+                <Input name="amount" type="number" min="1" required />
               </label>
             )}
-            <div className="form-grid">
-              <label>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('生成数量', 'Batch size')}
-                <input name="count" type="number" min="1" max="100" defaultValue={1} required />
+                <Input name="count" type="number" min="1" max="100" defaultValue={1} required />
               </label>
-              <label>
+              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('每码可用次数', 'Uses per code')}
-                <input name="limit" type="number" min="1" max="100000" defaultValue={1} required />
+                <Input name="limit" type="number" min="1" max="100000" defaultValue={1} required />
               </label>
             </div>
-            <label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('兑换期限（天）', 'Code lifetime (days)')}
-              <input name="days" type="number" min="1" max="3650" defaultValue={30} required />
+              <Input name="days" type="number" min="1" max="3650" defaultValue={30} required />
             </label>
-            <small>{t('每批上限：100 万积分、36,500 会员天。', 'Per batch: up to 1,000,000 credits and 36,500 membership days.')}</small>
-            <button className="primary" disabled={checking}>{t('预览整批权益', 'Preview batch')}</button>
+            <small className="block text-sm leading-relaxed text-muted-foreground">
+              {t(
+                '每批上限：100 万积分、36,500 会员天。',
+                'Per batch: up to 1,000,000 credits and 36,500 membership days.',
+              )}
+            </small>
+            <Button type="submit" disabled={checking}>
+              {t('预览整批权益', 'Preview batch')}
+            </Button>
           </form>
         </Modal>
       )}
-      {review && <Modal title={t('确认批次额度', 'Review batch limits')} close={() => inspect(undefined)}>
-        <p>{review.once ? t('每人整个批次限领一次。', 'One claim per account across this batch.') :
-          t('每个账户可领取多个不同的码。', 'Each account may claim several different codes.')}</p>
-        <dl><dt>{t('最多领取次数', 'Maximum claims')}</dt><dd>{review.claims.toLocaleString()}</dd>
-          <dt>{t('最多发放积分', 'Maximum credits')}</dt><dd>{review.credits.toLocaleString()}</dd>
-          <dt>{t('会员总天数上限', 'Maximum membership days')}</dt><dd>{review.memberDays.toLocaleString()}</dd></dl>
-        <button className="primary" onClick={() => void run('redeem.create', { ...review.input, expectedCredits: review.unit }, r => {
-          inspect(undefined); result(r.codes ?? [r.code!])
-        })}>{t('确认生成', 'Generate codes')}</button>
-      </Modal>}
+      {review && (
+        <Modal title={t('确认批次额度', 'Review batch limits')} close={() => inspect(undefined)}>
+          <p>
+            {review.once
+              ? t('每人整个批次限领一次。', 'One claim per account across this batch.')
+              : t('每个账户可领取多个不同的码。', 'Each account may claim several different codes.')}
+          </p>
+          <dl
+            data-ui="modern"
+            className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 rounded-control bg-muted p-3 text-sm [&_dd]:font-semibold [&_dd]:tabular-nums"
+          >
+            <dt>{t('最多领取次数', 'Maximum claims')}</dt>
+            <dd>{review.claims.toLocaleString()}</dd>
+            <dt>{t('最多发放积分', 'Maximum credits')}</dt>
+            <dd>{review.credits.toLocaleString()}</dd>
+            <dt>{t('会员总天数上限', 'Maximum membership days')}</dt>
+            <dd>{review.memberDays.toLocaleString()}</dd>
+          </dl>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void run('redeem.create', { ...review.input, expectedCredits: review.unit }, (r) => {
+                inspect(undefined)
+                result(r.codes ?? [r.code!])
+              })
+            }
+          >
+            {t('确认生成', 'Generate codes')}
+          </Button>
+        </Modal>
+      )}
       {batch.length > 0 && (
         <Modal
           title={t('已生成 ' + batch.length + ' 个兑换码', batch.length + ' codes created')}
           close={() => result([])}
         >
-          <textarea className="batch-output" readOnly rows={8} value={batch.join('\n')} />
-          <div className="group">
+          <Textarea
+            aria-label={t('本批次兑换码', 'Generated codes')}
+            className="font-mono text-sm"
+            readOnly
+            rows={8}
+            value={batch.join('\n')}
+          />
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Copy value={batch.join('\n')} />
             <a
-              className="button dark"
+              data-ui="modern"
+              className={buttonVariants({ variant: 'secondary' })}
               href={'data:text/plain;charset=utf-8,' + encodeURIComponent(batch.join('\n'))}
               download="codes.txt"
             >
@@ -424,7 +563,7 @@ export function Codes() {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   )
 }
 
@@ -443,7 +582,8 @@ export function Commission() {
   if (!policy) return null
   return (
     <form
-      className="card stack"
+      data-ui="modern"
+      className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
       onSubmit={(e) => {
         const { rate, freezeDays, firstN, minimum } = values(e)
         void run('affiliate.configure', {
@@ -455,11 +595,11 @@ export function Commission() {
         })
       }}
     >
-      <h2>{t('佣金规则', 'Referral policy')}</h2>
-      <div className="form-grid">
-        <label>
+      <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('佣金规则', 'Referral policy')}</h2>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
           {t('美元订单返佣比例（%）', 'USD commission (%)')}
-          <input
+          <Input
             name="rate"
             type="number"
             step=".01"
@@ -469,27 +609,27 @@ export function Commission() {
             defaultValue={policy.basisPoints / 100}
           />
         </label>
-        <label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
           {t('适用订单', 'Eligible orders')}
-          <select value={mode} onChange={(e) => set(e.target.value)}>
+          <select className="tb-input font-normal" value={mode} onChange={(e) => set(e.target.value)}>
             <option value="all">{t('全部订单', 'All orders')}</option>
             <option value="first">{t('首单', 'First order')}</option>
             <option value="firstN">{t('前 N 单', 'First N orders')}</option>
           </select>
         </label>
         {mode === 'firstN' && (
-          <label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('订单数量', 'Order count')}
-            <input name="firstN" type="number" min="1" max="1000" required defaultValue={policy.firstN} />
+            <Input name="firstN" type="number" min="1" max="1000" required defaultValue={policy.firstN} />
           </label>
         )}
-        <label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
           {t('冻结期（天）', 'Hold (days)')}
-          <input name="freezeDays" type="number" min="0" max="365" required defaultValue={policy.freezeDays} />
+          <Input name="freezeDays" type="number" min="0" max="365" required defaultValue={policy.freezeDays} />
         </label>
-        <label>
+        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
           {t('最低提现额（美元）', 'Payout minimum (USD)')}
-          <input
+          <Input
             name="minimum"
             type="number"
             min=".01"
