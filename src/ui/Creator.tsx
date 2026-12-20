@@ -18,6 +18,10 @@ import {
   Sparkles,
   Video,
 } from 'lucide-react'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Textarea } from '../components/ui/input'
+import { Alert } from '../components/ui/feedback'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { image, ratios, styles } from './art'
 import { posterSamples as names, posterSamplePath } from '../domain/art'
 import { useHistoryPage, Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from './common'
@@ -46,6 +50,22 @@ const url = (value: string) =>
 function thumbnailSet(language: number) {
   return names.map((_, i) => posterSamplePath(i, language))
 }
+const mediaFrame = 'block min-h-0 max-h-full min-w-0 max-w-full object-contain shadow-paper'
+const expandedFrame = 'flex h-[min(62dvh,700px)] min-w-0 items-center justify-center rounded-control bg-muted p-3'
+const fieldLabel = 'mb-2 text-sm leading-tight font-semibold text-foreground'
+const controlGroup = 'flex flex-wrap items-center gap-2'
+const costAction = 'w-full min-h-12 text-base shadow-paper'
+
+export function ProviderSelect({ providers, value, onChange }: {
+  providers: string[]; value: string | undefined; onChange: (value: string) => void
+}) {
+  const { t } = useUi()
+  return <Select value={value ?? null} onValueChange={v => { if (v !== null) onChange(v) }}>
+    <SelectTrigger aria-label={t('生成服务', 'Provider')} className="w-auto max-w-full"><SelectValue /></SelectTrigger>
+    <SelectContent>{providers.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+  </Select>
+}
+
 type Draft = { kind: Task['kind']; prompt: string; theme: number; ratio: string }
 function save(d: Draft) {
   sessionStorage.setItem('draft', JSON.stringify(d))
@@ -58,7 +78,7 @@ function DownloadLink({ task }: { task: Task }) {
       local ? task.output + '?download=1' : task.output
   return (
     <a
-      className="button dark"
+      className={buttonVariants({ variant: 'secondary', size: 'sm' })}
       download={
         product.brand +
         '-' +
@@ -83,14 +103,14 @@ function DownloadLink({ task }: { task: Task }) {
 function Output({ task }: { task: Task }) {
   if (task.kind === 'text')
     return (
-      <div className="prose card">
-        <Copy value={task.output ?? ''} />
-        {task.output}
+      <div className="grid max-h-full min-w-0 gap-2 overflow-auto rounded-card border border-border bg-card p-5 shadow-paper">
+        <div className="justify-self-end"><Copy value={task.output ?? ''} /></div>
+        <p className="leading-relaxed whitespace-pre-wrap">{task.output}</p>
       </div>
     )
-  if (task.kind === 'music') return <audio src={task.output} controls preload="none" />
-  if (task.kind === 'video' && !task.output?.startsWith('/api/tasks/')) return <video src={task.output} controls />
-  return <img src={task.output} alt={task.prompt} />
+  if (task.kind === 'music') return <audio className="max-w-full" src={task.output} controls preload="none" />
+  if (task.kind === 'video' && !task.output?.startsWith('/api/tasks/')) return <video className={mediaFrame} src={task.output} controls />
+  return <img className={mediaFrame} src={task.output} alt={task.prompt} />
 }
 function mediaProviders(kind: Task['kind'], providers: State['providers']) {
   if (kind === 'text') return providers?.models ?? []
@@ -152,21 +172,21 @@ export function Finish({ task }: { task: Task }) {
     return () => clearTimeout(timer)
   }, [task, polling, busy, refresh])
   return sandbox ? (
-    <div className="group">
-      <button disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: true })}>
+    <div className={controlGroup}>
+      <Button variant="outline" disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: true })}>
         {t('完成生成', 'Finish')}
-      </button>
-      <button disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: false })}>
+      </Button>
+      <Button variant="outline" disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: false })}>
         {t('模拟失败', 'Simulate failure')}
-      </button>
+      </Button>
     </div>
   ) : (
-    <div className="group">
-      {polling && <small role="status">{t(...(progressText[task.progress ?? ''] ?? progressText.checking_status))}</small>}
-      <button onClick={refresh}>{t('刷新', 'Refresh')}</button>
-      {!task.provider && <button disabled={busy || !provider} onClick={() => run('ai/run', { taskId: id, provider })}>
+    <div className={controlGroup}>
+      {polling && <small role="status" className="basis-full text-sm text-muted-foreground">{t(...(progressText[task.progress ?? ''] ?? progressText.checking_status))}</small>}
+      <Button variant="outline" onClick={refresh}>{t('刷新', 'Refresh')}</Button>
+      {!task.provider && <Button variant="outline" disabled={busy || !provider} onClick={() => run('ai/run', { taskId: id, provider })}>
         {t('提交生成', 'Submit to provider')}
-      </button>}
+      </Button>}
     </div>
   )
 }
@@ -184,9 +204,11 @@ export function Creator() {
   const [{ kind, prompt, theme, ratio }, update] = useState<Draft>({
     kind: 'image', prompt: names[0][idx], theme: 0, ratio: ratios[0],
   })
+  const [draftReady, markDraftReady] = useState(false)
   useEffect(() => {
     const saved = sessionStorage.getItem('draft')
     if (saved) update(JSON.parse(saved))
+    markDraftReady(true)
   }, [])
   const [zoom, setZoom] = useState(1),
     [large, expand] = useState(false),
@@ -226,7 +248,9 @@ export function Creator() {
       login('/')
       return
     }
-    if (matchMedia('(max-width:800px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (matchMedia('(max-width:800px)').matches) {
+      window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    }
     draw(true)
     let id: string | undefined
     await run('ai.create', { kind, prompt: prompt.trim(), style: poster ? style : undefined }, (result) => {
@@ -244,29 +268,30 @@ export function Creator() {
   const current = task?.output ? (
     <Output task={task} />
   ) : poster ? (
-    <img src={preview} alt={debounced} />
+    <img className={mediaFrame} src={preview} alt={debounced || t('海报预览', 'Poster preview')} />
   ) : (
-    <div className="empty stack">
-      <Icon size={38} />
+    <div className="flex max-w-64 flex-col items-center gap-3 rounded-card border border-dashed border-input bg-card/90 px-7 py-6 text-center text-sm text-muted-foreground">
+      <Icon aria-hidden="true" className="size-8 text-accent-foreground" />
       {t('生成结果将在此显示', 'Your output will appear here')}
     </div>
   )
   const controls = (
     <>
       {task?.output && <DownloadLink task={task} />}
-      <Link className="button" to="/studio">
+      <Link className={buttonVariants({ variant: 'outline', size: 'sm', className: 'shadow-paper' })} to="/studio">
         <History />
         {t('作品库', 'Library')}
       </Link>
     </>
   )
   return (
-    <main className="editor">
-      <aside className="controls" inert={drawing}>
-        <h1>{t('AI 创作台', 'AI Studio')}</h1>
-        <div className="segments">
+    <main data-ui="modern" className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-1 content-start min-[801px]:grid-cols-[clamp(370px,31vw,470px)_minmax(0,1fr)] min-[801px]:content-stretch">
+      <aside aria-labelledby="creator-title" className="flex min-w-0 flex-col gap-5 bg-card px-4 py-5 sm:px-7 min-[801px]:border-r min-[801px]:border-border min-[801px]:py-7" inert={drawing}>
+        <h1 id="creator-title" className="text-2xl leading-tight font-bold tracking-tight">{t('AI 创作台', 'AI Studio')}</h1>
+        <div role="group" aria-label={t('作品类型', 'Format')} className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
           {media.map(([Symbol, zh, english, type]) => (
-            <button
+            <Button variant="ghost" size="sm"
+              className="min-w-0 gap-1 px-1 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-paper"
               key={type}
               aria-pressed={kind === type}
               onClick={() => {
@@ -284,15 +309,15 @@ export function Creator() {
             >
               <Symbol />
               {t(zh, english)}
-            </button>
+            </Button>
           ))}
         </div>
-        <div className="field">
-          <div className="row">
-            <label htmlFor="prompt">{t('创作描述', 'Prompt')}</label>
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="prompt" className="font-semibold">{t('创作描述', 'Prompt')}</label>
             {poster && (
-              <button
-                className="plain"
+              <Button variant="ghost" size="sm"
+                className="-mr-2 gap-1 px-2"
                 onClick={() => {
                   const i = (theme + 1 + Math.floor(Math.random() * 4)) % 5
                   choose({ theme: i, prompt: names[i][idx] })
@@ -300,21 +325,21 @@ export function Creator() {
               >
                 <Shuffle />
                 {t('换个灵感', 'Inspire me')}
-              </button>
+              </Button>
             )}
           </div>
-          <div className="prompt">
-            <textarea
+          <div className="grid gap-2">
+            <Textarea className="max-h-72 leading-relaxed" aria-describedby="prompt-hint" disabled={!draftReady}
               id="prompt"
               maxLength={1000}
               value={prompt}
               onChange={(e) => choose({ prompt: e.target.value })}
               placeholder={t('描述你的创意…', 'Describe your idea…')}
             />
-            <div className="row minor">
+            <div id="prompt-hint" className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
               {poster ? (
-                <span>
-                  <CircleHelp size={13} />
+                <span className="inline-flex items-center gap-1">
+                  <CircleHelp aria-hidden="true" size={13} />
                   {t('首行作为标题，最多 24 字', 'Title on first line (24 chars)')}
                 </span>
               ) : (
@@ -326,73 +351,70 @@ export function Creator() {
         </div>
         {poster && (
           <>
-            <div className="field">
-              <span className="label">{t('视觉风格', 'Style')}</span>
-              <div className="themes">
+            <fieldset className="min-w-0">
+              <legend className={fieldLabel}>{t('视觉风格', 'Style')}</legend>
+              <div className="grid grid-cols-5 gap-2.5">
                 {themes.map(([zh, english], i) => (
-                  <button
+                  <Button variant="ghost" size="sm"
+                    className="group relative min-w-0 flex-col gap-2 px-0 py-1 text-xs hover:bg-transparent hover:text-accent-foreground aria-pressed:text-accent-foreground"
                     key={zh}
                     aria-pressed={i === theme}
                     onClick={() =>
                       choose({ theme: i, ...(names.flat().includes(prompt) ? { prompt: names[i][idx] } : {}) })
                     }
                   >
-                    <img alt="" src={thumbnails[i]} />
-                    {i === theme && <Check size={14} />}
+                    <img className="block aspect-[3/4] w-full rounded-md object-cover group-aria-pressed:outline-2 group-aria-pressed:outline-offset-2 group-aria-pressed:outline-ring" alt="" src={thumbnails[i]} />
+                    {i === theme && <Check aria-hidden="true" className="absolute top-2 right-1 rounded-full bg-primary p-0.5 text-primary-foreground" />}
                     {t(zh, english)}
-                  </button>
+                  </Button>
                 ))}
               </div>
-            </div>
-            <div className="field">
-              <span className="label">{t('画面比例', 'Aspect ratio')}</span>
-              <div className="ratios">
+            </fieldset>
+            <fieldset className="min-w-0">
+              <legend className={fieldLabel}>{t('画面比例', 'Aspect ratio')}</legend>
+              <div className="grid grid-cols-4 gap-2">
                 {ratios.map((r) => (
-                  <button key={r} aria-pressed={ratio === r} onClick={() => choose({ ratio: r })}>
-                    <i
+                  <Button variant="outline" size="sm" className="min-h-10 min-w-0 gap-1.5 px-0 tabular-nums aria-pressed:border-ring aria-pressed:bg-accent aria-pressed:text-accent-foreground" key={r} aria-pressed={ratio === r} onClick={() => choose({ ratio: r })}>
+                    <i aria-hidden="true" className="inline-block shrink-0 rounded-[3px] border-[1.5px] border-current"
                       style={{
                         aspectRatio: r.replace(':', '/'),
                         ...(r === '3:4' ? { height: 16 } : { width: 17 }),
                       }}
                     />
                     {r}
-                  </button>
+                  </Button>
                 ))}
               </div>
-            </div>
+            </fieldset>
           </>
         )}
         {!sandbox && models.length > 1 && (
-          <label>
-            {t('生成服务', 'Provider')}
-            <select value={provider} onChange={(e) => chooseProvider(e.target.value)}>
-              {models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
+          <div className="grid gap-2">
+            <span className="text-sm font-semibold">{t('生成服务', 'Provider')}</span>
+            <ProviderSelect providers={models} value={provider} onChange={chooseProvider} />
+          </div>
         )}
-        <div className="generate">
+        <div className="mt-auto grid gap-2.5 pt-2 text-center">
           {!enabled ? (
-            <button className="dark" disabled>
+            <Button variant="secondary" className={costAction} disabled>
               {t('暂未开放此类型', 'Unavailable for this format')}
-            </button>
+            </Button>
           ) : low ? (
-            <Link className="button primary" to="/pricing">
+            <Link className={buttonVariants({className: costAction})} to="/pricing">
               {t('积分不足，前往充值', 'Get more credits')}
               <ArrowUpRight />
             </Link>
           ) : (
-            <button className="primary" onClick={generate} disabled={!prompt.trim() || drawing || busy}>
+            <Button className={costAction} onClick={generate} disabled={!draftReady || !prompt.trim() || drawing || busy}>
               {drawing ? <Busy /> : <Sparkles />}
               {drawing ? t('生成中…', 'Creating…') : t('生成' + label[1], 'Create ' + label[2].toLowerCase())}
-              <span>
-                <Coins />
+              <span className="ml-1 inline-flex items-center gap-1 border-l border-current/45 pl-3 text-sm tabular-nums">
+                <Coins aria-hidden="true" /><span className="sr-only">{t('消耗积分：', 'Credits: ')}</span>
                 {cost}
               </span>
-            </button>
+            </Button>
           )}
-          <small>
+          <small className="text-xs text-muted-foreground">
             {user
               ? t('可用 ' + data.balance + ' 积分', data.balance + ' credits available')
               : data.signupCredits > 0
@@ -404,59 +426,59 @@ export function Creator() {
           </small>
         </div>
       </aside>
-      <section className="stage">
-        <div className="row topbar">
-          <span className="indicator">
+      <section aria-label={t('作品预览', 'Preview')} className="relative isolate order-first grid h-[clamp(310px,44dvh,500px)] min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden border-b border-border bg-muted bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-size-[18px_18px] p-3 min-[801px]:order-none min-[801px]:h-auto min-[801px]:min-h-[calc(100dvh-var(--head))] min-[801px]:border-b-0 min-[801px]:p-6">
+        <div className="z-10 flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground"><i aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             {task?.output
               ? t('已保存', 'Saved')
               : sandbox
                 ? t('本地预览 · 沙盒', 'Local preview · Sandbox')
                 : t('预览', 'Preview')}
           </span>
-          <div className="group">{controls}</div>
+          <div className={controlGroup}>{controls}</div>
         </div>
-        <div className="canvas" style={{ transform: 'scale(' + zoom + ')' }}>
-          {drawing ? (
-            <Busy />
-          ) : task?.status === 'pending' ? (
-            <Finish task={task} />
-          ) : task?.status === 'failed' ? (
-            <div className="card"><TaskFailure task={task} /></div>
-          ) : (
-            current
-          )}
+        <div className="relative min-h-0 min-w-0 overflow-hidden">
+          <div aria-busy={drawing} className="absolute inset-0 flex items-center justify-center overflow-hidden p-2 transition-transform motion-reduce:transition-none min-[801px]:p-4" style={{ transform: 'scale(' + zoom + ')' }}>
+            {drawing ? (
+              <Busy />
+            ) : task?.status === 'pending' ? (
+              <Finish task={task} />
+            ) : task?.status === 'failed' ? (
+              <Alert tone="danger"><TaskFailure task={task} /></Alert>
+            ) : (
+              current
+            )}
+          </div>
         </div>
         {poster && (
-          <div className="toolbar">
-            <button
-              className="icon"
+          <div role="group" aria-label={t('预览工具', 'Preview controls')} className="z-10 flex w-fit items-center gap-1 justify-self-center rounded-xl border border-border bg-card p-1 shadow-paper">
+            <Button variant="ghost" size="icon"
               title={t('缩小', 'Zoom out')}
               disabled={zoom <= 0.5}
               onClick={() => setZoom(zoom - 0.125)}
             >
               <Minus />
-            </button>
-            <button className="plain" title={t('适应画布', 'Fit canvas')} onClick={() => setZoom(1)}>
+            </Button>
+            <Button variant="ghost" size="sm" className="min-w-14 tabular-nums" aria-label={t('适应画布', 'Fit canvas')} title={t('适应画布', 'Fit canvas')} onClick={() => setZoom(1)}>
               {Math.round(zoom * 100)}%
-            </button>
-            <button
-              className="icon"
+            </Button>
+            <Button variant="ghost" size="icon"
               title={t('放大', 'Zoom in')}
               disabled={zoom >= 2}
               onClick={() => setZoom(zoom + 0.125)}
             >
               <Plus />
-            </button>
-            <i />
-            <button className="icon" title={t('查看大图', 'Expand')} onClick={() => expand(true)}>
+            </Button>
+            <i aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+            <Button variant="ghost" size="icon" title={t('查看大图', 'Expand')} onClick={() => expand(true)}>
               <Maximize />
-            </button>
+            </Button>
           </div>
         )}
       </section>
       {large && (
         <Modal wide title={t('作品预览', 'Preview')} close={() => expand(false)}>
-          <div className="view">{current}</div>
+          <div data-ui="modern" className={expandedFrame}>{current}</div>
         </Modal>
       )}
     </main>
@@ -469,67 +491,74 @@ export function Studio() {
   const [id, set] = useState('')
   const task = tasks.find((x) => x.id === id)
   return (
-    <Layout
-      title={t('作品库', 'Library')}
-      action={
-        <Link to="/" className="button primary">
-          <Plus />
-          {t('新建作品', 'New work')}
-        </Link>
-      }
-    >
-      {!tasks.length && !loading ? (
-        <Empty>{t('还没有作品，创建一份海报吧。', 'Try making your first poster.')}</Empty>
-      ) : (
-        <div className="gallery">
-          {tasks.map((item) => {
-            const [Symbol, zh, english] = media.find((m) => m[3] === item.kind)!
-            return (
-              <button key={item.id} className="card stack" onClick={() => set(item.id)}>
-                <div className="thumb">
-                  {item.kind === 'image' && item.output ? <img loading="lazy" src={item.output} alt="" /> : <Symbol size={32} />}
-                </div>
-                <b>{item.prompt.split('\n')[0]}</b>
-                <div className="row">
-                  <span>{t(zh, english)}</span>
-                  <Status value={item.status} />
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      )}
-      {pager}
-      {task && (
-        <Modal wide close={() => set('')} title={stamp(task.createdAt)}>
-          {task.output && (
-            <div className="view">
-              <Output task={task} />
-            </div>
-          )}
-          <div className="prose">{task.prompt}</div>
-          {task.status === 'failed' && <p><TaskFailure task={task} /></p>}
-          <div className="group">
-            {task.status === 'pending' && <Finish task={task} />} {task.output && <DownloadLink task={task} />}
-            <button
-              onClick={() => {
-                save({
-                  kind: task.kind,
-                  prompt: task.prompt,
-                  theme: Math.max(
-                    0,
-                    styles.findIndex((v) => task.style?.startsWith(v)),
-                  ),
-                  ratio: ratios.find((r) => task.style?.endsWith(r)) || ratios[0],
-                })
-                go('/')
-              }}
-            >
-              {t('再次编辑', 'Remix')}
-            </button>
+    <main data-ui="modern">
+      <Layout
+        title={t('作品库', 'Library')}
+        action={
+          <Link to="/" className={buttonVariants()}>
+            <Plus />
+            {t('新建作品', 'New work')}
+          </Link>
+        }
+      >
+        {!tasks.length && !loading ? (
+          <Empty>{t('还没有作品，创建一份海报吧。', 'Try making your first poster.')}</Empty>
+        ) : (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-4">
+            {tasks.map((item) => {
+              const [Symbol, zh, english] = media.find((m) => m[3] === item.kind)!
+              return (
+                <Button variant="outline" key={item.id} className="grid min-w-0 justify-stretch gap-3 rounded-card p-3 text-left hover:border-input hover:bg-card hover:shadow-paper" onClick={() => set(item.id)}>
+                  <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-control bg-muted text-muted-foreground">
+                    {item.kind === 'image' && item.output ? <img className="h-full w-full object-contain" loading="lazy" src={item.output} alt="" /> : <Symbol size={32} />}
+                  </div>
+                  <b className="truncate">{item.prompt.split('\n')[0]}</b>
+                  <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+                    <span>{t(zh, english)}</span>
+                    <Status value={item.status} />
+                  </div>
+                </Button>
+              )
+            })}
           </div>
-        </Modal>
-      )}
-    </Layout>
+        )}
+        {pager}
+        {task && (
+          <Modal wide close={() => set('')} title={t('作品详情', 'Work details')}>
+            <div data-ui="modern" className="grid min-w-0 gap-4">
+              <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <Status value={task.status} /><time dateTime={new Date(task.createdAt).toISOString()}>{stamp(task.createdAt)}</time>
+              </div>
+              {task.output && (
+                <div className={expandedFrame}>
+                  <Output task={task} />
+                </div>
+              )}
+              <p className="whitespace-pre-wrap">{task.prompt}</p>
+              {task.status === 'failed' && <Alert tone="danger"><TaskFailure task={task} /></Alert>}
+              <div className={controlGroup}>
+                {task.status === 'pending' && <Finish task={task} />} {task.output && <DownloadLink task={task} />}
+                <Button variant="outline"
+                  onClick={() => {
+                    save({
+                      kind: task.kind,
+                      prompt: task.prompt,
+                      theme: Math.max(
+                        0,
+                        styles.findIndex((v) => task.style?.startsWith(v)),
+                      ),
+                      ratio: ratios.find((r) => task.style?.endsWith(r)) || ratios[0],
+                    })
+                    go('/')
+                  }}
+                >
+                  {t('再次编辑', 'Remix')}
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )}
+      </Layout>
+    </main>
   )
 }

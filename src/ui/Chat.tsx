@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowUp, Coins, Feather, Lightbulb, MessageSquare, Plus, Trash2 } from 'lucide-react'
+import { ArrowUp, Check, Coins, Feather, History, Lightbulb, MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { historySize } from '../domain/model'
 import { Busy, Copy, Modal, Retry, date, useHistoryPage, useRemote, useUi, type Task } from './common'
-import { Finish } from './Creator'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Textarea } from '../components/ui/input'
+import { Alert, Badge } from '../components/ui/feedback'
+import { Finish, ProviderSelect } from './Creator'
 
 type Thread = { id: string; title: string; total: number; turns: Task[] }
 
@@ -25,12 +28,17 @@ export function Chat() {
   const earlier = useRemote<Thread>(active && loading?.thread === active ? 'actions/my.conversation' : '',
     { id, limit: historySize, offset: loading?.offset }, data)
   const [prompt, set] = useState('')
+  const [draftReady, markDraftReady] = useState(false)
   useEffect(() => {
     select(sessionStorage.getItem('chat-id') || '')
     set(sessionStorage.getItem('chat-draft') || '')
+    markDraftReady(true)
   }, [])
-  const [provider, model] = useState(providers?.models[0])
+  const [preferred, model] = useState('')
+  const provider = providers?.models.includes(preferred) ? preferred : providers?.models[0]
   const [remove, confirm] = useState(false)
+  const [historyOpen, showHistory] = useState(false)
+  const messageInput = useRef<HTMLTextAreaElement>(null)
   const [sending, submit] = useState(false)
   const feed = useRef<HTMLDivElement>(null)
   const pending = (user && id && !active) || active?.turns.at(-1)?.status === 'pending'
@@ -89,159 +97,149 @@ export function Chat() {
     [Lightbulb, t('构思一组旅行海报标题', 'Brainstorm a set of travel poster titles')],
     [Feather, t('为独立书店撰写开业文案', 'Write a launch announcement for an independent bookshop')],
   ] as const
+  const historyLabel = t('最近对话', 'Recent chats')
+  const pickChat = (next: string) => {
+    choose(next)
+    showHistory(false)
+  }
+  const newChat = (
+    <Button variant="secondary" disabled={sending} onClick={() => pickChat('')}>
+      <Plus aria-hidden="true" />{t('新建对话', 'New chat')}
+    </Button>
+  )
+  const historyList = (
+    <div className="grid min-w-0 content-start gap-1.5">
+      {history.items.map(c => (
+        <Button key={c.id} variant="ghost" disabled={sending} aria-current={c.id === id ? 'true' : undefined}
+          className="w-full min-w-0 justify-start gap-2 rounded-control px-2.5 text-left aria-current:bg-accent aria-current:text-accent-foreground"
+          onClick={() => pickChat(c.id)}>
+          <MessageSquare aria-hidden="true" /><span className="truncate">{c.title}</span>
+          {c.id === id && <Check aria-hidden="true" className="ml-auto" />}
+        </Button>
+      ))}
+      {!history.items.length && !history.loading && <p className="px-2 py-3 text-sm text-muted-foreground">{t('还没有对话。', 'No conversations yet.')}</p>}
+      <div className="[&_nav]:flex-wrap">{history.pager}</div>
+    </div>
+  )
   return (
-    <main className="chat">
-      <aside className="chat-history">
-        <button className="dark" disabled={sending} onClick={() => choose('')}>
-          <Plus />
-          {t('新建对话', 'New chat')}
-        </button>
-        {history.items.length > 0 && <small>{t('最近对话', 'Recent chats')}</small>}
-        {history.items.map((c) => (
-          <button
-            key={c.id}
-            className={c.id === id ? 'chosen' : ''}
-            disabled={sending}
-            onClick={() => choose(c.id)}
-          >
-            <MessageSquare />
-            <span>{c.title}</span>
-          </button>
-        ))}
-        {history.pager}
+    <main data-ui="modern" className="grid h-[calc(100dvh-var(--head))] min-h-96 min-w-0 grid-rows-[auto_minmax(0,1fr)] min-[731px]:grid-cols-[clamp(215px,22vw,275px)_minmax(0,1fr)] min-[731px]:grid-rows-1">
+      <aside aria-label={historyLabel} className="hidden min-h-0 min-w-0 flex-col gap-5 overflow-y-auto border-r border-border bg-background px-4 py-5 min-[731px]:flex">
+        {newChat}
+        <h2 className="px-2 text-xs font-semibold text-muted-foreground">{historyLabel}</h2>
+        {historyList}
       </aside>
-      <section className="chat-room">
-        <div className="row">
-          <h1>{active?.title || t('AI 对话', 'AI chat')}</h1>
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-background p-2.5 min-[731px]:hidden">
+        {newChat}
+        <Button variant="outline" aria-haspopup="dialog" disabled={sending} onClick={() => showHistory(true)}>
+          <History aria-hidden="true" />{historyLabel}
+        </Button>
+      </div>
+      <section aria-labelledby="chat-heading" className="flex min-h-0 min-w-0 flex-col bg-card px-3 pb-3 sm:px-5 sm:pb-5">
+        <div className="flex min-h-14 items-center justify-between gap-2 border-b border-border py-2 min-[731px]:min-h-16">
+          <h1 id="chat-heading" title={active?.title} className="min-w-0 truncate text-lg font-bold tracking-tight">{active?.title || t('AI 对话', 'AI chat')}</h1>
           {active && (
-            <button
-              disabled={busy || pending}
-              title={t('删除对话', 'Delete chat')}
-              className="icon"
-              onClick={() => confirm(true)}
-            >
-              <Trash2 />
-            </button>
+            <Button variant="ghost" size="icon" disabled={busy || pending}
+              title={t('删除对话', 'Delete chat')} onClick={() => confirm(true)}>
+              <Trash2 aria-hidden="true" />
+            </Button>
           )}
         </div>
-        <div className="feed" ref={feed} aria-live="polite">
+        <div role="log" aria-label={t('对话记录', 'Messages')} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-1" ref={feed}>
           {active && turns.length < active.total && (
             earlier.error ? <Retry {...earlier} /> :
-              <button className="earlier" disabled={loading?.thread === active || sending}
+              <Button variant="outline" size="sm" className="my-2 self-center"
+                disabled={loading?.thread === active || sending}
                 onClick={() => load({ thread: active, offset: turns.length })}>
                 {loading?.thread === active ? <Busy /> : t('加载更早消息', 'Load earlier messages')}
-              </button>
+              </Button>
           )}
           {active ? (
-            turns.map((turn) => (
-              <div key={turn.id} className="turn stack">
-                <div className="bubble prose">{turn.prompt}</div>
+            turns.map(turn => (
+              <div key={turn.id} className="mx-auto flex w-full max-w-[760px] shrink-0 flex-col items-start gap-4 py-5">
+                <div data-slot="user-message" className="max-w-[86%] self-end rounded-2xl rounded-br-sm border border-border bg-muted px-4 py-2.5 leading-relaxed whitespace-pre-wrap">{turn.prompt}</div>
                 {turn.status === 'pending' ? (
-                  sending ? (
-                    <Busy />
-                  ) : (
-                    <Finish task={turn} />
-                  )
+                  sending ? <Busy /> : <Finish task={turn} />
                 ) : turn.output ? (
-                  <article>
-                    <div className="prose">{turn.output}</div>
-                    <div className="group">
+                  <article aria-label={t('AI 回复', 'AI reply')} className="min-w-0">
+                    <div className="leading-relaxed whitespace-pre-wrap">{turn.output}</div>
+                    <div className="mt-2 flex items-center gap-2">
                       <Copy value={turn.output} />
-                      <small>
-                        {date(turn.createdAt)} · {turn.cost} {t('积分', 'credit')}
+                      <small className="text-xs text-muted-foreground">
+                        {date(turn.createdAt)} · {turn.cost} {t('积分', turn.cost === 1 ? 'credit' : 'credits')}
                       </small>
                     </div>
                   </article>
                 ) : (
-                  <p>{turn.error || t('生成失败，积分已释放', 'Generation failed. Credits released.')}</p>
+                  <Alert tone="danger">{turn.error || t('生成失败，积分已释放', 'Generation failed. Credits released.')}</Alert>
                 )}
               </div>
             ))
           ) : thread.error ? <Retry {...thread} /> : user && id ? <Busy /> : (
-            <div className="start stack">
-              <img width="48" src="/tenon.svg" alt="" />
-              <h2>{t('从一个想法开始', 'Start with an idea')}</h2>
+            <div className="m-auto grid w-full max-w-md shrink-0 justify-items-center gap-3 px-1 py-5">
+              <img width="48" height="48" src="/tenon.svg" alt="" />
+              <h2 className="mb-2 text-center text-2xl font-bold tracking-tight">{t('从一个想法开始', 'Start with an idea')}</h2>
               {examples.map(([Icon, text]) => (
-                <button key={text} onClick={() => set(text)}>
-                  <Icon />
-                  {text}
-                </button>
+                <Button key={text} variant="outline" disabled={!draftReady} className="w-full justify-start gap-3 px-4 py-3 text-left"
+                  onClick={() => { set(text); messageInput.current?.focus() }}>
+                  <Icon aria-hidden="true" className="text-accent-foreground" />{text}
+                </Button>
               ))}
             </div>
           )}
         </div>
-        <form
-          className="composer"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void send()
-          }}
-        >
-          <textarea
-            value={prompt}
-            maxLength={2000}
-            onChange={(e) => set(e.target.value)}
-            placeholder={t('输入消息…', 'Message…')}
-            disabled={sending}
-            onKeyDown={(e) => {
+        <form aria-label={t('发送消息', 'Compose message')} className="mx-auto grid w-full max-w-[760px] shrink-0 gap-2 rounded-card border border-input bg-card p-3 shadow-paper focus-within:border-ring"
+          onSubmit={e => { e.preventDefault(); void send() }}>
+          <label className="sr-only" htmlFor="chat-message">{t('消息', 'Message')}</label>
+          <Textarea id="chat-message" ref={messageInput} value={prompt} rows={2} maxLength={2000}
+            className="min-h-0! resize-none! border-0 px-1 py-1.5 focus-visible:outline-none"
+            onChange={e => set(e.target.value)} placeholder={t('输入消息…', 'Message…')} disabled={!draftReady || sending}
+            onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void send()
               }
             }}
           />
-          <div className="row">
-            <div className="group">
-              {sandbox ? (
-                <small>{t('本地演示 · 沙盒', 'Local sandbox')}</small>
-              ) : providers.models.length ? (
-                <select
-                  aria-label={t('生成服务', 'Provider')}
-                  value={provider}
-                  onChange={(e) => model(e.target.value)}
-                >
-                  {providers.models.map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              ) : (
-                <small>{t('服务暂未开放', 'Unavailable')}</small>
-              )}
-              <small>
-                <Coins /> {data.costs.text}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              {sandbox ? <Badge>{t('本地演示 · 沙盒', 'Local sandbox')}</Badge> :
+                providers.models.length ? <ProviderSelect providers={providers.models} value={provider} onChange={model} /> :
+                  <small className="text-muted-foreground">{t('服务暂未开放', 'Unavailable')}</small>}
+              <small className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Coins aria-hidden="true" className="size-3.5" />{data.costs.text} {t('积分', data.costs.text === 1 ? 'credit' : 'credits')}
               </small>
             </div>
             {low ? (
-              <Link className="button" to="/pricing">
-                {t('充值', 'Get credits')}
-              </Link>
+              <Link className={buttonVariants({ variant:'outline', size:'sm' })} to="/pricing">{t('充值', 'Get credits')}</Link>
             ) : (
-              <button
-                title={t('发送', 'Send')}
-                className="primary"
-                disabled={busy || pending || sending || !enabled || !prompt.trim()}
-              >
-                {sending ? <Busy /> : <ArrowUp />}
-              </button>
+              <Button type="submit" size="icon" className="rounded-full" title={t('发送', 'Send')}
+                disabled={!draftReady || busy || pending || sending || !enabled || !prompt.trim()}>
+                {sending ? <Busy /> : <ArrowUp aria-hidden="true" />}
+              </Button>
             )}
           </div>
         </form>
       </section>
+      {historyOpen && (
+        <Modal title={historyLabel} close={() => showHistory(false)}>
+          <div data-ui="modern">{historyList}</div>
+        </Modal>
+      )}
       {remove && active && (
         <Modal title={t('删除对话', 'Delete chat')} close={() => confirm(false)}>
-          <p>{t('对话删除后无法恢复。', 'This conversation will be permanently deleted.')}</p>
-          <button
-            className="dark"
-            disabled={busy}
-            onClick={() =>
-              run('ai.deleteChat', { id: active.id }, () => {
-                confirm(false)
-                choose('')
-              })
-            }
-          >
-            {t('确认删除', 'Delete permanently')}
-          </button>
+          <div data-ui="modern" className="grid gap-5">
+            <p className="text-muted-foreground">{t('对话删除后无法恢复。', 'This conversation will be permanently deleted.')}</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="outline" onClick={() => confirm(false)}>{t('取消', 'Cancel')}</Button>
+              <Button variant="destructive" disabled={busy}
+                onClick={() => run('ai.deleteChat', { id: active.id }, () => {
+                  confirm(false)
+                  choose('')
+                })}>
+                {t('确认删除', 'Delete permanently')}
+              </Button>
+            </div>
+          </div>
         </Modal>
       )}
     </main>

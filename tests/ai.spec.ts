@@ -52,15 +52,15 @@ test('两轮对话可重开、删除，已扣积分不会因删除返还',async(
   await page.goto('/zh/chat')
   let rounds=0
   for(const text of ['写一个春日故事','再帮我取个标题']){
-    await page.locator('.composer textarea').fill(text)
+    await page.getByRole('textbox',{name:'消息',exact:true}).fill(text)
     await page.getByTitle('发送',{exact:true}).click()
-    await expect(page.locator('.feed article')).toHaveCount(++rounds)
+    await expect(page.getByRole('log').getByRole('article')).toHaveCount(++rounds)
   }
   await page.reload()
-  await expect(page.locator('.feed article')).toHaveCount(2)
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(2)
   await page.getByTitle('删除对话').click()
   await page.getByRole('button',{name:'确认删除'}).click()
-  await expect(page.locator('.feed article')).toHaveCount(0)
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(0)
   const json=await (await page.request.get('/api/state')).json()
   expect(json.data.conversations).toHaveLength(0)
   expect(json.data.balance).toBe(28)
@@ -78,19 +78,19 @@ test('历史会话翻页、加载更早消息和首轮标题',async({page,baseUR
   }
   for(let i=0;i<20;i++)await action('ai.chat',{prompt:'随笔 '+i})
   await page.goto('/zh/chat')
-  await page.locator('.chat-history .pager').getByText('下一页').click()
-  await page.locator('.chat-history').getByText('春日序章').click()
-  await expect(page.locator('.feed article')).toHaveCount(20)
-  await expect(page.locator('.feed .bubble').first()).toHaveText('继续 1')
+  await page.getByRole('complementary',{name:'最近对话'}).getByRole('button',{name:'下一页'}).click()
+  await page.getByRole('complementary',{name:'最近对话'}).getByRole('button',{name:'春日序章'}).click()
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(20)
+  await expect(page.getByRole('log').locator('[data-slot="user-message"]').first()).toHaveText('继续 1')
   await page.getByTitle('切换主题').click()
   await page.getByTitle('English').click()
   await page.setViewportSize({width:375,height:810})
   await page.getByRole('button',{name:'Load earlier messages'}).click()
-  await expect(page.locator('.feed article')).toHaveCount(21)
-  await expect(page.locator('.feed .bubble').first()).toHaveText('春日序章')
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(21)
+  await expect(page.getByRole('log').locator('[data-slot="user-message"]').first()).toHaveText('春日序章')
   await fit(page)
   await page.reload()
-  await expect(page.locator('.chat-room h1')).toHaveText('春日序章')
+  await expect(page.getByRole('heading',{level:1})).toHaveText('春日序章')
 })
 
 test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
@@ -171,5 +171,120 @@ test('内置海报按需请求：双语首页正文不重复嵌入 SVG', async (
       expect(asset.headers()['content-type']).toMatch(/image\/svg\+xml/)
       expect(await asset.text()).toBe(image(posterSamples[i][language],styles[i]+':3:4'))
     }
+  }
+})
+
+test('创作台样式与比例、预览工具和手机对话记录键盘操作', async ({page, baseURL}, testInfo) => {
+  const capture = async (name: string, fullPage = false) => {
+    const path = testInfo.outputPath(name + '.png')
+    await page.screenshot({path,fullPage})
+    await testInfo.attach(name, {path,contentType:'image/png'})
+  }
+  const action = await historySandbox(page, baseURL)
+  const first = await action('ai.chat', {prompt: '山径笔记'})
+  await action('ai.finish', {taskId: first.taskId, success: true})
+  const second = await action('ai.chat', {prompt: '林间来信'})
+  await action('ai.finish', {taskId: second.taskId, success: true})
+  await page.goto('/zh/')
+  const preview = page.getByRole('region', {name:'作品预览'})
+  const tools = page.getByRole('group', {name:'预览工具'})
+  const style = page.getByRole('group', {name:'视觉风格'}).getByRole('button', {name:'几何'})
+  await style.click()
+  await expect(style).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', {name:'16:9'}).click()
+  const bounds = await preview.locator('img').boundingBox()
+  expect(bounds!.height).toBeGreaterThan(100)
+  await tools.getByRole('button', {name:'放大'}).click()
+  await expect(tools.getByRole('button', {name:'适应画布'})).toHaveText('113%')
+  await tools.getByRole('button', {name:'适应画布'}).click()
+  await tools.getByRole('button', {name:'查看大图'}).click()
+  await expect(page.getByRole('dialog', {name:'作品预览'})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await fit(page)
+  await capture('studio-zh-desktop')
+
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('English').click()
+  await page.setViewportSize({width:320,height:720})
+  await expect(page.getByRole('heading', {name:'AI Studio'})).toBeVisible()
+  await expect(page.getByRole('button', {name:'16:9'})).toHaveAttribute('aria-pressed', 'true')
+  await fit(page)
+  await expect(page.getByRole('region',{name:'Preview'}).getByRole('img')).toHaveAttribute('alt', await page.getByLabel('Prompt',{exact:true}).inputValue())
+  await capture('studio-en-mobile-dark', true)
+  await page.getByRole('group',{name:'Format'}).getByRole('button',{name:'Music'}).click()
+  await expect(page.getByText('Your output will appear here')).toBeVisible()
+  await expect(page.getByRole('group',{name:'Preview controls'})).toHaveCount(0)
+
+  await page.goto('/chat')
+  const recent = page.getByRole('button', {name:'Recent chats',exact:true})
+  await recent.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', {name:'Recent chats'})
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', {name:'山径笔记'}).click()
+  await expect(page.getByRole('heading', {level:1})).toHaveText('山径笔记')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(1)
+  const msg = page.getByRole('textbox', {name:'Message',exact:true})
+  await expect(msg).toHaveCSS('resize','none')
+  expect((await msg.boundingBox())!.height).toBeLessThan(85)
+  await msg.fill('one')
+  await msg.press('Shift+Enter')
+  await msg.press('b')
+  await expect(msg).toHaveValue('one\nb')
+  await page.getByRole('button', {name:'Delete chat'}).click()
+  await page.getByRole('button', {name:'Cancel',exact:true}).click()
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(1)
+  await fit(page)
+  await capture('chat-en-mobile-dark')
+})
+
+test('创作台与对话的生成服务可用方向键选择，无外部请求', async ({page,baseURL}) => {
+  await historySandbox(page,baseURL)
+  await page.goto('/zh/')
+  const state = await page.evaluate(async () => (await fetch('/api/state')).json())
+  state.sandbox = false
+  state.providers = {...state.providers, models:['alpha','beta'], imageProviders:['alpha','beta']}
+  await page.route('**/api/state*', route => route.fulfill({json: state}))
+  const external:string[]=[]
+  await page.route(url => url.origin !== baseURL && ['http:', 'https:'].includes(url.protocol), route => {
+    external.push(route.request().url())
+    return route.abort()
+  })
+  for (const path of ['/zh/', '/zh/chat']) {
+    await page.goto(path)
+    const trigger = page.getByRole('combobox', {name:'生成服务'})
+    await trigger.focus()
+    await trigger.press('Enter')
+    const list = page.getByRole('listbox')
+    await expect(list).toBeVisible()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(list).toHaveCount(0)
+    await expect(trigger).toContainText('beta')
+  }
+  expect(external).toEqual([])
+})
+
+test('直达页面先恢复本标签页的草稿，再接受第一行输入', async ({page, request}) => {
+  for (const [path, id] of [['/zh/chat','chat-message'],['/zh/','prompt']]) {
+    // An editable server-rendered field can accept a real keystroke before React restores the saved draft.
+    const html = await (await request.get(path)).text()
+    const field = html.match(/<textarea\b[^>]*>/g)?.find(tag => tag.includes('id="' + id + '"'))
+    expect(field).toBeDefined()
+    expect(field).toMatch(/\sdisabled(?:=|\s|>)/)
+  }
+  await page.addInitScript(() => {
+    sessionStorage.setItem('chat-draft', '保留的草稿')
+    sessionStorage.setItem('draft', JSON.stringify({kind:'text',prompt:'保留的说明',theme:0,ratio:'3:4'}))
+  })
+  for (const [path, name, saved] of [['/zh/chat','消息','保留的草稿'],['/zh/','创作描述','保留的说明']]) {
+    await page.goto(path)
+    const box = page.getByRole('textbox', {name,exact:true})
+    await expect(box).toBeEditable()
+    await expect(box).toHaveValue(saved)
+    await box.fill(saved + '。')
+    await expect(box).toHaveValue(saved + '。')
   }
 })
