@@ -27,9 +27,9 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
       ensure(Object.keys(input).length === 1 && typeof input.orderId === "string" && input.orderId.length <= 128, "请提供本站订单号", 400)
       return Response.json(await reconcileCheckout(env, mutate, input.orderId))
     }
-    const otherRefund = /^\/api\/payments\/(creem|paypal)\/refund$/.exec(path)
+    const otherRefund = /^\/api\/payments\/(creem|paypal|wechat|alipay)\/refund$/.exec(path)
     if (otherRefund) {
-      const input = object(JSON.parse(raw)), channel = otherRefund[1] as 'creem' | 'paypal'
+      const input = object(JSON.parse(raw)), channel = otherRefund[1] as 'creem' | 'paypal' | 'alipay' | 'wechat'
       ensure(input.action === 'record' || providers(env).payments.includes(channel), '该支付渠道未启用', 409)
       return Response.json(await merchantRefund(env, mutate, channel, input))
     }

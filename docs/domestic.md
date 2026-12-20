@@ -45,11 +45,17 @@ H5 需要真实客户端 IP。Workers 使用平台提供的地址，Node 默认�
 1. 通过 billing.checkout、billing.renew 或 submission.create 创建订单。服务端保存创建时的独立美元和人民币报价。历史记录缺少币种时按 USD 展示和核对，缺少人民币快照的订单仅可用原美元渠道。
 2. 本人浏览器会话 POST /api/payments/alipay/session 或 /api/payments/wechat/session，JSON 为 `{"orderId":"订单编号","mode":"pc","expectedAmount":6000}`。移动端使用 h5。expectedAmount 只用于核对当前显示价格。服务端锁定渠道、模式、币种与金额，商户单号在重试期间保持不变。初次签名或请求失败后至少等待 30 秒重试。返回 url 跳转或 qr 图片数据。回跳账单页不会触发入账。
 3. 入账以异步通知为准。服务端按渠道、商户单号和支付交易标识核对，重复的已结算回执不会再次发放积分。全额退款通知必须匹配原交易和原金额，退款早于付款会返回 409，需确保重试。支付宝仅接受明确给出全额 refund_fee 的 TRADE_CLOSED 退款。微信退款按 refund_status、退款总额、原订单与原交易核对，缺少币种时沿用原人民币交易。
-4. 在商户后台发起退款。部分退款不会自动冲正。部分支付产品可能不投递退款、关单或异常通知。当前没有自动查单、主动关单或账单文件对账程序。遇到缺失通知应核对商户交易记录并按到账顺序重发合法签名的通知。未完成对账前保留原商户配置和人民币价格，避免回调失效。
+4. 已验证的站点管理员可在订单详情核对并原路全额退款。仅处理有原始商户绑定的普通人民币订单。历史收款缺少绑定、商户不一致、使用渠道券、币种或金额不明时，请在原商户后台核对。本站不主动发起部分退款、不主动关单、不自动下载账单文件。
+5. 微信按商户身份读取原支付与本站退款单，核对商户号、应用、两方订单号、总额和人民币实付。支付宝按原交易和本站退款请求号核对；未查到本站退款号不能证明商家后台没有其他退款。本站只请求整笔原金额，不自动尝试余额或改号重发。外部已有部分退款时，商户平台可能拒绝整额；不要另行重复申请。
+6. 提交前持久保存退款意图、原商户及固定退款号。网络失败、处理中、部分退款或渠道响应不明时只查不重发。受理回执不冲权益。以微信已验证 SUCCESS、支付宝该笔 REFUND_SUCCESS 或独立签名的原交易全额退款通知作为最终证据，只冲正一次。保留现有配置，直到所有订单和退款完成核对。
+
 
 ## 验证与资料
 
-运行 `node --import tsx --test src/providers/domestic.test.ts`。离线测试使用临时生成的 RSA 密钥对和独立的 Node 加密实现，覆盖 PC、H5、签名篡改、密文校验、过期、错账、重复回调、退款和佣金隔离。未使用真实商户资料，未实测生产回调、应用签约、微信客户端唤起或商户后台退款。上线前需在各自商户环境完成验收。
+运行 `node --import tsx --test src/providers/domestic.test.ts`。离线测试使用临时生成的 RSA 密钥对和独立的 Node 加密实现，覆盖 PC、H5、签名篡改、密文校验、过期、错账、重复回调、退款和佣金隔离。另运行 `node --import tsx --test --test-name-pattern "人民币" src/platform/merchant-refunds.test.ts` 验证两渠道的完整 SQLite 重启、并发和冲正。未使用真实商户资料，未实测生产回调、应用签约、微信客户端唤起或商户后台退款。上线前需在各自商户环境完成验收。
 
 - 支付宝 [电脑网站](https://opendocs.alipay.com/open/270/105899)、[电脑网站通知](https://opendocs.alipay.com/open/270/105902)、[手机网站](https://opendocs.alipay.com/open/203/105285)、[手机网站通知](https://opendocs.alipay.com/open/203/105286)
 - 微信支付 [H5 下单](https://pay.weixin.qq.com/doc/v3/merchant/4012791834)、[Native 下单](https://pay.weixin.qq.com/doc/v3/merchant/4012791877)、[支付通知](https://pay.weixin.qq.com/doc/v3/merchant/4012791836)、[退款通知](https://pay.weixin.qq.com/doc/v3/merchant/4013071196)
+
+- 微信直连商户：[查原交易](https://pay.wechatpay.cn/doc/v3/merchant/4012526922)、[申请退款](https://pay.wechatpay.cn/doc/v3/merchant/4013070371)、[查询单笔退款](https://pay.wechatpay.cn/doc/v3/merchant/4012791863)。
+- 支付宝：[原交易查询](https://aipay.alipay.com/docs/subscribe/api-list/other-basic-interfaces/alipay-trade-query.html)、[统一收单退款](https://aipay.alipay.com/docs/vibe-pay/ai-web-app-payment-qianyi/api-list/alipay-trade-refund.html)、[按退款号查单](https://aipay.alipay.com/docs/vibe-pay/ai-web-app-payment-qianyi/api-list/alipay-trade-fastpay-refund-query.html)。

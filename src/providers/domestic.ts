@@ -1,40 +1,15 @@
+import { confirmProviderRefund } from "../domain/commerce.ts"
+import { domesticAccount } from "./domestic-refunds.ts"
+import { merchantRefundEffects } from "./merchant-refund.ts"
+import { sign, verify, nonce, bytes, unbase64, canonical, cents, wxVerify, wxRequest } from "./domestic-client.ts"
 import { execute } from "../domain/index.ts"
 import { ensure, https, object, string } from "./http.ts"
 import { paymentQR } from "./qr.ts"
 import type { Mutate, ProviderEnv } from "./types.ts"
 
 type Channel = "alipay" | "wechat"
-type Notice = { number: string; trade: string; total: number; refund: boolean; mode?: "pc" | "h5" }
+type Notice = { number: string; trade: string; total: number; refund: boolean; partial?: boolean; mode?: "pc" | "h5" }
 type Bill = { number: string; total: number; subject: string; mode: "pc" | "h5"; origin: string }
-const bytes = (text: string) => new TextEncoder().encode(text)
-const rsa = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }
-const now = () => Math.floor(Date.now() / 1000)
-const nonce = () => crypto.randomUUID().replaceAll("-", "")
-
-function unbase64(encoded: string) {
-  try { return Uint8Array.from(atob(encoded), c => c.charCodeAt(0)) }
-  catch { throw Object.assign(new Error("签名数据格式不正确"), { status: 400 }) }
-}
-async function key(value: string, secret: boolean) {
-  const der = unbase64(value.replace(/-----(BEGIN|END) (PRIVATE|PUBLIC) KEY-----|\\n|\s/g, ""))
-  const key = await crypto.subtle.importKey(secret ? "pkcs8" : "spki", der, rsa, false, [secret ? "sign" : "verify"])
-  ensure((key.algorithm as RsaKeyAlgorithm).modulusLength === 2048, "支付密钥必须为 RSA-2048", 503)
-  return key
-}
-
-async function sign(privateKey: string, message: string) {
-  const signature = await crypto.subtle.sign(rsa, await key(privateKey, true), bytes(message))
-  return btoa(String.fromCharCode(...new Uint8Array(signature)))
-}
-async function verify(publicKey: string, signature: string, message: string) {
-  const valid = await crypto.subtle.verify(rsa, await key(publicKey, false), unbase64(signature), bytes(message))
-  ensure(valid, "支付签名无效", 400)
-}
-
-function canonical(params: Record<string, string>) {
-  return Object.keys(params).sort().map(k => k + "=" + params[k]).join("&")
-}
-
 async function alipay(env: ProviderEnv, bill: Bill) {
   const wap = bill.mode === "h5"
   const params = {
@@ -49,13 +24,6 @@ async function alipay(env: ProviderEnv, bill: Bill) {
   }
   const signature = await sign(env.ALIPAY_PRIVATE_KEY!, canonical(params))
   return "https://openapi.alipay.com/gateway.do?" + new URLSearchParams({ ...params, sign: signature })
-}
-
-// 支付宝表单金额为元字符串，拆分整数和小数，避免浮点取整。
-function cents(value: string) {
-  ensure(/^\d{1,8}(\.\d{1,2})?$/.test(value), "支付宝金额格式错误", 400)
-  const [units, fraction = ""] = value.split(".")
-  return Number(units) * 100 + Number(fraction.padEnd(2, "0"))
 }
 
 async function aliNotice(env: ProviderEnv, raw: string): Promise<Notice | null> {
@@ -75,43 +43,25 @@ async function aliNotice(env: ProviderEnv, raw: string): Promise<Notice | null> 
   }
   const total = cents(params.total_amount)
   const refund = params.trade_status === "TRADE_CLOSED"
-  if (refund && (!params.refund_fee || cents(params.refund_fee) !== total)) return null
+  if (refund && !params.refund_fee) return null
+  const refundAmount=params.refund_fee ? cents(params.refund_fee) : 0
+  ensure(refundAmount<=total,"退款金额异常",409)
+  if(refundAmount>0 && refundAmount===total && !refund)return null
   if (!refund && !["TRADE_SUCCESS", "TRADE_FINISHED"].includes(params.trade_status)) return null
   ensure(/^\d{1,64}$/.test(params.trade_no), "交易标识无效", 400)
-  return { number: params.out_trade_no, trade: params.trade_no, total, refund }
-}
-
-async function wxVerify(env: ProviderEnv, headers: Headers, raw: string) {
-  const stamp = headers.get("wechatpay-timestamp")
-  const random = headers.get("wechatpay-nonce")
-  const signature = headers.get("wechatpay-signature")
-  const type = headers.get("wechatpay-signature-type")
-  ensure(stamp && /^\d+$/.test(stamp) && Math.abs(now() - Number(stamp)) <= 300 && random && signature &&
-    (!type || type === "WECHATPAY2-SHA256-RSA2048") && headers.get("wechatpay-serial") === env.WECHAT_PUBLIC_KEY_ID,
-    "微信支付签名参数无效", 400)
-  await verify(env.WECHAT_PUBLIC_KEY!, signature, stamp + "\n" + random + "\n" + raw + "\n")
+  return { number: params.out_trade_no, trade: params.trade_no, total, refund:refund && refundAmount===total, partial:refundAmount>0 && refundAmount<total }
 }
 
 async function wechat(env: ProviderEnv, bill: Bill, ip: string) {
   const h5 = bill.mode === "h5"
   const path = "/v3/pay/transactions/" + (h5 ? "h5" : "native")
-  const random = nonce(), stamp = now()
   const data = JSON.stringify({
     appid: env.WECHAT_APP_ID, mchid: env.WECHAT_MCH_ID, description: bill.subject, out_trade_no: bill.number,
     notify_url: bill.origin + "/api/payments/wechat/webhook", amount: { total: bill.total, currency: "CNY" },
     ...(h5 && { scene_info: { payer_client_ip: ip.replace(/^::ffff:/i, ""), h5_info: { type: "Wap" } } }),
   })
-  const signature = await sign(env.WECHAT_PRIVATE_KEY!, ["POST", path, stamp, random, data, ""].join("\n"))
-  const auth = `WECHATPAY2-SHA256-RSA2048 mchid="${env.WECHAT_MCH_ID}",nonce_str="${random}",timestamp="${stamp}",serial_no="${env.WECHAT_CERT_SERIAL}",signature="${signature}"`
-  const response = await fetch("https://api.mch.weixin.qq.com" + path, {
-    method: "POST", body: data, redirect: "error", signal: AbortSignal.timeout(15000),
-    headers: { Authorization: auth, "Wechatpay-Serial": env.WECHAT_PUBLIC_KEY_ID!,
-      Accept: "application/json", "Content-Type": "application/json", "User-Agent": "TenonBox/1" },
-  })
-  const raw = await response.text()
-  await wxVerify(env, response.headers, raw)
-  ensure(response.ok, "微信支付下单失败，请核对商户配置")
-  const reply = object(JSON.parse(raw))
+  const { response, reply } = await wxRequest(env, "POST", path, data)
+  ensure(response.ok, "微信支付下单失败，请核对商户设置")
   if (h5) {
     const url = https(reply.h5_url)
     ensure(url.hostname === "wx.tenpay.com" || url.hostname === "wxpay.weixin.qq.com")
@@ -144,13 +94,13 @@ async function wxNotice(env: ProviderEnv, headers: Headers, raw: string): Promis
     (amount.currency === "CNY" || refund && amount.currency === undefined), "商户、金额或币种不符", 400)
   if (refund) {
     ensure(payload.refund_status === "SUCCESS" && payload.refund_id, "退款通知无效", 400)
-    if (amount.refund !== amount.total) return null
+    ensure(Number.isSafeInteger(amount.refund) && Number(amount.refund)>0 && Number(amount.refund)<=Number(amount.total),"退款金额异常",409)
   } else {
     ensure(payload.appid === env.WECHAT_APP_ID && payload.trade_state === "SUCCESS" &&
       (payload.trade_type === "MWEB" || payload.trade_type === "NATIVE"), "交易状态不符", 400)
   }
   return { number: string(payload.out_trade_no), trade: string(payload.transaction_id), total: amount.total as number,
-    refund, mode: refund ? undefined : payload.trade_type === "MWEB" ? "h5" : "pc" }
+    refund:refund && amount.refund===amount.total, partial:refund && Number(amount.refund)<Number(amount.total), mode: refund ? undefined : payload.trade_type === "MWEB" ? "h5" : "pc" }
 }
 
 async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input: Record<string, unknown>, ip: string) {
@@ -212,10 +162,23 @@ export async function domestic(req: Request, raw: string, env: ProviderEnv, muta
       ensure(order?.currency === "CNY" && order.amount === info.total &&
         (!info.mode || order.checkout?.mode === info.mode), "回执与人民币订单不符", 409)
       const reference = channel + ":" + info.trade
-      if (info.refund) {
-        ensure(order.reference === reference, "退款与原支付不符，等待原支付回执", 409)
-        execute(s, ctx, "system.refund", { orderId: order.id })
-      } else execute(s, ctx, "system.pay", { orderId: order.id, amount: info.total, currency: "CNY", reference })
+      const binding=order.checkout!, account=domesticAccount(env,channel)
+      ensure(!binding.paidMerchant || binding.paidMerchant===account,"收款商户不符",409)
+      if (info.refund || info.partial) {
+        ensure(order.reference === reference, "退款与原支付不符或等待原支付回执", 409)
+        if(order.status==="refunded") return
+        const prior=binding.refund
+        ensure(!prior || prior.account===account && prior.charge===info.trade && prior.gross===info.total,"退款商户或金额不符",409)
+        const confirmed=binding.refund={...prior,account,charge:info.trade,gross:info.total,revision:(prior?.revision??0)+1,
+          observedRefund:true,state:info.refund ? "succeeded" : "partial",checkedAt:ctx.now}
+        if(info.refund){
+          ensure(merchantRefundEffects(order),"请先恢复订单使用的权益模块",409)
+          confirmProviderRefund(s,order,ctx.now,confirmed)
+        }
+      } else {
+        binding.paidMerchant=account
+        execute(s, ctx, "system.pay", { orderId: order.id, amount: info.total, currency: "CNY", reference })
+      }
     }, { checkoutKey: info.number })
   }
   return ali ? new Response("success") : new Response(null, { status: 204 })

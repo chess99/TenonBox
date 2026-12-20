@@ -285,7 +285,7 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
                   <span>{stamp(detail.refundedAt)}</span>
                 </div>
               )}
-              {refreshable && admin && !sandbox && ['stripe', 'creem', 'paypal'].includes(detail.paymentProvider ?? '') && detail.status !== 'pending' &&
+              {refreshable && admin && !sandbox && ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(detail.paymentProvider ?? '') && detail.status !== 'pending' &&
                 <PaymentRefund key={detail.id} order={detail} refresh={refresh} />}
               {admin && sandbox && detail.status === 'paid' && (
                 <AdminButton

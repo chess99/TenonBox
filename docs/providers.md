@@ -18,7 +18,7 @@
 - Creem 使用 HMAC-SHA256 签名的 checkout.completed 和 refund.created。CREEM_PRODUCTS 为商品 JSON 映射，如 `{"spark":"prod_x","studio-month":"prod_y","studio-year":"prod_z","submission":"prod_w"}`。此映射中的商品须为 USD 单次付款，开启动态定价，禁用优惠。校验税前价格及含税实付，提交 custom_price 以服务端定价为准。
 - Creem 自动续费单独配置 `CREEM_RECURRING_PRODUCTS`，如 `{"studio-month":"prod_recurring"}`。对应的 USD 月/年商品必须启用、定价与本地一致、单数量、无试用或折扣。订阅不传单次动态价格，并在创建前读取商户商品核价。订阅 `subscription.paid`、`subscription.active`、`subscription.scheduled_cancel`、`subscription.canceled` 和 `subscription.expired` 通知；按已付交易逐期入账，绑定首期会话，授权与开通消息不发积分。失败或拖欠不延长已付权益；期末取消独立回查渠道，不自动退款。若创建时网络断开且未取得会话号，签名结账通知可在独立回查后恢复原绑定；通知也缺失则人工核对，不自动重建。
 - PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
-- Stripe、PayPal 和 Creem 的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；国内通道仍在商户平台操作。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前先持久化唯一请求，响应丢失后只能复查；只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+- Stripe、PayPal、Creem、支付宝与微信支付的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；[国内通道](domestic.md)仅处理有原商户绑定、币种金额明确的人民币订单。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前先持久化唯一请求，响应丢失后只能复查；只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
 
 ### Stripe 退款：商户核对与恢复
 

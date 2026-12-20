@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto'
+import { createCipheriv, createHmac, generateKeyPairSync, sign, verify } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -132,4 +132,97 @@ test('Creem 真实 SQLite：按已付账期开单、重开后保留续费绑定�
   const r=await rr.json();assert.equal(rr.status,200,JSON.stringify(r));assert.equal(r.state,'succeeded');assert.equal(refunds,1)
   assert.equal((await workspace()).subscription.expiresAt,mid)
   assert.equal((await workspace()).orders.find((x:{id:string})=>x.id===first).status,'paid')
+})
+
+for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：正式模式 SQLite 绑定收款、退款请求丢回执、重开库以同号复核',{skip:!enabled('billing')},async t=>{
+  const gen=()=>generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}})
+  const merchant=gen(),gateway=gen(), v3='01234567890123456789012345678901'
+  const signed=(data:string)=>sign('sha256',Buffer.from(data),gateway.privateKey).toString('base64')
+  const urlFormSignature=(form:URLSearchParams)=>{form.sort();return [...form].map(([k,v])=>k+'='+v).join('&')}
+  const wxHeaders=(raw:string)=>{const stamp=String(Math.floor(Date.now()/1000));return {'wechatpay-serial':'PUB_KEY_ID_TST',
+    'wechatpay-timestamp':stamp,'wechatpay-nonce':'fixture','wechatpay-signature':signed(stamp+'\nfixture\n'+raw+'\n')}}
+  const env={APP_URL:origin,CNY_PRICES:'{"spark":6001}',ALIPAY_APP_ID:'app',ALIPAY_SELLER_ID:'seller',ALIPAY_PRIVATE_KEY:merchant.privateKey,
+    ALIPAY_PUBLIC_KEY:gateway.publicKey,WECHAT_APP_ID:'wxapp',WECHAT_MCH_ID:'3100',WECHAT_CERT_SERIAL:'ABCDEF',WECHAT_PRIVATE_KEY:merchant.privateKey,
+    WECHAT_PUBLIC_KEY_ID:'PUB_KEY_ID_TST',WECHAT_PUBLIC_KEY:gateway.publicKey,WECHAT_API_V3_KEY:v3}
+  const dir=mkdtempSync(join(tmpdir(),'tb-domestic-'+channel))
+  let db=await sqliteStore(dir,'production'),api=createApi(db,env)
+  t.after(async()=>{await db.close();rmSync(dir,{recursive:true,force:true})})
+  const send=(route:string,obj:object,cookie='')=>api(new Request(origin+'/api/'+route,{method:'POST',headers:{origin,cookie,
+    'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify(obj)}))
+  const login=async(u:typeof person)=>{const r=await send('auth/register',u);assert.equal(r.status,200);return r.headers.get('set-cookie')!.split(';')[0]}
+  const operator=await login(person),buyer=await login(other);await db.atomic([{query:sql`UPDATE users SET role='admin',verified=1 WHERE email=${person.email}`,expected:1}])
+  const orderId=(await(await send('actions/billing.checkout',{planId:'spark'},buyer)).json()).orderId
+  let number='',grossOK=true,posts=0,phase:'absent'|'processing'|'partial'|'done'='absent',query=0
+  const tx='630000008888',proof=()=> 'TB'+number
+  t.mock.method(globalThis,'fetch',async(input:string,init:RequestInit)=>{
+    const u=new URL(input)
+    if(channel==='alipay'){
+      assert.equal(u.href,'https://openapi.alipay.com/gateway.do')
+      const form=new URLSearchParams(String(init.body)),sig=form.get('sign')!;form.delete('sign')
+      assert.ok(verify('sha256',Buffer.from(urlFormSignature(form)),merchant.publicKey,Buffer.from(sig,'base64')))
+      const name=form.get('method')!,biz=JSON.parse(form.get('biz_content')!)
+      assert.equal(form.get('app_id'),'app');assert.equal(biz.out_trade_no,number);assert.equal(biz.trade_no,tx)
+      let body:object
+      if(name==='alipay.trade.refund'){
+        assert.equal(biz.out_request_no,proof());assert.equal(biz.refund_amount,'60.01');posts++;throw Error('lost reply')
+      }else if(name==='alipay.trade.query'){
+        body={code:'10000',out_trade_no:number,trade_no:tx,trade_status:'TRADE_SUCCESS',total_amount:grossOK?'60.01':'60.00',buyer_pay_amount:'60.01',trans_currency:'CNY'}
+      }else{
+        query++;assert.equal(name,'alipay.trade.fastpay.refund.query');assert.equal(biz.out_request_no,proof())
+        body=phase==='absent'?{code:'40004',sub_code:'ACQ.TRADE_NOT_EXIST'}:{code:'10000',trade_no:tx,out_trade_no:number,out_request_no:proof(),total_amount:'60.01',
+          refund_amount:phase==='partial'?'0.01':'60.01',...(phase!=='processing'&&{refund_status:'REFUND_SUCCESS'})}
+      }
+      const raw=JSON.stringify({...body,msg:'含空格的网关响应'},null,1)
+      return new Response('{"'+name.replaceAll('.','_')+'_response":'+raw+',"sign":"'+signed(raw)+'"}')
+    }
+    assert.equal(u.origin,'https://api.mch.weixin.qq.com')
+    const hdr=new Headers(init.headers).get('authorization')!,fields=Object.fromEntries([...hdr.matchAll(/(\w+)="([^"]+)"/g)].map(a=>[a[1],a[2]]))
+    const auth=[init.method,u.pathname+u.search,fields.timestamp,fields.nonce_str,init.body??'',''].join('\n')
+    assert.ok(verify('sha256',Buffer.from(auth),merchant.publicKey,Buffer.from(fields.signature,'base64')))
+    let body:object,status=200
+    if(u.pathname==='/v3/pay/transactions/native'){
+      number=JSON.parse(String(init.body)).out_trade_no;body={code_url:'weixin://wxpay/bizpayurl?pr=test'}
+    }else if(u.pathname==='/v3/pay/transactions/id/'+tx){
+      assert.equal(u.searchParams.get('mchid'),'3100')
+      body={appid:'wxapp',mchid:'3100',out_trade_no:number,transaction_id:tx,trade_state:phase==='done'?'REFUND':'SUCCESS',trade_type:'NATIVE',amount:{currency:'CNY',total:grossOK?6001:6000,payer_total:6001}}
+    }else if(u.pathname==='/v3/refund/domestic/refunds'){
+      assert.deepEqual(JSON.parse(String(init.body)),{transaction_id:tx,out_refund_no:proof(),amount:{total:6001,refund:6001,currency:'CNY'}})
+      posts++;throw Error('lost reply')
+    }else{
+      query++;assert.equal(u.pathname,'/v3/refund/domestic/refunds/'+proof())
+      if(phase==='absent'){body={code:'RESOURCE_NOT_EXISTS'};status=404}
+      else body={out_refund_no:proof(),refund_id:'wx001',transaction_id:tx,out_trade_no:number,status:phase==='processing'?'PROCESSING':'SUCCESS',
+        amount:{refund:phase==='partial'?1:6001,total:6001,payer_total:6001,payer_refund:phase==='partial'?1:6001,currency:'CNY'}}
+    }
+    const raw=JSON.stringify(body);return new Response(raw,{status,headers:wxHeaders(raw)})
+  })
+  const gate=await send('payments/'+channel+'/session',{orderId,mode:'pc',expectedAmount:6001},buyer)
+  const hosted=await gate.json();assert.equal(gate.status,200,JSON.stringify(hosted))
+  let webhook:Request
+  if(channel==='alipay'){
+    number=JSON.parse(new URL(hosted.url).searchParams.get('biz_content')!).out_trade_no
+    const data=new URLSearchParams({out_trade_no:number,trade_no:tx,charset:'utf-8',total_amount:'60.01',trade_status:'TRADE_SUCCESS',app_id:'app',seller_id:'seller',notify_type:'trade_status_sync'})
+    data.set('sign',signed(urlFormSignature(data)));data.set('sign_type','RSA2')
+    webhook=new Request(origin+'/api/payments/alipay/webhook',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:data})
+  }else{
+    const payload={mchid:'3100',appid:'wxapp',transaction_id:tx,out_trade_no:number,trade_type:'NATIVE',trade_state:'SUCCESS',amount:{total:6001,currency:'CNY'}}
+    const nonce='abcdefghijkl',ad='test',aes=createCipheriv('aes-256-gcm',Buffer.from(v3),Buffer.from(nonce));aes.setAAD(Buffer.from(ad))
+    const ciphertext=Buffer.concat([aes.update(JSON.stringify(payload)),aes.final(),aes.getAuthTag()]).toString('base64')
+    const raw=JSON.stringify({event_type:'TRANSACTION.SUCCESS',resource_type:'encrypt-resource',resource:{original_type:'transaction',algorithm:'AEAD_AES_256_GCM',nonce,associated_data:ad,ciphertext}})
+    webhook=new Request(origin+'/api/payments/wechat/webhook',{method:'POST',headers:{'content-type':'application/json',...wxHeaders(raw)},body:raw})
+  }
+  const ack=await api(webhook);assert.ok(ack.ok,await ack.text())
+  const refund=async(action:string,who=operator)=>send('payments/'+channel+'/refund',{action,orderId,...(action==='submit'&&{period:'keep'})},who)
+  const rec=async(action:string)=>{const r=await refund(action);const j=await r.json();assert.equal(r.status,200,JSON.stringify(j));return j}
+  assert.equal((await refund('submit',buyer)).status,403);assert.equal(query,0)
+  grossOK=false;assert.equal((await refund('submit')).status,409);assert.equal(posts,0);grossOK=true
+  const checked=await rec('check');assert.equal(checked.currency,'CNY');assert.equal(checked.amount,6001);assert.equal(checked.state,'none')
+  await Promise.all([refund('submit'),refund('submit')]);assert.equal(posts,1)
+  await db.close();db=await sqliteStore(dir,'production');api=createApi(db,env)
+  assert.equal((await rec('record')).state,'unknown')
+  assert.equal((await rec('submit')).state,'unknown');phase='processing'
+  assert.equal((await rec('submit')).state,channel==='wechat'?'pending':'review')
+  phase='partial';assert.equal((await rec('submit')).state,'partial');phase='done'
+  const final=await rec('check');assert.equal(final.state,'succeeded');assert.equal(final.local,'refunded');assert.equal(final.effects.credits,100);assert.equal(posts,1)
+  assert.equal((await rec('submit')).effects.credits,100);assert.equal(posts,1)
 })

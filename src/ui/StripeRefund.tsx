@@ -7,7 +7,7 @@ type Receipt = {
   orderId: string
   local: string
   state: keyof typeof names
-  currency: 'USD'
+  currency: 'USD' | 'CNY'
   amount: number
   effectsAvailable: boolean
   checkedAt?: number
@@ -27,7 +27,7 @@ type Receipt = {
 }
 const names = {
   unverified: ['尚未向 Stripe 核对', 'Not checked with Stripe'],
-  none: ['未查到退款', 'No refund found'],
+  none: ['本次核对未见退款', 'No refund found for this check'],
   unknown: ['已保留请求，渠道结果未知', 'Request recorded; outcome unknown'],
   pending: ['渠道处理中', 'Pending at Stripe'],
   partial: ['已部分退款', 'Partially refunded'],
@@ -49,7 +49,7 @@ async function request(provider: string, orderId: string, action: string, period
 export function PaymentRefund({ order, refresh }: { order: Order; refresh: () => void }) {
   const { t: translate } = useUi()
   const provider = order.paymentProvider ?? 'stripe'
-  const name = provider === 'paypal' ? 'PayPal' : provider === 'creem' ? 'Creem' : 'Stripe'
+  const name = provider === 'paypal' ? 'PayPal' : provider === 'creem' ? 'Creem' : provider === 'wechat' ? 'WeChat Pay' : provider === 'alipay' ? 'Alipay' : 'Stripe'
   const t = (zh: string, en: string) => translate(zh.replaceAll('Stripe',name), en.replaceAll('Stripe',name))
   const [receipt, set] = useState<Receipt>(),
     [error, fail] = useState(''),
@@ -156,6 +156,7 @@ export function PaymentRefund({ order, refresh }: { order: Order; refresh: () =>
                 'After Stripe confirms, unused credits from this order and its commission are reversed. Pending payouts may be declined; paid transfers are not recalled. A linked showcase is unpublished.',
               )}
             </p>
+            {provider === 'alipay' && <small>{t('支付宝只查本站退款号；不含商家后台其他退款号。', 'Alipay checks this site’s refund number only; other merchant-created numbers are not listed.')}</small>}
             {receipt.recurring && (
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('本单订阅权益', 'Access for this period')}

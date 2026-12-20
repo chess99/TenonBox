@@ -248,7 +248,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       if (!webhook) await q.identity({ session })
       const user = webhook ? null : sessionUser(q.s, session)
       check(webhook || user, '请重新登录', 401)
-      if (/^\/api\/payments\/(stripe|creem|paypal)\/refund$/.test(path)) check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
+      if (/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/refund$/.test(path)) check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
       await q.provider(user?.id, target)
     }, s => {
       const user = webhook ? null : sessionUser(s, session)
@@ -259,7 +259,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         const p = o?.reference?.split(':', 1)[0] ?? 'unknown', proof = o?.stripeRefund ?? o?.checkout?.refund
         record(s, user?.id ?? 'system', p + '.refund.' + target.refundAudit, undefined,
           { orderId: o?.id, local: o?.status, channel: proof?.state, requested: !!proof?.request })
-      } else if (!/^\/api\/payments\/(stripe|creem|paypal)\/refund$/.test(path)) record(s, user?.id ?? 'system', path)
+      } else if (!/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/refund$/.test(path)) record(s, user?.id ?? 'system', path)
       return result
     }, { workspaces: [] }), address)
   }
