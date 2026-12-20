@@ -10,14 +10,14 @@ import { resolve,join,dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const target=process.argv[2]
-assert(['node','d1'].includes(target),'node tests/chat-runtimes.mjs node|d1')
+const [target,entry]=process.argv.slice(2)
+assert(['node','d1'].includes(target),'node tests/chat-runtimes.mjs node|d1 [built entry or Worker server directory]')
 const site='https://chat.example.invalid', provider='https://model.example.invalid/v1/chat/completions'
 await mkdir('.data',{recursive:true})
 const dir=await mkdtemp(resolve('.data','stream-'+target+'-')), bindings={APP_URL:site,OPENAI_API_KEY:'fixture-only',OPENAI_BASE_URL:'https://model.example.invalid/v1',OPENAI_CHAT_MODELS:'small,large',TENON_SANDBOX:'false'}
 const e=new TextEncoder(), packet=value=>e.encode('data: '+(typeof value==='string'?value:JSON.stringify(value))+'\n\n')
 const delta=text=>({choices:[{index:0,delta:{content:text},finish_reason:null}]})
-let posts=0, release, mf, child, closed, cookie='', actual, unexpected=[]
+let posts=0, release, mf, child, closed, cookie='', actual, unexpected=[], fixtureErrors=[]
 async function fixture(req) {
   if(req.method!=='POST'||req.url!==provider) {unexpected.push(req.method+' '+req.url);return new Response(null,{status:404})}
   const body=await req.json()
@@ -33,12 +33,12 @@ const upstream=createServer(async(req,res)=>{
   try {const pieces=[];for await(const p of req)pieces.push(p)
     const source=await fixture(new Request(provider,{method:req.method,headers:req.headers,body:Buffer.concat(pieces)}))
     res.writeHead(source.status,Object.fromEntries(source.headers));for await(const chunk of source.body)res.write(chunk);res.end()
-  }catch{res.destroy()}
+  }catch(error){fixtureErrors.push(error?.code ?? error?.name ?? 'Unknown');res.destroy()}
 })
 const local=await listen(upstream)
 async function open(){
   if(target==='d1'){
-    const server=resolve('.output-worker/server'),cfg=JSON.parse(await readFile(join(server,'wrangler.json'),'utf8'))
+    const server=resolve(entry ?? '.output-worker/server'),cfg=JSON.parse(await readFile(join(server,'wrangler.json'),'utf8'))
     const modules=await Promise.all([cfg.main,...(await readdir(server,{recursive:true})).filter(n=>n!==cfg.main&&n.endsWith('.mjs'))].map(async file=>({type:'ESModule',path:join(server,file),contents:await readFile(join(server,file),'utf8')})))
     const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
     mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,compatibilityDate:cfg.compatibility_date,compatibilityFlags:cfg.compatibility_flags,bindings,
@@ -49,7 +49,7 @@ async function open(){
   const sock=createServer();actual=await listen(sock);await new Promise(r=>sock.close(r))
   const port=new URL(actual).port,f=Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','tmpdir','userprofile','localappdata','home'].includes(k.toLowerCase()))
   const guard='const old=globalThis.fetch;globalThis.fetch=(url,opts)=>{if(String(url)==='+JSON.stringify(provider)+')return old('+JSON.stringify(local)+',opts);throw Error("Unexpected external address")};'
-  child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(guard),resolve('.output/server/index.mjs')],{
+  child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(guard),resolve(entry ?? '.output/server/index.mjs')],{
     env:{...Object.fromEntries(f),...bindings,TENON_DATA_DIR:dir,HOST:'127.0.0.1',NITRO_HOST:'127.0.0.1',PORT:port,NITRO_PORT:port,NODE_ENV:'production'},windowsHide:true,stdio:['ignore','pipe','pipe']})
   closed=once(child,'close')
   let log='';for(const s of [child.stdout,child.stderr])s.on('data',b=>{log=(log+b).slice(-3000)})
@@ -68,10 +68,39 @@ async function call(path,data,extra={}){
 }
 async function json(path,data,extra){const r=await call(path,data,extra);const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result}
 async function watch(taskId){const r=await call('ai/stream',{taskId});assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/event-stream/);return r}
-async function firstPartial(id){
-  const reader=(await watch(id)).body.getReader();let wire=''
-  while(!wire.includes('第一段')){const part=await reader.read();assert(!part.done,'partial snapshot missing');wire+=new TextDecoder().decode(part.value)}
-  await reader.cancel()
+async function firstPartial(id, stage) {
+  const reader=(await watch(id)).body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true})
+  const received=[]
+  let pending=''
+  try {
+    while(true){
+      const {done,value}=await reader.read()
+      if(done){ decoder.decode(); break }
+      // Exercise arbitrary framing (including a split inside a multibyte character).
+      for(let at=0;at<value.length;at+=2) pending+=decoder.decode(value.subarray(at,at+2),{stream:true})
+      assert(pending.length<=128000,'oversized snapshot frame')
+      for(let end;(end=pending.indexOf('\n\n'))>=0;){
+        const packet=pending.slice(0,end).split('\n')
+        pending=pending.slice(end+2)
+        const data=packet.find(line=>line.startsWith('data: '))
+        if(!packet.includes('event: snapshot')||!data)continue
+        const {taskId,status,text}=JSON.parse(data.slice(6))
+        assert.equal(taskId,id)
+        assert(typeof text==='string')
+        received.push({status,length:text.length})
+        if(status==='pending'&&text==='第一段')return
+      }
+    }
+    let persisted
+    if(target==='node'){
+      const db=new DatabaseSync(join(dir,'tenon.sqlite'),{readOnly:true})
+      try{persisted=db.prepare('SELECT status, progress, length(chat_draft) draft_length FROM tasks WHERE id=?').get(id)}finally{db.close()}
+    }else{
+      const db=await mf.getD1Database('DB')
+      persisted=await db.prepare('SELECT status, progress, length(chat_draft) draft_length FROM tasks WHERE id=?').bind(id).first()
+    }
+    assert.fail('partial snapshot missing: '+JSON.stringify({stage,received,persisted,posts,fixtureErrors}))
+  }finally{await reader.cancel()}
 }
 async function age(id){
   // Skip a real five-minute wait only after actually terminating/reopening the process.
@@ -84,14 +113,14 @@ try{
   const send=(prompt,extra)=>json('actions/ai.chat',{model:'openai:large',prompt},extra)
   const key={'idempotency-key':randomUUID()},one=await send('hello',key)
   assert.deepEqual(await send('hello',key),one)
-  await firstPartial(one.taskId)
+  await firstPartial(one.taskId,'initial live stream')
   const reading=(await watch(one.taskId)).text()
   release();assert.match(await reading,/"status":"succeeded"/);assert.equal(posts,1)
   await stop();await open()
   assert.match(await (await watch(one.taskId)).text(),/第二段/);assert.equal(posts,1)
   if(target==='node'){
     const lost=await send('interrupt process')
-    await firstPartial(lost.taskId);assert.equal(posts,2)
+    await firstPartial(lost.taskId,'new turn after runtime restart');assert.equal(posts,2)
     await stop();release();await open();await age(lost.taskId)
     assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,2)
   }else{
