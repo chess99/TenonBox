@@ -53,7 +53,10 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
   const auth = identityService({ database:orm, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,oneTap:!!enabledOneTap(env)} : undefined,
     github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? {clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET} : undefined,
-    beforeUser: async email => {
+    beforeUser: async (email,verified) => {
+      const path = new URL(req.url).pathname
+      if ((path === '/api/auth/one-tap' || path.startsWith('/api/identity/callback/')) && !verified)
+        throw new APIError('FORBIDDEN',{message:'身份提供方未验证此邮箱'})
       try { await access(store, async repo => {
         const existing = await repo.rows(sql`SELECT 1 FROM users WHERE email=${email}`)
         check(!existing.length,'账户已存在，请使用现有登录方式',409)

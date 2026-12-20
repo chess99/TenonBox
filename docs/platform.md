@@ -13,7 +13,9 @@
 | ADMIN_EMAIL | 生产站点所有者邮箱，验证后获得管理员权限 |
 | APP_URL | HTTPS 公开根地址，决定邮件、OAuth、支付回跳和同源校验 |
 | EMAIL_FROM、RESEND_API_KEY | 已验证的 Resend 发件地址和服务端密钥 |
-| GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET | Google 登录凭据 |
+| BETTER_AUTH_SECRET、BETTER_AUTH_URL | 必需的正式签名密钥；可选的固定认证原点须与 APP_URL 同源 |
+| TENON_REGISTRATION、TENON_BOOTSTRAP_INVITE | open 或 invite；后者仅允许无用户时站点所有者邮箱使用初始邀请码 |
+| GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、GOOGLE_ONE_TAP | Google 登录凭据；正式 HTTPS 且显式启用时可展示 One Tap |
 | GITHUB_CLIENT_ID、GITHUB_CLIENT_SECRET | GitHub 登录凭据 |
 
 本机沙盒只用于隔离环境。首个注册用户自动成为管理员，找回密码接口会向调用方直接返回重置链接。不要把沙盒通过代理暴露给其他人。使用独立的 TENON_DATA_DIR 或 DATABASE_URL 切换环境。生产部署不得开启 TENON_SANDBOX。Node 限速以套接字地址为准，经过反向代理的客户端共享代理地址配额，建议在代理层另配限速。
@@ -25,7 +27,7 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 - 密码长度 10–128，昵称长度 1–60。密码使用随机盐和 6 段串联的 PBKDF2-HMAC-SHA256，每段 100000 轮，兼容 Workers 每次调用限制。线上 Worker 需要验证 CPU 预算。登录 cookie 使用 HttpOnly、SameSite=Lax、HTTPS 下 Secure，14 天后到期，每个用户最多保留 10 个会话。
 - 注册和登录成功返回 `{user,previewUrl?}`。本机注册、找回和重发验证邮件会返回 previewUrl，可直接打开。POST /api/auth/resend 需要登录。验证和重置链接有效期 30 分钟，新链接替代同类旧链接，消费后作废。重置密码会撤销全部会话和令牌。生产的管理员邮箱验证要求已登录相同账户，也可通过密码重置完成邮箱确认。邮件不可用时，注册、找回及重发均不签发新链接，也不替换已有链接；此前签发且仍有效的链接可照常使用。生产找回接口不透露账户是否存在、是否停用或服务商请求结果。
 - `GET /api/state` 的 `accountMail` 只报告当前有效配置状态：`sandbox` 为本地预览（不发邮件），`configured` 表示已配置 HTTPS 公开根地址、有效格式的发件地址和服务端凭据，`unavailable` 表示不能签发新的账户链接。配置状态和只读连接检查都不代表邮件已送达。邮件不可用时，登录、找回与未验邮账户页面会说明限制，普通登录不受影响。
-- OAuth 需设置 APP_URL 和对应的一组凭据，回调为 `/api/auth/oauth/google/callback` 和 `/api/auth/oauth/github/callback`。使用浏览器绑定的状态值和 PKCE，接受 Google 已验证邮箱或 GitHub 已验证的主邮箱。若同名账户尚未验邮，请先通过邮箱找回密码。
+- OAuth 需设置 APP_URL 和对应的一组凭据，固定回调为 `/api/identity/callback/google` 和 `/api/identity/callback/github`。Better Auth 处理状态与 PKCE，只允许使用提供方已验证的邮箱新建业务账户；Google/GitHub 只用于认证，不持久保存上游令牌。配置入口、密码复核与恢复详见[认证与恢复](identity.md)。若同名账户尚未验邮，请先通过邮箱找回密码。
 - 账户权限分为普通用户和管理员。管理员使用 `user.update {id,role?,disabled?}` 调整权限或停用账户，不可修改自己和站点所有者。生产授予管理员前要求用户已验邮。权限变化后需要重新登录和创建令牌。停用账户无法登录。环境指定所有者变更后，旧所有者的环境授权在下一次请求撤销。
 - `GET /api/state` 和 `workspace.read` 各返回最近 20 条积分流水、订单、作品、工单、时间线、通知、提现及个人投稿。工单附最新 3 条消息。`hasMore` 标记后续页，`my.tickets` 提供本页完整消息。首屏另取最近 20 个会话的摘要，轮次通过 `my.conversation` 分页读取，已审核展示取最近 50 条。文章通过[公开列表和详情接口](contract.md)按需读取。余额、预占、邀请人数、冻结与可提佣金按全部历史统计。
 - 管理员的 `admin` 包含 services、可用时的 settings、roles 和 roleScopes。`data.admin` 与 `admin.read` 返回 plans、funnel 和 overview。funnel 统计注册、成功创作、下单、曾付款的独立用户数。overview.days 按时间升序给出近七日的 date、accounts、orders，空日补零。浏览器传 `offset` 指定当地时间与 UTC 的分钟差，沿用 `Date.getTimezoneOffset()` 的符号，缺省为 UTC。overview 中 tickets、approvals、submissions、withdrawals、deliveries 分别表示未关闭工单、待审批、待审投稿、待提现和投递失败数。

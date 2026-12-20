@@ -95,7 +95,6 @@ export async function deliver(store: RelationalDb, env: Settings, purpose: 'rese
 }
 
 export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input) {
-  const session = await sessionDigest(req)
   if (name === 'invitation') return stageInvite(store,env,req,input)
   if (name === 'one-tap/challenge') return oneTapChallenge(store,env,req)
   if (name === 'admin/invitations' || name === 'admin/invitations/revoke')
@@ -112,6 +111,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     catch { console.error('无法签发密码找回链接') }
     return Response.json({ok:true,...preview})
   }
+  const session = await sessionDigest(req)
   if (name === 'resend') {
     const s = await read(store, q => q.identity({ session }, true), { workspaces: [] })
     const user = sessionUser(s, session)

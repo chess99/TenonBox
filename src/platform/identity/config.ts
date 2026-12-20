@@ -15,7 +15,7 @@ export type IdentityConfig = {
   secret: string
   google?: { clientId: string; clientSecret: string; oneTap?: boolean }
   github?: { clientId: string; clientSecret: string }
-  beforeUser(email: string): Promise<void>
+  beforeUser(email: string, emailVerified: boolean): Promise<void>
   beforeSession(userId: string): Promise<void>
   afterSession?(userId: string,sessionId: string): Promise<void>
   verified?(userId: string): Promise<void>
@@ -46,7 +46,7 @@ export function identityService(config: IdentityConfig) {
     },
     plugins: config.google?.oneTap ? [oneTap({ clientId: config.google.clientId })] : [],
     session: { expiresIn: 14 * 86400, cookieCache: { enabled: false } },
-    account: { accountLinking: { enabled: true, requireLocalEmailVerified: true, allowDifferentEmails: false }, encryptOAuthTokens: true },
+    account: { accountLinking: { enabled: true, trustedProviders:[], requireLocalEmailVerified: true, allowDifferentEmails: false }, encryptOAuthTokens: true },
     advanced: {
       ipAddress: { disableIpTracking: true },
       database: { generateId: () => crypto.randomUUID() },
@@ -61,7 +61,7 @@ export function identityService(config: IdentityConfig) {
         create: { before: async a => ({data:{...a,...ephemeralProviderFields}}) },
         update: { before: async a => ({data:{...a,...ephemeralProviderFields}}) },
       },
-      user: { create: { before: async user => { await config.beforeUser(user.email) } } },
+      user: { create: { before: async user => { await config.beforeUser(user.email,user.emailVerified === true) } } },
       session: { create: { before: async data => {
         await config.beforeSession(data.userId)
         return { data: { ...data, ipAddress: null, userAgent: null } }
