@@ -14,6 +14,7 @@ description: 为 TenonBox 做发布前本地验收，区分 Node 和 workerd 的
 | 改动 | 在发行源运行 | 要看什么 |
 | --- | --- | --- |
 | 页面、会话、发现入口 | `node tests/start-gate.mjs node .output/server/index.mjs` 和 `node tests/start-gate.mjs d1 .output-worker/server/wrangler.json` | 两个真实运行时的匿名首屏、交互及重启后读取；涉及邀请与来源偏好时各追加 `--acquisition` |
+| 对话模型或计费 | `node tests/chat-runtimes.mjs node`、`node tests/chat-runtimes.mjs d1` | 中间正文可读，同一轮重连不再请求模型；终态才扣预占。区分真实宿主中断与准备过的孤儿记录。 |
 | 后台通知投递 | `node tests/outbox-runtimes.mjs` | 本地接收端和 workerd 绑定接收已提交事件；核对响应与确认时机。真实渠道是否收到消息另记。 |
 | 支付／退款 | `node tests/worker-payments.mjs` | 合成商户回包丢失后，重启并查回结果，不重复退款或冲销。真实商户结算另验。 |
 | 存储或模块升级 | `node --import tsx tests/upgrade-history.mjs`，分发变更再跑 `node tests/presets.mjs` | 保留旧库记录、重复初始化不重放；完整发行测试需要其 Git 历史。 |

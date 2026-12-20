@@ -89,6 +89,7 @@ test('流式对话：预占回执丢失与重复连接仅生成一次；断开�
   const bad=await (await post('actions/ai.chat',{...payload,id:turn.id})).json()
   assert.match(await (await post('ai/stream',{taskId:bad.taskId})).text(),/"status":"failed"/)
   assert.equal(posts,2);assert.equal((await state()).balance,folded.balance)
+  assert.equal((await db.unit(tx=>tx.rows(sql`SELECT progress FROM tasks WHERE id=${bad.taskId}`)))[0].progress,'stream_interrupted')
   const stranded=await (await post('actions/ai.chat',payload)).json()
   await db.atomic([{query:sql`UPDATE tasks SET dispatched_at=${Date.now()-400000},progress='streaming',chat_draft='incomplete' WHERE id=${stranded.taskId}`,expected:1}])
   assert.match(await (await post('ai/stream',{taskId:stranded.taskId})).text(),/"status":"failed"/)

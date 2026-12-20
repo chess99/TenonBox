@@ -51,7 +51,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
       if (taskTimedOut(task, now)) { settle(s.domain, task, now, false, '等待生成超时'); return {task} }
       if (task.dispatchedAt !== undefined) return {task}
       if (!(sandbox(env) ? task.chatModel === 'sandbox:local' : chatModels(env).includes(task.chatModel!))) {
-        settle(s.domain, task, now, false, '所选模型已停用'); return {task}
+        task.progress = 'model_unavailable'; settle(s.domain, task, now, false, '所选模型已停用'); return {task}
       }
       task.dispatchedAt = now; task.progress = 'streaming'
       task.provider = task.chatModel!.split(':')[0]
@@ -92,7 +92,8 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
           if (current.status !== 'pending' || current.dispatchedAt !== t.dispatchedAt) return
           const ok = confirmed && !taskTimedOut(current, now)
           if (ok) current.output = answer.trim()
-          settle(s.domain, current, now, ok, !ok ? '生成未完整结束，预占已释放' : undefined)
+          else current.progress = 'stream_interrupted'
+          settle(s.domain, current, now, ok, !ok ? (taskTimedOut(current,now) ? '等待生成超时' : '生成未完整结束，预占已释放') : undefined)
         }, scope)
       })().catch(() => { console.error('对话结算未确认，等待读取或超时核查') })
       defer?.(job)
