@@ -6,6 +6,7 @@ import { Busy, Copy, useUi } from './common'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
+import { Alert } from '../components/ui/feedback'
 import { Textarea } from '../components/ui/input'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 
@@ -29,8 +30,8 @@ function example(schema: Schema) {
 }
 function Shell({ command }: { command: string }) {
   return (
-    <div className="flex min-w-0 items-start justify-between gap-2 rounded-control bg-[#1e252a] p-4 text-[#f3f4f7] [&_button]:text-white">
-      <pre className="max-h-96 overflow-auto font-mono text-sm leading-relaxed break-all whitespace-pre-wrap">{command}</pre>
+    <div className="flex min-w-0 items-start justify-between gap-2 rounded-control border border-border bg-muted px-3 py-2 text-foreground">
+      <pre className="min-w-0 max-h-96 grow overflow-auto py-2 font-mono text-sm leading-relaxed break-all whitespace-pre-wrap">{command}</pre>
       <Copy value={command} />
     </div>
   )
@@ -44,15 +45,19 @@ function Request({ op }: { op: Operation }) {
   } = useUi()
   const [draft, set] = useState(example(op.schema)),
     [sending, busy] = useState(false),
-    [response, show] = useState('')
+    [response, show] = useState(''),
+    [problem, setProblem] = useState(false)
   const endpoint = '/api/actions/' + op.name
   const curl = `curl -X POST "${origin + endpoint}" -H "Authorization: Bearer $TENON_KEY" -H "Content-Type: application/json" -H "X-Preview: true" -d '${draft.replaceAll("'", "'\\''")}'`
   async function preview() {
+    show('')
+    setProblem(false)
     let body: unknown
     try {
       body = JSON.parse(draft)
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error()
     } catch {
+      setProblem(true)
       show(t('请输入有效的 JSON 对象', 'Enter a valid JSON object'))
       return
     }
@@ -71,6 +76,7 @@ function Request({ op }: { op: Operation }) {
         body: JSON.stringify(body),
       })
       const json = await result.json()
+      setProblem(!result.ok)
       show(
         JSON.stringify(
           json,
@@ -79,6 +85,7 @@ function Request({ op }: { op: Operation }) {
         ).slice(0, 30000),
       )
     } catch (e) {
+      setProblem(true)
       show((e as Error).message)
     } finally {
       busy(false)
@@ -87,20 +94,20 @@ function Request({ op }: { op: Operation }) {
   return (
     <div className="grid min-w-0 gap-5">
       <div className="flex flex-wrap items-center gap-2">
-        <code>POST {endpoint}</code>
+        <code className="min-w-0 break-all rounded-md bg-accent px-2.5 py-1.5 font-mono text-accent-foreground">POST {endpoint}</code>
         <Copy value={origin + endpoint} />
       </div>
       <p className="leading-relaxed text-muted-foreground">{op.description}</p>
       {op.approval && (
         <small className="text-sm text-muted-foreground">{t('令牌执行此操作时需要审批。', 'API key requests require approval for this operation.')}</small>
       )}
-      <details>
-        <summary className="cursor-pointer font-semibold">{t('参数结构', 'Request schema')}</summary>
+      <details className="rounded-control border border-border p-3 open:[&_summary]:mb-3">
+        <summary className="cursor-pointer rounded-sm font-semibold">{t('参数结构', 'Request schema')}</summary>
         <Shell command={JSON.stringify(op.schema, null, 2)} />
       </details>
-      <label>
+      <label className="grid gap-2 text-sm font-semibold">
         {t('请求体', 'Request body')} · JSON
-        <Textarea className="mt-2 font-mono"
+        <Textarea className="font-mono font-normal"
           rows={5}
           spellCheck={false}
           maxLength={10000}
@@ -128,7 +135,8 @@ function Request({ op }: { op: Operation }) {
         )}
       </div>
       {response && (
-        <div role="status">
+        <div role={problem ? 'alert' : 'status'} className="grid gap-2">
+          <strong className={problem ? 'text-destructive' : 'text-foreground'}>{problem ? t('预览失败', 'Preview failed') : t('预览结果', 'Preview result')}</strong>
           <Shell command={response} />
         </div>
       )}
@@ -141,16 +149,20 @@ export function ApiExplorer() {
     state: { user },
     t,
   } = useUi()
-  const [ops, set] = useState<Operation[]>([]),
+  const [ops, set] = useState<Operation[]>(),
     [name, choose] = useState('workspace.read'),
-    [error, fail] = useState('')
+    [error, fail] = useState(''),
+    [attempt, retry] = useState(0)
   useEffect(() => {
+    set(undefined)
+    fail('')
     const controller = new AbortController()
     async function load() {
       // 访客只读用户级 OpenAPI，登录后按当前账户的权限筛选。
       const result = await fetch(user ? '/api/operations' : '/api/openapi.json', { signal: controller.signal })
       const items = await result.json()
-      if (!result.ok) throw Error(items.error)
+      if (!result.ok) throw Error(items.error || result.statusText)
+      if (controller.signal.aborted) return
       if (user) set(items)
       else {
         type Path = {
@@ -181,8 +193,8 @@ export function ApiExplorer() {
       if (!controller.signal.aborted) fail(e.message)
     })
     return () => controller.abort()
-  }, [user?.id])
-  const selected = ops.find((o) => o.name === name) || ops[0]
+  }, [user?.id, attempt])
+  const selected = ops?.find(o => o.name === name) || ops?.[0]
   const call = JSON.stringify(
     { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'workspace.read', arguments: {} } },
     null,
@@ -209,7 +221,12 @@ export function ApiExplorer() {
         </TabsList>
         <TabsContent value="http"><section className={documentPanel}>
         {error ? (
-          <p className="leading-relaxed text-muted-foreground">{error}</p>
+          <Alert tone="danger" className="grid justify-items-start gap-3">
+            <p>{error}</p>
+            <Button variant="outline" size="sm" onClick={() => retry(n => n + 1)}>{t('重试', 'Retry')}</Button>
+          </Alert>
+        ) : !ops ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground"><Busy />{t('正在加载操作…', 'Loading operations…')}</div>
         ) : selected ? (
           <>
             <div className="grid gap-2">

@@ -124,7 +124,7 @@ test('OAuth failure on the login page is generic, localized, and keeps sign-in a
     await route.fulfill({ response, json: { ...await response.json(), oauth: ['google'] } })
   })
   await page.goto('/zh/login?error=oauth&error_description=provider-private-details&next=https://example.invalid')
-  const alert = page.locator('.auth').getByRole('alert')
+  const alert = page.getByRole('main').getByRole('alert')
   await expect(alert).toHaveText('第三方登录未完成。请重试，或用邮箱和密码登录。')
   await expect(page.locator('body')).not.toContainText('provider-private-details')
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()

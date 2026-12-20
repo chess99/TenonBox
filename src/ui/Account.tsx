@@ -1,7 +1,11 @@
-import { lazy, useEffect, useState } from 'react'
+import { lazy, useState } from 'react'
 import { enabled } from '../product'
 import { Link, useLocation } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Input } from '../components/ui/input'
+import { Alert, Badge } from '../components/ui/feedback'
+import { paperStyle, titleStyle } from '../components/blocks/document-page'
 import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values } from './common'
 
 const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }))) // @only support
@@ -12,6 +16,11 @@ const unavailableZh = '本站暂未启用账户邮件。已有且未过期的链
 const unavailableEn = 'Account email is unavailable. Existing valid links still work. Contact the site administrator if you need help.'
 const sandboxZh = '沙盒仅提供本地链接，不会发送邮件。'
 const sandboxEn = 'Sandbox only provides local links. No email is sent.'
+
+const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'
+const heading = 'text-lg leading-snug font-bold tracking-tight'
+const textLink = 'w-fit rounded-sm font-semibold text-accent-foreground underline-offset-4 hover:underline'
+const panel = paperStyle + ' grid content-start gap-5'
 
 export function Auth() {
   const {
@@ -43,17 +52,17 @@ export function Auth() {
   const ref = query.get('ref') || undefined,
     token = query.get('token')
   return (
-    <div className="auth card stack">
-      <img src="/tenon.svg" alt="" width="42" />
-      <h1>{title}</h1>
+    <main data-ui="modern" aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
+      <img src="/tenon.svg" alt="" width="42" height="42" className="dark:invert dark:hue-rotate-180" />
+      <h1 id="auth-title" className={titleStyle}>{title}</h1>
       {path === '/login' && query.get('error') === 'oauth' && (
-        <p role="alert">
+        <Alert tone="danger">
           {t('第三方登录未完成。请重试，或用邮箱和密码登录。', 'Third-party sign-in didn’t complete. Try again or log in with your email and password.')}
-        </p>
+        </Alert>
       )}
       {/* @module billing */}
       {register && enabled('billing') && data.signupCredits > 0 && (
-        <p>
+        <p className="text-sm leading-relaxed text-muted-foreground">
           {t(
             `注册即送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,
             `Get ${data.signupCredits} credits, valid for ${data.signupDays} days.`,
@@ -61,20 +70,20 @@ export function Auth() {
         </p>
       )}
       {/* @end */}
-      {(login || register || forgot) && accountMail === 'unavailable' && <p>{t(unavailableZh, unavailableEn)}</p>}
-      {(register || forgot) && accountMail === 'sandbox' && <p>{t(sandboxZh, sandboxEn)}</p>}
+      {(login || register || forgot) && accountMail === 'unavailable' && <Alert>{t(unavailableZh, unavailableEn)}</Alert>}
+      {(register || forgot) && accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
       {forgot && accountMail === 'unavailable' ? null : message ? (
         <>
-          <p>{message}</p>
+          <Alert>{message}</Alert>
           {url && (
-            <a className="button" href={url}>
+            <a className={buttonVariants({ variant: 'outline' })} href={url}>
               {t('预览重置邮件', 'Preview reset link')}
             </a>
           )}
         </>
       ) : (
         <form
-          className="stack"
+          className="grid gap-4"
           onSubmit={(e) => {
             const fields = values(e)
             if (verify || reset)
@@ -101,21 +110,21 @@ export function Auth() {
           }}
         >
           {register && (
-            <label>
+            <label className={field}>
               {t('昵称', 'Name')}
-              <input name="name" autoComplete="name" required maxLength={60} />
+              <Input name="name" autoComplete="name" required maxLength={60} />
             </label>
           )}
           {!reset && !verify && (
-            <label>
+            <label className={field}>
               {t('邮箱', 'Email')}
-              <input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
+              <Input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
             </label>
           )}
           {!forgot && !verify && (
-            <label>
+            <label className={field}>
               {t('密码', 'Password')}
-              <input
+              <Input
                 type="password"
                 name="password"
                 autoComplete={login ? 'current-password' : 'new-password'}
@@ -127,7 +136,7 @@ export function Auth() {
             </label>
           )}
           {login && accountMail !== 'unavailable' && (
-            <Link className="accent" to="/forgot">
+            <Link className={textLink} to="/forgot">
               {t('忘记密码？', 'Forgot password?')}
             </Link>
           )}
@@ -139,22 +148,23 @@ export function Auth() {
       )}
       {(login || register) &&
         oauth.map((key) => (
-          <a key={key} className="button" href={'/api/auth/oauth/' + key}>
+          <a key={key} className={buttonVariants({ variant: 'outline' })} href={'/api/auth/oauth/' + key}>
             {t('使用 ' + key + ' 登录', 'Continue with ' + key)}
           </a>
         ))}
       {!verify && (
-        <Link className="muted" to={login ? '/register' : '/login'}>
+        <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'}>
           {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}
         </Link>
       )}
-    </div>
+    </main>
   )
 }
 
 export function Account() {
   const {
     state: { user, accountMail },
+    busy,
     run,
     t,
     path,
@@ -169,20 +179,23 @@ export function Account() {
   if (path === '/inbox') return <Inbox />
   return (
     <Layout title={t('账户设置', 'Account')}>
-      <div className="columns">
-        <div className="card stack">
-          <h2>{u.email}</h2>
+      <div data-ui="modern" className="grid items-start gap-5 md:grid-cols-2">
+        <section className={panel}>
+          <div className="grid gap-1">
+            <h2 className={heading}>{t('个人资料', 'Profile')}</h2>
+            <p className="break-all text-muted-foreground">{u.email}</p>
+          </div>
           {u.verified ? (
-            <span className="accent">
-              <Check />
+            <Badge tone="success" className="gap-1">
+              <Check aria-hidden="true" className="size-4" />
               {t('邮箱已验证', 'Verified')}
-            </span>
+            </Badge>
           ) : accountMail === 'unavailable' ? (
-            <p>{t(unavailableZh, unavailableEn)}</p>
+            <Alert>{t(unavailableZh, unavailableEn)}</Alert>
           ) : (
             <>
-              {accountMail === 'sandbox' && <p>{t(sandboxZh, sandboxEn)}</p>}
-              <button
+              {accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
+              <Button variant="outline" className="justify-self-start" disabled={busy}
                 onClick={() =>
                   run('auth/resend', {}, (r) => {
                     setPreviewUrl(r.previewUrl || '')
@@ -195,20 +208,20 @@ export function Account() {
                 }
               >
                 {accountMail === 'sandbox' ? t('生成本地验证链接', 'Generate local verification link') : t('请求验证邮件', 'Request verification email')}
-              </button>
-              {accountMail === 'sandbox' && previewUrl && <a href={previewUrl}>{t('打开验证链接', 'Open verification link')}</a>}
+              </Button>
+              {accountMail === 'sandbox' && previewUrl && <a className={textLink} href={previewUrl}>{t('打开验证链接', 'Open verification link')}</a>}
             </>
           )}
-          <form className="stack" onSubmit={(e) => run('account.update', values(e))}>
-            <label>
+          <form className="grid gap-4 border-t border-border pt-4" onSubmit={(e) => run('account.update', values(e))}>
+            <label className={field}>
               {t('昵称', 'Name')}
-              <input required maxLength={60} name="name" defaultValue={u.name} />
+              <Input autoComplete="name" required maxLength={60} name="name" defaultValue={u.name} />
             </label>
             <Send>{t('保存', 'Save')}</Send>
           </form>
-        </div>
+        </section>
         <form
-          className="card stack"
+          className={panel}
           onSubmit={(e) => {
             const form = e.currentTarget
             void run('account.password', values(e), () => {
@@ -217,13 +230,14 @@ export function Account() {
             })
           }}
         >
-          <label>
+          <h2 className={heading}>{t('账户密码', 'Account password')}</h2>
+          <label className={field}>
             {t('当前密码', 'Current password')}
-            <input name="password" type="password" autoComplete="current-password" required />
+            <Input name="password" type="password" autoComplete="current-password" required />
           </label>
-          <label>
+          <label className={field}>
             {t('新密码', 'New password')}
-            <input
+            <Input
               name="newPassword"
               type="password"
               autoComplete="new-password"
@@ -240,32 +254,39 @@ export function Account() {
 }
 
 function Inbox() {
-  const { run, t } = useUi()
+  const { run, t, busy } = useUi()
   const notes = useHistoryPage('notifications', t('通知', 'Inbox'))
   const timeline = useHistoryPage('timeline', t('操作记录', 'Activity'))
   return (
-    <Layout
-      title={t('通知', 'Inbox')}
-      action={<button onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</button>}
-    >
-      {notes.items.map((n) => (
-        <article className="card" key={n.id}>
-          <b>{!n.read && '● '}{n.title}</b>
-          <p>{n.body}</p>
-          <small>{stamp(n.createdAt)}</small>
-        </article>
-      ))}
-      {!notes.items.length && !notes.loading && <Empty />}
-      {notes.pager}
-      <h2>{t('操作记录', 'Activity')}</h2>
-      <div className="card list">
-        {timeline.items.map(event => (
-          <div className="row" key={event.id}>
-            <span>{event.body}</span><small>{stamp(event.createdAt)}</small>
-          </div>
-        ))}
-      </div>
-      {timeline.pager}
+    <Layout title={t('通知', 'Inbox')}
+      action={<Button variant="outline" disabled={busy} onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</Button>}>
+      <section data-ui="modern" className={paperStyle} aria-label={t('通知', 'Inbox')}>
+        <ul className="divide-y divide-border">
+          {notes.items.map(n => <li key={n.id} className="grid gap-2 py-4 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex min-w-0 items-center gap-2 font-semibold">
+                {!n.read && <><span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-mark" /><span className="sr-only">{t('未读：', 'Unread: ')}</span></>}
+                {n.title}
+              </h2>
+              <time dateTime={new Date(n.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(n.createdAt)}</time>
+            </div>
+            {n.body && <p className="whitespace-pre-wrap text-muted-foreground">{n.body}</p>}
+          </li>)}
+        </ul>
+        {!notes.items.length && !notes.loading && <Empty>{t('暂时没有通知。', 'No notifications yet.')}</Empty>}
+        {notes.pager}
+      </section>
+      <section data-ui="modern" className={panel}>
+        <h2 className={heading}>{t('操作记录', 'Activity')}</h2>
+        <ul className="divide-y divide-border">
+          {timeline.items.map(event => <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0" key={event.id}>
+            <span>{event.body}</span>
+            <time dateTime={new Date(event.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(event.createdAt)}</time>
+          </li>)}
+        </ul>
+        {!timeline.items.length && !timeline.loading && <Empty>{t('暂时没有操作记录。', 'No activity yet.')}</Empty>}
+        {timeline.pager}
+      </section>
     </Layout>
   )
 }

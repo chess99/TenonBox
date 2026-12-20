@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { historySize } from '../domain/model'
-import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Layout, Modal, Send, stamp, useUi, values } from './common'
+import { paperStyle } from '../components/blocks/document-page'
+import { Button } from '../components/ui/button'
+import { Dialog, DialogContent, DialogDescription } from '../components/ui/dialog'
+import { Alert, Badge } from '../components/ui/feedback'
+import { Input } from '../components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
+import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Layout, Send, stamp, useUi, values } from './common'
+
+const heading = 'text-lg leading-snug font-bold tracking-tight'
+const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'
 
 export function Keys() {
-  const {
-    state,
-    t,
-    run,
-  } = useUi()
+  const { state, t, run, busy, toast, notify } = useUi()
   const [page, turn] = useState(0)
   const [status, filter] = useState('')
   const result = useRemote<{ items: Agent[]; total: number }>('actions/my.agents',
@@ -16,23 +21,27 @@ export function Keys() {
   useEffect(() => {
     if (page && agents && !agents.length) turn(page - 1)
   }, [agents, page])
-  const [ops, set] = useState<{ name: string; approval?: boolean }[]>([]),
-    [token, reveal] = useState('')
-  useEffect(() => {
-    void fetch('/api/operations')
-      .then((r) => r.json())
-      .then(set)
-      .catch(() => set([]))
-  }, [])
+  const operations = useRemote<{ name: string; approval?: boolean }[]>('operations', undefined, state.user?.id)
+  const [token, reveal] = useState('')
+  const [revoking, selectKey] = useState<Agent>()
+  const formRef = useRef<HTMLFormElement>(null)
+  const revokeTrigger = useRef<HTMLButtonElement | null>(null)
+  const filterRef = useRef<HTMLButtonElement>(null)
+  const [attempted, setAttempted] = useState(false)
+  const filters = [
+    {value: '', label: t('全部状态', 'All statuses')},
+    {value: 'active', label: t('生效中', 'Active')},
+    {value: 'revoked', label: t('已撤销', 'Revoked')},
+    {value: 'expired', label: t('已过期', 'Expired')},
+  ]
   return (
     <Layout title={t('访问令牌', 'API keys')}>
       <form
-        className="card stack"
-        onSubmit={(e) => {
-          const form = e.currentTarget,
-            { name, days } = values(e)
+        ref={formRef} data-ui="modern" className={paperStyle + ' grid gap-5'}
+        onSubmit={e => {
+          const form = e.currentTarget, { name, days } = values(e)
           const scopes = new FormData(form).getAll('scope')
-          void run('agent.create', { name, scopes, expiresInDays: +days }, (r) => {
+          void run('agent.create', { name, scopes, expiresInDays: +days }, r => {
             form.reset()
             filter('')
             turn(0)
@@ -40,73 +49,95 @@ export function Keys() {
           })
         }}
       >
-        <label>
-          {t('令牌名称', 'Token name')}
-          <input name="name" required />
-        </label>
-        <label>
-          {t('有效期（天）', 'Valid for (days)')}
-          <input name="days" type="number" min="1" max="365" required defaultValue="90" />
-        </label>
-        <small>
-          {t('选择授权范围。带 * 的操作需要人工审批。', 'Select scopes. An asterisk indicates manual approval.')}
-        </small>
-        <div className="scope">
-          {ops.map((op) => (
-            <label key={op.name}>
-              <input type="checkbox" value={op.name} name="scope" />
-              {op.name}
-              {op.approval ? ' *' : ''}
-            </label>
-          ))}
+        <h2 className={heading}>{t('创建访问令牌', 'Create an API key')}</h2>
+        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+          <label className={field}>{t('令牌名称', 'Token name')}<Input name="name" required /></label>
+          <label className={field}>{t('有效期（天）', 'Valid for (days)')}
+            <Input name="days" type="number" min="1" max="365" required defaultValue="90" />
+          </label>
         </div>
-        <Send disabled={!ops.length}>{t('创建令牌', 'Create key')}</Send>
+        <fieldset className="min-w-0">
+          <legend className="mb-1 font-semibold">{t('授权范围', 'Permissions')}</legend>
+          <p className="mb-3 text-sm text-muted-foreground">{t('选择授权范围。带 * 的操作需要人工审批。', 'Select scopes. An asterisk indicates manual approval.')}</p>
+          {operations.error ? <Retry {...operations} /> : !operations.value ? <Busy />
+            : !operations.value.length ? <Alert>{t('当前账户没有可用操作。', 'No operations available for this account.')}</Alert>
+            : <div className="grid max-h-72 gap-1 overflow-y-auto overscroll-contain rounded-control border border-border p-2 sm:grid-cols-2 lg:grid-cols-3">
+              {operations.value.map(op => (
+                <label key={op.name} className="flex min-h-10 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted focus-within:bg-muted">
+                  <input type="checkbox" value={op.name} name="scope" className="size-4 shrink-0 accent-primary" />
+                  <span className="font-mono">{op.name}{op.approval ? ' *' : ''}</span>
+                </label>
+              ))}
+            </div>}
+        </fieldset>
+        <div><Send disabled={!operations.value?.length}>{t('创建令牌', 'Create key')}</Send></div>
       </form>
-      <div className="row">
-        <h2>{t('我的令牌', 'My keys')}</h2>
-        <select aria-label={t('令牌状态', 'Key status')} value={status} onChange={e => {
-          filter(e.target.value)
-          turn(0)
-        }}>
-          <option value="">{t('全部状态', 'All statuses')}</option>
-          <option value="active">{t('生效中', 'Active')}</option>
-          <option value="revoked">{t('已撤销', 'Revoked')}</option>
-          <option value="expired">{t('已过期', 'Expired')}</option>
-        </select>
-      </div>
-      {result.error ? <Retry {...result} /> : !agents ? <Busy /> : !agents.length && <Empty />}
-      {agents?.map((agent) => (
-        <div className="card" key={agent.id}>
-          <div className="row">
-            <b>{agent.name}</b>
-            {agent.revokedAt ? (
-              <small>{t('已撤销', 'Revoked')}</small>
-            ) : (
-              <button
-                onClick={() =>
-                  confirm(t('确定撤销令牌？', 'Revoke this key?')) && run('agent.revoke', { id: agent.id })
-                }
-              >
-                {t('撤销', 'Revoke')}
-              </button>
-            )}
-          </div>
-          {agent.expiresAt && (
-            <small>
-              {agent.expiresAt <= Date.now() ? t('已过期', 'Expired') : t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
-            </small>
-          )}
-          <small>{agent.scopes.join(' · ')}</small>
+
+      <section data-ui="modern" className={paperStyle + ' grid gap-4'}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className={heading}>{t('我的令牌', 'My keys')}</h2>
+          <Select value={status} items={filters} onValueChange={value => {
+            if (value !== null) { filter(value); turn(0) }
+          }}>
+            <SelectTrigger ref={filterRef} className="w-auto min-w-36" aria-label={t('令牌状态', 'Key status')}><SelectValue /></SelectTrigger>
+            <SelectContent>{filters.map(item => <SelectItem value={item.value} key={item.value}>{item.label}</SelectItem>)}</SelectContent>
+          </Select>
         </div>
-      ))}
-      <Pager label={t('访问令牌', 'API keys')} page={page} turn={turn}
-        more={(page + 1) * historySize < (result.value?.total ?? 0)} loading={!agents && !result.error} />
-      {token && (
-        <Modal title={t('令牌仅显示一次', 'Shown only once')} close={() => reveal('')}>
-          <code>{token}</code>
-          <Copy value={token} />
-        </Modal>
-      )}
+        {result.error ? <Retry {...result} /> : !agents ? <Busy />
+          : !agents.length && <Empty>{status ? t('没有符合此状态的令牌。', 'No keys with this status.') : t('尚未创建令牌。', 'No keys yet.')}</Empty>}
+        {!!agents?.length && <ul className="divide-y divide-border">
+          {agents.map(agent => {
+            const expired = agent.expiresAt && agent.expiresAt <= Date.now()
+            return <li key={agent.id} className="grid gap-2 py-4 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="min-w-0 font-semibold">{agent.name}</h3>
+                {agent.revokedAt ? <Badge>{t('已撤销', 'Revoked')}</Badge>
+                  : <Button size="sm" variant="outline" disabled={busy} onClick={e => {
+                    revokeTrigger.current = e.currentTarget
+                    setAttempted(false)
+                    selectKey(agent)
+                  }}>{t('撤销', 'Revoke')}</Button>}
+              </div>
+              {!!agent.expiresAt && <p className="text-xs text-muted-foreground">
+                {expired ? t('已过期', 'Expired') : t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
+              </p>}
+              <p className="font-mono text-xs leading-relaxed text-muted-foreground">{agent.scopes.join(' · ')}</p>
+            </li>
+          })}
+        </ul>}
+        <Pager label={t('访问令牌', 'API keys')} page={page} turn={turn}
+          more={(page + 1) * historySize < (result.value?.total ?? 0)} loading={!agents && !result.error} />
+      </section>
+      <Dialog open={!!token} onOpenChange={open => { if (!open) reveal('') }}>
+        <DialogContent title={t('令牌仅显示一次', 'Shown only once')} closeLabel={t('关闭', 'Close')}
+          finalFocus={() => formRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]')}>
+          <DialogDescription className="text-sm text-muted-foreground">{t('请复制并妥善保存令牌。关闭后无法再次查看。', 'Copy and store the key securely. You cannot view it again after closing.')}</DialogDescription>
+          <div className="flex min-w-0 items-center gap-2 rounded-control bg-muted p-3">
+            <code className="min-w-0 grow break-all font-mono text-sm">{token}</code>
+            <Copy value={token} />
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!revoking} onOpenChange={open => { if (!open && !busy) selectKey(undefined) }}>
+        <DialogContent title={t('确定撤销令牌？', 'Revoke this key?')} closeLabel={t('关闭', 'Close')}
+          finalFocus={() => revokeTrigger.current?.isConnected ? revokeTrigger.current : filterRef.current}>
+          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+            <strong className="text-foreground">{revoking?.name}</strong> · {t('使用此令牌的请求将不再获准。', 'Requests using this key will no longer be authorized.')}
+          </DialogDescription>
+          {attempted && toast && <Alert tone="danger">{toast}</Alert>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => selectKey(undefined)}>{t('取消', 'Cancel')}</Button>
+            <Button variant="destructive" disabled={busy || !revoking} onClick={() => {
+              if (!revoking) return
+              setAttempted(true)
+              void run('agent.revoke', { id: revoking.id }, () => {
+                selectKey(undefined)
+                notify(t('令牌已撤销', 'Key revoked'))
+              })
+            }}>{busy && <Busy />}{t('撤销', 'Revoke')}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Layout>
   )
 }

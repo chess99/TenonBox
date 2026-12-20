@@ -1,5 +1,12 @@
 import { PartnerPortal, CommissionLines } from './PartnerOps'
-import { useHistoryPage, Copy, Layout, Send, Status, date, money, useUi, values } from './common'
+import { paperStyle } from '../components/blocks/document-page'
+import { Input } from '../components/ui/input'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/table'
+import { useHistoryPage, Copy, Empty, Layout, Send, Status, date, money, useUi, values } from './common'
+
+const heading = 'text-lg leading-snug font-bold tracking-tight'
+const panel = paperStyle + ' grid gap-5'
+const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'
 
 export function Rewards() {
   const {
@@ -18,78 +25,70 @@ export function Rewards() {
         ? t('首笔美元订单', 'the first USD order')
         : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
   const invite = origin + (en ? '' : '/zh') + '/register?ref=' + encodeURIComponent(referralCode)
+  const metrics = [
+    [t('已邀请', 'Invited'), a.invited], [t('可提现', 'Available'), money(a.available)],
+    [t('冻结中', 'On hold'), money(a.frozen)], [t('处理中', 'Pending'), money(a.pending)], [t('已提现', 'Paid'), money(a.paid)],
+  ]
   return (
     <Layout title={t('邀请奖励', 'Referrals')}>
-      <div className="card stack">
-        <h2>
-          {t('邀请好友，获得 ' + basisPoints / 100 + '% 佣金', 'Earn ' + basisPoints / 100 + '% on referrals')}
-        </h2>
-        <p>
-          {t(
-            '适用于每位受邀用户的' +
-              eligible +
-              '。冻结期 ' +
-              freezeDays +
-              ' 天，满 ' +
-              money(minimum) +
-              ' 可提现。',
-            'Applies to ' +
-              eligible +
-              ' per referral. Funds are held for ' +
-              freezeDays +
-              ' days. Minimum payout ' +
-              money(minimum) +
-              '.',
-          )}
-        </p>
-        <div className="row">
-          <code>{invite}</code>
-          <Copy value={invite} />
+      <section data-ui="modern" className={panel}>
+        <div className="grid gap-2">
+          <h2 className={heading}>{t('邀请好友，获得 ' + basisPoints / 100 + '% 佣金', 'Earn ' + basisPoints / 100 + '% on referrals')}</h2>
+          <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+            {t(
+              '适用于每位受邀用户的' + eligible + '。冻结期 ' + freezeDays + ' 天，满 ' + money(minimum) + ' 可提现。',
+              'Applies to ' + eligible + ' per referral. Funds are held for ' + freezeDays + ' days. Minimum payout ' + money(minimum) + '.',
+            )}
+          </p>
         </div>
-        <div className="row">
-          <span>
-            {t('已邀请', 'Invited')} {a.invited}
-          </span>
-          <span>
-            {t('可提现', 'Available')} {money(a.available)}
-          </span>
-          <span>
-            {t('冻结中', 'On hold')} {money(a.frozen)}
-          </span>
-          <span>
-            {t('处理中', 'Pending')} {money(a.pending)}
-          </span>
-          <span>
-            {t('已提现', 'Paid')} {money(a.paid)}
-          </span>
+        <div className="grid gap-1.5">
+          <h3 className="text-sm font-semibold">{t('个人邀请链接', 'Your referral link')}</h3>
+          <div className="flex min-w-0 items-center gap-3 rounded-control bg-muted pl-3 pr-1 py-1">
+            <code className="min-w-0 grow break-all font-mono text-sm">{invite}</code><Copy value={invite} />
+          </div>
         </div>
-      </div>
+        <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-t border-border pt-4 sm:grid-cols-3 lg:grid-cols-5">
+          {metrics.map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
+          </div>)}
+        </dl>
+      </section>
       <PartnerPortal />
       <CommissionLines mine />
       <form
-        className="card stack"
-        onSubmit={(e) => {
+        data-ui="modern" className={panel}
+        onSubmit={e => {
           const { account, amount } = values(e)
           void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) }, withdrawals.first)
         }}
       >
-        <label>
-          {t('收款账户', 'Payout account')}
-          <input name="account" required />
-        </label>
-        <label>
-          {t('金额（美元）', 'Amount (USD)')}
-          <input type="number" name="amount" min={minimum / 100} max={a.available / 100} step=".01" required />
-        </label>
-        <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
-      </form>
-      {!!withdrawals.items.length && <h2>{t('提现记录', 'Payout history')}</h2>}
-      {withdrawals.items.map((w) => (
-        <div className="card row" key={w.id}>
-          {date(w.createdAt)} {money(w.amount)} <Status value={w.status} />
+        <h2 className={heading}>{t('提现', 'Payout')}</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className={field}>{t('收款账户', 'Payout account')}<Input name="account" required /></label>
+          <label className={field}>{t('金额（美元）', 'Amount (USD)')}
+            <Input type="number" name="amount" min={minimum / 100} max={a.available / 100} step=".01" required />
+          </label>
         </div>
-      ))}
-      {withdrawals.pager}
+        <div className="flex flex-wrap items-center gap-3">
+          <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
+          {a.available < minimum && <p className="text-sm text-muted-foreground">
+            {t('可提现余额满 ' + money(minimum) + ' 后可申请。', 'You can request a payout once your available balance reaches ' + money(minimum) + '.')}
+          </p>}
+        </div>
+      </form>
+      <section data-ui="modern" className={panel}>
+        <h2 className={heading}>{t('提现记录', 'Payout history')}</h2>
+        {withdrawals.items.length > 0 ? <Table>
+          <TableHeader><TableRow>
+            <TableHead>{t('申请日期', 'Requested')}</TableHead><TableHead>{t('金额', 'Amount')}</TableHead><TableHead>{t('状态', 'Status')}</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{withdrawals.items.map(w => <TableRow key={w.id}>
+            <TableCell>{date(w.createdAt)}</TableCell><TableCell className="tabular-nums">{money(w.amount)}</TableCell><TableCell><Status value={w.status} /></TableCell>
+          </TableRow>)}</TableBody>
+        </Table> : !withdrawals.loading && <Empty>{t('暂无提现记录。', 'No payouts requested yet.')}</Empty>}
+        {withdrawals.pager}
+      </section>
     </Layout>
   )
 }

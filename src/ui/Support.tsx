@@ -1,6 +1,12 @@
+import { ChevronDown } from 'lucide-react'
+import { paperStyle } from '../components/blocks/document-page'
+import { Button } from '../components/ui/button'
+import { Input, Textarea } from '../components/ui/input'
 import { useHistoryPage, Empty, Layout, Send, Status, stamp, useUi, values, type Ticket } from './common'
 
 import { TicketFiles } from './TicketFiles'
+
+const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal [&_textarea]:font-normal'
 
 export function Support() {
   const { t } = useUi()
@@ -8,6 +14,7 @@ export function Support() {
   return (
     <Layout title={t('支持工单', 'Support')}>
       <Tickets tickets={tickets.items} onOpen={tickets.first} />
+      {!tickets.items.length && !tickets.loading && <Empty>{t('还没有提交过工单。', 'No support tickets yet.')}</Empty>}
       {tickets.pager}
     </Layout>
   )
@@ -24,14 +31,15 @@ export function Tickets({
   admin?: boolean
   delegated?: boolean
 }) {
-  const { state, run, t, notify } = useUi()
+  const { state, run, t, notify, busy } = useUi()
   const canReply = !delegated || state.permissions?.includes('ticket.respond')
   const canClose = !delegated || state.permissions?.includes('ticket.resolve')
   return (
-    <>
+    <div data-ui="modern" className="grid min-w-0 gap-4">
       {!admin && (
         <form
-          className="card stack"
+          data-slot="ticket-create"
+          className={paperStyle + ' grid gap-4'}
           onSubmit={(e) => {
             const form = e.currentTarget
             void run('ticket.open', values(e), () => {
@@ -41,18 +49,19 @@ export function Tickets({
             })
           }}
         >
-          <label>
+          <h2 className="text-lg font-bold tracking-tight">{t('新建工单', 'New ticket')}</h2>
+          <label className={field}>
             {t('主题', 'Subject')}
-            <input
+            <Input
               name="subject"
               maxLength={200}
               placeholder={t('简要说明遇到的问题', 'Briefly describe the issue')}
               required
             />
           </label>
-          <label>
+          <label className={field}>
             {t('问题描述', 'Message')}
-            <textarea
+            <Textarea
               name="body"
               rows={5}
               maxLength={4000}
@@ -63,55 +72,61 @@ export function Tickets({
               required
             />
           </label>
-          <Send>{t('提交工单', 'Open ticket')}</Send>
+          <div><Send>{t('提交工单', 'Open ticket')}</Send></div>
         </form>
       )}
-      {!admin && tickets.length > 0 && <h2>{t('我的工单', 'My tickets')}</h2>}
+      {!admin && <h2 className="mt-2 text-lg font-bold tracking-tight">{t('我的工单', 'My tickets')}</h2>}
       {tickets.map(({ subject, status, messages, id, userId, email }) => (
-        <details className="card" key={id}>
-          <summary>
-            {subject} <Status value={status} /> {delegated && <small>{id}</small>}{' '}
-            {admin && email}
+        <details className="group/ticket min-w-0 rounded-card border border-border bg-card" key={id}>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-card p-4 text-left hover:bg-muted sm:px-6 [&::-webkit-details-marker]:hidden">
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/ticket:rotate-180 motion-reduce:transition-none" />
+            <span className="min-w-0 flex-1 font-semibold">{subject}</span>
+            <Status value={status} />
+            {delegated && <small className="text-xs text-muted-foreground">{id}</small>}
+            {admin && email && <small className="text-xs text-muted-foreground">{email}</small>}
           </summary>
-          <div className="stack">
+          <div className="grid gap-4 border-t border-border p-4 sm:px-6">
             {messages.map((m, i) => (
-              <article key={i} className={m.userId === userId ? 'request' : 'reply'}>
-                <small>
+              <article key={i} data-slot="ticket-message" className={'grid gap-2 rounded-control px-4 py-3 ' + (m.userId === userId ? 'bg-muted' : 'bg-accent')}>
+                <small className="font-semibold text-muted-foreground">
                   {m.userId === userId ? t('用户', 'User') : t('客服', 'Support')} · {stamp(m.createdAt)}
                 </small>
-                <div className="prose">{m.body}</div>
+                <div className="whitespace-pre-wrap leading-relaxed">{m.body}</div>
               </article>
             ))}
             {(!delegated || canReply) && <TicketFiles id={id} writable={status==='open'}/>}
             {status === 'open' && (canReply || canClose) && (
               <form
-                className="stack"
+                data-slot="ticket-response"
+                className="grid gap-3"
                 onSubmit={(e) => {
                   const form = e.currentTarget
                   if (canReply)
                     void run(delegated ? 'ticket.respond' : 'ticket.reply', { ...values(e), id }, () =>
                       form.reset(),
                     )
+                  else e.preventDefault()
                 }}
               >
                 {canReply && (
-                  <textarea
-                    name="body"
-                    maxLength={4000}
-                    placeholder={t('回复此工单…', 'Reply to this ticket…')}
-                    aria-label={t('回复内容', 'Reply')}
-                    required
-                  />
+                  <label className={field}>{t('回复内容', 'Reply')}
+                    <Textarea
+                      name="body"
+                      maxLength={4000}
+                      placeholder={t('回复此工单…', 'Reply to this ticket…')}
+                      required
+                    />
+                  </label>
                 )}
-                <div className="group">
-                  <>{canReply && <Send>{t('回复', 'Reply')}</Send>}</>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canReply && <Send>{t('回复', 'Reply')}</Send>}
                   {canClose && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="outline" disabled={busy}
                       onClick={() => run(delegated ? 'ticket.resolve' : 'ticket.close', { id })}
                     >
                       {t('关闭工单', 'Close ticket')}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </form>
@@ -120,6 +135,6 @@ export function Tickets({
         </details>
       ))}
       {admin && !tickets.length && <Empty />}
-    </>
+    </div>
   )
 }
