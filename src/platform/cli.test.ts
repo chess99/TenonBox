@@ -509,13 +509,20 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   boot()
   const db = open()
   db.exec(`INSERT INTO users (id,name,email,role,verified,created_at) VALUES ('u','作者','user@example.org','admin',1,1);
-    INSERT INTO posts (id,user_id,slug,title,body,created_at,updated_at) VALUES ('p','u','first','标题','历史内容',1,1)`)
+    INSERT INTO posts (id,user_id,slug,title,body,created_at,updated_at) VALUES ('p','u','first','标题','历史内容',1,1);
+    INSERT INTO post_works (id,user_id,slug,head,version,created_at,updated_at) VALUES ('draft','u','draft',1,1,1,1);
+    INSERT INTO post_revisions (id,post_id,seq,user_id,title,body,images_json,created_at)
+      VALUES ('r','draft',1,'u','草稿','保留草稿','["img"]',1);
+    INSERT INTO post_images (id,post_id,user_id,size,digest,created_at) VALUES ('img','draft','u',24,'fixture',1)`)
   db.close()
   function history() {
     boot()
     const store = open()
-    try { assert.equal(store.prepare('SELECT body FROM posts').get()?.body, '历史内容') }
-    finally { store.close() }
+    try {
+      assert.equal(store.prepare('SELECT body FROM posts').get()?.body, '历史内容')
+      assert.equal(store.prepare("SELECT body FROM post_revisions WHERE post_id='draft'").get()?.body, '保留草稿')
+      assert.equal(store.prepare("SELECT digest FROM post_images WHERE post_id='draft'").get()?.digest, 'fixture')
+    } finally { store.close() }
   }
   assert(modify('disable', '--dry-run').ok)
   assert.deepEqual(JSON.parse(read('src/product.json')).features, ['content'])
@@ -538,7 +545,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   const removed = spawnSync(process.execPath, ['cli/tenonbox.mjs', 'remove', 'content', '--json'],
     { cwd: root, encoding: 'utf8', windowsHide: true })
   assert.equal(removed.status, 0, removed.stdout)
-  assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts'])
+  assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts', 'post_works', 'post_revisions', 'post_images'])
   assert(!existsSync(file(journal)))
   assert(!JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert(!JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
