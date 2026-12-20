@@ -29,6 +29,8 @@ const tests={
   creator:['billing','ai'],
   saas:['billing','support','affiliate','agents'],
   api:['billing','agents','support'],
+  launch:['billing','support'],
+  directory:['showcase','billing','content'],
   noSupport:['ai','agents','content','affiliate','showcase','billing'],
 }
 function presetArgs(name){
@@ -188,7 +190,10 @@ const actions={ai:'ai.create',support:'ticket.open',content:'post.publish',affil
 try{
  browser=await chromium.launch({channel})
  assert(tool('create',source).ok)
+ const requested=process.argv.slice(2)
+ for(const name of requested)assert.ok(Object.hasOwn(tests,name),'未知预设测试 '+name)
  for(const [name,features] of Object.entries(tests)){
+  if(requested.length && !requested.includes(name))continue
   const dir=join(root,name)
   assert(tool('create',dir,'--preset',...presetArgs(name),'--source',source).ok)
   assert(!['.git','.env','.dev.vars','dist','.data','node_modules'].some(file=>existsSync(join(dir,file))))
