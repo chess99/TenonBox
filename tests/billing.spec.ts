@@ -355,13 +355,13 @@ test('先核价再下单，停用促销不改已确认的折后订单', async({p
 test('正式模式回跳显示独立商户核实结果；篡改网址价格或 success 不产生权益',async({page,baseURL})=>{
   const {sqliteStore}=await import('../src/platform/local.ts'),{createApi}=await import('../src/platform/api.ts')
   const db=await sqliteStore(':memory:','production')
-  const env={APP_URL:baseURL!.replace('http:','https:'),STRIPE_SECRET_KEY:'test-key',STRIPE_WEBHOOK_SECRET:'fixture',PAYMENT_TEST_MODE:'true'}
+  const env={BETTER_AUTH_SECRET:randomUUID()+randomUUID(),APP_URL:baseURL!.replace('http:','https:'),STRIPE_SECRET_KEY:'test-key',STRIPE_WEBHOOK_SECRET:'fixture',PAYMENT_TEST_MODE:'true'}
   const api=createApi(db,env)
   const post=(path:string,body:object,cookie='')=>api(new Request(env.APP_URL+'/api/'+path,{method:'POST',
     headers:{origin:env.APP_URL,cookie,'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify(body)}))
   const signup=await post('auth/register',{name:'Payment tester',email:'return@example.org',password:randomUUID()})
   expect(signup.status).toBe(200)
-  const cookie=signup.headers.get('set-cookie')!.split(';')[0], [name,value]=cookie.split('=')
+  const cookie=signup.headers.get('set-cookie')!.split(';')[0]
   const order=await post('actions/billing.checkout',{planId:'spark'},cookie)
   const {orderId}=await order.json();expect(order.status).toBe(200)
   let confirmed=false,reads=0
@@ -378,10 +378,10 @@ test('正式模式回跳显示独立商户核实结果；篡改网址价格或 s
   }
   try {
     expect((await post('payments/stripe/session',{orderId},cookie)).status).toBe(200)
-    await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
+    // Keep the secure production cookie inside the in-process HTTPS API fixture, not the browser's HTTP origin.
     await page.route('**/api/**',async route=>{
       const req=route.request(),url=new URL(req.url()),body=req.postDataBuffer()
-      const response=await api(new Request(env.APP_URL+url.pathname+url.search,{method:req.method(),headers:{...await req.allHeaders(),origin:env.APP_URL},body:body&&Uint8Array.from(body)}))
+      const response=await api(new Request(env.APP_URL+url.pathname+url.search,{method:req.method(),headers:{...await req.allHeaders(),origin:env.APP_URL,cookie},body:body&&Uint8Array.from(body)}))
       await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
     })
     await page.goto('/billing?checkout='+orderId+'&success=true&amount=1')
