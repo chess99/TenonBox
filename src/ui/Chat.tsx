@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUp, Check, Coins, Feather, History, Lightbulb, MessageSquare, Plus, Trash2 } from 'lucide-react'
@@ -112,7 +113,7 @@ export function Chat() {
     }
     inFlight.current = true;submit(true);setNotice('')
     try {
-      const response = await fetch('/api/actions/ai.chat', {method:'POST',credentials:'same-origin',headers:{
+      const response = await siteFetch('/api/actions/ai.chat', {method:'POST',credentials:'same-origin',headers:{
         'content-type':'application/json','idempotency-key':intent.key},body:JSON.stringify(intent.body)})
       const reply = await response.json()
       if (!response.ok) {

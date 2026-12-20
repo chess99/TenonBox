@@ -30,7 +30,7 @@ type SqlStore = TransactionalDb & (
   { kind: 'turso'; orm: LibSQLDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): LibSQLDatabase<typeof schema & E> }
 )
 export type RelationalDb = (SqlStore | Awaited<ReturnType<typeof openD1>>) & {
-  policy?: { adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
+  policy?: { language?: 'en'|'zh'; adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
   close?(): Promise<void>
 }
 export type Row = Record<string, unknown>

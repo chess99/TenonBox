@@ -326,9 +326,20 @@ export function request(path: string, data?: object, signal?: AbortSignal) {
   return sendRequest(path, JSON.stringify(data), signal)
 }
 
+// The site sends no Referer. Carry the active page language on same-origin API calls,
+ // independently of browser preferences and without annotating external requests.
+export function siteFetch(path:string,options:RequestInit={}) {
+  if (typeof location==='undefined') return fetch(path,options)
+  const url=new URL(path,location.href)
+  if (url.origin!==location.origin || !url.pathname.startsWith('/api/')) return fetch(path,options)
+  const headers=new Headers(options.headers)
+  headers.set('X-Tenon-Language',/^\/zh(?:\/|$)/.test(location.pathname)?'zh':'en')
+  return fetch(path,{...options,headers})
+}
+
 async function sendRequest(path: string, body?: string, signal?: AbortSignal) {
   const headers = { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }
-  const res = await fetch(
+  const res = await siteFetch(
     '/api/' + path,
     body ? { method: 'POST', signal, headers, body } : { cache: 'no-store', signal },
   )

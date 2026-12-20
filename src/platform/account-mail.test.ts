@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import { services } from './admin.ts'
 import { oauthNames } from './model.ts'
 import { enabledOneTap } from './identity/control.ts'
-import { accountMail } from './account-mail.ts'
+import { flush } from './outbox.ts' // @only support
+import { requestLanguage } from './request-locale.ts'
+import { accountMail, mailTemplate } from './account-mail.ts'
 import { createApi } from './api.ts'
 import { write } from './db/select.ts'
 import { fixture, origin, person, other, identityTestConfig } from './fixtures.ts'
@@ -139,3 +141,61 @@ test('accepted then failed resend leaves the delivered link usable once; competi
   assert.equal((await reset(4)).status, 400)
   assert.equal((await reset(2)).status, 400)
 })
+
+test('page language takes priority; scoped API errors and account mail retain useful meaning without translating user input', async t => {
+  const payloads:{text:string;html:string;subject:string}[]=[]
+  t.mock.method(globalThis,'fetch',async (_:string,opts:RequestInit)=>{
+    payloads.push(JSON.parse(String(opts.body)));return Response.json({id:'fixture'},{status:202})
+  })
+  const {db,execute}=await fixture(configured); t.after(()=>db.close())
+  const en={'accept-language':'zh-CN',referer:origin+'/register'}, zh={'accept-language':'en',referer:origin+'/zh/register'}
+  assert.equal(requestLanguage(new Request(origin+'/api/a',{headers:{referer:'https://other.invalid/zh/','accept-language':'en-US'}})),'en')
+  assert.equal(requestLanguage(new Request(origin+'/api/a',{headers:{'accept-language':'zh;q=0,en;q=0.9'}})),'en')
+  const bad=await execute('auth/forgot',{email:'bad'},en)
+  assert.equal(bad.status,400);assert.equal((await bad.json()).error,'Enter a valid email address.')
+  assert.equal((await (await execute('auth/forgot',{email:'bad'},zh)).json()).error,'请填写有效邮箱')
+  const a=await execute('auth/register',person,en);assert.equal(a.status,200)
+  const headers={...en,cookie:a.headers.getSetCookie().find(c=>c.includes('better-auth.session_token='))!.split(';')[0]}
+  assert.equal((await a.json()).user.name,person.name)
+  const state=await (await execute('state',undefined,headers)).json()
+  const timeline=await (await execute('actions/my.timeline',{},headers)).json()
+  assert.ok(timeline.items.length && !/\p{Script=Han}/u.test(timeline.items[0].body))
+  assert.ok(!/\p{Script=Han}/u.test(JSON.stringify([state.data.timeline,state.data.notifications])))
+  await execute('auth/forgot',{email:person.email},zh)
+  assert.match(payloads[0].html,/<html lang="en">/)
+  assert.match(payloads[0].text,/within 30 minutes/)
+  assert.match(payloads[1].html,/<html lang="zh-CN">/)
+  assert.match(payloads[1].text,/\/zh\/reset\?token=/)
+  assert.doesNotMatch(payloads[0].subject+payloads[0].text,/\p{Script=Han}/u)
+  const escaped=mailTemplate({brand:'A&B',brandZh:''},'en','verify',new URL('https://example.org/verify?a=1&b=2'))
+  assert.match(escaped.html,/A&amp;B/);assert.match(escaped.html,/a=1&amp;b=2/)
+})
+
+// @module support
+test('operator reply queues one private notification in the verified ticket owner language; never echoes ticket text',async t=>{
+  const sent:{to:string;from:string;html:string;subject:string;text:string}[]=[]
+  const EMAIL={send:async(message:unknown)=>{sent.push(message as (typeof sent)[number]);return {messageId:'local-only'}}}
+  const env={...configured,ADMIN_EMAIL:person.email,EMAIL_PROVIDER:'cloudflare',EMAIL,RESEND_API_KEY:''}
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('No external transport allowed')})
+  const {db,store,execute,register}=await fixture(env);t.after(()=>db.close())
+  const owner=await register(person), customer=await register(other)
+  for(const [index,acc] of [owner,customer].entries()){
+    const token=new URL(sent[index].text.split('\n')[1]).searchParams.get('token')
+    assert.equal((await execute('auth/verify',{token},acc.headers)).status,200)
+  }
+  const headers={...customer.headers,'x-tenon-language':'en'}
+  const body='私密问题 private ticket body', response='private operator draft'
+  const ticket=await execute('actions/ticket.open',{subject:'private subject',body},headers)
+  assert.equal(ticket.status,200);const {id}=await ticket.json()
+  assert.equal((await execute('actions/ticket.reply',{id,body},headers)).status,200)
+  const h={...owner.headers,'x-tenon-language':'zh','idempotency-key':'ticket-reply-fixture-0000000000'}
+  assert.equal((await execute('actions/ticket.respond',{id,body:response},h)).status,200)
+  assert.equal((await execute('actions/ticket.respond',{id,body:response},h)).status,200)
+  await flush(store,env);await flush(store,env)
+  assert.equal(sent.length,3)
+  const email=sent[2]
+  assert.equal(email.to,other.email);assert.match(email.html,/<html lang="en">/)
+  assert.match(email.text,/https:\/\/localhost\/support/);assert.match(email.text,/Sign in/)
+  assert.ok(!JSON.stringify(email).includes(body) && !JSON.stringify(email).includes(response) && !JSON.stringify(email).includes('private subject'))
+})
+// @end

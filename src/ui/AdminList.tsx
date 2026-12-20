@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { Table as DataTable,TableHeader,TableBody,TableRow,TableHead,TableCell } from '../components/ui/table'
 import { Input } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
@@ -77,7 +78,7 @@ export function AdminList<T>(props: Table<T>) {
     const timer = setTimeout(
       async () => {
         try {
-          const response = await fetch('/api/actions/' + operation, {
+          const response = await siteFetch('/api/actions/' + operation, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
             body: JSON.stringify({

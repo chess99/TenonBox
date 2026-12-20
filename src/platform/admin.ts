@@ -40,7 +40,7 @@ export function services(env: Settings) {
     status('wecom', '企业微信', env.WECOM_WEBHOOK_URL),
     status('feishu', '飞书', env.FEISHU_WEBHOOK_URL),
     status('telegram', 'Telegram', env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN),
-    status('email', 'Resend', accountMail(env).mode === 'configured', true),
+    status('email', accountMail(env).provider === 'cloudflare' ? 'Cloudflare Email' : 'Resend', accountMail(env).mode === 'configured', accountMail(env).provider === 'resend'),
     status('google', 'Google OAuth', oauthNames(env).includes('google')),
     status('github', 'GitHub OAuth', oauthNames(env).includes('github')),
     status('stripe', 'Stripe', payments.includes('stripe'), true), // @only billing

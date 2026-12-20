@@ -1,3 +1,4 @@
+import { requestLanguage, errorText, localizedResults } from './request-locale.ts'
 // @module ai
 import { media, mediaType } from '../domain/render.ts'
 import type { Task } from '../domain/model.ts'
@@ -211,6 +212,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
       timeline: data.timeline.map(({ id, body, createdAt }) => ({ id, body, createdAt })),
     }
+    localizedResults('state',summary,requestLanguage(req))
     const presentation = await readPresentation(store)
     const site = publicPresentation(presentation)
     return Response.json({
@@ -311,12 +313,14 @@ export function createApi(db: RelationalDb, env: Settings, options: { files?: Fi
   )
   return async (req: Request, address = 'local') => {
     let response: Response
-    try { response = await handle(store, env, req, address, files, defer) }
+    const language = requestLanguage(req)
+    const scoped = store.policy ? {...store,policy:{...store.policy,language}} : store
+    try { response = await handle(scoped, env, req, address, files, defer) }
     catch (error) {
       const known = error instanceof HttpError || (error instanceof Error && 'status' in error &&
         typeof error.status === 'number' && error.status >= 400 && error.status < 500)
       if (!known) console.error('请求处理失败', error instanceof Error ? error.name : 'unknown')
-      response = Response.json({ error: known ? error.message : '服务暂时不可用' }, { status: known ? Number(error.status) : 500 })
+      response = Response.json({ error: errorText(known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500) }, { status: known ? Number(error.status) : 500 })
     }
     if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'no-store')
     response.headers.set('x-content-type-options', 'nosniff')

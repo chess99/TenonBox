@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Play } from 'lucide-react'
@@ -65,7 +66,7 @@ function Request({ op }: { op: Operation }) {
     try {
       // 仅对服务器声明的业务操作进行预览，不开放自定义请求地址或请求头。
       if (!/^[a-z][A-Za-z]+\.[A-Za-z]+$/.test(op.name)) throw Error(t('未知操作', 'Unknown operation'))
-      const result = await fetch(endpoint, {
+      const result = await siteFetch(endpoint, {
         method: 'POST',
         redirect: 'error',
         headers: {
@@ -159,7 +160,7 @@ export function ApiExplorer() {
     const controller = new AbortController()
     async function load() {
       // 访客只读用户级 OpenAPI，登录后按当前账户的权限筛选。
-      const result = await fetch(user ? '/api/operations' : '/api/openapi.json', { signal: controller.signal })
+      const result = await siteFetch(user ? '/api/operations' : '/api/openapi.json', { signal: controller.signal })
       const items = await result.json()
       if (!result.ok) throw Error(items.error || result.statusText)
       if (controller.signal.aborted) return

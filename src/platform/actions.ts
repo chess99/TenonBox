@@ -1,4 +1,5 @@
 import { aliveAt } from './identity/session.ts'
+import { requestLanguage, localizedResults } from './request-locale.ts'
 import { siteHealth } from './site-health.ts'
 import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
@@ -177,6 +178,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       }
       // @end
     }
+    localizedResults(name,result,requestLanguage(req))
     return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
       quote: approvalQuote(q.s.domain, name, input, result), // @only billing
     } : result

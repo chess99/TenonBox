@@ -1,3 +1,4 @@
+import { requestLanguage, errorText } from './request-locale.ts'
 import { read } from './db/select.ts'
 import { enabled, product } from '../product.ts'
 import { available } from './features.ts'
@@ -56,7 +57,7 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
         return {value}
       } catch (error) {
         if (!(error instanceof HttpError)) return {error:'Service unavailable.'}
-        return {error: error.message}
+        return {error: errorText(error.message,requestLanguage(req),error.status)}
       }
     },
   })

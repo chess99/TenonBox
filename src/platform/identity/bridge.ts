@@ -1,4 +1,5 @@
 import { configuredOrigin } from '../../contracts/site-origin.ts'
+import { requestLanguage } from '../request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { APIError } from 'better-auth/api'
 import { intake, clearIntake } from '../acquisition.ts'
@@ -142,7 +143,7 @@ export async function sign(store: RelationalDb, env: Settings, req: Request, act
   const projection=await read(store,q=>q.users(sql`WHERE id=${raw.user.id}`,action==='register'),{workspaces:[]})
   const user=projection.users[0]
   check(user && !projection.disabled[user.id], '无法确认账户状态',403)
-  const extra=action==='register'?await deliver(store,env,'verify',user,projection.passwords[user.id]):{}
+  const extra=action==='register'?await deliver(store,env,'verify',user,projection.passwords[user.id],requestLanguage(req)):{}
   clearInvite(req,headers); clearIntake(req,headers)
   return Response.json({ok:true,user,...extra},{headers})
 }

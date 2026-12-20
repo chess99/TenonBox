@@ -1,3 +1,4 @@
+import { requestLanguage, errorText } from './request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { history, sandboxChat } from '../domain/generation.ts'
 import { settle } from '../domain/credits.ts'
@@ -109,6 +110,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
           first = false
           if (stopped) return
           const value = snapshot(task), seq = value.status + '-' + value.text.length
+          if(value.error) value.error=errorText(value.error,requestLanguage(req))
           // terminal 总是重发：可能上次终帧已收到，但浏览器尚未来得及确认本地状态。
           if (seq !== cursor || value.status !== 'pending') {
             cursor = seq

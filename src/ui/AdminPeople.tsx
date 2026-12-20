@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { OperatorPassword } from './OperatorPassword'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
 import { Input } from '../components/ui/input'
@@ -182,7 +183,7 @@ export function useLocalOrder(id: string, userId: string | undefined, refreshabl
     const controller = new AbortController()
     async function refresh() {
       try {
-        const response = await fetch('/api/actions/billing.orders', {
+        const response = await siteFetch('/api/actions/billing.orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId: id, userId, limit: 1 }),
@@ -347,7 +348,7 @@ export function UserDetails({ id, close }: { id: string; close: () => void }) {
   useEffect(() => {
     const controller = new AbortController()
     fail('')
-    void fetch('/api/actions/admin.accounts', {
+    void siteFetch('/api/actions/admin.accounts', {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },

@@ -1,4 +1,5 @@
 import { requestOrigin } from './model.ts'
+import { requestLanguage, errorText } from './request-locale.ts'
 import { imageLimit } from './media-files.ts'
 import { runtime } from './runtime.server.ts'
 
@@ -20,7 +21,7 @@ export async function dispatch(request: Request) {
       length += value.byteLength
       if (length > maxBytes) {
         void reader.cancel()
-        return Response.json({ error: '请求体过大' }, { status: 413 })
+        return Response.json({ error: errorText('请求体过大',requestLanguage(request),413) }, { status: 413 })
       }
       chunks.push(new Uint8Array(value))
     }

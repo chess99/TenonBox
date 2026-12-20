@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { useState } from 'react'
 import { Input } from '../components/ui/input'
 import { Alert } from '../components/ui/feedback'
@@ -13,7 +14,7 @@ export function ImageUploader({url,label,onUpload}:{url:string;label:string;onUp
       showError('');setBusy(true)
       try {
         if(file.size>8*1024*1024)throw Error(t('图片不能超过 8 MiB','Image must not exceed 8 MiB'))
-        const res=await fetch(url,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream','Accept-Language':en?'en':'zh-CN'},body:file})
+        const res=await siteFetch(url,{method:'POST',headers:{'Content-Type':file.type||'application/octet-stream','Accept-Language':en?'en':'zh-CN'},body:file})
         const data=await res.json();if(!res.ok)throw Error(data.error||t('上传失败','Upload failed'))
         await onUpload(data)
       }catch(err){showError(err instanceof Error?err.message:t('上传失败','Upload failed'))}finally{setBusy(false)}

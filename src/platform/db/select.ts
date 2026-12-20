@@ -737,10 +737,20 @@ export async function write<T>(db: RelationalDb, load: Load, change: (records: S
       // @end
     }
     for (const { eventType, userId, aggregateId, occurredAt, facts } of s.domain.events.splice(0)) {
+      if (db.policy?.language && (eventType==='auth.register' || eventType==='ticket.open')) {
+        const k='contact-locale:'+userId
+        repo.writes.push({query:sql`INSERT INTO app_config(key,value_json,updated_at) VALUES(${k},${JSON.stringify(db.policy.language)},${now})
+          ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`,expected:1})
+      }
       if (!db.policy?.channels.length) continue
       const payload = { eventId: crypto.randomUUID(), eventType, workspaceId: await q.space(userId),
         aggregateId, occurredAt, version: 1 as const }
       for (const channel of db.policy.channels) {
+        if (channel==='ticket-email') {
+          if (eventType!=='ticket.reply' || facts?.actorRole!=='support' || !facts.actorId || facts.actorId===userId) continue
+          const [recipient]=await repo.rows(sql`SELECT 1 FROM users WHERE id=${userId} AND verified=${true} AND disabled_at IS NULL`)
+          if(!recipient) continue
+        }
         const id = crypto.randomUUID()
         wake.push(id)
         s.deliveries.push({

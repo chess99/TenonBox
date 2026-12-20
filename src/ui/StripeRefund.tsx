@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { Alert } from '../components/ui/feedback'
 import { Button } from '../components/ui/button'
 import { useEffect, useState } from 'react'
@@ -36,7 +37,7 @@ const names = {
   succeeded: ['渠道已全额退款', 'Full refund confirmed by Stripe'],
 } as const
 async function request(provider: string, orderId: string, action: string, period?: string, signal?: AbortSignal) {
-  const res = await fetch('/api/payments/' + provider + '/refund', {
+  const res = await siteFetch('/api/payments/' + provider + '/refund', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ orderId, action, period }),

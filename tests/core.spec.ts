@@ -147,3 +147,19 @@ test('OAuth failure on the login page is generic, localized, and keeps sign-in a
   await page.goto('/register?error=oauth')
   await expect(alert).toHaveCount(0)
 })
+
+test('login errors follow the current site language without relying on Referer or browser locale',async({page})=>{
+  await page.setExtraHTTPHeaders({'Accept-Language':'zh-CN'})
+  for(const [path,language,message] of [['/login','en','Incorrect email or password.'],['/zh/login','zh','账号或密码错误']]) {
+    await page.goto(path)
+    await page.locator('input[type="email"]').fill('nonexistent-'+randomUUID()+'@example.invalid')
+    await page.locator('input[type="password"]').fill('Test-password-12345')
+    const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/login')
+    await page.locator('form button[type="submit"]').click()
+    const failed=await response
+    expect(failed.ok()).toBe(false)
+    expect(await failed.request().headerValue('x-tenon-language')).toBe(language)
+    expect((await failed.json()).error).toBe(message)
+    await expect(page.getByText(message,{exact:true})).toBeVisible()
+  }
+})

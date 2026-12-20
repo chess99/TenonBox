@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { Promotions } from './Promotions'
 import { Badge } from '../components/ui/feedback'
 import { Button, buttonVariants } from '../components/ui/button'
@@ -477,7 +478,7 @@ export function Codes() {
               }
               checkingNow(true)
               try {
-                const response = await fetch('/api/actions/redeem.create', {
+                const response = await siteFetch('/api/actions/redeem.create', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json', 'X-Preview': 'true' },
                   body: JSON.stringify(input),

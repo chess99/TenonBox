@@ -1,3 +1,4 @@
+import { siteFetch } from './common'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button } from '../components/ui/button'
 import { useUi } from './common'
@@ -25,7 +26,7 @@ export function StreamTurn({id}: {id:string}) {
     async function open() {
       let terminal = false
       try {
-        const response = await fetch('/api/ai/stream', {method:'POST',credentials:'same-origin',cache:'no-store',signal:stop.signal,
+        const response = await siteFetch('/api/ai/stream', {method:'POST',credentials:'same-origin',cache:'no-store',signal:stop.signal,
           headers:{'content-type':'application/json',accept:'text/event-stream',...(cursor && {'last-event-id':cursor})},body:JSON.stringify({taskId:id})})
         if ([400,401,403,404].includes(response.status)) {setPhase('paused');return}
         if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) throw Error()

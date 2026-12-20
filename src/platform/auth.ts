@@ -3,12 +3,14 @@ import { sign } from './identity/bridge.ts'
 import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
-import { enabled, product } from '../product.ts'
+import { enabled } from '../product.ts'
 import { check, context, day, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 export { derive, newPassword, verifyPassword } from './password-codec.ts'
 import { newPassword, verifyPassword } from './password-codec.ts'
-import { accountMail } from './account-mail.ts'
+import { requestLanguage, type Language } from './request-locale.ts'
+import { readPresentation } from './site-presentation.ts'
+import { accountMail, mailTemplate, sendMail } from './account-mail.ts'
 import type { User } from '../domain/index.ts'
 
 import type { Intake } from './acquisition.ts'
@@ -44,7 +46,7 @@ export function signup(s: SelectedRecords, env: Settings, email: string, name: s
   s.domain.events.push({ eventType: 'auth.register', userId: user.id, aggregateId: user.id, occurredAt: user.createdAt })
   return user
 }
-export async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string) {
+export async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'verify', user: User, password?: string, lang:Language='en') {
   const mail = accountMail(env)
   if (mail.mode === 'unavailable') return {}
   const token = secret()
@@ -65,19 +67,13 @@ export async function deliver(store: RelationalDb, env: Settings, purpose: 'rese
     s.codes.push({ purpose, digest: mail.mode === 'sandbox' ? digest : staged, userId: user.id, expiresAt })
     return prior
   }, { workspaces: [] })
-  const path = '/' + purpose + '?token=' + token
+  const path = (lang==='zh'?'/zh':'') + '/' + purpose + '?token=' + token
   if (mail.mode === 'sandbox') return { previewUrl: path }
   let accepted = false
-  const subject = purpose === 'reset' ? '重置 ' + product.brand + ' 密码' : '验证 ' + product.brand + ' 邮箱'
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + mail.key },
-      body: JSON.stringify({ from: mail.from, to: [user.email], subject,
-        text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, mail.origin) }),
-    })
-    accepted = res.ok
-    if (!accepted) console.error('邮件服务响应异常', res.status)
+    const brand = await readPresentation(store)
+    accepted = await sendMail(mail,user.email,mailTemplate(brand,lang,purpose,new URL(path,mail.origin)))
+    if (!accepted) console.error('Account email was not accepted')
   } catch { console.error('邮件服务不可用') }
   const active = await write(store, load, s => {
     const pending = s.codes.find(v => v.digest === staged)
@@ -107,7 +103,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     const s=await read(store,q=>q.account(email),{workspaces:[]})
     const user=s.users.find(u=>u.email===email)
     let preview={}
-    if(user && !s.disabled[user.id]) try { preview=await deliver(store,env,'reset',user,s.passwords[user.id]) }
+    if(user && !s.disabled[user.id]) try { preview=await deliver(store,env,'reset',user,s.passwords[user.id],requestLanguage(req)) }
     catch { console.error('无法签发密码找回链接') }
     return Response.json({ok:true,...preview})
   }
@@ -118,7 +114,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     check(user, '请先登录', 401)
     check(!user.verified, '邮箱已验证')
     await throttle(store, 'resend:' + user.id, 4, 600_000)
-    return Response.json({ ok: true, ...await deliver(store, env, 'verify', user, s.passwords[user.id]) })
+    return Response.json({ ok: true, ...await deliver(store, env, 'verify', user, s.passwords[user.id],requestLanguage(req)) })
   }
   check(name === 'reset' || name === 'verify', '接口不存在', 404)
   check(typeof input.token === 'string', '缺少令牌')

@@ -72,3 +72,9 @@ SQLite、PostgreSQL、D1 和 Turso 采用相同的关系表结构。业务变更
 ### Outbox 渠道模板
 
 飞书使用[自定义机器人的 post 富文本](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)，企业微信使用[群机器人 Markdown](https://cloud.tencent.com/document/product/1813/130774)，Telegram 使用 [Bot API 的 HTML 格式](https://core.telegram.org/bots/api#formatting-options)。标题、出账金额和本地时间线编号使用服务端模板；固定的管理页链接只取自配置的 HTTPS 站点域名。工单正文、邮件、密钥不进入通知。普通签名 Webhook 保持原来的 JSON 协议。模板是中英文内置文案，不执行运营人员输入的代码或表达式。
+
+### 双语事务邮件与客服回复
+
+站点页面选择语言，浏览器请求优先发送 `X-Tenon-Language: en|zh`；同源页面来源和 `Accept-Language` 是后备。两者都没有的旧 API 客户端保留中文。验证、找回邮件及链接跟随请求语言。后台客服回复只通知仍启用、已验证邮箱的工单所有者，使用该账户最近一次提交工单时的语言，旧账户无记录时用英文。提醒信不包含工单标题、正文、附件或客户邮箱以外的业务数据。通知按事务提交后投递，失败可重试；渠道受理不代表送达。未确认回执时仍可能重复收到提醒。
+
+正式环境需要有效的 HTTPS 站点根地址与 `EMAIL_FROM`。Resend 使用 `RESEND_API_KEY`；Worker 可在自己的配置中加入 `"send_email":[{"name":"EMAIL"}]` 并把 `EMAIL_PROVIDER` 设为 `cloudflare`。先在提供商验证发信域并开通发送服务；只配置 Email Routing 不等于能向站点用户发事务邮件。配置了绑定时默认选择 Cloudflare；显式选定服务不可用时不自动换渠道。验证、找回与客服信均含品牌 HTML 与纯文本。不要把真实收件人、邮件令牌或服务密钥写入日志或回归用例。

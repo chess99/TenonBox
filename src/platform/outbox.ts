@@ -1,4 +1,8 @@
+import { accountMail, sendMail, mailTemplate } from './account-mail.ts'
+import { readPresentation } from './site-presentation.ts'
+import { requestSettings } from './settings.ts'
 import { notificationPayload } from './notification-text.ts'
+import { access } from './db/repo.ts'
 import { write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
@@ -11,10 +15,30 @@ export function channels(env: Settings) {
   if (env.FEISHU_WEBHOOK_URL) active.push('feishu')
   if (env.WECOM_WEBHOOK_URL) active.push('wecom')
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) active.push('telegram')
+  if (accountMail(env).mode==='configured' || (env.TENON_SETTINGS_ENABLED==='true' && env.EMAIL_FROM)) active.push('ticket-email')
   return active
 }
 
-async function send(job: Delivery, env: Settings) {
+async function send(store:RelationalDb, job: Delivery, env: Settings) {
+  if(job.channel==='ticket-email') {
+    // Only committed operator replies; recheck the ticket, workspace and verified owner at delivery.
+    // @module support
+    const event=job.payload
+    if(job.operation!=='ticket.reply' || event?.eventType!=='ticket.reply' || event?.version!==1 || event.facts?.actorRole!=='support')
+      return 'Invalid ticket notification'
+    const [user]=await access(store,repo=>repo.rows(sql`SELECT u.email, c.value_json FROM users u JOIN tickets t ON t.user_id=u.id
+      LEFT JOIN app_config c ON c.key=('contact-locale:' || u.id)
+      WHERE t.id=${event.aggregateId} AND t.workspace_id=${event.workspaceId}
+        AND u.id<>${event.facts?.actorId ?? ''} AND u.verified=${true} AND u.disabled_at IS NULL`),{workspaces:[]})
+    if(!user) return 'Ticket recipient is unavailable'
+    const mail=accountMail(await requestSettings(store,env))
+    if(mail.mode!=='configured') return 'Email transport is not configured'
+    const lang=user.value_json==='"zh"'?'zh':'en'
+    const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/support':'/support',mail.origin))
+    return await sendMail(mail,String(user.email),content,job.id) ? undefined : 'Email was not accepted'
+    // @end
+    return 'Support email unavailable'
+  }
   const { id, operation, createdAt, channel } = job
   const headers = new Headers({ 'content-type': 'application/json' })
   let endpoint = ''
@@ -76,7 +100,7 @@ export async function flush(store: RelationalDb, env: Settings, committed?: stri
   if (!jobs.length) return
   // 外部副作用严格位于可重试事务之外。租约中断后按相同事件编号重投。
   const results = await Promise.all(jobs.map(async job => ({
-    id: job.id, error: await send(job, env).catch(() => '网络异常或响应无效'),
+    id: job.id, error: await send(store, job, env).catch(() => '网络异常或响应无效'),
   })))
   await write(store, async q => {
     q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE lease=${lease}`)
