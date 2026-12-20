@@ -11,7 +11,7 @@ const body = 'max-w-[75ch] leading-relaxed text-muted-foreground'
 
 // 两种首页都只指向真实安装的功能。即使后续移除模块，也保留可达的账户入口。
 export function Launch() {
-  const { t, login, state: { user } } = useUi()
+  const { t, login, state: { user, site } } = useUi()
   const directory = product.preset === 'directory' && enabled('showcase')
   const billing = enabled('billing')
   const copy = landingCopy()
@@ -30,7 +30,7 @@ export function Launch() {
   return <main data-ui="modern" className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
     <section data-block="hero" className="grid items-center gap-[clamp(24px,6vw,80px)] min-[691px]:grid-cols-[1.4fr_1fr]">
       <div>
-        <p data-slot="kicker" className={kicker}>{product.brand} / {directory ? t('项目目录', 'PROJECT DIRECTORY') : t('会员服务', 'MEMBER SERVICES')}</p>
+        <p data-slot="kicker" className={kicker}>{site.brand} / {directory ? t('项目目录', 'PROJECT DIRECTORY') : t('会员服务', 'MEMBER SERVICES')}</p>
         <h1 className="my-[.34em] max-w-[15ch] text-[clamp(36px,5.2vw,76px)] leading-[1.08] font-bold tracking-[-.05em] text-balance">{t(...copy.title)}</h1>
         <p className="mt-4 mb-6 max-w-[52ch] text-lg leading-relaxed text-muted-foreground">{t(...copy.summary)}</p>
         <div className="flex flex-wrap items-center gap-2.5">

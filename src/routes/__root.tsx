@@ -31,10 +31,10 @@ function Shell() {
 }
 
 function Document({ children }: { children: ReactNode }) {
-  const zh = useMatches({ select: matches => (matches.at(-1)?.loaderData as RouteData | undefined)?.info.zh })
-  return <html lang={zh ? 'zh-CN' : 'en'} suppressHydrationWarning>
+  const page = useMatches({ select: matches => matches.at(-1)?.loaderData as RouteData | undefined })
+  return <html lang={page?.info.zh ? 'zh-CN' : 'en'} data-theme={page?.state.site.defaultTheme ?? 'light'} suppressHydrationWarning>
     <head>
-      <script dangerouslySetInnerHTML={{ __html: "document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'" }} />
+      <script dangerouslySetInnerHTML={{ __html: "try{const t=localStorage.getItem('theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch{}" }} />
       <HeadContent />
     </head>
     <body><div id="root">{children}</div><Scripts /></body>

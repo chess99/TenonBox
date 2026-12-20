@@ -97,6 +97,7 @@ export type RedeemCode = {
   expiresAt: number
 }
 export type State = {
+  site: import('../contracts/site-presentation').PublicSite
   permissions?: string[]
   providers: {
     cnyPrices?: Record<string, number>
@@ -113,6 +114,7 @@ export type State = {
   oauth: string[]
   agents: Agent[]
   admin?: {
+    listPageSize?: number
     settings?: { fields: import('./SiteSettings').SiteField[] }
     roles?: import('./Roles').Role[]
     roleScopes?: { name: string; description: string }[]

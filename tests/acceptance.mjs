@@ -43,7 +43,7 @@ const read = async () => (await buyer.state()).data
 
 test('TenonBox • 本机独立验收', async t => {
   assert.equal((await visitor.state()).sandbox, true, '仅支持本机沙盒')
-  await admin.signup('operator')
+  const registration = await admin.signup('operator')
   const owner = (await admin.state()).user
   assert.equal(owner?.role, 'admin', '使用新建的空白数据库')
   await buyer.signup('buyer',(await admin.state()).data.referralCode)
@@ -71,6 +71,30 @@ test('TenonBox • 本机独立验收', async t => {
       assert.notEqual(first.items[0].id,next.items[0].id)
       assert.deepEqual((await admin.do(op,{query,offset:2})).items,[])
     }
+  })
+  await t.test('站点设置即时生效，拒绝旧版表单且不在匿名页面泄漏草稿', async () => {
+    const endpoint = 'admin/site-presentation'
+    await admin.request(endpoint, undefined, reject)
+    await admin.request('auth/verify', { token:new URL(registration.previewUrl, url).searchParams.get('token') })
+    const original = await admin.request(endpoint)
+    const values = { ...original.values, brand:'Field Notes', discoveryLocale:'zh-CN', noticeZh:'未公开的排期', noticeEn:'Unpublished timetable' }
+    const save = data => admin.request(endpoint, { revision:original.revision, values:data }, {media:true})
+    const writers = await Promise.all([save(values),save(values)])
+    assert.deepEqual(writers.map(r=>r.status).sort(),[200,409])
+    assert.equal((await admin.request(endpoint)).values.brand,'Field Notes')
+    await visitor.request(endpoint, undefined, reject)
+    await buyer.request(endpoint, undefined, reject)
+    const guest = await visitor.state()
+    assert.equal(guest.site.brand,'Field Notes')
+    assert(!JSON.stringify(guest).includes(values.noticeZh))
+    const html = await (await fetch(new URL('/zh/help',url))).text()
+    assert(html.includes('Field Notes'))
+    assert(!html.includes(values.noticeEn))
+    const rev = (await admin.request(endpoint)).revision
+    await admin.request(endpoint, {revision:rev, values:{...values, noticeLive:true}})
+    assert.equal((await visitor.state()).site.notice.zh,values.noticeZh)
+    await admin.request(endpoint, {revision:rev+1, values:original.values})
+    assert(!('notice' in (await visitor.state()).site))
   })
   await t.test('访客、普通用户、系统操作边界', async () => {
     assert.equal((await visitor.state()).user, null)

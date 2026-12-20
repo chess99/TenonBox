@@ -27,6 +27,7 @@ import {
 } from 'lucide-react'
 import { enabled, type Feature } from '../product'
 import { Tickets } from './Support' // @only support
+import { PresentationSettings } from './PresentationSettings'
 import { SiteSettings } from './SiteSettings'
 import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
 import { TeamTickets } from './Roles' // @only support
@@ -524,12 +525,14 @@ export function Admin() {
         ['agents', t('令牌', 'Agents'), KeyRound, 'agents'], // @only agents
         ['audit', t('审计', 'Audit'), HistoryIcon],
         ['services', t('服务', 'Services'), Settings2],
+        ['presentation', t('站点设置', 'Site settings'), Settings2],
         ['settings', t('服务配置', 'Configuration'), KeyRound],
         ['deliveries', t('通知投递', 'Deliveries'), Mail],
       ],
     ],
   ]
   const allowed = ([key, , , feature]: MenuItem) =>
+    (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
     (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
     (!feature || enabled(feature)) &&
     (admin ? key !== 'timeline' : canVisit(key, permissions))
@@ -570,6 +573,9 @@ export function Admin() {
       break
     case 'timeline':
       body = <TeamHistory />
+      break
+    case 'presentation':
+      body = <PresentationSettings />
       break
     case 'settings':
       body = <SiteSettings />

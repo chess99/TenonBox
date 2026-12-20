@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { enabled, product } from '../product'
+import { enabled } from '../product'
 import { Modal, useUi } from './common'
 import { Button } from '../components/ui/button'
 import site from './site.json'
@@ -35,7 +35,7 @@ function readChoice() {
 }
 
 export function Footer() {
-  const { path, t } = useUi()
+  const { path, t, state } = useUi()
   const [consent, set] = useState(defaults),
     [draft, edit] = useState(consent)
   const [modal, open] = useState<'settings' | 'chat' | ''>('')
@@ -78,7 +78,7 @@ export function Footer() {
   if (path === '/' || path === '/chat') return null
   return (
     <footer data-ui="modern" className="mx-auto flex max-w-[1064px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-[22px] pt-6 pb-8 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
-      <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{product.brand}</b>
+      <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{state.site.brand}</b>
       <Link to="/help">{t('帮助中心', 'Help')}</Link>
       {enabled('content') && <Link to="/cases">{t('应用案例', 'Use cases')}</Link>}
       <Link to="/changelog">{t('更新日志', 'Changelog')}</Link>

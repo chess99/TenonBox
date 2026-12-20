@@ -20,6 +20,7 @@ import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
+import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels } from './outbox.ts'
 import { oauth } from './oauth.ts'
 import { openapi } from './protocol.ts'
@@ -66,13 +67,14 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         const privatePages = ['/admin','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
         return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
+      const site = publicPresentation(await readPresentation(store))
       if (path === '/llms.txt') {
-        return new Response('# '+product.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n',{headers:{'content-type':'text/plain; charset=utf-8'}})
+        return new Response('# '+site.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n',{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
       const xml = (s:string) => s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
       const entries = pages.flatMap(route => {
         const [en,zh] = locales(route).map(xml)
-        const alternates = [['en',en],['zh-CN',zh],['x-default',en]].map(([lang,url])=>'<xhtml:link rel="alternate" hreflang="'+lang+'" href="'+url+'"/>').join('')
+        const alternates = [['en',en],['zh-CN',zh],['x-default',site.discoveryLocale === 'zh-CN' ? zh : en]].map(([lang,url])=>'<xhtml:link rel="alternate" hreflang="'+lang+'" href="'+url+'"/>').join('')
         return [en,zh].map(url=>'<url><loc>'+url+'</loc>'+alternates+'</url>')
       }).join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
@@ -140,6 +142,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return new Response(media(task), { headers })
     }
     // @end
+    if (path === '/api/admin/site-presentation') {
+      check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
+      return Response.json(await siteEditor(store, req))
+    }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -173,8 +179,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
       timeline: data.timeline.map(({ userId, ...item }) => item),
     }
+    const presentation = await readPresentation(store)
+    const site = publicPresentation(presentation)
     return Response.json({
-      product, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode,
+      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode,
       providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,
@@ -183,6 +191,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       agents: agents.filter(v => v.userId === user?.id).map(publicAgent), // @only agents
       ...(user?.role === 'admin' && {
         admin: {
+          ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
           settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
           roles: s.roleSummary, roleScopes: roleScopes(), services: serviceStatus(env),
         }
@@ -201,7 +210,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   const identity = path.startsWith('/api/auth/')
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
   const authName = identity ? path.slice('/api/auth/'.length) : ''
-  if (!identity) env = await requestSettings(store, deployment)
+  if (!identity && path !== '/api/admin/site-presentation') env = await requestSettings(store, deployment)
   else if (['register', 'forgot', 'resend'].includes(authName)) {
     try { env = await requestSettings(store, deployment) }
     catch (error) {
@@ -243,6 +252,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   let input: unknown
   try { input = JSON.parse(body) } catch { throw new HttpError(400, '请求体无法解析') }
   check(object(input), '请提交 JSON 对象')
+  if (path === '/api/admin/site-presentation') {
+    check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
+    return Response.json(await siteEditor(store, req, input))
+  }
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
     check(!agent, '身份接口不接受令牌', 403)

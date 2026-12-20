@@ -17,7 +17,7 @@ const Showcase = lazy(() => import('./Showcase').then(m => ({ default: m.Showcas
 
 function Access() {
   const {
-    state: { user },
+    state: { user, site },
     t,
   } = useUi()
   return (
@@ -41,7 +41,7 @@ function Access() {
           </>
         ) : (
           <>
-            <h2 className="text-xl font-bold">{product.brand}</h2>
+            <h2 className="text-xl font-bold">{site.brand}</h2>
             <div className="flex flex-wrap gap-2">
               <Link className={buttonVariants({variant:'secondary'})} to="/login">
                 {t('登录', 'Log in')}

@@ -3,6 +3,8 @@ import { access } from './db/repo.ts'
 import { enabled, landingCopy, product } from '../product.ts'
 import { article as findPost, search } from './db/search.ts' // @only content
 import { showcase as searchShowcase } from './db/search.ts' // @only showcase
+import { publicPresentation, readPresentation } from './site-presentation.ts'
+import type { PublicSite } from '../contracts/site-presentation.ts'
 import { read, reconcile } from './db/select.ts'
 import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
@@ -24,8 +26,9 @@ type PostsPage = { total: number; items: Summary[]; categories: string[] }
 type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
 type Article = Post & { related: Summary[] }
 
-export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
+export async function pageInfo(url: URL, store: RelationalDb, env: Settings, current?: PublicSite) {
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
+  const site = current ?? publicPresentation(await readPresentation(store))
   const zh = isChinese(url.pathname)
   const path = unprefixed(url.pathname)
   const route = path === '/' ? product.home : path.replace(/\/$/, '')
@@ -45,14 +48,14 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
   const title = article?.title || (route === '/welcome' ? landingCopy().title[zh ? 0 : 1] : (zh ? titles : english).get(route))
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
-  const brand = [product.brand, zh ? product.brandZh : ''].filter(Boolean).join(' ')
+  const brand = [site.brand, zh ? site.brandZh : ''].filter(Boolean).join(' ')
   const heading = publicPage ? title + ' · ' + brand : brand
   const description = article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[zh ? 0 : 1] : route === '/' && enabled('ai')
     ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
   const canonicalPath = route === product.home ? '/' : route
   const canonical = origin + localized(canonicalPath, zh)
-  const alternates = publicPage ? [{lang:'en', href:origin + canonicalPath}, {lang:'zh-CN', href:origin + localized(canonicalPath, true)}, {lang:'x-default', href:origin + canonicalPath}] : []
+  const alternates = publicPage ? [{lang:'en', href:origin + canonicalPath}, {lang:'zh-CN', href:origin + localized(canonicalPath, true)}, {lang:'x-default', href:origin + localized(canonicalPath, site.discoveryLocale === 'zh-CN')}] : []
   return { route, article, origin, heading, description, canonical, publicPage, alternates, zh }
 }
 
@@ -67,7 +70,9 @@ export function jsonLd(info: Awaited<ReturnType<typeof pageInfo>>) {
 }
 
 export async function publicPageData(url: URL, store: RelationalDb, env: Settings) {
-  const info = await pageInfo(url, store, env)
+  check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
+  const site = publicPresentation(await readPresentation(store))
+  const info = await pageInfo(url, store, env, site)
   if (info.route === '/pricing' && enabled('billing')) await reconcile(store, true) // @only billing
   const records = await read(store, async q => {
     await q.publicView(info.route)
@@ -76,7 +81,7 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   const effectiveEnv = await requestSettings(store, env, records)
   const domain = visible(records.domain)
   const state = {
-    user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode,
+    site, user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode,
     providers: publicProviders(domain, effectiveEnv),
     data: view(domain, context(records, effectiveEnv, null)),
   }

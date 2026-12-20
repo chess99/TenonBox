@@ -8,7 +8,7 @@ import { Button, buttonVariants } from '../ui/button'
 
 export function Header({ alternateHref, theme, toggle }: { alternateHref: string; theme: string; toggle: () => void }) {
   const {
-    state: { user, data, permissions },
+    state: { user, data, permissions, site },
     t,
     en,
     path,
@@ -59,8 +59,8 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     <header data-ui="modern" className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-[clamp(15px,3vw,60px)] max-[600px]:gap-2 max-[355px]:px-2">
       <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[22px] max-[600px]:text-[19px]" to="/">
         <img src="/tenon.svg" alt="" className="w-[33px] shrink-0 dark:hue-rotate-180 dark:invert max-[600px]:w-7" />
-        <b className="truncate font-extrabold">{product.brand}</b>
-        {!en && product.brandZh && <span className="text-base max-[600px]:hidden">{product.brandZh}</span>}
+        <b className="truncate font-extrabold">{site.brand}</b>
+        {!en && site.brandZh && <span className="text-base max-[600px]:hidden">{site.brandZh}</span>}
       </Link>
       <nav aria-label={t('主导航', 'Main navigation')} className="hidden h-full shrink-0 items-center gap-[clamp(16px,2vw,46px)] font-semibold min-[951px]:flex">{links}</nav>
       <div className="ml-auto flex shrink-0 items-center gap-3 max-[600px]:gap-2 [&_svg]:size-[17px] [&_svg]:shrink-0">

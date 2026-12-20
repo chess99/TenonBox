@@ -54,7 +54,7 @@ export function AdminList<T>(props: Table<T>) {
   const [remote, set] = useState<Page<T>>(),
     [error, fail] = useState(''),
     [retry, repeat] = useState(0)
-  const size = props.pageSize ?? 10
+  const size = props.pageSize ?? state.admin?.listPageSize ?? 10
   const operation = 'operation' in props ? props.operation : undefined
   const userId = 'operation' in props ? props.userId : undefined
   const onCategories = 'operation' in props ? props.onCategories : undefined

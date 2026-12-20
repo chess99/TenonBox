@@ -15,6 +15,7 @@ import { Footer } from './Integrations'
 import { Content } from './Content'
 import { Launch } from './Launch'
 import './base.css'
+import './presentation.css'
 import './editor.css' // @only ai
 
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
@@ -128,9 +129,21 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   }
   useEffect(() => {
     setOrigin(window.location.origin)
-    color(document.documentElement.dataset.theme || 'light')
     void refresh()
   }, [])
+  // SSR reloads on route navigation without replacing the signed-in account snapshot.
+  useEffect(() => {
+    set(current => current.site === initialState.site ? current : { ...current, site: initialState.site })
+  }, [initialState.site])
+  useEffect(() => {
+    let next = state.site.defaultTheme
+    try {
+      const preference = localStorage.getItem('theme')
+      if (preference === 'dark' || preference === 'light') next = preference
+    } catch { /* Storage may be unavailable. */ }
+    document.documentElement.dataset.theme = next
+    color(next)
+  }, [state.site.defaultTheme])
   // 浏览器原生校验的默认语言取自系统，随界面语言切换提示。
   useEffect(() => {
     function validate(event: Event) {
@@ -165,7 +178,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   function switchTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
-    localStorage.setItem('theme', next)
+    try { localStorage.setItem('theme', next) } catch { /* Keep the choice for this visit. */ }
     color(next)
   }
   useEffect(() => {
@@ -199,6 +212,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
     >
       <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2">{t('跳至主要内容', 'Skip to content')}</a>
       <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
+      {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
       <div id="page-content" tabIndex={-1} data-ui="legacy"><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
       <Footer />
       {/* @module billing */}

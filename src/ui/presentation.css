@@ -1,0 +1,27 @@
+.site-notice {
+  background: var(--tint);
+  border-block-end: 1px solid var(--line);
+  color: var(--ink);
+  padding: .65rem clamp(1rem, 4vw, 4rem);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.presentation-form {
+  max-inline-size: 52rem;
+}
+.presentation-form fieldset {
+  min-inline-size: 0;
+  margin: 0;
+}
+.presentation-form legend {
+  padding-inline: .4rem;
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+.presentation-form .group {
+  flex-wrap: wrap;
+}
+header .brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
