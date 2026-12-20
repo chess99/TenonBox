@@ -62,11 +62,10 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
     const [name,value]=cookie.split('=')
     await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
     await page.addInitScript(mobile=>{
-      localStorage.setItem('locale', mobile ? 'zh' : 'en')
       localStorage.setItem('theme', mobile ? 'dark' : 'light')
     },mobile)
     if (mobile) await page.setViewportSize({width:390,height:844})
-    await page.goto('/admin?section=orders')
+    await page.goto((mobile ? '/zh' : '') + '/admin?section=orders')
     await page.getByRole('button',{name:'spark',exact:true}).click()
     const d=page.getByRole('dialog')
     const panel=d.getByRole('region',{name:mobile ? 'Stripe 全额退款':'Stripe full refund'})

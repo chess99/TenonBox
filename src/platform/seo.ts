@@ -11,7 +11,6 @@ import { publicProviders, visible } from './features.ts'
 import { check, context, oauthNames, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const titles = new Map([
   ['/welcome', '首页'], ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
   ['/help', '帮助中心'], ['/cases', '使用案例'],
@@ -96,23 +95,3 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   return { info, state, posts, showcase }
 }
 
-export async function renderPage(template: string, url: URL, store: RelationalDb, env: Settings) {
-  const info = await pageInfo(url, store, env)
-  const { article, origin, publicPage } = info
-  const heading = escape(info.heading)
-  const description = escape(info.description)
-  const canonical = escape(info.canonical)
-  const meta = [
-    '<meta name="description" content="' + description + '" />',
-    '<meta name="robots" content="' + (publicPage ? 'index,follow' : 'noindex,nofollow') + '" />',
-    '<meta property="og:title" content="' + heading + '" />',
-    '<meta property="og:description" content="' + description + '" />',
-    '<meta property="og:image" content="' + escape(origin) + '/social.svg" />',
-    '<meta property="og:type" content="' + (article ? 'article' : 'website') + '" />',
-    '<meta property="og:url" content="' + canonical + '" />',
-    '<link rel="canonical" href="' + canonical + '" />',
-  ].join('\n')
-  const body = article ? '<noscript><article><h1>' + escape(article.title) + '</h1><p>' + escape(article.body) + '</p></article></noscript>' : ''
-  return template.replace(/<title>[^<]*<\/title>/, () => '<title>' + heading + '</title>')
-    .replace(/<meta name="description"[^>]*>/, () => meta).replace('</body>', () => body + '</body>')
-}

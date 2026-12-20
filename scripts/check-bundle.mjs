@@ -5,7 +5,6 @@ import { gzipSync } from 'node:zlib'
 import ts from 'typescript'
 
 const budgets = {
-  Vite: [360_000, 120_000],
   Start: [415_000, 140_000],
 }
 
@@ -55,4 +54,4 @@ export function checkBundle(name, dir) {
   }
 }
 
-if (import.meta.main) checkBundle(process.argv[2] ?? 'Vite', process.argv[3] ?? 'dist/client')
+if (import.meta.main) checkBundle(process.argv[2] ?? 'Start', process.argv[3] ?? '.output/public')

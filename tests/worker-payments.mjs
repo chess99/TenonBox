@@ -1,11 +1,10 @@
 // 用真实 workerd 入口、隔离的本地 D1 和禁止外连的虚拟商户测试不确定退款。
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 const fromWrangler = createRequire(import.meta.resolve('wrangler'))
-const { build } = fromWrangler('esbuild')
 const { Miniflare, convertV4MiniflareOptions } = fromWrangler('miniflare')
 
 const site = 'https://shop.example.invalid'
@@ -58,14 +57,16 @@ async function merchant(req) {
   return bad()
 }
 
-const config = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
-const bundle = await build({ entryPoints: [config.main], bundle: true,
-  platform: 'browser', format: 'esm', target: 'es2022', write: false })
+const server = resolve('.output-worker/server')
+const config = JSON.parse(readFileSync(join(server,'wrangler.json'), 'utf8'))
+const outputModules = [config.main, ...readdirSync(server,{recursive:true}).filter(file =>
+  !file.startsWith('.') && file !== config.main && file.endsWith('.mjs'))].map(file =>
+  ({type:'ESModule',path:join(server,file),contents:readFileSync(join(server,file),'utf8')}))
 mkdirSync(data, { recursive: true })
 const dir = mkdtempSync(join(data, 'worker-refund-'))
 async function openWorker() {
   mf = new Miniflare(convertV4MiniflareOptions({
-    script: bundle.outputFiles[0].text, modules: true, compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
+    modulesRoot:server, modules:outputModules, compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
     cf: false, host: '127.0.0.1', d1Databases: { DB: 'worker-refund' }, resourcePersistencePath: dir,
     outboundService: merchant, bindings: { APP_URL: site, PAYMENT_TEST_MODE: 'true',
       STRIPE_SECRET_KEY: 'synthetic-test-key', STRIPE_WEBHOOK_SECRET: hookSecret, ADMIN_EMAIL: operatorEmail },

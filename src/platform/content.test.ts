@@ -8,20 +8,18 @@ import { checkDisabled, fixture, origin, other } from './fixtures.ts'
 test('停用 content 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('content') }, () =>
   checkDisabled('content', 'post.publish'))
 
-test('文章首屏元数据和正文转义用户内容', { skip: !enabled('content') }, async () => {
+test('文章首屏元数据保留作者内容，模板只接收结构化字段', { skip: !enabled('content') }, async () => {
   const { db, store, register } = await fixture()
   const owner = await register()
-  const { renderPage } = await import('./seo.ts')
   const body = '</noscript><script>bad()</script> & "$&"'
   await write(store, async () => {}, s => s.domain.posts.push({
     id: 'post', userId: owner.user.id, createdAt: 1, updatedAt: 1, title: '标题<script>', slug: 'post', body,
   }))
-  const template = '<title>title</title><meta name="description" content="x"><body></body>'
-  const html = await renderPage(template, new URL(origin + '/blog/post'), db, { TENON_SANDBOX: 'true' })
-  assert(!html.includes('<script>'))
-  assert(html.includes('标题&lt;script&gt;'))
-  assert(html.includes('&lt;/noscript&gt;'))
-  assert(html.includes('og:type" content="article'))
+  const { info } = await publicPageData(new URL(origin + '/blog/post'), db, { TENON_SANDBOX: 'true' })
+  assert.equal(info.article?.body, body)
+  assert.equal(info.article?.title, '标题<script>')
+  assert.equal(jsonLd(info)['@type'], 'Article')
+
 })
 
 test('公开首屏只序列化匿名视图和文章公开字段', { skip: !enabled('content') }, async t => {

@@ -8,7 +8,7 @@ test('手机作者付费、修订、重新送审，桌面编辑发布，作者�
   test.setTimeout(90000)
   await ensureAdmin(request, baseURL)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/showcase')
+  await page.goto('/zh/showcase')
   await page.getByRole('button', { name: '提交项目' }).click()
   await page.getByLabel('昵称').fill('绘图人')
   await page.getByLabel('邮箱', { exact: true }).fill('artist-' + randomUUID() + '@example.org')
@@ -28,7 +28,7 @@ test('手机作者付费、修订、重新送审，桌面编辑发布，作者�
   try {
     expect((await editor.request.post('/api/auth/login', { data: { email: 'operator@example.org', password: adminPassword },
       headers: { Origin: baseURL! } })).ok()).toBeTruthy()
-    await editor.goto('/admin?section=submissions')
+    await editor.goto('/zh/admin?section=submissions')
     const row = editor.locator('.list .row').filter({ hasText: title })
     await row.getByRole('button', { name: '退回修改' }).click()
     await editor.getByLabel('给作者的说明').fill('请补上图例')

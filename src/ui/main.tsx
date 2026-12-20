@@ -1,18 +1,15 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Link,
-  RouterProvider,
-  createRootRoute,
-  createRoute,
-  createRouter,
   useLocation,
   useNavigate,
+  useRouter,
 } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
 import { localized, unprefixed } from '../locale'
 import { enabled, product } from '../product'
-import { auth, profile, restricted, useMetadata, visible } from './routes'
-import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
+import { auth, profile, restricted, visible } from './routes'
+import { Busy, Context, request, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { Footer } from './Integrations'
 import { Content } from './Content'
 import { Launch } from './Launch'
@@ -29,7 +26,7 @@ const Pricing = lazy(() => import('./Pricing').then(m => ({ default: m.Pricing }
 const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }))) // @only billing
 const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
 
-function Header({ alternateHref, language, theme, toggle }: { alternateHref?: string; language: () => void; theme: string; toggle: () => void }) {
+function Header({ alternateHref, theme, toggle }: { alternateHref: string; theme: string; toggle: () => void }) {
   const {
     state: { user, data, permissions },
     t,
@@ -38,6 +35,7 @@ function Header({ alternateHref, language, theme, toggle }: { alternateHref?: st
     run,
     go,
   } = useUi()
+  const router = useRouter()
   const [menu, show] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => show(false), [path])
@@ -85,11 +83,18 @@ function Header({ alternateHref, language, theme, toggle }: { alternateHref?: st
       </Link>
       <nav>{links}</nav>
       <div className="tools">
-        {alternateHref ? <a className="plain language" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'} title={t('English', '简体中文')}>
+        <a className="plain language" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'}
+          onClick={event => {
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            // Keep mounted forms, dialogs and pagination while the localized loader and head are refreshed.
+            const dest = new URL(alternateHref, window.location.origin)
+            dest.hash = window.location.hash
+            router.history.push(dest.pathname + dest.search + dest.hash)
+            void router.invalidate()
+          }} title={t('English', '简体中文')}>
           <Globe2 />{t('EN', '中文')}
-        </a> : <button className="plain language" onClick={language} title={t('English', '简体中文')}>
-          <Globe2 />{t('EN', '中文')}
-        </button>}
+        </a>
         <button className="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
@@ -221,8 +226,8 @@ export function Pages() {
   return <Content />
 }
 type ShellProps = {
-  initialChinese?: boolean
-  initialState?: State
+  initialChinese: boolean
+  initialState: State
   initialPosts?: PostsPage
   initialShowcase?: ShowcasePage
   initialArticle?: ArticleData
@@ -237,16 +242,11 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   const [state, set] = useState(initialState),
     [busy, lock] = useState(false),
     [error, fail] = useState('')
-  const [en, language] = useState(initialChinese === false)
+  const en = !initialChinese
   const [theme, color] = useState('light')
   const [toast, notify] = useState('')
   const [clientOrigin, setOrigin] = useState(origin ?? '')
-  const remote = useRemote<ArticleData>(
-    !initialState && visible(path) && path.startsWith('/blog/') ? 'posts/' + path.slice(6) : // @only content
-    '',
-  )
-  const article = initialState ? { ...remote, value: initialArticle } : remote
-  useMetadata(initialState ? undefined : state, path, en, article.value)
+  const article = { value: initialArticle, reload: () => window.location.reload() }
   const [checkout, setCheckout] = useState<{ id: string; order?: Order }>(),
     [previewUrl, setPreviewUrl] = useState('')
   const t = (zh: string, eng: string) => (en ? eng : zh)
@@ -299,7 +299,6 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   }
   useEffect(() => {
     setOrigin(window.location.origin)
-    if (initialChinese === undefined) language(localStorage.getItem('locale') === 'en')
     color(document.documentElement.dataset.theme || 'light')
     void refresh()
   }, [])
@@ -334,17 +333,6 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       document.removeEventListener('invalid', validate, true)
     }
   }, [en])
-  function switchLanguage() {
-    if (initialChinese !== undefined) {
-      const url = new URL(window.location.href)
-      url.pathname = localized(unprefixed(url.pathname), en)
-      window.location.assign(url.href)
-      return
-    }
-    const locale = en ? 'zh-CN' : 'en'
-    localStorage.setItem('locale', locale)
-    language(!en)
-  }
   function switchTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
@@ -380,7 +368,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
     <Context.Provider
       value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
-      <Header alternateHref={initialChinese === undefined ? undefined : alternateHref} language={switchLanguage} theme={theme} toggle={switchTheme} />
+      <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
       <Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense>
       <Footer />
       {/* @module billing */}
@@ -398,22 +386,4 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       )}
     </Context.Provider>
   )
-}
-export function App() {
-  return <TenonShell />
-}
-
-function browserRouter() {
-  const root = createRootRoute({ component: App })
-  return createRouter({
-    routeTree: root.addChildren([
-      createRoute({ getParentRoute: () => root, path: '$' }),
-      createRoute({ getParentRoute: () => root, path: '/' }),
-    ]),
-  })
-}
-
-export function TenonApp() {
-  const [router] = useState(browserRouter)
-  return <RouterProvider router={router} />
 }

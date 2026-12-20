@@ -13,7 +13,7 @@ test('管理员邀请、本人领取、管理员收回：桌面中文及手机�
     const res = await account.request.post('/api/auth/register', { headers: { origin: baseURL! },
       data: { name: '试用访客', email, password: randomUUID() } })
     expect(res.ok()).toBeTruthy()
-    await page.goto('/admin?section=users')
+    await page.goto('/zh/admin?section=users')
     await page.getByRole('searchbox').fill(email)
     await page.getByRole('button', { name: '试用访客' }).click()
     const dialog = page.getByRole('dialog')
@@ -24,7 +24,7 @@ test('管理员邀请、本人领取、管理员收回：桌面中文及手机�
     await dialog.getByRole('button', { name: '发送站内邀请' }).click()
     await expect(dialog.getByRole('button', { name: '撤销' })).toBeVisible()
     await fit(page)
-    await other.goto('/billing')
+    await other.goto('/zh/billing')
     await other.getByTitle('切换主题').click()
     await other.getByTitle('English').click()
     await other.setViewportSize({ width: 360, height: 780 })
@@ -47,7 +47,7 @@ test('管理员邀请、本人领取、管理员收回：桌面中文及手机�
 
 test('未命名兑换批次先核对整批额度再签发', async ({ page, baseURL }) => {
   await ensureAdmin(page.request, baseURL, page.context())
-  await page.goto('/admin?section=codes')
+  await page.goto('/zh/admin?section=codes')
   await page.getByRole('button', { name: '生成兑换码' }).click()
   const modal = page.getByRole('dialog')
   await modal.getByLabel('每次兑换积分').fill('7')

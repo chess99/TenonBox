@@ -11,7 +11,7 @@ export const settings: Settings = {
 }
 
 type Instance = { store: RelationalDb; handle: ReturnType<typeof createApi> }
-const cache = globalThis as typeof globalThis & { tenonboxAdapter?: Promise<Instance> }
+const cache = globalThis as typeof globalThis & { tenonboxRuntime?: Promise<Instance> }
 
 // 路由入口共享一个连接池和通知定时器。首次访问时才初始化，构建不触及应用数据。
 async function start() {
@@ -28,7 +28,7 @@ async function start() {
   return { store, handle: createApi(store, settings) }
 }
 export function instance() {
-  return cache.tenonboxAdapter ??= start().catch(error => { delete cache.tenonboxAdapter; throw error })
+  return cache.tenonboxRuntime ??= start().catch(error => { delete cache.tenonboxRuntime; throw error })
 }
 
 

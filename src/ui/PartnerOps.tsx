@@ -8,7 +8,7 @@ type Application={id:string;userId:string;reason:string;status:string;note?:stri
 type Channel={id:string;label:string;status:string}
 type Portal={application:Application|null;channels:Channel[];stats:Record<string,{signups:number;orders:number;buyers:number}>}
 export function PartnerPortal(){
-  const {t,run,state,origin}=useUi()
+  const {t,run,state,origin,en}=useUi()
   const {value:p,error,reload}=useRemote<Portal>('actions/affiliate.portal',{},state)
   return <section className="card stack"><h2>{t('渠道推广','Partner channels')}</h2>
     <p>{t('需要区分不同渠道的注册和购买？申请专属链接。上面的个人邀请链接照常可用。','Apply for named links to distinguish signups and sales by channel. Your personal referral link still works.')}</p>
@@ -23,7 +23,7 @@ export function PartnerPortal(){
         <label>{t('渠道名称','Channel name')}<input required maxLength={60} name="label" placeholder={t('例如：每周简报','e.g. Weekly newsletter')}/></label>
         <Send>{t('创建渠道链接','Create channel link')}</Send>
       </form>
-      {p.channels.map(c=>{const url=origin+'/register?ref='+encodeURIComponent(c.id), stats=p.stats[c.id]
+      {p.channels.map(c=>{const url=origin+(en?'':'/zh')+'/register?ref='+encodeURIComponent(c.id), stats=p.stats[c.id]
         return <article className="card stack" key={c.id}><b>{c.label}</b><small>{t('注册 / 付费人数 / 付款笔数（含后来退款）','Signups / paying users / payments (including later refunds)')}: {stats?.signups??0} / {stats?.buyers??0} / {stats?.orders??0}</small>
           {c.status==='active'?<div className="row"><code style={{overflowWrap:'anywhere'}}>{url}</code><Copy value={url}/></div>:<small>{t('已暂停新注册归因','New signup attribution paused')}</small>}
           <button onClick={()=>void run('affiliate.channelState',{id:c.id,active:c.status!=='active'})}>{c.status==='active'?t('暂停链接','Pause link'):t('恢复链接','Resume link')}</button>

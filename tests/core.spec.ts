@@ -10,12 +10,12 @@ test('普通用户注册、重新登录、公共页面和移动端偏好设置',
   page.on('pageerror',e=>errors.push(e.message))
   const email='account@example.org',password=randomUUID()
   for(const path of ['/register','/login']){
-    await page.goto(path)
+    await page.goto('/zh'+path)
     if(path==='/register')await page.locator('input[name="name"]').fill('普通用户')
     await page.locator('input[type="email"]').fill(email)
     await page.locator('input[type="password"]').first().fill(password)
     await page.locator('form button[type="submit"]').click()
-    await expect(page).toHaveURL('/')
+    await expect(page).toHaveURL('/zh/')
     await expect(page.locator('a.inbox')).toBeVisible()
     if(path==='/register'){
       expect((await page.request.post('/api/auth/logout',{headers:{Origin:baseURL!},data:{}})).ok()).toBeTruthy()
@@ -23,7 +23,7 @@ test('普通用户注册、重新登录、公共页面和移动端偏好设置',
   }
   await page.setViewportSize({width:375,height:810})
   for(const path of ['/docs','/help','/terms','/privacy','/changelog','/inbox','/settings']){
-    await page.goto(path)
+    await page.goto('/zh'+path)
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
   }
@@ -58,13 +58,13 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
     data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
   const scopes=enabled('support')?['ticket.list']:['admin.users']
   expect((await post('role.save',{name:'审阅组',scopes})).ok()).toBeTruthy()
-  await page.goto('/admin?section=users')
+  await page.goto('/zh/admin?section=users')
   await page.getByRole('searchbox').fill(email)
   await page.getByRole('button',{name:'分页成员'}).click()
   const modal=page.getByRole('dialog')
   await expect(modal).toContainText(email)
   await page.keyboard.press('Escape')
-  await page.goto('/admin?section=roles')
+  await page.goto('/zh/admin?section=roles')
   await page.getByRole('button',{name:/成员 · 0/}).click()
   await modal.getByRole('searchbox').fill(email)
   await expect(modal.locator('.list .row')).toHaveCount(1)
@@ -75,7 +75,7 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   await page.keyboard.press('Escape')
   await page.setViewportSize({width:360,height:780})
   for(const tab of ['users','roles']){
-    await page.goto('/admin?section='+tab)
+    await page.goto('/zh/admin?section='+tab)
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
   }
@@ -84,14 +84,14 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
 
 test('account mail guidance follows capability in Chinese and English', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 810 })
-  await page.goto('/forgot')
+  await page.goto('/zh/forgot')
   await expect(page.getByText('沙盒仅提供本地链接，不会发送邮件。')).toBeVisible()
   const headers = { Origin: baseURL! }
   const result = await page.request.post('/api/auth/register', {
     headers, data: { email: 'mail-guidance@example.org', name: 'Mail guidance', password: randomUUID() },
   })
   expect(result.ok()).toBeTruthy()
-  await page.goto('/settings')
+  await page.goto('/zh/settings')
   await expect(page.getByRole('button', { name: '生成本地验证链接' })).toBeVisible()
   await page.route('**/api/state?*', async route => {
     const response = await route.fetch()
@@ -122,7 +122,7 @@ test('OAuth failure on the login page is generic, localized, and keeps sign-in a
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...await response.json(), oauth: ['google'] } })
   })
-  await page.goto('/login?error=oauth&error_description=provider-private-details&next=https://example.invalid')
+  await page.goto('/zh/login?error=oauth&error_description=provider-private-details&next=https://example.invalid')
   const alert = page.locator('.auth').getByRole('alert')
   await expect(alert).toHaveText('第三方登录未完成。请重试，或用邮箱和密码登录。')
   await expect(page.locator('body')).not.toContainText('provider-private-details')

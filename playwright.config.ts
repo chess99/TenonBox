@@ -13,7 +13,7 @@ export default defineConfig({
     channel:process.env.PLAYWRIGHT_CHANNEL || undefined,
     screenshot:'only-on-failure', trace:'retain-on-failure' },
   webServer:{
-    command:'node dist/server/platform/node.js', url:baseURL+'/api/state',
+    command:'node .output/server/index.mjs', url:baseURL+'/api/state',
     env:{PORT:String(port), HOST:'127.0.0.1', TENON_DATA_DIR:'.data/test-'+randomUUID(),
       DATABASE_URL:'', TENON_SANDBOX:'true', APP_URL:baseURL},
     reuseExistingServer:false,

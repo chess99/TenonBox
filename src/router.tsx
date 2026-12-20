@@ -6,9 +6,8 @@ import { isChinese, localized, unprefixed } from './locale'
 
 const pagePath = createIsomorphicFn().server(() => new URL(getRequest().url).pathname).client(() => window.location.pathname)
 export function getRouter(): AnyRouter {
-  const zh = isChinese(pagePath())
   return createRouter({ routeTree, rewrite: {
     input: ({url}) => { url.pathname = unprefixed(url.pathname); return url },
-    output: ({url}) => { url.pathname = localized(url.pathname, zh); return url },
+    output: ({url}) => { url.pathname = localized(url.pathname, isChinese(pagePath())); return url },
   } })
 }

@@ -10,14 +10,14 @@ test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 test('访客输入保留，注册、生成、下载和重新打开作品',async({page})=>{
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
-  await page.goto('/')
+  await page.goto('/zh/')
   const prompt=page.locator('#prompt')
   await prompt.fill('潮水来信')
   await page.getByRole('button',{name:'16:9'}).click()
   const create=page.getByRole('button',{name:/生成海报/})
   await create.click()
   await expect(page.locator('input[type="email"]')).toBeVisible()
-  if(!page.url().includes('/register'))await page.locator('a[href="/register"]').first().click()
+  if(!page.url().includes('/register'))await page.locator('a[href="/zh/register"]').first().click()
   await page.locator('input[name="name"]').fill('创作者')
   await page.locator('input[type="email"]').fill('reader@example.org')
   await page.locator('input[type="password"]').first().fill(randomUUID())
@@ -29,12 +29,12 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   const file=await download
   expect(file.suggestedFilename()).toMatch(/\.svg$/)
   expect(await readFile(await file.path(),'utf8')).toContain('<svg')
-  await page.goto('/studio')
+  await page.goto('/zh/studio')
   await expect(page.getByText('潮水来信').first()).toBeVisible()
   for(const path of ['/','/studio','/pricing','/billing','/settings',...(enabled('agents')?['/keys']:[]),
     ...(enabled('support')?['/support']:[]),...(enabled('affiliate')?['/rewards']:[])]){
     await page.setViewportSize({width:375,height:810})
-    await page.goto(path)
+    await page.goto('/zh'+path)
     await expect(page.locator(path==='/'?'#prompt':'h1').first()).toBeVisible()
     await fit(page)
   }
@@ -42,13 +42,13 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
 })
 
 test('两轮对话可重开、删除，已扣积分不会因删除返还',async({page})=>{
-  await page.goto('/register')
+  await page.goto('/zh/register')
   await page.locator('input[name="name"]').fill('读者')
   await page.locator('input[type="email"]').fill('chat@example.org')
   await page.locator('input[type="password"]').fill(randomUUID())
   await page.locator('form button[type="submit"]').click()
   await expect(page.locator('#prompt')).toBeVisible()
-  await page.goto('/chat')
+  await page.goto('/zh/chat')
   let rounds=0
   for(const text of ['写一个春日故事','再帮我取个标题']){
     await page.locator('.composer textarea').fill(text)
@@ -76,7 +76,7 @@ test('历史会话翻页、加载更早消息和首轮标题',async({page,baseUR
     await action('ai.finish',{taskId:turn.taskId,success:true})
   }
   for(let i=0;i<20;i++)await action('ai.chat',{prompt:'随笔 '+i})
-  await page.goto('/chat')
+  await page.goto('/zh/chat')
   await page.locator('.chat-history .pager').getByText('下一页').click()
   await page.locator('.chat-history').getByText('春日序章').click()
   await expect(page.locator('.feed article')).toHaveCount(20)
@@ -104,7 +104,7 @@ test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
     return res.json()
   }
   await action('ai.create',{kind:'music',prompt:'暮色'})
-  await page.goto('/studio')
+  await page.goto('/zh/studio')
   await page.getByTitle('English').click()
   await page.getByText('暮色').click()
   await page.getByRole('button',{name:'Simulate failure'}).click()
@@ -131,7 +131,7 @@ test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
 test('作品库区分下载限流与存储未确认，中英和手机主题下仅刷新本地状态',async({page,baseURL})=>{
   const action=await historySandbox(page,baseURL)
   await action('ai.create',{kind:'video',prompt:'后台交付样例'})
-  await page.goto('/studio')
+  await page.goto('/zh/studio')
   const state=await page.evaluate(async()=> (await fetch('/api/state')).json())
   state.sandbox=false
   const item=state.data.tasks[0]

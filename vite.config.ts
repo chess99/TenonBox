@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: '2026-01-01',
       cloudflare: {deployConfig:true, nodeCompat:true},
       output: {dir: resolve(worker ? '.output-worker' : '.output')},
-      ...(worker && {plugins:[resolve('src/platform/worker-cron.ts')]}),
+      plugins: [resolve(worker ? 'src/platform/worker-cron.ts' : 'src/platform/node-start.ts')],
       routeRules: { '/**': { headers: { 'referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff' } } },
     }), react()],
     ssr: { external: ['cloudflare:workers'] },

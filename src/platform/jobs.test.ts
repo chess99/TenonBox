@@ -13,7 +13,7 @@ import { getPlatformProxy } from 'wrangler'
 import type { D1Database } from '@cloudflare/workers-types'
 import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
-import worker from './worker.ts'
+import { scheduled } from './runtime.worker.server.ts'
 import { snapshot, restore } from './backup.ts'
 import { sqliteStore } from './local.ts'
 import { openD1 } from './db/runtime.ts'
@@ -32,6 +32,8 @@ const hostEnv = () => Object.fromEntries(['PATH','SYSTEMROOT','TEMP','TMP','LOCA
 const jsonHeaders = { 'content-type': 'application/json' }
 
 test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中交付，只扣一次积分', {skip: !enabled('ai')}, async t => {
+  // Exercise the packaged application, never an alternate HTTP host.
+  await promisify(execFile)(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {windowsHide:true, maxBuffer:8*1024*1024})
   const dir = resolve('.data')
   await mkdir(dir, { recursive: true })
   const root = await mkdtemp(join(dir, 'task-resume-'))
@@ -63,15 +65,15 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   }
   t.after(async () => { await stop(); await rm(root, {recursive:true,force:true}) })
   async function start() {
-    const proc = spawn(process.execPath, ['--import','tsx','--import',pathToFileURL(preload).href,
-      'src/platform/node.ts'], { env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
+    const proc = spawn(process.execPath, ['--import',pathToFileURL(preload).href,
+      '.output/server/index.mjs'], { env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
         APP_URL: origin, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port) }, windowsHide:true })
     child = proc
     let errors = ''
     proc.stderr.on('data', b => { errors += b.toString() })
     await new Promise<void>((ok,fail) => {
       const timer = setTimeout(() => fail(Error('本机服务未就绪 ' + errors)), 45000)
-      proc.stdout.on('data', b => { if (b.toString().includes('TenonBox http:')) { clearTimeout(timer); ok() } })
+      proc.stdout.on('data', b => { if (b.toString().includes('Listening on:')) { clearTimeout(timer); ok() } })
       proc.once('exit', () => { clearTimeout(timer); fail(Error(errors)) })
     })
   }
@@ -135,7 +137,7 @@ test('Workers 定时事件复查已绑定 D1 的原任务；并发、短暂下�
     assert.equal((await (await post('ai/run',{taskId,provider:'replicate'},cookie)).json()).pending,true)
     return taskId as string
   }
-  const tick=()=>worker.scheduled({},env)
+  const tick=()=>scheduled(env)
   const due=(id:string)=>db.atomic([{query:sql`UPDATE tasks SET next_poll_at=0 WHERE id=${id}`,expected:1}])
   const task=await create(); await due(task); await tick()
   const peek=async(id:string)=>(await db.rows(sql`SELECT status, progress, next_poll_at, output FROM tasks WHERE id=${id}`))[0]

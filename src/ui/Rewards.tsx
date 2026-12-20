@@ -3,7 +3,7 @@ import { useHistoryPage, Copy, Layout, Send, Status, date, money, useUi, values 
 
 export function Rewards() {
   const {
-    origin, t,
+    origin, t, en,
     state: {
       data: { referralCode, affiliate: a },
     },
@@ -17,7 +17,7 @@ export function Rewards() {
       : mode === 'first'
         ? t('首笔美元订单', 'the first USD order')
         : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
-  const invite = origin + '/register?ref=' + encodeURIComponent(referralCode)
+  const invite = origin + (en ? '' : '/zh') + '/register?ref=' + encodeURIComponent(referralCode)
   return (
     <Layout title={t('邀请奖励', 'Referrals')}>
       <div className="card stack">

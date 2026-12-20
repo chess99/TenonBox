@@ -10,7 +10,7 @@ test('提交工单后切换语言和主题，刷新后设置保留',async({page,
   const headers={Origin:baseURL!}
   const data={name:'客户',email:'ticket@example.org',password:randomUUID()}
   expect((await page.request.post('/api/auth/register',{headers,data})).ok()).toBeTruthy()
-  await page.goto('/support')
+  await page.goto('/zh/support')
   await page.locator('input[name="subject"]').fill('发票')
   await page.locator('textarea[name="body"]').first().fill('如何查看支付记录？')
   await page.getByRole('button',{name:'提交工单'}).click()
@@ -35,7 +35,7 @@ test('后台待处理工单跳转、筛选和正文检索',async({page,request,b
   expect(ticket.ok()).toBeTruthy()
   expect((await page.request.post('/api/auth/login',{headers,
     data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
-  await page.goto('/admin')
+  await page.goto('/zh/admin')
   await expect(page.locator('.trend .bars')).toHaveCount(7)
   await page.locator('.queue').getByRole('button',{name:/未关闭工单/}).click()
   await expect(page.getByLabel('筛选状态')).toHaveValue('open')
@@ -55,7 +55,7 @@ test('长工单跨页后仍能读到首条和最新回复',async({page,baseURL})
   }
   const {id}=await send('open',{subject:'历史工单',body:'最初的问题'})
   for(let i=1;i<=51;i++)await send('reply',{id,body:'后续回复 '+i})
-  await page.goto('/support')
+  await page.goto('/zh/support')
   await page.getByText('历史工单',{exact:false}).first().click()
   await expect(page.getByText('最初的问题')).toBeVisible()
   await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
