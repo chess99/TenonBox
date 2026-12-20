@@ -64,7 +64,8 @@ test("新增付费兑换码与默认履约一起提交、回滚，重放不重�
   assert.equal(records().codes.length, 1)
   assert.equal(state().orders[0].status, "paid")
   assert.equal(state().balance, 300)
-  const paid = { eventType: "order.paid", userId: a.id, aggregateId: item.orderId, occurredAt: start }
+  const paid = { eventType: "order.paid", userId: a.id, aggregateId: item.orderId, occurredAt: start,
+    facts: { actorId: a.id, actorRole: "customer", amount: 1900, currency: "USD" } }
   assert.deepEqual(records().events, [paid])
   fail = false
   run(null, "system.refund", item)

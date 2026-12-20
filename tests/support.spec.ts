@@ -36,11 +36,11 @@ test('后台待处理工单跳转、筛选和正文检索',async({page,request,b
   expect((await page.request.post('/api/auth/login',{headers,
     data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
   await page.goto('/zh/admin')
-  await expect(page.locator('.trend .bars')).toHaveCount(7)
-  await page.locator('.queue').getByRole('button',{name:/未关闭工单/}).click()
-  await expect(page.getByLabel('筛选状态')).toHaveValue('open')
+  await expect(page.getByRole('list',{name:'每日注册和订单'}).getByRole('listitem')).toHaveCount(7)
+  await page.getByRole('button',{name:/未关闭工单/}).click()
+  await expect(page.getByRole('combobox',{name:'筛选状态'})).toHaveText('进行中')
   await page.getByRole('searchbox').fill('检索消息正文')
-  await expect(page.locator('.ticket-list summary').filter({hasText:email})).toHaveCount(1)
+  await expect(page.locator('summary').filter({hasText:email}).filter({hasText:'测试分页工单'})).toHaveCount(1)
 })
 
 test('长工单跨页后仍能读到首条和最新回复',async({page,baseURL})=>{

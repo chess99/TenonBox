@@ -57,7 +57,7 @@ test('后台发放积分、筛选订单和移动端兑换码翻页',async({page,
     data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
   expect((await post('redeem.create',{amount:12,limit:2,count:12,days:7})).ok()).toBeTruthy()
   await page.goto('/zh/admin')
-  await expect(page.locator('.trend .bars')).toHaveCount(7)
+  await expect(page.getByRole('list',{name:'每日注册和订单'}).getByRole('listitem')).toHaveCount(7)
   await page.goto('/zh/admin?section=users')
   await page.getByRole('searchbox').fill(email)
   await page.getByRole('button',{name:'分页成员'}).click()

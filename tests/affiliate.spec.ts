@@ -74,8 +74,9 @@ test('渠道申请、审核、实际注册链接、佣金打款、运营报表�
     await expect(zone).toContainText('UTC')
     await expect(zone).toBeFocused()
     await operator.getByLabel('End date (inclusive)').fill(today)
-    await expect(operator.getByText('Net commission',{exact:true})).toHaveCount(1)
-    await expect(operator.locator('article').filter({has:operator.getByRole('heading',{name:'Period report'})})).toContainText('$9')
+    const report=operator.locator('article').filter({has:operator.getByRole('heading',{name:'Period report'})})
+    await expect(report.getByRole('columnheader',{name:'Net commission',exact:true})).toHaveCount(1)
+    await expect(report).toContainText('$9')
     await fit(operator)
   }finally{await op.close();await purchase.close()}
 })

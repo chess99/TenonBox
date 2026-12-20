@@ -97,9 +97,9 @@ function Overview({ choose }: { choose: Choose }) {
               {enabled('billing') && <small className={ui.note}>{t('订单', 'Orders')}</small>}
             </div>
           </div>
-          <div className="mt-5 flex min-w-0 items-end justify-around gap-1.5">
+          <div role="list" aria-label={t("每日注册和订单", "Daily signups and orders")} className="mt-5 flex min-w-0 items-end justify-around gap-1.5">
             {days.map((day) => (
-              <div key={day.date} className="min-w-0 flex-1 text-center">
+              <div role="listitem" key={day.date} className="min-w-0 flex-1 text-center">
                 <div className="mb-2 flex h-28 items-end justify-center gap-1 border-b border-border">
                   <i className="relative w-[32%] max-w-4 rounded-t-sm bg-mark" style={{ height: (day.accounts / scale) * 100 + '%' }}>
                     <span className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 text-[11px] text-muted-foreground not-italic">{day.accounts}</span>
