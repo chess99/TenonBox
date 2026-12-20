@@ -9,6 +9,29 @@ import { checkDisabled, fixture, other } from './fixtures.ts'
 test('停用 ai 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('ai') }, () =>
   checkDisabled('ai', 'ai.create'))
 
+
+test('作品下载从本人任务解析固定存储键，返回可保存的实际文件', { skip: !enabled('ai') }, async t => {
+  const base = 'https://assets.example/generated'
+  const { db, execute, register } = await fixture({ TENON_SANDBOX:'true', IMAGE_PUBLIC_URL:base })
+  t.after(()=>db.close())
+  const { headers } = await register()
+  const { taskId } = await (await execute('actions/ai.create', { kind:'image', prompt:'paper' }, headers)).json()
+  assert.equal((await execute('actions/ai.finish', { taskId, success:true }, headers)).status, 200)
+  const object = base + '/' + crypto.randomUUID() + '.jpg'
+  await db.atomic([{query:sql`UPDATE tasks SET output=${object} WHERE id=${taskId}`,expected:1}])
+  const bytes = Uint8Array.of(255,216,255,224)
+  const get = t.mock.method(globalThis,'fetch',async (url:URL, options:RequestInit)=>{
+    assert.equal(url.href,object); assert.equal(options.redirect,'error'); assert.equal(options.headers,undefined)
+    return new Response(bytes)
+  })
+  const file = await execute('tasks/'+taskId+'/download',undefined,headers)
+  assert.equal(get.mock.callCount(),1); assert.equal(file.status,200)
+  assert.equal(file.headers.get('content-type'),'image/jpeg')
+  assert.equal(file.headers.get('content-disposition'), 'attachment; filename="'+taskId+'.jpg"')
+  assert.equal(file.headers.get('cache-control'),'private, no-store')
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()),bytes)
+})
+
 test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原始作品', {
   skip: !enabled('ai') || !enabled('billing'),
 }, async t => {
@@ -51,6 +74,14 @@ test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原�
   assert.equal((await execute(path)).status, 401)
   assert.equal((await execute(path, undefined, { ...headers, authorization: 'Bearer test' })).status, 403)
   assert.equal((await execute(path.replace('.wav', '.svg'), undefined, headers)).status, 404)
+  const download = 'tasks/'+id+'/download'
+  assert.equal((await execute(download,undefined,owner.headers)).status,404)
+  assert.equal((await execute(download)).status,401)
+  assert.equal((await execute(download,undefined,{...headers,authorization:'Bearer fixture'})).status,403)
+  assert.equal((await execute('actions/ai.deleteWork',{taskId:id},owner.headers)).status,404)
+  assert.equal((await execute('actions/ai.deleteWork',{taskId:id},headers)).status,200)
+  assert.equal((await execute(path,undefined,headers)).status,404)
+
   const pending = await (await execute('actions/ai.create', { kind: 'music', prompt: '等待' }, headers)).json()
   assert.equal((await execute('tasks/' + pending.taskId + '/media.wav', undefined, headers)).status, 404)
   await execute('actions/ai.finish', { taskId: pending.taskId, success: false }, headers)

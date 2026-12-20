@@ -1,5 +1,6 @@
 import { requestLanguage, errorText, localizedResults } from './request-locale.ts'
 // @module ai
+import { downloadWork } from '../providers/models.ts'
 import { media, mediaType } from '../domain/render.ts'
 import type { Task } from '../domain/model.ts'
 // @end
@@ -154,18 +155,24 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     // @end
     // @module ai
     const file = /^\/api\/tasks\/([\w-]+)\/media\.(svg|wav)$/.exec(path)
-    if (file && sandbox(env) && enabled('ai')) {
+    const download = /^\/api\/tasks\/([\w-]{1,128})\/download$/.exec(path)
+    if ((file && sandbox(env) || download) && enabled('ai')) {
       check(!req.headers.has('authorization'), '需要浏览器会话', 403)
       const session = await sessionDigest(req)
       const s = await read(store, async q => {
         await q.identity({ session })
         const user = sessionUser(q.s, session)
         check(user, '请先登录', 401)
-        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${file[1]}
+        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${(download ?? file)![1]}
           AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`)
       }, { workspaces: [] })
       const task = s.domain.tasks[0]
-      check(task && mediaType(task) === file[2], '作品不存在', 404)
+      if (download) {
+        check(task, '作品不存在', 404)
+        await throttle(store,'download:'+task.userId,30)
+        return downloadWork(await requestSettings(store,deployment),task)
+      }
+      check(file && task && mediaType(task) === file[2], '作品不存在', 404)
       const headers = new Headers({
         'content-type': file[2] === 'wav' ? 'audio/wav' : 'image/svg+xml; charset=utf-8',
         'cache-control': 'private, max-age=3600', vary: 'Cookie, Authorization',

@@ -32,6 +32,15 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   expect(await readFile(await file.path(),'utf8')).toContain('<svg')
   await page.goto('/zh/studio')
   await expect(page.getByText('潮水来信').first()).toBeVisible()
+  await page.getByRole('button',{name:/潮水来信/}).click()
+  await page.getByRole('button',{name:'删除作品',exact:true}).click()
+  await page.getByRole('button',{name:'取消',exact:true}).click()
+  await expect(page.getByRole('dialog',{name:'作品详情'})).toBeVisible()
+  await page.getByRole('button',{name:'删除作品',exact:true}).click()
+  await page.getByRole('dialog',{name:'删除作品？'}).getByRole('button',{name:'删除作品',exact:true}).click()
+  await expect(page.getByText('潮水来信')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('潮水来信')).toHaveCount(0)
   for(const path of ['/','/studio','/pricing','/billing','/settings',...(enabled('agents')?['/keys']:[]),
     ...(enabled('support')?['/support']:[]),...(enabled('affiliate')?['/rewards']:[])]){
     await page.setViewportSize({width:375,height:810})
@@ -308,13 +317,20 @@ test('预占回执丢失后刷新并核对同一轮，已确认回复支持 Mark
   })
   await page.goto('/chat')
   const initial=(await (await page.request.get('/api/state')).json()).data
-  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Use **bold** ![figure](https://media.example.invalid/chart.png)')
+  await page.getByRole('textbox',{name:'Message',exact:true}).fill('**bold** ![f](https://x.invalid/i)\n\n|A|B|\n|-|-|\n|1|2|\n\n```js\nconst n=1\n```\n\nend')
   await page.getByTitle('Send',{exact:true}).click()
   await expect(page.getByRole('button',{name:'Recover last send'})).toBeVisible()
   await page.reload();await page.getByRole('button',{name:'Recover last send'}).click()
   const answer=page.getByRole('article',{name:'AI reply'})
   await expect(answer.locator('strong').first()).toHaveText('bold')
   await expect(answer.locator('img')).toHaveCount(0)
+  await expect(answer.getByRole('columnheader',{name:'A',exact:true}).first()).toBeVisible()
+  await expect(answer.locator('pre .hljs-keyword').first()).toHaveText('const')
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+    writeText:async(text:string)=>{document.documentElement.dataset.copied=text}
+  }}))
+  await answer.locator('pre').first().locator('..').getByTitle('Copy',{exact:true}).click()
+  expect(await page.locator('html').getAttribute('data-copied')).toBe('const n=1\n')
   expect(keys.length).toBe(2);expect(new Set(keys).size).toBe(1)
   const final=(await (await page.request.get('/api/state')).json()).data
   expect(final.balance).toBe(initial.balance-1);expect(final.reserved).toBe(0);expect(external).toEqual([])

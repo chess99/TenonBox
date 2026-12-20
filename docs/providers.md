@@ -61,7 +61,7 @@
 
 ## Replicate 异步媒体
 
-设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写接受 `input.prompt` 且只需该必填参数的具体模型版本哈希。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
+设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写已发布的具体模型版本哈希。图像和视频模型需接受 `input.prompt` 与 `input.aspect_ratio`，音乐模型需接受 `input.prompt`；请勿选用还要求额外必填输入的版本。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
 
 对话页只展示服务端允许的具体模型。`OPENAI_CHAT_MODELS`、`GEMINI_CHAT_MODELS` 可分别列出最多 16 个逗号分隔的模型 ID；未设置时使用各自的单模型配置。OpenRouter 使用 OpenAI 兼容入口和路由商的实际模型 ID。沙盒只列出 `sandbox:local`，不外连。
 
@@ -82,10 +82,10 @@ Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载�
 
 两条路径均需要已启用的 [文件存储](#s3-与-cloudflare-r2) 或 HTTPS 上传网关，并使用服务端密钥。前端从 GET /api/state 的 providers.imageProviders 读取可用模型。只要配置对应密钥和存储，该列表即可独立提供 fal 或 kie，无需 OpenAI 凭据。
 
-| 配置项 | provider | 固定模型 | 文件来源 |
+| 配置项 | provider | 默认模型（可配置） | 文件来源 |
 | --- | --- | --- | --- |
-| FAL_KEY | fal | fal-ai/flux/schnell | fal.media 及其子域 |
-| KIE_API_KEY | kie | google/nano-banana | 仅 tempfile.aiquickdraw.com |
+| FAL_KEY + 可选 FAL_IMAGE_MODEL | fal | fal-ai/flux/schnell | fal.media 及其子域 |
+| KIE_API_KEY + 可选 KIE_IMAGE_MODEL | kie | google/nano-banana | 仅 tempfile.aiquickdraw.com |
 
 1. 用 ai.create 创建 image 任务。POST /api/ai/run 传入 `{"taskId":"内部任务编号","provider":"fal"}` 或将 provider 改成 kie。首次请求只创建一个上游任务，记录任务标识。图像比例取自 style，支持 3:4、4:3、1:1、16:9，其余使用方形。模型输出请求 PNG。
 2. pending 为 true 时可关闭页面，稍后从作品库检查。与 Replicate 共用领取、轮询、超时和积分结算逻辑。任务绑定供应商后不能切换。服务端按任务标识拼装查询地址，不使用供应商返回的状态或结果查询 URL。Fal 分别查询状态和最终结果，Kie 轮询 recordInfo 并从 resultJson.resultUrls 读取首张图。
@@ -105,3 +105,9 @@ OPENAI_API_KEY=
 ```
 
 服务端调用 [OpenRouter Chat Completions](https://openrouter.ai/docs/api/reference/overview)，传递 messages 和 max_tokens。使用此地址时不启用 OpenAI 图片接口，图片可独立选择 Fal、Kie 或 Replicate。现有账户权限、可用模型和实际费率需在供应商环境核实。
+
+### 创作台模型与交付
+
+`FAL_IMAGE_MODEL` 默认为 `fal-ai/flux/schnell`，`KIE_IMAGE_MODEL` 默认为 `google/nano-banana`。自定义 ID 使用服务内的路径，不接受 URL。请选择兼容相同图像请求字段和结果结构的模型；更换模型不会让已发出的任务改投新模型。Replicate 图片与视频将风格写进提示词，并传 `aspect_ratio`；所配版本须支持该字段，音乐不传画幅。
+
+成品下载需要作品所有者的有效会话。外部文件只从站点配置的 HTTPS 对象前缀读取，不转发 Cookie/Authorization，不接受任意网址或跳转。存储有变更时应保留作品原始读路径；无法核实来源时下载会失败。删除已结束作品会移除库内记录和站内下载入口，不回退积分、不向外部存储执行不可逆删除，已分享的公开对象不自动撤回。

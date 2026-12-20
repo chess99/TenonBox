@@ -60,3 +60,15 @@ test("对话上下文按用户隔离，删除后不保留消息，积分账本�
   assert.ok(!JSON.stringify(state()).includes("海风"))
   assert.equal(state().balance, 28)
 })
+
+test("删除已生成作品不改变积分，不删除别人作品或在途任务", {skip:!enabled("ai")}, () => {
+  const {run,state,generate}=setup()
+  run(a,'system.signup')
+  const task=generate()
+  assert.throws(()=>run(a,'ai.deleteWork',task))
+  run(a,'ai.finish',{...task,success:true})
+  const balance=state().balance
+  assert.throws(()=>run(admin,'ai.deleteWork',task))
+  run(a,'ai.deleteWork',task)
+  assert.equal(state().tasks.length,0); assert.equal(state().balance,balance)
+})

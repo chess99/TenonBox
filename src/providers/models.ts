@@ -1,4 +1,4 @@
-import { storeMedia } from "./storage.ts"
+import { hasBucket, storeMedia } from "./storage.ts"
 import { history } from "../domain/generation.ts"
 import { execute } from "../domain/index.ts"
 import { taskResult, taskTimedOut, type Context, type DomainState, type Task } from "../domain/model.ts"
@@ -114,6 +114,10 @@ async function fetchOutput(provider: Queue, task: Task, output: unknown) {
     return { retry: response.status === 429 ? "download_throttled" :
       response.status === 408 ? "download_timeout" : "download_unavailable" } as const
   }
+  return readMedia(task, response, read)
+}
+
+async function readMedia(task: Task, response: Response, read: <T>(p:Promise<T>) => Promise<T | undefined>) {
   const max = 24 * 1024 * 1024
   const declared = Number(response.headers.get("content-length"))
   if (!response.ok || !response.body || !Number.isSafeInteger(declared) || declared < 0 || declared > max) {
@@ -155,6 +159,27 @@ async function fetchOutput(provider: Queue, task: Task, output: unknown) {
   }
   if (task.kind === "video" && tag(4, "ftyp")) return { bytes, mime: "video/mp4", ext: "mp4" }
   throw new DownloadFailure("download_format")
+}
+
+// Resolve from a trusted storage prefix, never fetch an arbitrary task URL or forward request credentials.
+export async function downloadWork(env: ProviderEnv, task: Task) {
+  ensure(task.status === 'succeeded' && task.output && task.kind !== 'text', '作品不存在', 404)
+  let target: URL
+  try {
+    const source = https(task.output)
+    const filename = source.pathname.split('/').at(-1) ?? ''
+    ensure(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(?:png|jpg|webp|mp3|wav|mp4)$/.test(filename))
+    const base = https(hasBucket(env) ? env.S3_PUBLIC_URL : env.IMAGE_PUBLIC_URL)
+    ensure(!base.search && !base.hash && !base.port && base.hostname.includes('.') &&
+      !/^[0-9.]+$|\.(?:localhost|local|internal|lan)$/.test(base.hostname))
+    base.pathname = base.pathname.replace(/\/?$/, '/' + filename)
+    ensure(base.href === source.href)
+    target = base
+  } catch { throw new DownloadFailure('download_address') }
+  const data = await readMedia(task, await fetch(target,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(30_000)}), p=>p)
+  ensure(data.bytes && data.mime && data.ext, '文件不可用', 502)
+  return new Response(data.bytes,{headers:{'content-type':data.mime, 'content-disposition':`attachment; filename="${task.id}.${data.ext}"`,
+    'cache-control':'private, no-store', 'x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox"}})
 }
 
 // 用户入口可首次派发，后台入口绝不派发。仅已知上游编号可恢复。

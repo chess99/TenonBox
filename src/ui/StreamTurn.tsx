@@ -3,16 +3,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button } from '../components/ui/button'
 import { useUi } from './common'
 
-const Markdown = lazy(() => import('react-markdown'))
+const RichAnswer = lazy(() => import('./RichAnswer'))
 export function Answer({text}: {text:string}) {
-  return <div className="min-w-0 space-y-3 wrap-anywhere leading-relaxed [&_ol]:list-decimal [&_ul]:list-disc [&_ul]:ps-5 [&_ol]:ps-5 [&_pre]:overflow-x-auto [&_pre]:rounded-control [&_pre]:bg-muted [&_pre]:p-3 [&_code]:text-sm [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_h2]:font-bold [&_h3]:font-semibold [&_a]:underline">
-    <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
-      <Markdown skipHtml allowedElements={['p','h1','h2','h3','h4','ul','ol','li','em','strong','pre','code','blockquote','br','hr','a','img']}
-        urlTransform={v => { try {const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? u.href : ''} catch {return ''} }}
-        components={{ h1:({children})=><h2>{children}</h2>, img:({alt})=><span>{alt}</span>,
-          a:({children,href})=>href ? <a href={href} rel="noreferrer noopener nofollow">{children}</a> : <>{children}</> }}>{text}</Markdown>
-    </Suspense>
-  </div>
+  return <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}><RichAnswer text={text}/></Suspense>
 }
 
 type Frame = {taskId:string;status:'pending'|'succeeded'|'failed';text:string;model:string;error?:string}
@@ -62,7 +55,7 @@ export function StreamTurn({id}: {id:string}) {
     return () => { stop.abort(); clearTimeout(timer) }
   },[id,retry])
   return <div className="grid min-w-0 gap-2">
-    {frame?.text && (frame.status === 'succeeded' ? <Answer text={frame.text}/> : <p className="whitespace-pre-wrap wrap-anywhere">{frame.text}</p>)}
+    {frame?.text && (<Answer text={frame.text}/>)}
     {(!frame || frame.status === 'pending') && <small role="status" className="text-muted-foreground">
       {phase === 'paused' ? t('连接已暂停。重新连接只查询本轮，不重复扣费。','Connection paused. Reconnect to this turn without another charge.') :
         phase === 'connecting' ? t('正在连接本轮对话…','Connecting to this turn…') : t('正在生成，积分仍为预占…','Generating. Credits are still reserved…')}

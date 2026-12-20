@@ -71,6 +71,13 @@ export const generation = [
     const id = a.id ?? crypto.randomUUID()
     return { ...submit(s, ctx, "text", a.prompt, "chat", id, a.model), id }
   }),
+  operation("user", "ai.deleteWork", "删除本人已结束的作品", { taskId: str() }, {}, (s, ctx, { taskId }) => {
+    const item = s.tasks.find(t => t.id === taskId && t.userId === ctx.user.id && !t.conversationId)
+    check(item, "作品不存在", 404)
+    check(item.status !== "pending", "生成中的作品不能删除", 409)
+    s.tasks = s.tasks.filter(t => t !== item)
+    log(s, ctx.user.id, ctx.now, {kind:'task.deleted', resourceId:taskId}, "已从作品库删除")
+  }, { approval: true }),
   operation("user", "ai.deleteChat", "删除本人对话记录", { id: str() }, {}, (s, ctx, { id }) => {
     const removed = new Set(conversation(s, ctx.user.id, id))
     s.tasks = s.tasks.filter(t => !removed.has(t))

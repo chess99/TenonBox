@@ -335,7 +335,7 @@ export class Selection {
     ].includes(name)) await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
     // @module ai
-    if (['ai.create', 'ai.finish', 'ai.chat', 'ai.deleteChat'].includes(name))
+    if (['ai.create', 'ai.finish', 'ai.deleteWork', 'ai.chat', 'ai.deleteChat'].includes(name))
       return this.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
     // @end
     // @module billing

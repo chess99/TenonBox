@@ -35,6 +35,7 @@ export const timelineKinds = [
   'subscription.renewalStopped',
   'subscription.renewalResumed',
   'task.failed',
+  'task.deleted',
   'task.submitted',
   'task.succeeded',
   'ticket.closed',

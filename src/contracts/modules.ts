@@ -27,17 +27,17 @@ export const modules: Record<string, ModuleSpec> = {
     deps: ['billing'],
     tables: ['tasks', 'task_holds'],
     operations: [
-      'ai.create', 'ai.chat', 'ai.deleteChat', 'ai.finish', 'system.finish', 'ai.tasks',
+      'ai.create', 'ai.deleteWork', 'ai.chat', 'ai.deleteChat', 'ai.finish', 'system.finish', 'ai.tasks',
       'my.tasks', 'my.conversations', 'my.conversation',
     ],
     routes: ['/', '/create', '/chat', '/studio'],
     files: [
       'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
-      'src/ui/StreamTurn.tsx', 'src/platform/chat-stream.ts', 'src/providers/chat-stream.ts', 'src/platform/chat-stream.test.ts',
+      'src/ui/RichAnswer.tsx', 'src/ui/StreamTurn.tsx', 'src/platform/chat-stream.ts', 'src/providers/chat-stream.ts', 'src/platform/chat-stream.test.ts',
       'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/providers/storage.ts',
     ],
-    npmDeps: [],
+    npmDeps: ['remark-gfm','highlight.js'],
   },
   billing: {
     deps: [],

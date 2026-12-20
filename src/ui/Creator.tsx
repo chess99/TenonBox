@@ -75,7 +75,7 @@ function DownloadLink({ task }: { task: Task }) {
   const local = task.output?.startsWith('/api/tasks/')
   const href =
     task.kind === 'text' ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(task.output ?? '') :
-      local ? task.output + '?download=1' : task.output
+      local ? task.output + '?download=1' : '/api/tasks/' + encodeURIComponent(task.id) + '/download'
   return (
     <a
       className={buttonVariants({ variant: 'secondary', size: 'sm' })}
@@ -226,6 +226,7 @@ export function Creator() {
   }, [debounced, ratio, style, theme])
   const task = data.tasks.find((x) => x.id === taskId)
   const poster = kind === 'image'
+  const styleControls = poster || (kind === 'video' && !sandbox)
   const choose = (patch: Partial<Draft>) => {
     const draft = { kind, prompt, theme, ratio, ...patch }
     save(draft)
@@ -253,7 +254,7 @@ export function Creator() {
     }
     draw(true)
     let id: string | undefined
-    await run('ai.create', { kind, prompt: prompt.trim(), style: poster ? style : undefined }, (result) => {
+    await run('ai.create', { kind, prompt: prompt.trim(), style: styleControls ? style : undefined }, (result) => {
       id = result.taskId
       select(id!)
     })
@@ -349,7 +350,7 @@ export function Creator() {
             </div>
           </div>
         </div>
-        {poster && (
+        {styleControls && (
           <>
             <fieldset className="min-w-0">
               <legend className={fieldLabel}>{t('视觉风格', 'Style')}</legend>
@@ -486,7 +487,8 @@ export function Creator() {
 }
 
 export function Studio() {
-  const { go, t } = useUi()
+  const { go, t, run, busy } = useUi()
+  const [confirmDelete, askDelete] = useState(false)
   const { items: tasks, pager, loading } = useHistoryPage('tasks', t('作品库', 'Library'))
   const [id, set] = useState('')
   const task = tasks.find((x) => x.id === id)
@@ -523,7 +525,12 @@ export function Studio() {
           </div>
         )}
         {pager}
-        {task && (
+        {task && confirmDelete && <Modal title={t('删除作品？','Delete this work?')} close={()=>askDelete(false)}>
+          <p>{t('从作品库删除，不返还已消费积分。已分享的外部存储链接可能仍可访问。','Removes the work from your library without refunding credits. Previously shared storage links may still work.')}</p>
+          <Button variant="outline" onClick={()=>askDelete(false)}>{t('取消','Cancel')}</Button>
+          <Button disabled={busy} onClick={()=>run('ai.deleteWork',{taskId:task.id},()=>{askDelete(false);set('')})}>{t('删除作品','Delete work')}</Button>
+        </Modal>}
+        {task && !confirmDelete && (
           <Modal wide close={() => set('')} title={t('作品详情', 'Work details')}>
             <div className="grid min-w-0 gap-4">
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -554,6 +561,7 @@ export function Studio() {
                 >
                   {t('再次编辑', 'Remix')}
                 </Button>
+                {task.status !== 'pending' && <Button variant="outline" onClick={()=>askDelete(true)}>{t('删除作品','Delete work')}</Button>}
               </div>
             </div>
           </Modal>

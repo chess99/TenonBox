@@ -5,8 +5,10 @@ import { sqliteStore } from "../platform/local.ts"
 import { signup } from "../platform/auth.ts"
 import { maintain, write } from "../platform/db/select.ts"
 import { snapshot } from "../platform/backup.ts"
-import { runModel } from "./models.ts"
+import { downloadWork, runModel } from "./models.ts"
 import type { Mutate } from "./types.ts"
+import { enqueue, poll } from "./queue.ts"
+import type { Task } from "../domain/model.ts"
 import { signedPut } from "./storage.ts"
 import { providers } from "./index.ts"
 import { env, setup, user } from "./fixtures.ts"
@@ -426,3 +428,41 @@ for (const provider of ["fal", "kie"]) {
     assert.ok(!JSON.stringify(state()).includes("provider-secret"))
   })
 }
+
+test("Pinned queue routes survive config changes; Replicate receives visual style and ratio", {skip:!enabled('ai')}, async t => {
+  const task={kind:'image',prompt:'lake',style:'ink:4:3'} as Task
+  const env={FAL_IMAGE_MODEL:'team/image/pro',KIE_IMAGE_MODEL:'team/generator',REPLICATE_IMAGE_VERSION:'v'}
+  const calls:string[]=[]
+  t.mock.method(globalThis,'fetch',async (url:string, init:RequestInit)=>{
+    calls.push(url)
+    if(init.method==='POST'){
+      if(url.includes('replicate.com')){assert.deepEqual(JSON.parse(String(init.body)).input,{prompt:'lake\nStyle: ink',aspect_ratio:'4:3'});return Response.json({id:'r1'})}
+      if(url.includes('kie.ai')){assert.equal(JSON.parse(String(init.body)).model,'team/generator');return Response.json({code:200,data:{taskId:'k1'}})}
+      return Response.json({request_id:'f1'})
+    }
+    return Response.json(url.includes('kie.ai')?{code:200,data:{taskId:'k1',model:'team/generator',state:'waiting'}}:{request_id:'f1',status:'IN_QUEUE'})
+  })
+  for(const provider of ['fal','kie'] as const){
+    const id=await enqueue(provider,env,task);assert.equal((await poll(provider,{},id)).state,'pending')
+  }
+  await enqueue('replicate',env,task)
+  assert.equal(calls[0],'https://queue.fal.run/team/image/pro')
+  assert.equal(calls[1],'https://queue.fal.run/team/image/requests/f1/status')
+  await assert.rejects(enqueue('fal',{FAL_IMAGE_MODEL:'https://other.invalid'},task));assert.equal(calls.length,5)
+})
+
+test("作品下载仅向已配置的存储对象读取，无中转凭据，拒绝重定向与过大内容", {skip:!enabled('ai')}, async t=>{
+  const base='https://library.example/assets', name=crypto.randomUUID()+'.png', target=base+'/'+name
+  const task={id:'mine',kind:'image',status:'succeeded',output:target} as Task
+  const env={IMAGE_PUBLIC_URL:base}
+  let large=false
+  const get=t.mock.method(globalThis,'fetch',async (url:URL,opts:RequestInit)=>{
+    assert.equal(url.href,target);assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');assert.equal(opts.headers,undefined)
+    return new Response(Uint8Array.of(137,80,78,71,13,10,26,10),{headers:large?{'content-length':'90000000'}:{}})
+  })
+  for(const output of ['https://other.example/'+name,base+'/nested/'+name,target+'?x=1',target+'#x'])
+    await assert.rejects(downloadWork(env,{...task,output}))
+  assert.equal(get.mock.callCount(),0)
+  const file=await downloadWork(env,task);assert.equal(file.headers.get('content-disposition'),'attachment; filename="mine.png"');assert.equal((await file.arrayBuffer()).byteLength,8)
+  large=true;await assert.rejects(downloadWork(env,task))
+})
