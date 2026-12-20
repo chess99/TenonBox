@@ -43,6 +43,7 @@ import { Catalog, Codes } from './AdminCommerce' // @only billing
 import { Commission } from './AdminCommerce' // @only affiliate
 import { History, People, UserDetails } from './AdminPeople'
 import { useLocalOrder } from './AdminPeople' // @only showcase
+import { PaymentRefund } from './StripeRefund' // @only showcase
 import { Records } from './AdminPeople' // @only billing
 import { Posts } from './Journal' // @only content
 import { Status, money, stamp, useRemote, useUi } from './common'
@@ -72,7 +73,7 @@ function Overview({ choose }: { choose: Choose }) {
       : []),
   ] as const
   const queue = [
-    ...(enabled('support') ? [[t('未关闭工单', 'Open tickets'), overview.tickets, 'tickets', 'open'] as const] : []),
+    ...(enabled('support') ? [[t('等待客服', 'Awaiting support'), overview.tickets, 'tickets', 'open'] as const] : []),
     ...(enabled('agents') ? [[t('待审批请求', 'Pending approvals'), overview.approvals, 'approvals', 'pending'] as const] : []),
     ...(enabled('showcase') ? [[t('待审投稿', 'Submissions'), overview.submissions, 'submissions', 'pending'] as const] : []),
     ...(enabled('affiliate') ? [[t('待处理提现', 'Payouts'), overview.withdrawals, 'affiliate', 'pending'] as const] : []),
@@ -157,14 +158,14 @@ function Overview({ choose }: { choose: Choose }) {
 }
 
 // @module showcase
-function SubmissionOrder({ orderId, userId, contentStatus, close }: {
-  orderId: string; userId: string; contentStatus: Submission['status']; close: () => void
+function SubmissionOrder({ orderId, userId, contentStatus, refundMode, close }: {
+  orderId: string; userId: string; contentStatus: Submission['status']; refundMode:boolean; close: () => void
 }) {
-  const { t } = useUi()
+  const { t,run,state } = useUi()
   const { result, refresh } = useLocalOrder(orderId, userId)
   const record = typeof result === 'object' && result.order.planId === 'submission' ? result : undefined
   return (
-    <AdminDialog title={t('投稿订单', 'Submission order')} close={close}>
+    <AdminDialog title={refundMode ? t('拒绝投稿并退款','Decline and refund submission') : t('投稿订单', 'Submission order')} close={close}>
       <p className="leading-relaxed text-muted-foreground">{t('内容状态（审核列表）', 'Content status (review list)')}: <Status value={contentStatus} /></p>
       <p className="leading-relaxed text-muted-foreground">{t('这里只读取本站订单。本站状态不能确认支付渠道是否已完成退款。',
         'This only reads the site’s order record. Local status cannot confirm that the payment provider completed a refund.')}</p>
@@ -179,6 +180,15 @@ function SubmissionOrder({ orderId, userId, contentStatus, close }: {
         <AdminButton disabled={!result} onClick={refresh}>{t('刷新本地记录', 'Refresh local record')}</AdminButton>
       </div>
       {record && <small className={ui.note}>{t('本地记录读取时间', 'Local record checked')}: {stamp(record.at)}</small>}
+      {refundMode && state.admin && record && <section className={ui.stack}>
+        <p>{t('只有确认全额退款后才拒绝投稿并撤销相关权益。等待渠道结果时不重复提交。',
+          'The submission is declined only after a confirmed full refund. Do not resubmit while the provider outcome is unknown.')}</p>
+        {state.sandbox && record.order.status==='paid' ?
+          <AdminButton variant="destructive" onClick={()=>run('billing.refund',{orderId},refresh)}>{t('确认沙盒退款','Confirm sandbox refund')}</AdminButton> :
+          !state.sandbox && record.order.paymentProvider && ['stripe','creem','paypal','alipay','wechat'].includes(record.order.paymentProvider) &&
+            ['paid','refunded'].includes(record.order.status) ?
+            <PaymentRefund order={record.order} refresh={()=>{refresh()}}/> : null}
+      </section>}
     </AdminDialog>
   )
 }
@@ -190,6 +200,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
   const [note, writeNote] = useState('')
   const revision = s.reviewVersion ?? 0
   const [open, setOpen] = useState(false)
+  const [refundMode, setRefundMode] = useState(false)
   const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
   return (
     <div className={ui.row}>
@@ -202,7 +213,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
         <small className={ui.note}>{s.email ?? s.userId}</small>
         <div>
           {canReadOrder
-            ? <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => setOpen(true)}>
+            ? <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => {setRefundMode(false);setOpen(true)}}>
                 {t('查看本地订单状态', 'Check local order status')}
               </AdminButton>
             : <small className={ui.note}>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
@@ -216,6 +227,8 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
             run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</AdminButton>
           <AdminButton onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</AdminButton>
         </>}
+        {admin && canReadOrder && ['pending','correction','approved'].includes(s.status) &&
+          <AdminButton variant="destructive" onClick={()=>{setRefundMode(true);setOpen(true)}}>{t('拒绝并退款','Decline and refund')}</AdminButton>}
         {s.status === 'approved' && <AdminButton onClick={() => { writeNote(''); decide('hide') }}>{t('下架', 'Unpublish')}</AdminButton>}
       </div>
       {decision && <AdminDialog title={decision === 'hide' ? t('下架投稿', 'Unpublish listing') : t('退回修改', 'Request changes')} close={() => decide(undefined)}>
@@ -233,7 +246,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
         </form>
       </AdminDialog>}
       {open && canReadOrder && <SubmissionOrder key={s.orderId + ':' + s.userId}
-        orderId={s.orderId} userId={s.userId} contentStatus={s.status} close={() => setOpen(false)} />}
+        orderId={s.orderId} userId={s.userId} contentStatus={s.status} refundMode={refundMode} close={() => setOpen(false)} />}
     </div>
   )
 }
@@ -274,7 +287,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
           operation="ticket.list"
           initial={initial}
           placeholder={t('搜索工单号、邮箱、主题或消息', 'Search ticket ID, email, subject or message')}
-          labels={['open', 'closed']}
+          labels={['open', 'replied', 'closed']}
           render={(page) => (
             <div className="grid min-w-0 divide-y divide-border">
               <Tickets tickets={page} admin />

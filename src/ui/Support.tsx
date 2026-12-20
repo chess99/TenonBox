@@ -42,11 +42,12 @@ export function Tickets({
   const { state, run, t, notify, busy } = useUi()
   const canReply = !delegated || state.permissions?.includes('ticket.respond')
   const canClose = !delegated || state.permissions?.includes('ticket.resolve')
+  const canReopen = !delegated || state.permissions?.includes('ticket.reopenAny')
   return (
     <div className="grid min-w-0 gap-4">
       {!admin && (
         <form
-          data-slot="ticket-create"
+          id="new-ticket" data-slot="ticket-create"
           className={paperStyle + ' grid gap-4'}
           onSubmit={(e) => {
             const form = e.currentTarget
@@ -102,8 +103,8 @@ export function Tickets({
                 <div className="whitespace-pre-wrap leading-relaxed">{m.body}</div>
               </article>
             ))}
-            {(!delegated || canReply) && <TicketFiles id={id} writable={status==='open'}/>}
-            {status === 'open' && (canReply || canClose) && (
+            {(!delegated || canReply) && <TicketFiles id={id} writable={status!=='closed'}/>}
+            {status !== 'closed' && (canReply || canClose) && (
               <form
                 data-slot="ticket-response"
                 className="grid gap-3"
@@ -139,6 +140,10 @@ export function Tickets({
                 </div>
               </form>
             )}
+            {status === 'closed' && canReopen && <div>
+              <Button variant="outline" disabled={busy}
+                onClick={()=>run(admin?'ticket.reopenAny':'ticket.reopen',{id})}>{t('重开工单','Reopen ticket')}</Button>
+            </div>}
           </div>
         </details>
       ))}

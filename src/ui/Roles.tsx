@@ -32,7 +32,7 @@ const sectionScopes: Record<string, string[]> = {
   payments: ['billing.payments'],
   refunds: ['billing.refunds'],
   // @end
-  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve'], // @only support
+  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve', 'ticket.reopenAny'], // @only support
   posts: ['post.publish', 'post.remove'], // @only content
 }
 export function canVisit(id: string, permissions: string[]) {
@@ -57,6 +57,7 @@ const names: Record<string, [string, string]> = {
   'ticket.list': ['查看工单及正文', 'Read support requests'],
   'ticket.respond': ['回复工单', 'Reply to tickets'],
   'ticket.resolve': ['关闭工单', 'Close tickets'],
+  'ticket.reopenAny': ['重开工单','Reopen tickets'],
   // @end
   // @module content
   'post.publish': ['发布与编辑文章', 'Publish and edit posts'],
@@ -336,7 +337,7 @@ export function TeamTickets() {
   return (
     <AdminList<Ticket>
       operation="ticket.list"
-      labels={['open', 'closed']}
+      labels={['open', 'replied', 'closed']}
       placeholder={t('搜索工单编号或主题', 'Search ticket IDs or subjects')}
       render={(page) => (
         <div className="grid divide-y divide-border">

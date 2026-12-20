@@ -243,6 +243,7 @@ export const statusNames: Record<string, string> = {
   paid: '已付款',
   refunded: '已退款',
   open: '进行中',
+  replied: '已回复',
   closed: '已关闭',
   active: '生效中',
   canceled: '已取消',
