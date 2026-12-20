@@ -254,7 +254,7 @@ test('创作台与对话的生成服务可用方向键选择，无外部请求',
   })
   for (const path of ['/zh/', '/zh/chat']) {
     await page.goto(path)
-    const trigger = page.getByRole('combobox', {name:'生成服务'})
+    const trigger = page.getByRole('combobox', {name:path.endsWith('/chat')?'对话模型':'生成服务'})
     await trigger.focus()
     await trigger.press('Enter')
     const list = page.getByRole('listbox')

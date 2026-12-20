@@ -75,7 +75,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
             answer += delta
             const now = Date.now()
             // 有界检查点，避免每个 token 都写一次 D1。只把已落库的正文交给观察者。
-            if (checkpoints<32 && (!last || now-at >= 850 || answer.length-last >= 2048)) {
+            if (checkpoints<32 && (!last || now-at >= (checkpoints<4 ? 500 : 3500) || answer.length-last >= 2048)) {
               // 同一批次确认所属工作区及本轮领取尚有效；余额只在最后的业务事务中变动。
               await store.atomic([
                 {query:sql`UPDATE workspaces SET version=version+1 WHERE id=(SELECT workspace_id FROM tasks WHERE id=${id})`,expected:1},

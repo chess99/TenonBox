@@ -15,6 +15,7 @@
 | --- | --- | --- |
 | `GET /api/state` | 浏览器 | 当前用户、站点公开配置、个人历史首屏及管理员概要 |
 | `GET /api/tasks/:id/media.svg`、`GET /api/tasks/:id/media.wav` | 本人浏览器会话 | 沙盒成功任务的矢量图、动态图或音频，支持 `?download=1` |
+| `POST /api/ai/stream` | 本人浏览器会话、同源 JSON | 领取或续读已有对话轮次；`snapshot` 是该轮已保存全文，详见[生成服务](providers.md)。不能预占新任务或更改模型。 |
 | `POST /api/ai/run` | 本人浏览器会话 | 正式环境领取或查询任务，返回当前状态 |
 | `GET /api/posts` | 访客或登录用户 | 搜索已发布文章，返回摘要页和分类 |
 | `GET /api/posts/:slug` | 访客或登录用户 | 返回单篇正文及同分类文章摘要 |

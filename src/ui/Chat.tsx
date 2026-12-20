@@ -206,7 +206,10 @@ export function Chat() {
                     </div>
                   </article>
                 ) : (
-                  <Alert tone="danger">{turn.error || t('生成失败，积分已释放', 'Generation failed. Credits released.')}</Alert>
+                  <Alert tone="danger">{t(turn.error || '生成失败，积分已释放',
+                    turn.error === '等待生成超时' ? 'The turn timed out. Reserved credits were released.' :
+                    turn.error === '所选模型已停用' ? 'The selected model is no longer available. Reserved credits were released.' :
+                    'Generation did not complete. Reserved credits were released.')}</Alert>
                 )}
               </div>
             ))
@@ -242,7 +245,7 @@ export function Chat() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               {sandbox ? <Badge>{t('本地演示 · 沙盒', 'Local sandbox')}</Badge> :
-                choices.length ? <ProviderSelect providers={choices} value={provider} onChange={model} /> :
+                choices.length ? <ProviderSelect label={t('对话模型', 'Chat model')} providers={choices} value={provider} onChange={model} /> :
                   <small className="text-muted-foreground">{t('服务暂未开放', 'Unavailable')}</small>}
               <small className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Coins aria-hidden="true" className="size-3.5" />{data.costs.text} {t('积分', data.costs.text === 1 ? 'credit' : 'credits')}

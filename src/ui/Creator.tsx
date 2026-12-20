@@ -56,12 +56,12 @@ const fieldLabel = 'mb-2 text-sm leading-tight font-semibold text-foreground'
 const controlGroup = 'flex flex-wrap items-center gap-2'
 const costAction = 'w-full min-h-12 text-base shadow-paper'
 
-export function ProviderSelect({ providers, value, onChange }: {
-  providers: string[]; value: string | undefined; onChange: (value: string) => void
+export function ProviderSelect({ providers, value, onChange, label }: {
+  providers: string[]; value: string | undefined; onChange: (value: string) => void; label?: string
 }) {
   const { t } = useUi()
   return <Select value={value ?? null} onValueChange={v => { if (v !== null) onChange(v) }}>
-    <SelectTrigger aria-label={t('生成服务', 'Provider')} className="w-auto max-w-full"><SelectValue /></SelectTrigger>
+    <SelectTrigger aria-label={label ?? t('生成服务', 'Provider')} className="w-auto max-w-full"><SelectValue /></SelectTrigger>
     <SelectContent>{providers.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
   </Select>
 }
