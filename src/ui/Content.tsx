@@ -1,5 +1,4 @@
 import { lazy } from 'react'
-import './content.css'
 import { Link } from '@tanstack/react-router'
 import { enabled } from '../product'
 import { Busy, Empty, Retry, useUi } from './common'

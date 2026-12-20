@@ -6,7 +6,7 @@ import { Check, Clipboard, LoaderCircle } from 'lucide-react'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Badge } from '../components/ui/feedback'
 import { pageStyle, titleStyle } from '../components/blocks/document-page'
-const LegacyModal = lazy(() => import('../components/blocks/legacy-modal'))
+const AppDialog = lazy(() => import('../components/blocks/app-dialog'))
 
 export type User = {
   id: string
@@ -277,9 +277,9 @@ export function Modal({
   wide?: boolean
 }) {
   const { t, toast } = useUi()
-  return <Suspense fallback={<Busy />}><LegacyModal title={title} closeLabel={t('关闭', 'Close')} close={close} wide={wide} message={toast}>
+  return <Suspense fallback={<Busy />}><AppDialog title={title} closeLabel={t('关闭', 'Close')} close={close} wide={wide} message={toast}>
     {children}
-  </LegacyModal></Suspense>
+  </AppDialog></Suspense>
 }
 export function Empty({ children }: { children?: ReactNode }) {
   const { t } = useUi()

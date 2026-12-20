@@ -14,8 +14,6 @@ import { Busy, Context, request, useUi, type ArticleData, type Order, type Posts
 import { Footer } from './Integrations'
 import { Content } from './Content'
 import { Launch } from './Launch'
-import './base.css'
-import './presentation.css'
 import './editor.css' // @only ai
 
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))

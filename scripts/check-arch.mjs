@@ -129,14 +129,14 @@ for (const file of files) {
     if (file.startsWith('src/contracts/') && (!path || !path.startsWith('src/contracts/')))
       fail(file, line, '共享契约禁止外部依赖 ' + name)
   }
-  if (!/^src\/(domain|ui)\//.test(file)) continue
-  const ui = file.startsWith('src/ui/')
+  if (!/^src\/(domain|ui|components|lib)\//.test(file)) continue
+  const ui = /^src\/(ui|components|lib)\//.test(file)
   const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
     else if (matches(path, ['src/platform', 'src/providers']) || matches(name, ['drizzle-orm', ...drivers]) ||
       (nodeOnly(name) && !(domainTest && ['node:assert/strict', 'node:test'].includes(name))) ||
-      (!ui && (matches(path, ['src/ui']) || matches(name, domain))))
+      (!ui && (matches(path, ['src/ui', 'src/components', 'src/lib']) || matches(name, domain))))
       fail(file, line, (ui ? '前端层' : '领域层') + '禁止依赖 ' + name)
   }
 }
