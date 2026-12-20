@@ -131,9 +131,10 @@ function doctor(root, production) {
   check('依赖锁文件', read(root, 'package-lock.json'))
   // 工作区可能在上级目录统一安装依赖，按目标项目的 Node 解析路径检查。
   const require = createRequire(join(root, 'package.json'))
-  let vite
-  try { vite = require.resolve('vite/package.json') } catch {}
-  check('已安装开发依赖', vite)
+  const installed = ['vite', 'nitro', '@tanstack/react-start'].every(name => {
+    try { require.resolve(name + '/package.json'); return true } catch { return false }
+  })
+  check('已安装 Start 构建依赖', installed)
   const config = JSON.parse(read(root, localConfig))
   validate(config)
   check('产品功能依赖', true)

@@ -110,7 +110,7 @@ git diff --check
 | `tests/presets.mjs` | 根工程的预设裁剪、构建、模块加装与本机沙盒回归 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
-根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。预设测试复用上级目录的依赖和编译器，独立分发时还应把生成目录放在其他位置执行一次 `npm ci` 和 `npm run build`。
+根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。`minimal` 和 `studio` 在各自的生成目录执行 `npm ci --offline`，其余组合复用发行源的依赖；先在发行源完成 `npm ci` 以填充本机 npm 缓存。
 
 ## 真实服务验收
 

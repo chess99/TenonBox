@@ -35,7 +35,7 @@ npm run dev
 | saas | 定价页 | 收费应用、订阅、邀请返佣 |
 | content | 博客 | 文章发布、付费收录、展示审核 |
 | api | API 控制台 | 访问令牌、接口与计费 |
-| minimal | 使用文档 | 以身份与管理能力为起点自建应用 |
+| minimal | 账户中心 | 以身份与管理能力为起点自建应用 |
 
 只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 17 张核心表和文章表。完整项目共 43 张表。需要创作功能时，`--with ai` 会一并安装计费模块。
 
