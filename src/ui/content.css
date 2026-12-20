@@ -2,23 +2,6 @@
 /* Route-local compatibility island. Converted blocks are excluded. */
 @layer components {
 @scope ([data-ui="legacy"]) to ([data-ui="modern"]) {
-.choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.choice input[type='checkbox'] {
-  margin-top: 3px;
-}
-.choice small {
-  margin-top: 6px;
-  line-height: 1.75;
-}
-.live-chat {
-  border: 0;
-  width: 100%;
-  min-height: min(65vh, 560px);
-}
 .search {
   display: flex;
   align-items: center;

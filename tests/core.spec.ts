@@ -64,6 +64,7 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   const modal=page.getByRole('dialog')
   await expect(modal).toContainText(email)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('button',{name:'分页成员'})).toBeFocused()
   await page.goto('/zh/admin?section=roles')
   await page.getByRole('button',{name:/成员 · 0/}).click()
   await modal.getByRole('searchbox').fill(email)

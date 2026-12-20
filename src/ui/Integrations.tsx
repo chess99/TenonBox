@@ -109,15 +109,15 @@ export function Footer() {
       {modal === 'settings' && (
         <Modal title={t('隐私设置', 'Privacy settings')} close={() => open('')}>
           {analytics && (
-            <label className="choice">
+            <label data-ui="modern" className="flex items-start gap-3 font-semibold">
               <input
-                type="checkbox"
+                type="checkbox" className="mt-1 size-4 shrink-0 accent-primary"
                 checked={draft.analytics}
                 onChange={(e) => edit({ ...draft, analytics: e.target.checked })}
               />
               <span>
                 Plausible
-                <small>
+                <small data-ui="modern" className="mt-1 block text-sm leading-relaxed font-normal text-muted-foreground">
                   {t(
                     '允许向 Plausible 发送公开页面的访问计数。请求会经过其网络，包含浏览器信息和 IP 地址。',
                     'Allow public page views to be sent to Plausible. Requests expose your browser and IP address.',
@@ -127,15 +127,15 @@ export function Footer() {
             </label>
           )}
           {chat && (
-            <label className="choice">
+            <label data-ui="modern" className="flex items-start gap-3 font-semibold">
               <input
-                type="checkbox"
+                type="checkbox" className="mt-1 size-4 shrink-0 accent-primary"
                 checked={draft.chat}
                 onChange={(e) => edit({ ...draft, chat: e.target.checked })}
               />
               <span>
                 Crisp
-                <small>
+                <small data-ui="modern" className="mt-1 block text-sm leading-relaxed font-normal text-muted-foreground">
                   {t(
                     '允许在打开在线客服时连接 Crisp。它会接收浏览器信息、IP 地址和你发送的消息，并可能使用本地存储。',
                     'Allow Crisp to connect when you open live chat. It receives your browser information, IP address and messages and may use local storage.',
@@ -144,32 +144,32 @@ export function Footer() {
               </span>
             </label>
           )}
-          <small>
+          <small data-ui="modern" className="mt-1 block text-sm leading-relaxed font-normal text-muted-foreground">
             {t(
               '可随时更改选择。撤销仅阻止后续连接，已发送的数据不会被自动删除。',
               'You can change your choices anytime. Withdrawal stops future connections and does not erase previously sent data.',
             )}
           </small>
-          <div className="group">
-            <button onClick={() => save(defaults)}>{t('全部关闭', 'Disable all')}</button>
-            <button className="dark" onClick={() => save(draft)}>
+          <div data-ui="modern" className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => save(defaults)}>{t('全部关闭', 'Disable all')}</Button>
+            <Button variant="secondary" onClick={() => save(draft)}>
               {t('保存选择', 'Save choices')}
-            </button>
+            </Button>
           </div>
         </Modal>
       )}
       {modal === 'chat' && consent.chat && chat && (
         <Modal title={t('在线客服', 'Live chat')} close={() => open('')}>
           <iframe
-            className="live-chat"
+            data-ui="modern" className="min-h-[min(65vh,560px)] w-full border-0"
             title="Crisp"
             sandbox="allow-scripts allow-forms allow-same-origin"
             referrerPolicy="no-referrer"
             src={'https://go.crisp.chat/chat/embed/?website_id=' + site.crispWebsiteId}
           />
-          <button onClick={() => save({ ...consent, chat: false })}>
+          <Button variant="outline" onClick={() => save({ ...consent, chat: false })}>
             {t('关闭并撤销客服授权', 'Close and revoke chat access')}
-          </button>
+          </Button>
         </Modal>
       )}
     </footer>
