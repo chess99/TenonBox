@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { dirname, join, matchesGlob, resolve, sep } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '../domain/index.ts'
+import { migrations } from './db/migrations.ts'
 import { queries } from '../domain/queries.ts'
 import { generatedFiles, starterFiles } from '../contracts/ownership.ts'
 
