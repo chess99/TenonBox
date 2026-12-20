@@ -8,7 +8,7 @@ import {
 } from './model.ts'
 import { HttpError, type RelationalDb } from './storage.ts'
 
-// 只接受固定服务凭据。地址、账户身份、OAuth、回调来源和数据库配置由部署环境控制。
+// 只接受固定服务凭据。地址、账户身份、签名密钥、回调来源和数据库配置由部署环境控制。
 const fields = [
   // @module billing
   ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
@@ -130,7 +130,7 @@ export async function changeSetting(store: RelationalDb, env: Settings, req: Req
   const names = ['id', 'password', remove ? 'remove' : 'value']
   check(Object.keys(input).every(k => names.includes(k)), '请求字段无效')
   const value = remove ? null : input.value
-  check(remove || (typeof value === 'string' && (id === 'GOOGLE_ONE_TAP' ? ['true','false'].includes(value) : /^[!-~]{8,2048}$/.test(value))), '凭据应为 8 至 2048 个可见 ASCII 字符')
+  check(remove || (typeof value === 'string' && (id === 'GOOGLE_ONE_TAP' ? ['true','false'].includes(value) : /^[!-~]{8,2048}$/.test(value))), id==='GOOGLE_ONE_TAP'?'One Tap 开关仅接受 true 或 false':'凭据应为 8 至 2048 个可见 ASCII 字符')
   const token = req.headers.get('idempotency-key')
   check(token && /^[!-~]{1,128}$/.test(token), '缺少有效的幂等键')
   await throttle(store, 'settings:' + owner.id, 15, 600000)

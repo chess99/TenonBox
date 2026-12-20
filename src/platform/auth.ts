@@ -1,4 +1,4 @@
-import { sessionId } from './identity/session.ts'
+import { aliveAt, sessionId } from './identity/session.ts'
 import { sign } from './identity/bridge.ts'
 import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
 import { read, write } from './db/select.ts'
@@ -131,6 +131,15 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       const id = link.userId
       await q.users(sql`WHERE id=${id}`, true)
       await q.security(id)
+      if (password && !q.s.credentialIds[id]) {
+        // Only a valid single-use mailbox recovery can introduce the first local password.
+        // Keep the native credential and the consumed link in the same business transaction.
+        const now=aliveAt(q.repo.pg,q.now)
+        q.repo.writes.push({query:sql`INSERT INTO identity_accounts(id,user_id,account_id,provider_id,password,created_at,updated_at)
+          SELECT ${crypto.randomUUID()},${id},${id},'credential',${password},${now},${now} WHERE NOT EXISTS
+          (SELECT 1 FROM identity_accounts WHERE user_id=${id} AND provider_id='credential')`,expected:1})
+      }
+      if(password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`) // @only agents
       q.repo.writes.push({ query:sql`UPDATE identity_users SET email_verified=${true} WHERE id=${id}`,expected:1 })
     }
   }, s => {
@@ -138,8 +147,8 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     check(code, '链接无效或已过期')
     const user = s.users.find(v => v.id === code.userId)!
     if (password) {
-      check(s.credentialIds[user.id], '当前账号尚无密码，使用原登录方式', 400)
-      s.passwords[user.id] = password
+      if(s.credentialIds[user.id]) s.passwords[user.id] = password
+      for(const a of s.approvals){a.status='rejected';a.decidedAt=Date.now()} // @only agents
       s.sessions = s.sessions.filter(v => v.userId !== user.id)
       for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()
     } else if (user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) {

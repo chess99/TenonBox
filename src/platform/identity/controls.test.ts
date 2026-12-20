@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { fixtureDb, origin, person, other } from '../fixtures.ts'
 import { sqliteStore } from '../local.ts'
 import { sql } from 'drizzle-orm'
+import {backup, restore, verify} from '../backup.ts'
 
 test('邀请不可替代现账号登录；一次使用及撤销；管理员改密仅触达目标账户', async () => {
   const db=await sqliteStore(':memory:','sandbox')
@@ -45,6 +46,15 @@ test('邀请不可替代现账号登录；一次使用及撤销；管理员改�
     assert.equal((await request('auth/login',{...other,password:data.newPassword})).status,200)
     assert.equal((await (await request('state',undefined,actor)).json()).user.id,owner.user.id)
     assert.equal((await request('auth/admin/password',{...data,userId:owner.user.id},actor)).status,403)
+    const later=await issue(), key=crypto.randomUUID()
+    const snapshot=verify(await backup(db,key),key)
+    assert.deepEqual(snapshot.tables.verification_codes,[])
+    const copy=await sqliteStore(':memory:','sandbox')
+    try {
+      await restore(copy,snapshot,true)
+      const [restored]=await copy.unit(tx=>tx.rows(sql`SELECT revoked_at,used_at FROM identity_invitations WHERE id=${later.id}`))
+      assert(restored?.revoked_at);assert.equal(restored.used_at,null)
+    } finally {await copy.close()}
     assert.equal(Number((await db.unit(tx=>tx.rows(sql`SELECT COUNT(*) AS n FROM users`)))[0].n),2)
   } finally {await db.close()}
 })

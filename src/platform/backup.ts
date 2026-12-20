@@ -85,7 +85,7 @@ function normalize(table: string, rows: Row[]) {
 async function readTables(rows: Reader, names: string[]) {
   const data: Data = Object.create(null)
   for (const name of names) {
-    if (name === 'identity_sessions' || name === 'identity_verifications' || name === 'identity_challenges') { data[name] = []; continue }
+    if (name === 'identity_sessions' || name === 'identity_verifications' || name === 'identity_challenges' || name === 'verification_codes') { data[name] = []; continue }
     const records = await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
     data[name] = keys.has(name) ? normalize(name, name==='app_config'?records.filter(row=>row.key!=='identity:sandbox-key'):records) : records
   }
@@ -403,6 +403,8 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
         const row = { ...original }
         if (store.kind === 'postgres') for (const c of columns(keys.get(table)!))
           if (c.dataType === 'date' && row[c.name] !== null) row[c.name] = new Date(Number(row[c.name]))
+        // A snapshot must not reactivate an invitation already circulated or spent since the backup.
+        if (table === 'identity_invitations' && row.used_at==null) row.revoked_at ??= now
         if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
         await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
       }

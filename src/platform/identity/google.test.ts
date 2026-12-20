@@ -6,11 +6,15 @@ import { fixture, identityTestConfig, origin, person } from '../fixtures.ts'
 
 test('Google One Tap 仅显式启用，绑定浏览器一次性挑战，官方插件验证模拟签名和受众', async t=>{
   const client='test-local-client', google=googleFixture(client,person.email)
-  const {db,execute}=await fixture({...identityTestConfig,APP_URL:origin,GOOGLE_CLIENT_ID:client,GOOGLE_CLIENT_SECRET:'private-test-only',GOOGLE_ONE_TAP:'true'})
+  const {db,execute}=await fixture({...identityTestConfig,APP_URL:origin,GOOGLE_CLIENT_ID:client,GOOGLE_CLIENT_SECRET:'private-test-only',GOOGLE_ONE_TAP:'true',EMAIL_FROM:'Site <test@example.org>',RESEND_API_KEY:'synthetic-key-only'})
   t.after(()=>db.close())
-  const targets:string[]=[]
+  const targets:string[]=[], recovery:URL[]=[]
   t.mock.method(globalThis,'fetch',async (url:RequestInfo | URL,init?:RequestInit)=>{
     const r=new Request(url,init); targets.push(r.url)
+    if (r.url==='https://api.resend.com/emails') {
+      recovery.push(new URL((await r.json() as {text:string}).text.split('\n')[1]))
+      return new Response(null,{status:202})
+    }
     assert.equal(r.url,'https://www.googleapis.com/oauth2/v3/certs')
     return Response.json({keys:[google.key]})
   })
@@ -31,4 +35,14 @@ test('Google One Tap 仅显式启用，绑定浏览器一次性挑战，官方�
   assert.ok(targets.length>0)
   const [stored]=await db.unit(t=>t.rows(sql`SELECT access_token,refresh_token,id_token FROM identity_accounts WHERE provider_id='google'`))
   assert.ok(stored && Object.values(stored).every(x=>x===null))
+  const session=r.headers.getSetCookie().find(h=>h.includes('better-auth.session_token='))!.split(';')[0]
+  const forgot=await execute('auth/forgot',{email:person.email})
+  assert.equal(forgot.status,200);assert.equal((await forgot.json()).previewUrl,undefined)
+  assert.equal(recovery.length,1)
+  const reset={token:recovery[0].searchParams.get('token'),password:crypto.randomUUID()}
+  assert.equal((await execute('auth/reset',reset)).status,200)
+  assert.equal((await execute('auth/reset',reset)).status,400)
+  assert.equal((await (await execute('state',undefined,{cookie:session})).json()).user,null)
+  const login=await execute('auth/login',{email:person.email,password:reset.password})
+  assert.equal(login.status,200);assert.equal((await login.json()).user.id,body.user.id)
 })
