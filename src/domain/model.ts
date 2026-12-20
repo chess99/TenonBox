@@ -64,7 +64,7 @@ export type Order = Owned & {
   refundedAt?: number
   stripeRefund?: StripeRefundRecord
   reference?: string
-  checkout?: { paidMerchant?: string; creemProduct?: string; creemSubscription?: string; sourceOrderId?: string; refund?: StripeRefundRecord & { gross: number }; provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
+  checkout?: { openedMerchant?: string; paidMerchant?: string; creemProduct?: string; creemSubscription?: string; sourceOrderId?: string; refund?: StripeRefundRecord & { gross: number }; provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
   subscriptionId?: string
   invoiceId?: string
   periodStart?: number

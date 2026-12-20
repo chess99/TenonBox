@@ -118,7 +118,7 @@ function wxHeaders(raw: string, age = 0) {
 
 for (const mode of ["pc", "h5"]) {
   test("微信 " + mode + " 下单签名、响应签名、回调验签和 AEAD 解密", { skip: !enabled("billing") }, async t => {
-    const { open, send, read, ctx } = setup()
+    const { open, send, read, ctx, orderId } = setup()
     let number = ""
     let valid = false
     const path = "/v3/pay/transactions/" + (mode === "pc" ? "native" : "h5")
@@ -144,7 +144,7 @@ for (const mode of ["pc", "h5"]) {
     const payment = await open("wechat", mode)
     assert.equal(number, first)
     if (mode === "pc") assert.match(payment.qr, /^data:image\/svg\+xml;base64,/)
-    else assert.equal(new URL(payment.url).searchParams.get("redirect_url"), "https://checkout.invalid/billing")
+    else assert.equal(new URL(payment.url).searchParams.get("redirect_url"), "https://checkout.invalid/billing?checkout="+orderId)
     await open("wechat", mode)
     assert.equal(mock.mock.callCount(), 2)
     const notify = (changes = {}, refund = false, badKey = false, age = 0, invalid = false) => {

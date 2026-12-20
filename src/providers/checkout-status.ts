@@ -1,3 +1,5 @@
+import { aliRequest, cents, wxRequest } from './domestic-client.ts'
+import { domesticAccount, domesticChannel, type DomesticChannel } from './domestic-refunds.ts'
 import { pay } from '../domain/commerce.ts'
 import type { Context, DomainState, Order } from '../domain/model.ts'
 import { ensure, first, object, string } from './http.ts'
@@ -121,10 +123,44 @@ async function recurringReturn(env:ProviderEnv, mutate:Mutate, start:Order, prov
   return mutate((s,c)=>({status:owned(s,c,start.id).status}),{orderId:start.id})
 }
 
+async function domesticReturn(env:ProviderEnv,mutate:Mutate,start:Order,p:DomesticChannel){
+  const binding=start.checkout!,account=domesticAccount(env,p),number=binding.key
+  if(!binding.openedMerchant)return {status:'awaiting-notice'}
+  match(binding.openedMerchant===account && !binding.automatic && /^[a-f0-9]{32}$/.test(number) && start.currency==='CNY' && start.amount===start.cnyPrice)
+  if(p==='alipay'){
+    const r=await aliRequest(env,'alipay.trade.query',{out_trade_no:number})
+    if(r.code==='40004'&&r.sub_code==='ACQ.TRADE_NOT_EXIST')return {status:'unconfirmed'}
+    match(r.code==='10000' && r.out_trade_no===number && cents(string(r.total_amount))===start.amount &&
+      (!r.seller_id||r.seller_id===env.ALIPAY_SELLER_ID) && [r.trans_currency,r.settle_currency,r.pay_currency].every(c=>c===undefined || c==='CNY'))
+    if(!['TRADE_SUCCESS','TRADE_FINISHED'].includes(String(r.trade_status)))return {status:'unconfirmed'}
+    match(/^\d{1,64}$/.test(string(r.trade_no)))
+    // 普通 trade.query 不列出商户所有退款号，不能用缺字段推断全额实收仍在账。
+    return {status:'paid-awaiting-notice'}
+  }
+  const {response,reply:r}=await wxRequest(env,'GET','/v3/pay/transactions/out-trade-no/'+number+'?mchid='+encodeURIComponent(env.WECHAT_MCH_ID!))
+  if(response.status===404 && r.code==='ORDER_NOT_EXIST')return {status:'unconfirmed'}
+  match(response.ok && r.appid===env.WECHAT_APP_ID && r.mchid===env.WECHAT_MCH_ID && r.out_trade_no===number)
+  if(r.trade_state!=='SUCCESS')return {status:'unconfirmed'}
+  const amount=object(r.amount),tx=string(r.transaction_id),ref='wechat:'+tx
+  match(/^\d{1,64}$/.test(tx) && r.trade_type===(binding.mode==='h5'?'MWEB':'NATIVE') && amount.total===start.amount && amount.currency==='CNY')
+  if(amount.payer_total!==start.amount || amount.payer_currency&&amount.payer_currency!=='CNY')return {status:'paid-awaiting-notice'}
+  return mutate((s,c)=>{
+    const current=owned(s,c,start.id),b=current.checkout
+    match(current.userId===start.userId && b?.provider===p && b.key===number && b.openedMerchant===account &&
+      b.mode===binding.mode && current.currency==='CNY' && current.amount===start.amount && (!current.reference||current.reference===ref))
+    if(current.status==='pending'){b.paidMerchant=account;pay(s,current,c.now,ref)}
+    return {status:current.status}
+  },{orderId:start.id,settlement:true})
+}
+
 export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string) {
   const start = await mutate((s, c) => owned(s, c, id), { orderId: id })
   const binding = start.checkout, p = binding?.provider, session = binding?.sessionId
   if (start.status !== 'pending') return { status: start.status }
+  if(p && domesticChannel(p)){
+    ensure(providers(env).payments.includes(p),'该渠道暂不可查询',409)
+    return domesticReturn(env,mutate,start,p)
+  }
   if (!p || !session || !['stripe', 'paypal', 'creem'].includes(p)) return { status: 'awaiting-notice' }
   ensure(providers(env).payments.includes(p), '该渠道暂不可查询', 409)
   if (binding?.automatic) return recurringReturn(env,mutate,start,p,session)

@@ -118,6 +118,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
             <p>
               {t('请用微信扫码支付，完成后此页会自动更新。', 'Scan with WeChat. This page updates after payment.')}
             </p>
+            <ReturnedPayment key={id} id={id} />
             <Button variant="outline" onClick={detail.reload}>
               {t('刷新支付状态', 'Check payment status')}
             </Button>
@@ -133,7 +134,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
                   'payments/' + key + '/session',
                   {
                     orderId: id,
-                    ...(!domestic(key) && { locale: en ? "en" : "zh" }),
+                    locale: en ? "en" : "zh",
                     ...(domestic(key) && {
                       expectedAmount: order.cnyPrice,
                       mode: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'h5' : 'pc',
@@ -174,7 +175,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
 function ReturnedPayment({ id, initialCheck = false }: { id: string; initialCheck?: boolean }) {
   const { t, refresh } = useUi()
   const [attempt, checkAgain] = useState(initialCheck ? 1 : 0)
-  const [state, set] = useState<'loading' | 'paid' | 'refunded' | 'waiting' | 'failed' | ''>('')
+  const [state, set] = useState<'loading' | 'paid' | 'refunded' | 'paid-awaiting-notice' | 'waiting' | 'failed' | ''>('')
   useEffect(() => {
     if (!attempt) return
     let active = true
@@ -182,7 +183,7 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
     void request('payments/status', { orderId: id }).then(result => {
       if (!active) return
       const status = result.status
-      set(status === 'paid' || status === 'refunded' ? status : 'waiting')
+      set(status === 'paid' || status === 'refunded' || status === 'paid-awaiting-notice' ? status : 'waiting')
       if (status === 'paid' || status === 'refunded') void refresh()
     }).catch(() => { if (active) set('failed') })
     return () => { active = false }
@@ -194,6 +195,7 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
     {state && state !== 'loading' && <small role="status" className="text-muted-foreground">
       {state === 'paid' ? t('支付已确认，权益已入账。', 'Payment confirmed. Benefits have been recorded.')
         : state === 'refunded' ? t('此订单已退款。', 'This order has been refunded.')
+        : state === 'paid-awaiting-notice' ? t('渠道已查到付款，本站仍需核对回执再发放权益。请勿重复支付。','The provider found your payment. Benefits are pending confirmation; do not pay again.')
         : state === 'waiting' ? t('尚无足够的付款凭据。请勿再次付款，可稍后复查。', 'Payment is not confirmed yet. Do not pay again; check later.')
         : t('未能核实这笔订单。请核对登录账户，稍后重试。', 'Could not verify this order. Check the signed-in account and try again later.')}
     </small>}
@@ -386,7 +388,7 @@ export function Billing() {
                   </div>
                   <Status value={o.status} />
                   {!sandbox && o.id !== returned && o.status === 'pending' && o.paymentProvider &&
-                    ['stripe', 'creem', 'paypal'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
+                    ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
                   {o.status === 'pending' && (
                     <Button variant="outline" onClick={() => pay(o.id, o)}>
                       {t('继续支付', 'Pay')}

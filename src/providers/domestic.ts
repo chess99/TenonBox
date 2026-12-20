@@ -9,14 +9,14 @@ import type { Mutate, ProviderEnv } from "./types.ts"
 
 type Channel = "alipay" | "wechat"
 type Notice = { number: string; trade: string; total: number; refund: boolean; partial?: boolean; mode?: "pc" | "h5" }
-type Bill = { number: string; total: number; subject: string; mode: "pc" | "h5"; origin: string }
+type Bill = { number: string; total: number; subject: string; mode: "pc" | "h5"; origin: string; returnUrl:string }
 async function alipay(env: ProviderEnv, bill: Bill) {
   const wap = bill.mode === "h5"
   const params = {
     app_id: env.ALIPAY_APP_ID!, sign_type: "RSA2", format: "JSON", charset: "utf-8", version: "1.0",
     method: wap ? "alipay.trade.wap.pay" : "alipay.trade.page.pay",
     timestamp: new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 19).replace("T", " "),
-    notify_url: bill.origin + "/api/payments/alipay/webhook", return_url: bill.origin + "/billing",
+    notify_url: bill.origin + "/api/payments/alipay/webhook", return_url: bill.returnUrl,
     biz_content: JSON.stringify({
       out_trade_no: bill.number, total_amount: (bill.total / 100).toFixed(2), subject: bill.subject,
       product_code: wap ? "QUICK_WAP_WAY" : "FAST_INSTANT_TRADE_PAY",
@@ -65,7 +65,7 @@ async function wechat(env: ProviderEnv, bill: Bill, ip: string) {
   if (h5) {
     const url = https(reply.h5_url)
     ensure(url.hostname === "wx.tenpay.com" || url.hostname === "wxpay.weixin.qq.com")
-    url.searchParams.set("redirect_url", bill.origin + "/billing")
+    url.searchParams.set("redirect_url", bill.returnUrl)
     return url.href
   }
   const code = string(reply.code_url)
@@ -104,7 +104,7 @@ async function wxNotice(env: ProviderEnv, headers: Headers, raw: string): Promis
 }
 
 async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input: Record<string, unknown>, ip: string) {
-  const origin = https(env.APP_URL).origin
+  const origin = https(env.APP_URL).origin, account=domesticAccount(env,channel)
   const mode = input.mode
   ensure(mode === "pc" || mode === "h5", "请选择网站支付类型", 400)
   if (channel === "wechat" && mode === "h5") {
@@ -118,18 +118,20 @@ async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input
     ensure(row.cnyPrice && row.cnyPrice === input.expectedAmount, "请刷新后确认人民币价格", 409)
     if (row.checkout) {
       ensure(row.checkout.provider === channel && row.checkout.mode === mode, "订单已绑定其他支付方式", 409)
+      ensure(!row.checkout.openedMerchant || row.checkout.openedMerchant===account,"收款商户已变更，请先核对原单",409)
       if (row.checkout.url && ctx.now < (row.checkout.expiresAt ?? 0)) return row
       ensure(ctx.now - row.checkout.startedAt > 30_000, "正在创建支付会话", 409)
     }
     row.currency = "CNY"
     row.amount = row.cnyPrice
-    row.checkout = { provider: channel, automatic: false, key: row.checkout?.key ?? nonce(), startedAt: ctx.now, mode }
+    row.checkout = { provider: channel, openedMerchant:account, automatic: false, key: row.checkout?.key ?? nonce(), startedAt: ctx.now, mode }
     return row
   }, { orderId: input.orderId })
   const active = row.checkout!
   const format = (url: string) => channel === "wechat" && mode === "pc" ? { qr: paymentQR(url) } : { url }
   if (active.url) return format(active.url)
-  const bill = { origin, mode, number: active.key, total: row.amount, subject: "TenonBox " + row.planId } as const
+  const returnUrl=origin+(input.locale==="zh"?"/zh":"")+"/billing?checkout="+encodeURIComponent(row.id)
+  const bill = { origin, returnUrl, mode, number: active.key, total: row.amount, subject: "TenonBox " + row.planId } as const
   const url = channel === "alipay" ? await alipay(env, bill) : await wechat(env, bill, ip)
   await mutate((s, ctx) => {
     const order = s.orders.find(o => o.id === row.id && o.userId === ctx.user?.id)
@@ -163,7 +165,7 @@ export async function domestic(req: Request, raw: string, env: ProviderEnv, muta
         (!info.mode || order.checkout?.mode === info.mode), "回执与人民币订单不符", 409)
       const reference = channel + ":" + info.trade
       const binding=order.checkout!, account=domesticAccount(env,channel)
-      ensure(!binding.paidMerchant || binding.paidMerchant===account,"收款商户不符",409)
+      ensure((!binding.openedMerchant || binding.openedMerchant===account) && (!binding.paidMerchant || binding.paidMerchant===account),"收款商户不符",409)
       if (info.refund || info.partial) {
         ensure(order.reference === reference, "退款与原支付不符或等待原支付回执", 409)
         if(order.status==="refunded") return

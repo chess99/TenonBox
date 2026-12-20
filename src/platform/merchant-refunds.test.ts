@@ -152,7 +152,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
   const login=async(u:typeof person)=>{const r=await send('auth/register',u);assert.equal(r.status,200);return r.headers.get('set-cookie')!.split(';')[0]}
   const operator=await login(person),buyer=await login(other);await db.atomic([{query:sql`UPDATE users SET role='admin',verified=1 WHERE email=${person.email}`,expected:1}])
   const orderId=(await(await send('actions/billing.checkout',{planId:'spark'},buyer)).json()).orderId
-  let number='',grossOK=true,posts=0,phase:'absent'|'processing'|'partial'|'done'='absent',query=0
+  let returnState:'wait'|'paid'='wait',number='',grossOK=true,posts=0,phase:'absent'|'processing'|'partial'|'done'='absent',query=0
   const tx='630000008888',proof=()=> 'TB'+number
   t.mock.method(globalThis,'fetch',async(input:string,init:RequestInit)=>{
     const u=new URL(input)
@@ -161,12 +161,12 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
       const form=new URLSearchParams(String(init.body)),sig=form.get('sign')!;form.delete('sign')
       assert.ok(verify('sha256',Buffer.from(urlFormSignature(form)),merchant.publicKey,Buffer.from(sig,'base64')))
       const name=form.get('method')!,biz=JSON.parse(form.get('biz_content')!)
-      assert.equal(form.get('app_id'),'app');assert.equal(biz.out_trade_no,number);assert.equal(biz.trade_no,tx)
+      assert.equal(form.get('app_id'),'app');assert.equal(biz.out_trade_no,number);if(biz.trade_no!==undefined)assert.equal(biz.trade_no,tx)
       let body:object
       if(name==='alipay.trade.refund'){
         assert.equal(biz.out_request_no,proof());assert.equal(biz.refund_amount,'60.01');posts++;throw Error('lost reply')
       }else if(name==='alipay.trade.query'){
-        body={code:'10000',out_trade_no:number,trade_no:tx,trade_status:'TRADE_SUCCESS',total_amount:grossOK?'60.01':'60.00',buyer_pay_amount:'60.01',trans_currency:'CNY'}
+        body={code:'10000',out_trade_no:number,trade_no:tx,trade_status:biz.trade_no||returnState==='paid'?'TRADE_SUCCESS':'WAIT_BUYER_PAY',total_amount:grossOK?'60.01':'60.00',buyer_pay_amount:'60.01',trans_currency:'CNY'}
       }else{
         query++;assert.equal(name,'alipay.trade.fastpay.refund.query');assert.equal(biz.out_request_no,proof())
         body=phase==='absent'?{code:'40004',sub_code:'ACQ.TRADE_NOT_EXIST'}:{code:'10000',trade_no:tx,out_trade_no:number,out_request_no:proof(),total_amount:'60.01',
@@ -182,6 +182,8 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
     let body:object,status=200
     if(u.pathname==='/v3/pay/transactions/native'){
       number=JSON.parse(String(init.body)).out_trade_no;body={code_url:'weixin://wxpay/bizpayurl?pr=test'}
+    }else if(u.pathname==='/v3/pay/transactions/out-trade-no/'+number){
+      body={appid:'wxapp',mchid:'3100',out_trade_no:number,transaction_id:tx,trade_state:returnState==='paid'?'SUCCESS':'NOTPAY',trade_type:'NATIVE',amount:{total:6001,currency:'CNY',payer_total:6001}}
     }else if(u.pathname==='/v3/pay/transactions/id/'+tx){
       assert.equal(u.searchParams.get('mchid'),'3100')
       body={appid:'wxapp',mchid:'3100',out_trade_no:number,transaction_id:tx,trade_state:phase==='done'?'REFUND':'SUCCESS',trade_type:'NATIVE',amount:{currency:'CNY',total:grossOK?6001:6000,payer_total:6001}}
@@ -211,7 +213,10 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
     const raw=JSON.stringify({event_type:'TRANSACTION.SUCCESS',resource_type:'encrypt-resource',resource:{original_type:'transaction',algorithm:'AEAD_AES_256_GCM',nonce,associated_data:ad,ciphertext}})
     webhook=new Request(origin+'/api/payments/wechat/webhook',{method:'POST',headers:{'content-type':'application/json',...wxHeaders(raw)},body:raw})
   }
-  const ack=await api(webhook);assert.ok(ack.ok,await ack.text())
+  const checkReturn=async(who:string)=>{const r=await send('payments/status',{orderId},who);return [r.status,(await r.json()).status]}
+  assert.deepEqual(await checkReturn(operator),[404,undefined]);assert.deepEqual(await checkReturn(buyer),[200,'unconfirmed'])
+  returnState='paid';assert.deepEqual(await checkReturn(buyer),[200,channel==='alipay'?'paid-awaiting-notice':'paid'])
+  const ack=await api(webhook);assert.ok(ack.ok,await ack.text());assert.deepEqual(await checkReturn(buyer),[200,'paid'])
   const refund=async(action:string,who=operator)=>send('payments/'+channel+'/refund',{action,orderId,...(action==='submit'&&{period:'keep'})},who)
   const rec=async(action:string)=>{const r=await refund(action);const j=await r.json();assert.equal(r.status,200,JSON.stringify(j));return j}
   assert.equal((await refund('submit',buyer)).status,403);assert.equal(query,0)
