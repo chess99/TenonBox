@@ -105,6 +105,7 @@ export type State = {
   providers: {
     cnyPrices?: Record<string, number>
     payments: string[]
+    creemOneTimePlans?: string[]
     creemAutoPlans?: string[]
     stripeAuto: boolean
     replicate?: string[]

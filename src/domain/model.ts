@@ -48,7 +48,10 @@ export type StripeRefundRecord = {
   request?: { key: string; actor: string; at: number; period: RefundPeriod }
   effects?: { credits: number; period: RefundPeriod | "none"; commission: number; frozenCommission?: boolean; futureOffset?: number; rejectedWithdrawals: number; showcase: boolean }
 }
+export type Promotion = { id: string; planId: string; basisPoints:number; startsAt:number; expiresAt:number; status:"active"|"paused"; createdAt:number }
+export type Discount = { code:string; basisPoints:number; listPrice:number; listCnyPrice?:number }
 export type Order = Owned & {
+  promotion?: Discount
   planId: string
   planName?: string
   amount: number
@@ -161,6 +164,7 @@ export type DomainState = {
       tickets: number; approvals: number; submissions: number; withdrawals: number; deliveries: number
     }
   }
+  promotions?: Promotion[]
   catalog?: Plan[]
   settings?: { signupCredits: number; signupDays: number; submissionPrice: number }
   policy?: Policy

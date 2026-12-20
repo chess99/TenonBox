@@ -1,3 +1,4 @@
+import { PromoBuyer } from './PromoBuyer'
 import { enabled as feature } from '../product'
 import { Check, Coins } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -109,6 +110,8 @@ export function Pricing() {
                     ? t('按月订阅', 'Subscribe monthly')
                     : t('按年订阅', 'Subscribe yearly')}
               </Button>
+              {user && enabled && (sandbox || providers.payments.some(key=> key==='creem' ? providers.creemOneTimePlans?.includes(p.id)
+                : domestic(key) ? !!cny[p.id] : true)) && <PromoBuyer plan={p} />}
             </section>
           ))}
         </div>

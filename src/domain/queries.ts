@@ -60,6 +60,7 @@ export const queries = [
   // @module billing
   operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
   operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, read),
+  operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,read),
   operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
   operation("admin", "redeem.codeClaims", "查询一枚兑换码的领取记录及撤销状态", { code: str() }, page,
     (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),

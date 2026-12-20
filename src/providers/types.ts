@@ -21,9 +21,11 @@ export type ProviderEnv = Partial<Record<
   "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>>
 
 // @module billing
-export function creemRecurring(env: ProviderEnv): Record<string,string> {
+export function creemOneTime(env:ProviderEnv){ return productMap(env.CREEM_PRODUCTS) }
+export function creemRecurring(env:ProviderEnv){ return productMap(env.CREEM_RECURRING_PRODUCTS) }
+function productMap(raw?:string): Record<string,string> {
   try {
-    const map = JSON.parse(env.CREEM_RECURRING_PRODUCTS ?? '{}')
+    const map = JSON.parse(raw ?? '{}')
     if (!map || Array.isArray(map) || typeof map !== 'object') return {}
     return Object.fromEntries(Object.entries(map).filter(([plan,id]) => /^[a-z][a-z0-9-]{0,31}$/.test(plan) &&
       typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id))) as Record<string,string>
@@ -63,7 +65,7 @@ export function providers(env: ProviderEnv) {
   const replicate: string[] = []
   const imageProviders: string[] = []
   let images = false
-  let recurringPlans: string[] = []
+  let recurringPlans: string[] = [], oneTimePlans:string[]=[]
   let cnyPrices: Record<string, number> = {}
   // @module ai
   if (env.OPENAI_API_KEY) models.push("openai")
@@ -73,7 +75,8 @@ export function providers(env: ProviderEnv) {
   if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET) payments.push("stripe")
   if (env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID) payments.push("paypal")
   recurringPlans = Object.keys(creemRecurring(env))
-  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && (env.CREEM_PRODUCTS || recurringPlans.length)) payments.push("creem")
+  oneTimePlans=Object.keys(creemOneTime(env))
+  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && (oneTimePlans.length || recurringPlans.length)) payments.push("creem")
   cnyPrices = prices(env.CNY_PRICES)
   if (Object.keys(cnyPrices).length && env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
     if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
@@ -98,7 +101,7 @@ export function providers(env: ProviderEnv) {
   if (storage && env.FAL_KEY) imageProviders.push("fal")
   if (storage && env.KIE_API_KEY) imageProviders.push("kie")
   // @end
-  return { payments, recurringPlans, models,
+  return { payments, recurringPlans, oneTimePlans, models,
     chatModels: chatModels(env), // @only ai
     images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

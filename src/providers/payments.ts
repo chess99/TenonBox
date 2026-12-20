@@ -1,4 +1,4 @@
-import { creemRecurring } from "./types.ts"
+import { creemOneTime, creemRecurring } from "./types.ts"
 import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
 import { merchantRefundEffects } from "./merchant-refund.ts"
 import { confirmProviderRefund } from "../domain/commerce.ts"
@@ -36,7 +36,7 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
 
 async function creem(env: ProviderEnv, row: Order, back: string) {
   const recurring = row.checkout?.automatic
-  const product = recurring ? row.checkout?.creemProduct : object(JSON.parse(env.CREEM_PRODUCTS || "{}"))[row.planId]
+  const product = recurring ? row.checkout?.creemProduct : creemOneTime(env)[row.planId]
   ensure(typeof product === "string" && product, "未配置该套餐的商品编号", 400)
   const host = env.PAYMENT_TEST_MODE === "true" ? "test-api" : "api"
   const session = await post("https://" + host + ".creem.io/v1/checkouts", { "x-api-key": env.CREEM_API_KEY! },
@@ -52,9 +52,10 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     const info = await mutate((s, ctx) => {
       const o=s.orders.find(o=>o.id===orderId && o.userId===ctx.user?.id)
       ensure(o, '订单不存在', 404)
-      return {plan:o.planId, interval:o.interval, amount:o.amount, existing:!!o.checkout, manual:!!o.subscriptionId}
+      return {plan:o.planId, interval:o.interval, amount:o.amount, existing:!!o.checkout, manual:!!o.subscriptionId || !!o.promotion}
     },{orderId})
     product = !info.existing && !info.manual && info.interval!=='once' ? creemRecurring(env)[info.plan] : undefined
+    if(!info.existing) ensure(product || creemOneTime(env)[info.plan], '此商品未配置相应的 Creem 一次性或自动订阅收款渠道', 409)
     if(product) { await creemProduct(env,product,info.amount,info.interval); expectedPlan=info.plan; expectedAmount=info.amount }
   }
   const row = await mutate((s, ctx) => {
@@ -69,7 +70,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     }
     ensure(!product || (row.planId === expectedPlan && row.amount === expectedAmount),'订单报价已变化',409)
     const automatic = (provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" || provider === "creem" && !!product) &&
-      row.interval !== "once" && !row.subscriptionId
+      row.interval !== "once" && !row.subscriptionId && !row.promotion
     row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(product && {creemProduct:product}) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return row

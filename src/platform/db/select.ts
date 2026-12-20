@@ -336,7 +336,16 @@ export class Selection {
       return this.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
     // @end
     // @module billing
-    if (name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
+    if (['billing.promoCreate','billing.promoState','billing.promoQuote'].includes(name) || (name === 'billing.checkout' && input.promoCode)) {
+      const code=text(input.promoCode ?? input.code).trim().toUpperCase()
+      const old=await repo.rows(sql`SELECT * FROM promotions WHERE id=${code} ${repo.pg && name!=='billing.promoQuote' ? sql`FOR UPDATE` : sql``}`)
+      d.promotions=old.map(r=>decode(r) as NonNullable<DomainState['promotions']>[number])
+      const row=old[0]
+      repo.window?.guard(row ? sql`EXISTS (SELECT 1 FROM promotions WHERE id=${code} AND status=${row.status} AND expires_at=${row.expires_at})` :
+        sql`NOT EXISTS(SELECT 1 FROM promotions WHERE id=${code})`)
+      if(name==='billing.promoCreate' || name==='billing.promoState') await repo.window?.global()
+    }
+    if (name === 'billing.promoQuote' || name === 'billing.promoCreate' || name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
       await this.plan(name === 'billing.plan' ? item : text(input.planId))
     // @end
     switch (name) {
@@ -644,6 +653,7 @@ function project(s: SelectedRecords, now: number) {
   }
   // @module billing
   d.catalog?.forEach((plan, sortOrder) => set.add('plans', { sortOrder, ...plan }))
+  for (const item of d.promotions ?? []) set.add('promotions',item)
   for (const item of d.subscriptions) set.add('subscriptions', item)
   for (const item of d.orders) set.add('orders', { currency: 'USD', ...item })
   for (const item of d.trials ?? []) set.add('trialInvitations', item)

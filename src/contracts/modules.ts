@@ -42,12 +42,12 @@ export const modules: Record<string, ModuleSpec> = {
   billing: {
     deps: [],
     tables: [
-      'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
+      'promotions', 'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
       'trial_invitations', 'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
     ],
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
-      'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
+      'billing.promoQuote', 'billing.promoCreate', 'billing.promoState', 'billing.promotions', 'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
       'billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
       'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
@@ -57,9 +57,9 @@ export const modules: Record<string, ModuleSpec> = {
       'src/ui/BusinessInsights.tsx', 'src/platform/db/business-insights.ts', 'src/platform/business-insights.test.ts', 'tests/business-insights.spec.ts', 'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/stripe-refunds.test.ts', 'src/platform/merchant-refunds.test.ts', 'src/platform/concurrency.test.ts',
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts', 'tests/stripe-refund.spec.ts',
       'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
-      'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
+      'src/domain/promotions.ts', 'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
-      'src/ui/Pricing.tsx', 'src/routes/pricing.tsx',
+      'src/ui/PromoBuyer.tsx', 'src/ui/Promotions.tsx', 'src/ui/Pricing.tsx', 'src/routes/pricing.tsx',
       'src/providers/creem-subscriptions.ts', 'src/providers/merchant-refund.ts', 'src/providers/checkout-status.ts', 'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/stripe-refunds.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
       'src/providers/domestic.ts', 'src/providers/qr.ts',
     ],

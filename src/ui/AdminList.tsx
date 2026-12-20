@@ -22,6 +22,7 @@ type Remote = {
     | 'delivery.list'
     | 'agent.list' // @only agents
     | 'post.list' // @only content
+    | 'billing.promotions' // @only billing
     | 'billing.plans' // @only billing
     | 'admin.users'
     | 'admin.timeline'

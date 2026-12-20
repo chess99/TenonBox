@@ -163,6 +163,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @end
     // @module billing
     'billing.orders': orders, 'billing.payments': orders, 'billing.refunds': orders,
+    'billing.promotions': ['promotions', sql`id,plan_id,basis_points,status,starts_at,expires_at,created_at`, ['id','plan_id']],
     'billing.plans': ['plans', sql`id,name,price,cny_price,credits,"interval",enabled`, ['id', 'name']],
     // @end
     'post.list': ['posts', summary, ['slug', 'title', 'body', 'category']], // @only content

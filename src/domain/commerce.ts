@@ -1,4 +1,5 @@
 import { check, log, mine, owned, requireItem } from "./model.ts"
+import { applyPromotion, matchPromotion, type AcceptedPromotion } from "./promotions.ts"
 import { catalog, checkQuote } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
 import { affiliate } from "./affiliate.ts" // @only affiliate
@@ -14,7 +15,7 @@ export function subscription(s: DomainState, userId: string, now: number) {
 }
 
 export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
-                         prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1]) {
+                         prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1] & AcceptedPromotion) {
   const plan = requireItem(catalog(s, prices).find(p => p.id === planId && p.enabled))
   const row: Order = {
     ...owned(userId, now), planId, planName: plan.name, credits: plan.credits, amount: plan.price, currency: "USD", ...(plan.cnyPrice && { cnyPrice: plan.cnyPrice }),
@@ -26,7 +27,9 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
     const pending = mine(s.orders, userId).find(o => o.interval !== "once" && o.status === "pending")
     if (pending) {
       check(pending.planId === planId, "已有其他订阅订单待支付", 409)
-      checkQuote(pending, expected)
+      const applied = pending.promotion
+      checkQuote(applied ? {...pending, amount:applied.listPrice, cnyPrice:applied.listCnyPrice} : pending, expected)
+      matchPromotion(pending, expected)
       return pending
     }
     if (sub && sub.expiresAt > now) {
@@ -38,6 +41,8 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
     }
   }
   checkQuote(row, expected)
+  if (expected.promoCode) applyPromotion(s,row,expected.promoCode,now)
+  matchPromotion(row,expected)
   s.orders.unshift(row)
   log(s, userId, now, { kind: 'order.created', resourceId: row.id }, `创建 ${plan.name} 订单`)
   return row

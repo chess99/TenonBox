@@ -151,6 +151,10 @@ function inspect(archive: Archive) {
     data[name] = normalize(name, copy)
   }
   // @module billing
+  if (!Object.hasOwn(data,'promotions') && !Object.hasOwn(retained ?? {},'promotions') && Array.isArray(data.schema_migrations) &&
+      !data.schema_migrations.some(row=>row?.id==='0061_promotions')) data.promotions=[]
+  if (Array.isArray(data.orders) && !data.schema_migrations?.some(row=>row?.id==='0062_order_promotion'))
+    data.orders=data.orders.map(row=>plain(row)?{promotion_json:null,...row}:row)
   if (Array.isArray(data.subscriptions) && !data.schema_migrations?.some(row => row.id === '0060_subscription_binding'))
     data.subscriptions = data.subscriptions.map(row => plain(row) ? {provider_binding_json:null,...row} : row)
   // 仅允许该迁移之前的历史备份缺少退款凭据列。

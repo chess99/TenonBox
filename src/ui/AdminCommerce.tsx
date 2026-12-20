@@ -1,3 +1,4 @@
+import { Promotions } from './Promotions'
 import { Badge } from '../components/ui/feedback'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input, Textarea } from '../components/ui/input'
@@ -63,6 +64,7 @@ export function Catalog() {
           {t('新增套餐', 'New plan')}
         </Button>
       </div>
+      <Promotions plans={plans} />
       <AdminList<Plan>
         operation="billing.plans"
         placeholder={t('搜索商品名称或编号', 'Search plans or IDs')}

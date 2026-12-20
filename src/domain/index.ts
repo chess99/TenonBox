@@ -1,3 +1,4 @@
+import { promotionActions, promotionInput } from "./promotions.ts" // @only billing
 import { queries } from "./queries.ts"
 import { catalogActions, expected, settings } from "./catalog.ts" // @only billing
 import { trialActions } from "./trial.ts" // @only billing
@@ -41,12 +42,13 @@ const actions = [
   ...posts, // @only content
   ...support, // @only support
   ...trialActions, // @only billing
+  ...promotionActions, // @only billing
   ...catalogActions, // @only billing
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "site.health", "读取本站队列数量和异常概况（不含用户记录）", {}, {}, () => ({}), { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
   // @module billing
-  operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,
+  operation("user", "billing.checkout", "创建订单", { planId: str(32) }, { ...expected, ...promotionInput },
     (s, { user, now, providers }, a) => orderResult(checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a)), sensitive),
   operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
     publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),

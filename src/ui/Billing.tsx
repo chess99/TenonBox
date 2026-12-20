@@ -60,7 +60,9 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
       </Modal>
     )
   const channels = providers.payments.filter(
-    (key) => (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice),
+    (key) => (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice) &&
+      (key !== 'creem' || order.paymentProvider === key || providers.creemOneTimePlans?.includes(order.planId) ||
+        (order.interval !== 'once' && !order.manualRenewal && providers.creemAutoPlans?.includes(order.planId))),
   )
   const hasDomestic = !sandbox && channels.some(domestic)
   const repeat = order.interval !== 'once'

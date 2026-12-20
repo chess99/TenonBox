@@ -96,6 +96,8 @@ export const migrations: MigrationSpec[] = [
   // @module billing
   { id:'0060_subscription_binding', name:'渠道订阅绑定',reversible:false,
     check:{table:'subscriptions',column:'provider_binding_json'},sql:['ALTER TABLE subscriptions ADD COLUMN provider_binding_json TEXT'] },
+  { id:'0061_promotions',name:'订单促销规则',reversible:false,check:{table:'promotions',column:'basis_points'},sql:[] },
+  { id:'0062_order_promotion',name:'订单优惠快照',reversible:false,check:{table:'orders',column:'promotion_json'},sql:['ALTER TABLE orders ADD COLUMN promotion_json TEXT'] },
   {id:'0070_code_pause', name:'单码停用', reversible:false, check:{table:'redeem_codes',column:'disabled_at'},
     sql:['ALTER TABLE redeem_codes ADD COLUMN disabled_at BIGINT']},
   {id:'0071_claim_expiry', name:'兑换积分单独到期', reversible:false, check:{table:'redeem_codes',column:'credit_days'},

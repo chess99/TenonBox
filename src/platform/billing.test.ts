@@ -8,7 +8,9 @@ import { access } from './db/repo.ts'
 import { search } from './db/search.ts'
 import { write } from './db/select.ts'
 import { available } from './features.ts'
-import { checkDisabled, fixture, other } from './fixtures.ts'
+import type { D1Database } from '@cloudflare/workers-types'
+import { openD1 } from './db/runtime.ts'
+import { checkDisabled, fixtureDb, fixture, other } from './fixtures.ts'
 
 test('停用 billing 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('billing') }, () =>
   checkDisabled('billing', 'billing.checkout'))
@@ -231,4 +233,40 @@ test('exact local order reads keep scopes, projection and persisted state unchan
     assert.ok(!(field in second.items[0]), field)
   }
   assert.deepEqual(await snapshot(), paid)
+})
+
+for (const engine of ['sqlite','d1']) test(engine+' 促销折价按商品和订单冻结、拒绝叠加及旧报价，暂停不影响已有订单', {skip:!enabled('billing')},async t=>{
+  const proxy=engine==='d1' ? await(await import('wrangler')).getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]}) : undefined
+  const sqlite=proxy ? undefined : await sqliteStore(':memory:')
+  const db=sqlite ?? await openD1(proxy!.env.DB,'sandbox')
+  t.after(async()=>{await sqlite?.close();await proxy?.dispose()})
+  const {execute,register}=fixtureDb(db,{TENON_SANDBOX:'true'})
+  const seller=await register(), buyer=await register(other)
+  const call=(op:string,input:object,admin=false)=>execute('actions/'+op,input,admin?seller.headers:buyer.headers)
+  const checked=async(op:string,input:object,admin=false)=>{
+    const r=await call(op,input,admin), data=await r.json()
+    assert.equal(r.status,200,JSON.stringify(data));return data
+  }
+  const now=Date.now(),code='WEEKEND',planId='studio-month', common={code,planId}
+  const promo={...common,basisPoints:1250,startsAt:now-2000,expiresAt:now+86400000}
+  assert.equal((await call('billing.promoCreate',promo)).status,403)
+  assert.equal((await checked('billing.promoCreate',promo,true)).id,code)
+  assert.equal((await call('billing.promoCreate',promo,true)).status,409)
+  assert.equal((await checked('billing.promotions',{query:'WEEK'},true)).items.length,1)
+  assert.equal((await call('billing.promotions',{})).status,403)
+  assert.equal((await call('billing.promoQuote',{planId:'spark',code})).status,409)
+  const q=await checked('billing.promoQuote',{...common,code:' weekend '})
+  assert.equal(q.amount,1663);assert.equal(q.listPrice,1900)
+  const args={planId,promoCode:code,expectedPromoPrice:q.amount,expectedPromoCnyPrice:q.cnyPrice??0}
+  assert.equal((await call('billing.checkout',{...args,promoCode2:code})).status,400)
+  assert.equal((await call('billing.checkout',{planId,promoCode:code})).status,409)
+  assert.equal((await call('billing.checkout',{...args,expectedPromoPrice:q.amount-1})).status,409)
+  const x=await checked('billing.checkout',args);assert.equal(x.order.amount,1663);assert.equal(x.order.promotion.listPrice,1900)
+  assert.equal(x.order.manualRenewal,true)
+  assert.equal((await checked('billing.checkout',args)).orderId,x.orderId)
+  await checked('billing.promoState',{code,status:'paused'},true)
+  assert.equal((await call('billing.promoQuote',common)).status,409)
+  await checked('billing.pay',{orderId:x.orderId})
+  const settled=await checked('billing.order',{orderId:x.orderId})
+  assert.equal(settled.amount,1663);assert.equal(settled.promotion.code,code);assert.equal(settled.status,'paid')
 })
