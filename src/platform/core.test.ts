@@ -252,7 +252,16 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
   const adminFields = ['funnel', 'overview']
   adminFields.push('plans') // @only billing
   assert.deepEqual(Object.keys(state.data.admin).sort(), adminFields)
-  assert.deepEqual(Object.keys(state.admin).sort(), ['auth', 'roleScopes', 'roles', 'services'])
+  assert.deepEqual(Object.keys(state.admin).sort(), ['auth', 'roles'])
+  assert.equal((await execute('admin/services')).status, 401)
+  assert.equal((await execute('admin/services', undefined, member.headers)).status, 403)
+  if (machine) assert.equal((await execute('admin/services', undefined, machine)).status, 403)
+  const inventory = await execute('admin/services', undefined, owner.headers)
+  assert.equal(inventory.status, 200)
+  assert.equal(inventory.headers.get('cache-control'), 'no-store')
+  const services = await inventory.json()
+  assert(services.some((item: {id: string}) => item.id === 'email'))
+  assert(services.every((item: object) => Object.keys(item).sort().join(',') === 'configured,id,name,testable'))
 })
 
 test('登录只保留十个会话，退出立即撤销当前会话', async t => {

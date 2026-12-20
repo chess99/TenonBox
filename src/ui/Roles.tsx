@@ -71,7 +71,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
   const {
     run,
     t,
-    state: { admin },
+    state: { permissions = [] },
     notify,
   } = useUi()
   const [scopes, select] = useState(role?.scopes ?? [])
@@ -82,12 +82,11 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
     [t('客户支持', 'Support'), ['ticket']],
     [t('内容管理', 'Content'), ['post']],
   ] as const
-  const all = admin!.roleScopes ?? []
   const knownPrefixes = new Set<string>(groups.flatMap(([, prefixes]) => [...prefixes]))
   const prefix = (name: string) => name.split('.')[0]
   const sections = [
-    ...groups.map(([label, prefixes]) => ({ label, group: all.filter(s => prefixes.some(p => p === prefix(s.name))) })),
-    { label: t('其他权限', 'Other permissions'), group: all.filter(s => !knownPrefixes.has(prefix(s.name))) },
+    ...groups.map(([label, prefixes]) => ({ label, group: permissions.filter(s => prefixes.some(p => p === prefix(s))) })),
+    { label: t('其他权限', 'Other permissions'), group: permissions.filter(s => !knownPrefixes.has(prefix(s))) },
   ]
   return (
     <AdminDialog wide close={close} title={role ? t('编辑权限组', 'Edit role') : t('新建权限组', 'Create role')}>
@@ -121,19 +120,18 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
             <fieldset key={label} className="grid min-w-0 gap-2 rounded-control border border-border p-4">
               <legend className="px-1 text-sm font-semibold">{label}</legend>
               {group.map((s) => (
-                <label className="flex cursor-pointer items-start gap-2.5" key={s.name} title={s.description}>
+                <label className="flex cursor-pointer items-start gap-2.5" key={s}>
                   <input
                     type="checkbox" className="size-4 shrink-0 accent-primary"
                     name="scope"
-                    value={s.name}
-                    checked={scopes.includes(s.name)}
+                    value={s}
+                    checked={scopes.includes(s)}
                     onChange={(e) =>
-                      select(e.target.checked ? [...scopes, s.name] : scopes.filter((v) => v !== s.name))
+                      select(e.target.checked ? [...scopes, s] : scopes.filter((v) => v !== s))
                     }
                   />
                   <span>
-                    {names[s.name] ? t(...names[s.name]) : s.description}
-                    <small className={ui.note}>{s.name}</small>
+                    {names[s] ? <>{t(...names[s])}<small className={ui.note}>{s}</small></> : s}
                   </span>
                 </label>
               ))}

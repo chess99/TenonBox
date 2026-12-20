@@ -46,7 +46,7 @@ import { useLocalOrder } from './AdminPeople' // @only showcase
 import { PaymentRefund } from './StripeRefund' // @only showcase
 import { Records } from './AdminPeople' // @only billing
 import { Posts } from './Journal' // @only content
-import { Status, money, stamp, useRemote, useUi } from './common'
+import { Busy, Retry, Status, money, stamp, useRemote, useUi } from './common'
 import type { Agent, Approval, Audit, Delivery, Submission, Ticket, Timeline, Withdrawal } from './common'
 import { ListingCover } from '../components/blocks/listing-cover' // @only showcase
 
@@ -259,11 +259,43 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
 }
 // @end
 
+function ServiceInventory() {
+  const { state, run, notify, t } = useUi()
+  const inventory = useRemote<{ id: string; name: string; configured: boolean; testable: boolean }[]>('admin/services', undefined, state)
+  if (inventory.error) return <Retry {...inventory} />
+  if (!inventory.value) return <Busy />
+  return (
+    <AdminList
+      rows={inventory.value}
+      search={(s) => s.name}
+      placeholder={t('搜索服务', 'Find a service')}
+      render={(page) => (
+        <div className={ui.list}>
+          {page.map((s) => (
+            <div key={s.id} className={ui.row}>
+              <b>{s.name}</b>
+              <span>{s.id === 'email'
+                ? s.configured
+                  ? t('已配置，未验证送达', 'Configured; delivery not verified')
+                  : t('账户邮件不可用或仅本地预览', 'Account email unavailable or local preview only')
+                : s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
+              {s.testable && (
+                <AdminButton disabled={!s.configured} onClick={() => run('service.test', {id:s.id},result=>notify(result.evidence==='configuration' ? t('本地配置校验通过，未联系外部服务。','Configuration checked locally. No provider contacted.') : t('只读服务接口响应成功，未执行写入。','Read-only check succeeded. Nothing was changed.')))}>
+                  {t('检查服务', 'Check service')}
+                </AdminButton>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    />
+  )
+}
+
 function Operations({ section, initial }: { section: string; initial?: string }) {
   const ask = useConfirmation()
   const {
-    state: { admin },
-    run, notify,
+    run,
     t,
   } = useUi()
   function decisions(name: string, id: string) {
@@ -444,32 +476,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
         />
       )
     case 'services':
-      return (
-        <AdminList
-          rows={admin!.services ?? []}
-          search={(s) => s.name}
-          placeholder={t('搜索服务', 'Find a service')}
-          render={(page) => (
-            <div className={ui.list}>
-              {page.map((s) => (
-                <div key={s.id} className={ui.row}>
-                  <b>{s.name}</b>
-                  <span>{s.id === 'email'
-                    ? s.configured
-                      ? t('已配置，未验证送达', 'Configured; delivery not verified')
-                      : t('账户邮件不可用或仅本地预览', 'Account email unavailable or local preview only')
-                    : s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
-                  {s.testable && (
-                    <AdminButton disabled={!s.configured} onClick={() => run('service.test', {id:s.id},result=>notify(result.evidence==='configuration' ? t('本地配置校验通过，未联系外部服务。','Configuration checked locally. No provider contacted.') : t('只读服务接口响应成功，未执行写入。','Read-only check succeeded. Nothing was changed.')))}>
-                      {t('检查服务', 'Check service')}
-                    </AdminButton>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        />
-      )
+      return <ServiceInventory />
     case 'deliveries':
       return (
         <AdminList<Delivery>

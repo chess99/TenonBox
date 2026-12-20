@@ -128,8 +128,6 @@ export type State = {
     auth?: { invitations?: boolean; resetPassword?: boolean }
     settings?: { fields: import('./SiteSettings').SiteField[] }
     roles?: import('./Roles').Role[]
-    roleScopes?: { name: string; description: string }[]
-    services?: { id: string; name: string; configured: boolean; testable: boolean }[]
   }
   data: Lists & {
     plans: Plan[]

@@ -67,9 +67,9 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   await expect(page.getByRole('button',{name:'分页成员'})).toBeFocused()
   await page.goto('/zh/admin?section=roles')
   await page.getByRole('button',{name:'新建权限组'}).click()
-  const roleScopes=(await (await page.request.get('/api/state')).json()).admin.roleScopes
+  const roleScopes=(await (await page.request.get('/api/state')).json()).permissions
   expect((await modal.locator('input[name=scope]').evaluateAll(nodes=>nodes.map(n=>(n as HTMLInputElement).value))).sort())
-    .toEqual(roleScopes.map((s:{name:string})=>s.name).sort())
+    .toEqual(roleScopes.sort())
   await expect(modal.locator('input[value="site.health"]')).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('button',{name:/成员 · 0/}).click()
@@ -87,6 +87,27 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
     await fit(page)
   }
   expect(errors).toEqual([])
+})
+
+test('管理员服务状态按需加载，不进入普通首屏，支持中英界面', async ({page,baseURL})=>{
+  expect((await page.request.post('/api/auth/login',{headers:{Origin:baseURL!},
+    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  let inventoryRequests=0
+  page.on('request',request=>{if(new URL(request.url()).pathname==='/api/admin/services')inventoryRequests++})
+  await page.goto('/admin')
+  await expect(page.getByRole('heading',{name:'Overview',exact:true})).toBeVisible()
+  expect(inventoryRequests).toBe(0)
+  for(const [prefix,language,find,mail] of [
+    ['', 'en', 'Find a service', 'Account email unavailable or local preview only'],
+    ['/zh', 'zh', '搜索服务', '账户邮件不可用或仅本地预览'],
+  ]){
+    const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/admin/services')
+    await page.goto(prefix+'/admin?section=services')
+    expect((await response).ok(), language).toBeTruthy()
+    await page.getByRole('searchbox',{name:find}).fill('Resend')
+    await expect(page.getByText(mail,{exact:true})).toBeVisible()
+  }
+  expect(inventoryRequests).toBe(2)
 })
 
 test('account mail guidance follows capability in Chinese and English', async ({ page, baseURL }) => {

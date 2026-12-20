@@ -12,7 +12,7 @@ import { read, write, reconcile } from './db/select.ts'
 import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
-import { permissions, roleScopes } from './roles.ts'
+import { permissions } from './roles.ts'
 import { publicProviders, visible } from './features.ts'
 import { view } from '../domain/index.ts'
 import { provider } from '../providers/index.ts' // @only billing
@@ -194,6 +194,17 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
       return Response.json(await siteEditor(store, req))
     }
+    // Read configuration status only when an interactive administrator opens Services.
+    // Do not copy this growing inventory into the general workspace snapshot.
+    if (path === '/api/admin/services') {
+      check(!req.headers.has('authorization'), '需要浏览器会话', 403)
+      const session = await sessionDigest(req)
+      const identity = await read(store, q => q.identity({ session }), { workspaces: [] })
+      const user = sessionUser(identity, session)
+      check(user, '请先登录', 401)
+      check(user.role === 'admin', '需要管理员权限', 403)
+      return Response.json(serviceStatus(await requestSettings(store, deployment)))
+    }
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -249,7 +260,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
           ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
           auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },
           settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user,requestLanguage(req)) : undefined,
-          roles: s.roleSummary, roleScopes: roleScopes(), services: serviceStatus(env),
+          roles: s.roleSummary,
         }
       }),
     })

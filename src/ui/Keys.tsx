@@ -36,7 +36,7 @@ export function Keys() {
   const [service, setService] = useState(false)
   const [rotateTarget, setRotateTarget] = useState<Agent>()
   const serviceAdmin = state.user?.role === 'admin' && state.user.verified
-  const serviceScopes = new Set(state.admin?.roleScopes?.map(s => s.name) ?? [])
+  const serviceScopes = new Set(state.permissions ?? [])
   const choices = operations.value?.filter(op => !op.browserOnly && (!service || serviceScopes.has(op.name)))
   const [revoking, selectKey] = useState<Agent>()
   const formRef = useRef<HTMLFormElement>(null)
