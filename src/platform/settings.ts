@@ -58,11 +58,19 @@ function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is 
     user.email === env.ADMIN_EMAIL?.trim().toLowerCase() && !!s.passwords[user.id]
 }
 
-export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null) {
+const bilingualLabels:Record<string,[string,string]>={
+  'API 密钥':['API 密钥','API key'],'API 令牌':['API 令牌','API token'],'回调签名密钥':['回调签名密钥','Webhook signing secret'],
+  '客户端 ID':['客户端 ID','Client ID'],'Client ID':['客户端 ID','Client ID'],
+  '客户端密钥':['客户端密钥','Client secret'],'Client secret':['客户端密钥','Client secret'],
+  '回调 ID':['回调 ID','Webhook ID'],'Enabled (true/false)':['启用（true/false）','Enabled (true/false)'],
+  'Bot webhook':['机器人 Webhook','Bot webhook'],'Bot signing secret':['机器人签名密钥','Bot signing secret'],
+  'Bot language (en/zh)':['机器人语言（en/zh）','Bot language (en/zh)'],
+}
+export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null,language:'en'|'zh'='zh') {
   if (!settingsEnabled(env) || !isOwner(s, env, user)) return undefined
   return {
     fields: active(env).map(([id, service, label]) => ({
-      id, service, label,
+      id, service, label:bilingualLabels[label]?.[language==='en'?1:0]??label,
       source: env[id] !== undefined ? 'environment' : s.credentials?.[id] ? 'database' : 'unset',
       configured: env[id] !== undefined ? !!env[id] : !!s.credentials?.[id],
     })),

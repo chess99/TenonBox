@@ -237,6 +237,9 @@ test('encrypted regional bots enqueue from fresh settings and sign only their ow
   const {db,client,env}=await fixture()
   t.after(()=>db.close?.())
   const {set,send}=client()
+  const fields=async(lang:string)=>(await (await send('state','owner',undefined,{'x-tenon-language':lang})).json()).admin.settings.fields as {id:string;label:string}[]
+  assert.equal((await fields('en')).find(f=>f.id==='RESEND_API_KEY')?.label,'API key')
+  assert.equal((await fields('zh')).find(f=>f.id==='FEISHU_SIGNING_SECRET')?.label,'机器人签名密钥')
   const configs={LARK_WEBHOOK_URL:'https://open.larksuite.com/open-apis/bot/v2/hook/lark-fixture',
     FEISHU_WEBHOOK_URL:'https://open.feishu.cn/open-apis/bot/v2/hook/cn-fixture',
     LARK_SIGNING_SECRET:crypto.randomUUID(),FEISHU_SIGNING_SECRET:crypto.randomUUID(),LARK_LOCALE:'en',FEISHU_LOCALE:'zh'}

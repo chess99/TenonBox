@@ -241,7 +241,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         admin: {
           ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
           auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },
-          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user) : undefined,
+          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user,requestLanguage(req)) : undefined,
           roles: s.roleSummary, roleScopes: roleScopes(), services: serviceStatus(env),
         }
       }),
