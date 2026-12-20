@@ -1,3 +1,4 @@
+import { confirmStripeRefund } from "./commerce.ts"
 import { enabled } from "../product.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
@@ -54,4 +55,31 @@ test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款�
   assert.throws(() => withdraw(149))
   withdraw(150)
   assert.equal(state(b).affiliate.available, 29)
+})
+
+test("Stripe 全额确认后区分冻结、可提、待打款和已打款，不重复支付或追回外部款项", {
+  skip: !enabled("billing") || !enabled("affiliate"),
+}, () => {
+  for (const stage of ["frozen", "available", "pending", "paid"]) {
+    const { run, state, order, ctx, records } = setup()
+    run(b, "system.signup"); run(a, "system.signup", { ref: state(b).referralCode })
+    run(admin, "affiliate.configure", { basisPoints: 2000, mode: "all", firstN: 1,
+      freezeDays: stage === "frozen" ? 3 : 0, minimum: 1 })
+    const { orderId } = order(); run(a, "billing.pay", { orderId })
+    if (stage === "pending" || stage === "paid") {
+      const { id } = run(b, "affiliate.withdraw", { amount: 180, account: "fixture" })
+      if (stage === "paid") run(admin, "affiliate.decide", { id, approve: true })
+    }
+    const o = records().orders.find(o => o.id === orderId)!
+    o.stripeRefund = { revision: 1, account: "acct_fake", charge: "ch_fake", checkedAt: ctx.now, state: "succeeded" }
+    confirmStripeRefund(records(), o, ctx.now)
+    assert.equal(o.stripeRefund.effects?.commission, 180)
+    assert.equal(o.stripeRefund.effects?.frozenCommission, stage === "frozen")
+    assert.equal(o.stripeRefund.effects?.futureOffset, stage === "paid" ? 180 : 0)
+    assert.equal(o.stripeRefund.effects?.rejectedWithdrawals, stage === "pending" ? 1 : 0)
+    const result = state(b).affiliate
+    assert.equal(result.frozen, 0); assert.equal(result.pending, 0)
+    assert.equal(result.available, stage === "paid" ? -180 : 0)
+    assert.equal(result.paid, stage === "paid" ? 180 : 0)
+  }
 })

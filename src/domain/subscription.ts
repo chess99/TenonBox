@@ -28,9 +28,10 @@ export const subscription: Fulfillment = {
     delete sub.canceledAt
   },
   refunded(s, order) {
-    if (!order.subscriptionId) return
+    if (!order.subscriptionId || (order.stripeRefund?.state === "succeeded" && order.stripeRefund.request?.period !== "withdraw")) return
     const sub = requireItem(s.subscriptions.find(x => x.id === order.subscriptionId))
-    const periods = s.orders.filter(o => o.subscriptionId === sub.id && o.status === "paid")
+    const periods = s.orders.filter(o => o.subscriptionId === sub.id && (o.status === "paid" ||
+      o.stripeRefund?.effects?.period === "keep"))
     sub.expiresAt = periods.reduce((end, o) => Math.max(end, o.periodEnd!), sub.createdAt)
     for (const pending of s.orders) {
       if (pending.subscriptionId === sub.id && pending.status === "pending") pending.periodStart = sub.expiresAt

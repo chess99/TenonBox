@@ -1,3 +1,4 @@
+import { confirmStripeRefund } from "./commerce.ts"
 import { enabled } from "../product.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
@@ -31,4 +32,15 @@ test("投稿修改和下架沿用已付款订单，校验作者、版本、状�
   run(admin, "billing.refund", { orderId })
   assert.throws(() => run(a, "submission.resubmit", { ...correction, revision: 4 }))
   assert.equal(run(a, "submission.mine", { id }).status, "rejected")
+})
+
+test("Stripe 实收退款后撤下已发布的付费展示", { skip: !enabled("billing") || !enabled("showcase") }, () => {
+  const { run, records, ctx } = setup()
+  const { id, orderId } = run(a, "submission.create", { title: "展品", body: "样本", url: "https://example.org" })
+  run(a, "billing.pay", { orderId }); run(admin, "submission.review", { id, approve: true })
+  const row = records().orders.find(o => o.id === orderId)!
+  row.stripeRefund = { revision: 1, account: "acct_fake", charge: "ch_fake", checkedAt: ctx.now, state: "succeeded" }
+  confirmStripeRefund(records(), row, ctx.now)
+  assert.equal(row.stripeRefund.effects?.showcase, true)
+  assert.equal(records().submissions.find(s => s.id === id)?.status, "rejected")
 })

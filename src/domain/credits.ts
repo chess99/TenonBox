@@ -96,10 +96,11 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
   delete task.pollingAt
   task.finishedAt = now
   task.status = success ? "succeeded" : "failed"
-  let returned = 0
+  let returned = 0, withdrawn = 0
   for (const { batchId, amount } of task.holds) {
     const lot = requireItem(s.batches.find(b => b.id === batchId))
     if (success) lot.spent += amount
+    else if (lot.refunded) withdrawn += amount
     else if (!expired(lot, now)) {
       lot.remaining += amount
       returned += amount
@@ -111,7 +112,10 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
     log(s, userId, now, "生成任务已完成", "作品已就绪")
   } else {
     task.error = error ?? "生成失败"
-    const reason = returned === cost ? "任务失败，预占已释放" : `任务失败，${cost - returned} 点已到期`
+    const reason = returned === cost ? "任务失败，预占已释放" : [
+      "任务失败", ...(withdrawn ? [`${withdrawn} 点所属订单已退款`] : []),
+      ...(cost - returned > withdrawn ? [`${cost - returned - withdrawn} 点已到期`] : []),
+    ].join("，")
     record(s, userId, now, "release", returned, reason, task.id)
     offset(s, userId, now)
     log(s, userId, now, reason, "任务未完成")
@@ -144,7 +148,14 @@ export const credits: Fulfillment = {
   },
   refunded(s, order, now) {
     if (!order.credits) return
-    reclaim(s, order.id, now)
+    if (order.stripeRefund?.state === "succeeded") {
+      // Stripe 有渠道实据时仅收回该订单尚未使用的余额。预占按原任务结算，失败也不复活已退款批次。
+      for (const batch of s.batches.filter(b => b.orderId === order.id && !b.refunded)) {
+        record(s, batch.userId, now, "refund", -batch.remaining, "全额退款，收回本单剩余积分", order.id)
+        batch.remaining = 0
+        batch.refunded = true
+      }
+    } else reclaim(s, order.id, now)
     log(s, order.userId, now, "订单已退款，相关积分已扣回", "退款完成")
   },
 }

@@ -1,5 +1,6 @@
 // @module billing
 import { domestic } from "./domestic.ts"
+import { adminStripeRefund } from "./stripe-refunds.ts"
 import { cancel } from "./subscriptions.ts"
 import { HttpError } from "../platform/storage.ts"
 import { ensure, object } from "./http.ts"
@@ -18,6 +19,11 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
     const raw = await req.text()
     ensure(raw.length <= 256 * 1024, "请求体过大", 413)
     if (path === "/api/ai/run") return Response.json(await runModel(env, mutate, object(JSON.parse(raw)))) // @only ai
+    if (path === "/api/payments/stripe/refund") {
+      const input = object(JSON.parse(raw))
+      ensure(input.action === "record" || providers(env).payments.includes("stripe"), "Stripe 未启用", 409)
+      return Response.json(await adminStripeRefund(env, mutate, input))
+    }
     if (path === "/api/payments/stripe/cancel") {
       ensure(env.STRIPE_SECRET_KEY, "Stripe 未启用", 404)
       return Response.json(await cancel(env, mutate))

@@ -12,8 +12,8 @@ import type { HistoryKey } from "./queries.ts"
 import { render } from "./render.ts" // @only ai
 
 // @module billing
-export function publicOrder({ reference, commission, checkout, invoiceId, ...order }: Order) {
-  return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider, manualRenewal: !!order.subscriptionId && order.status === "pending" }
+export function publicOrder({ reference, commission, checkout, invoiceId, stripeRefund, ...order }: Order) {
+  return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider ?? (invoiceId && reference?.startsWith("stripe:") ? "stripe" : undefined), manualRenewal: !!order.subscriptionId && order.status === "pending" }
 }
 // @end
 export function adminView(s: DomainState, ctx: Context) {

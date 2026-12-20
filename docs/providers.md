@@ -12,12 +12,18 @@
 | Creem | CREEM_API_KEY、CREEM_WEBHOOK_SECRET、CREEM_PRODUCTS | /api/payments/creem/webhook |
 | PayPal | PAYPAL_CLIENT_ID、PAYPAL_CLIENT_SECRET、PAYPAL_WEBHOOK_ID | /api/payments/paypal/webhook |
 
-- Stripe 使用原始请求体和 Stripe-Signature 校验，接受 5 分钟内签名。请配置结账及退款事件 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.expired、charge.refunded。会话过期事件会释放待支付订单。
+- Stripe 使用原始请求体和 Stripe-Signature 校验，接受 5 分钟内签名。请配置结账及退款事件 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.expired、charge.refunded、refund.created、refund.updated、refund.failed。会话过期事件会释放待支付订单。
 - 默认月付、年付为手动预付。配置 STRIPE_AUTO_RENEW=true 可为 Stripe 新购月付、年付启用自动扣款。预付套餐在到期前的手动续期仍为单笔付款。请将 Stripe API 和上述 webhook 目的地版本固定为 **2024-06-20**，另订阅 invoice.paid、customer.subscription.updated、customer.subscription.deleted。仅支持单项、无折扣、无税费差额、无试用和按整期付款，勿在后台改价或按比例切换套餐。
 - 自动订阅按 invoice.paid 的账单行期间发放，校验签名、商户环境、下单时写入的绑定值、支付标识、金额和周期。首付沿用结账订单，续费每期一单。相同发票重试不会重复到账，新的重叠账期被拒绝。续费早于首付或退款早于收款时返回 409，请确保服务商重试，最终失败时按先支付后退款的顺序重放。未支付不延长权益。POST /api/payments/stripe/cancel 以本人会话停止续费，成功或收到取消事件后本地记为已停止。取消仅支持到期终止，不支持重新开启。支付平台退款不会自动停掉下一期扣款，需单独取消。
 - Creem 使用 HMAC-SHA256 签名的 checkout.completed 和 refund.created。CREEM_PRODUCTS 为商品 JSON 映射，如 `{"spark":"prod_x","studio-month":"prod_y","studio-year":"prod_z","submission":"prod_w"}`。每个商品须为 USD 单次付款，开启动态定价，禁用优惠。校验税前价格及含税实付，提交 custom_price 以服务端定价为准。
 - PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
-- 正式退款在服务商后台发起，只处理订单全额退款。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+- Stripe 可由站点管理员在「订单」详情中办理全额退款，也可在 Stripe 后台办理。其他渠道仍在各自商户后台操作，本站只处理全额退款。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+
+### Stripe 退款：商户核对与恢复
+
+仅支持直连商户、USD 和原渠道全额退款，不支持 Connect 或指定其他收款人。需允许读取当前账户、原 Checkout Session / 发票、PaymentIntent（含 Charge）和退款列表，以及创建退款。核对商户、模式、交易、币种和金额后才允许发起；订阅续费须能溯源至首次绑定与原发票。找不到历史凭据时不要猜测或补造。
+
+已提交后网络断开、页面关闭、商户仍处理或无法断定结果：重新打开订单，选择「向 Stripe 核对」，不要在其他窗口重复退款。本站会保留发起记录，之后只查询；即使幂等键已过期也不自动重发。当站点已记录发起、但 Stripe 长时间没有记录时，须由商户用原交易核对。已失败、部分退款或异常组合不允许本站补退。渠道后续报告失败或状态改变时，对照渠道状态与本地已处理记录人工对账，不自动把权益发放第二次。退款列表超过 100 条需人工核对。从旧快照恢复后须先核对快照时间之后发生的渠道交易，再重新开放退款。并发查询、通知和重放不会重复处理权益。Stripe 确认为全额退款仅表示渠道处理结果，无法证明持卡人账单已显示入账。
 
 ## 生成服务
 

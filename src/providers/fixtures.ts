@@ -37,3 +37,18 @@ export function setup(t: TestContext, reply: Reply, recurring = false, extra: Pr
   const open = (p: string) => send("payments/" + p + "/session", { orderId })
   return { ctx, mock, orderId, send, open, run, state: () => view(state, ctx) }
 }
+
+// 合成商户读取样本。未知 URL 必须由调用方拒绝，测试从不访问网络。
+export function refundReads(path: string, orderId: string, amount: number, binding?: string) {
+  const base = { currency: "usd", livemode: false }
+  if (path.endsWith("/account")) return { id: "acct_test" }
+  if (path.endsWith("/checkout/sessions/cs_1")) return { ...base, id: "cs_1", mode: "payment", payment_status: "paid",
+    client_reference_id: orderId, amount_total: amount, payment_intent: "pi_1" }
+  if (path.endsWith("/invoices/in_1")) return { ...base, id: "in_1", status: "paid", amount_paid: amount,
+    payment_intent: "pi_1", subscription: "sub_x", subscription_details: { metadata: { orderId, tenonBinding: binding } } }
+  if (path.includes("/payment_intents/pi_1?")) return { ...base, id: "pi_1", amount, amount_received: amount, status: "succeeded",
+    latest_charge: { ...base, id: "ch_1", paid: true, captured: true, amount_captured: amount, amount, payment_intent: "pi_1",
+      refunded: true, amount_refunded: amount } }
+  if (path.endsWith("/refunds?payment_intent=pi_1&limit=100")) return { object: "list", has_more: false,
+    data: [{ id: "re_1", payment_intent: "pi_1", charge: "ch_1", currency: "usd", amount, status: "succeeded" }] }
+}

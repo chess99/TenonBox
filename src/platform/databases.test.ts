@@ -152,6 +152,33 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
 })
 
 // @module billing
+test('退款迁移之前的安装表与保留表备份均可恢复；有迁移记录的订单不能丢失请求凭据列', {
+  skip: !enabled('billing'),
+}, async t => {
+  const source = await sqliteStore(':memory:')
+  t.after(() => source.close())
+  await seed(source)
+  await write(source, async () => {}, s => { s.domain.orders.push({ userId: 'u', createdAt: 5, id: 'old',
+    planId: 'spark', credits: 100, interval: 'once', status: 'paid', reference: 'stripe:pi_old', amount: 900 }) })
+  const pw = crypto.randomUUID()
+  const archive = verify(await backup(source, pw), pw)
+  for (const retained of [false, true]) {
+    const target = await sqliteStore(':memory:')
+    t.after(() => target.close())
+    const old = structuredClone(archive)
+    const rows = old.tables.orders
+    delete rows[0].stripe_refund_json
+    if (retained) { delete old.tables.orders; old.retained = { orders: rows } }
+    await assert.rejects(restore(target, old, true))
+    old.tables.schema_migrations = old.tables.schema_migrations.filter(row => row.id !== '0005_stripe_refund')
+    await restore(target, old, true)
+    const [row] = (await snapshot(target)).orders
+    assert.equal(row.stripe_refund_json, null)
+    assert.equal(row.reference, 'stripe:pi_old')
+    assert.equal(row.status, 'paid')
+  }
+})
+
 test('campaign backup restores paused state and gates; older backup preserves unnamed codes', { skip: !enabled('billing') }, async t => {
   const source = await sqliteStore(':memory:')
   const target = await sqliteStore(':memory:')

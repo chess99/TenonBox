@@ -42,6 +42,8 @@
 
 ## 订单和个人历史
 
+`POST /api/payments/stripe/refund` 不属于可委托的 actions 操作。需要已验证的站点管理员浏览器会话；本人确认按钮即授权向原支付渠道退款，没有另一级审批。输入 `{orderId,action:"record"|"check"}`，或 `{orderId,action:"submit",period:"keep"|"withdraw"}`；不接受金额、收款账户、用户 ID 或其他自定义字段。record 仅读上次凭据；check 只向渠道查询，确认全额后会将财务和权益变更一并落账；submit 只为已核对、未退款、未发起的原订单提交全额请求。响应包含本地状态 local、渠道状态 state、上次核对时间 checkedAt、已验证的 charge / refundId、发起时间和可用的逐项 effects；不返回密钥、幂等键或完整商户响应。
+
 `billing.checkout` 和 `billing.renew` 执行成功后返回 `{orderId,order}`。复用待付单时保留原订单报价。后续支付与退款操作只传 `{orderId}`。`billing.order {orderId}` 直接返回本人订单的最新公开字段，订单不存在或归属其他账户均返回 404。订单投影排除支付会话、交易凭证、内部发票编号和返佣明细。扫码期间每 4 秒查询单笔订单，最终状态仍以服务端入账为准。
 
 `GET /api/state` 的 `data` 和 `workspace.read` 均省略 `posts`。个人历史各返回最新 20 条，`hasMore` 按下表的字段名标记是否还有下一页。对应操作接收 `{limit?,offset?}`，默认 20 条，从 0 开始，最多 100 条，按创建时间和编号倒序返回 `{items,total}`。

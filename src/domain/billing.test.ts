@@ -3,6 +3,7 @@ import test from "node:test"
 import { a, b, admin, start, setup } from "./fixtures.ts"
 import type { User } from "./index.ts"
 import { builtins } from "./fulfillment.modules.ts"
+import { confirmStripeRefund } from "./commerce.ts"
 import { day } from "./model.ts"
 import { registerFulfillment } from "./fulfillment.ts"
 import { enabled } from "../product.ts"
@@ -198,4 +199,50 @@ test("按模块装配履约，订阅先于积分，投稿和佣金可各自关�
   assert.deepEqual(ids("billing"), ["subscription", "credits"])
   if (enabled("showcase")) assert.deepEqual(ids("billing", "showcase"), ["subscription", "credits", "submission"])
   if (enabled("affiliate")) assert.deepEqual(ids("billing", "affiliate"), ["subscription", "credits", "commission"])
+})
+
+test("Stripe 退款只收回来源批次的剩余积分，已消费、在途任务和其他批次独立", {
+  skip: !enabled("billing") || !enabled("ai"),
+}, () => {
+  const { ctx, order, run, records, generate, state } = setup()
+  const paid = order()
+  run(a, "billing.pay", paid)
+  const job = generate(), held = generate()
+  run(a, "ai.finish", { taskId: job.taskId, success: true })
+  run(a, "billing.pay", order())
+  const original = records().orders.find(o => o.id === paid.orderId)!
+  original.stripeRefund = { revision: 1, account: "acct_fake", charge: "ch_fake", checkedAt: ctx.now, state: "succeeded" }
+  confirmStripeRefund(records(), original, ctx.now)
+  assert.equal(original.stripeRefund.effects?.credits, 92)
+  assert.equal(state().balance, 100)
+  assert.equal(state().reserved, 4)
+  run(a, "ai.finish", { taskId: held.taskId, success: false })
+  assert.equal(state().balance, 100)
+  assert.equal(state().reserved, 0)
+})
+
+test("Stripe 退款保留或重算本地账期，不修改自动续费设置；已保留账期经后续退款仍有效", {
+  skip: !enabled("billing"),
+}, () => {
+  for (const period of ["keep","withdraw"] as const) {
+    const { ctx, order, run, records, state } = setup()
+    const first = order("studio-month"); run(a, "billing.pay", first)
+    const next = run(a, "billing.renew", {}); run(a, "billing.pay", { orderId: next.orderId })
+    const sub = records().subscriptions[0]
+    sub.stripeId = "sub_example"
+    const firstEnd = records().orders.find(o => o.id === first.orderId)!.periodEnd!
+    const secondEnd = sub.expiresAt
+    function apply(id: string, choice: "keep"|"withdraw") {
+      const o = records().orders.find(row => row.id === id)!
+      o.stripeRefund = { revision: 1, account: "acct_fake", charge: "ch_fake", checkedAt: ctx.now,
+        request: { key: "test", actor: "operator", at: ctx.now, period: choice }, state: "succeeded" }
+      confirmStripeRefund(records(), o, ctx.now)
+      assert.equal(o.stripeRefund.effects?.period, choice)
+    }
+    apply(first.orderId, period); assert.equal(sub.expiresAt, secondEnd)
+    apply(next.orderId, "withdraw")
+    assert.equal(sub.expiresAt, period === "keep" ? firstEnd : sub.createdAt)
+    assert.equal(state().subscription?.automatic, true)
+    assert.equal(sub.canceledAt, undefined)
+  }
 })

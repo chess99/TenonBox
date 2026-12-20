@@ -38,6 +38,11 @@ export const migrations: MigrationSpec[] = [
     check: { table: 'redeem_codes', column: 'campaign_id' },
     sql: ['ALTER TABLE redeem_codes ADD COLUMN campaign_id TEXT REFERENCES redeem_campaigns(id)'],
   },
+  {
+    id: '0005_stripe_refund', name: 'Stripe 全额退款凭据', reversible: false,
+    check: { table: 'orders', column: 'stripe_refund_json' },
+    sql: ['ALTER TABLE orders ADD COLUMN stripe_refund_json TEXT'],
+  },
   { // 启动时先按当前方言创建新表；登记版本，以区分升级前的备份和损坏的新备份。
     id: '0006_trial_invitations', name: '账户试用邀请', reversible: false,
     check: { table: 'trial_invitations', column: 'issued_by' }, sql: [],

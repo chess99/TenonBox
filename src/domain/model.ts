@@ -35,6 +35,18 @@ export const submissionPrice = 500 // @only billing
 export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 } // @only ai
 export const day = 86_400_000
 type Owned = { id: string; userId: string; createdAt: number }
+export type RefundPeriod = "keep" | "withdraw"
+export type StripeRefundRecord = {
+  revision: number
+  account: string
+  charge: string
+  checkedAt: number
+  observedRefund?: boolean
+  state: "none" | "unknown" | "pending" | "partial" | "failed" | "review" | "succeeded"
+  refundId?: string
+  request?: { key: string; actor: string; at: number; period: RefundPeriod }
+  effects?: { credits: number; period: RefundPeriod | "none"; commission: number; frozenCommission?: boolean; futureOffset?: number; rejectedWithdrawals: number; showcase: boolean }
+}
 export type Order = Owned & {
   planId: string
   planName?: string
@@ -46,6 +58,7 @@ export type Order = Owned & {
   status: "pending" | "paid" | "refunded"
   paidAt?: number
   refundedAt?: number
+  stripeRefund?: StripeRefundRecord
   reference?: string
   checkout?: { provider: string; key: string; automatic: boolean; startedAt: number; sessionId?: string; url?: string; mode?: "h5" | "pc"; expiresAt?: number }
   subscriptionId?: string

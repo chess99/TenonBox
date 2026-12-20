@@ -136,6 +136,11 @@ function inspect(archive: Archive) {
     if (legacyRedeem && name === 'redeem_codes') for (const row of copy) { if (!Object.hasOwn(row, 'campaign_id')) row.campaign_id = null } // @only billing
     data[name] = normalize(name, copy)
   }
+  // @module billing
+  // 仅允许该迁移之前的历史备份缺少退款凭据列。
+  if (Array.isArray(data.schema_migrations) && !data.schema_migrations.some(row => row?.id === '0005_stripe_refund') && Array.isArray(data.orders))
+    data.orders = data.orders.map(row => plain(row) ? { stripe_refund_json: null, ...row } : row)
+  // @end
   // @module ai
   // 旧版快照的两列均不存在；部分缺列属于损坏，不做推测。
   if (Array.isArray(data.tasks) && !data.schema_migrations?.some(m => m.id === '0007_ai_progress'))

@@ -1,3 +1,4 @@
+import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
 import { execute } from "../domain/index.ts"
 import type { Order } from "../domain/model.ts"
@@ -79,11 +80,13 @@ async function stripeNotice(req: Request, raw: string, env: ProviderEnv, mutate:
   ensure(valid, "回调签名无效", 400)
   const event = object(JSON.parse(raw))
   ensure(event.livemode === (env.PAYMENT_TEST_MODE !== "true"), "支付环境不匹配", 400)
+  ensure(!event.account && !event.context, "不支持关联商户回调", 400)
   const row = object(object(event.data).object)
   await recurringEvent(event.type, row, mutate)
-  if (event.type === "charge.refunded" && row.refunded === true && row.amount_refunded === row.amount) {
-    ensure(row.currency === "usd" && typeof row.amount === "number", "退款金额无效", 400)
-    return { type: "refund", reference: string(row.payment_intent), amount: row.amount }
+  if (["charge.refunded", "refund.created", "refund.updated", "charge.refund.updated", "refund.failed"].includes(String(event.type))) {
+    // 签名通知用于触发回查；仅凭 charge.refunded 不能排除待处理退款。
+    await reconcileStripeWebhook(env, mutate, string(row.payment_intent))
+    return null
   }
   if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return null
   if (row.mode === "subscription" || row.payment_status !== "paid") return null

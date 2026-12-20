@@ -334,6 +334,7 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
     ALTER TABLE tasks DROP COLUMN progress;
     ALTER TABLE tasks DROP COLUMN next_poll_at;
     ALTER TABLE workspaces DROP COLUMN version;
+    ALTER TABLE orders DROP COLUMN stripe_refund_json;
     DROP TABLE redeem_campaign_claims;
     DROP TABLE redeem_claims;
     DROP TABLE redeem_codes;
@@ -345,6 +346,11 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
       CHECK (limit_count > 0 AND used_count BETWEEN 0 AND limit_count)
     );
     INSERT INTO redeem_codes (code,amount,limit_count,used_count,expires_at) VALUES ('LEGACY',5,1,0,100);
+    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('old-buyer','buyer@example.invalid','旧买家','user',1,1);
+    INSERT INTO workspaces VALUES ('old-space','个人','personal','old-buyer',1);
+    INSERT INTO workspace_members VALUES ('old-space','old-buyer','owner');
+    INSERT INTO orders(id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,reference,created_at)
+      VALUES ('old-order','old-space','old-buyer','spark',900,'USD',100,'once','paid','stripe:pi_old',1);
     INSERT INTO roles VALUES ('r','用户','[]',1,5,42)`)
   legacy.close()
   const bytes = readFileSync(file)
@@ -370,6 +376,8 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
   try {
     assert(upgraded.prepare("SELECT 1 FROM pragma_table_info('workspaces') WHERE name='version'").get())
     assert.equal(upgraded.prepare("SELECT campaign_id FROM redeem_codes WHERE code='LEGACY'").get()?.campaign_id, null)
+    assert.deepEqual({ ...upgraded.prepare("SELECT status, stripe_refund_json FROM orders WHERE id='old-order'").get() },
+      { status: 'paid', stripe_refund_json: null })
     assert.equal(upgraded.prepare('SELECT updated_at FROM roles').get()?.updated_at, 42)
   } finally { upgraded.close() }
   const active = new DatabaseSync(file)

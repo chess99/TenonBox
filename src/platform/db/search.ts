@@ -120,7 +120,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     where.push(sql`code IN (SELECT code FROM redeem_codes WHERE campaign_id=${filter.campaignId})`)
   }
   // @end
-  const provider = repo.json('checkout_json', 'provider') // @only billing
+  const provider = sql`COALESCE(${repo.json('checkout_json', 'provider')}, CASE WHEN invoice_id IS NOT NULL AND reference LIKE 'stripe:%' THEN 'stripe' END)` // @only billing
   const separator = repo.pg ? sql`strpos(email,'@')` : sql`instr(email,'@')`
   const mask = sql`CASE WHEN ${separator}>2 THEN substr(email,1,1) ELSE '' END || '***' ||
     CASE WHEN ${separator}>0 THEN substr(email,${separator}) ELSE '' END`

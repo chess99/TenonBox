@@ -218,6 +218,7 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
       DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
       // @module billing
       DB.prepare('DROP TABLE trial_invitations'),
+      DB.prepare('ALTER TABLE orders DROP COLUMN stripe_refund_json'),
       DB.prepare('DROP TABLE redeem_campaign_claims'),
       DB.prepare('DROP TABLE redeem_claims'),
       DB.prepare('DROP TABLE redeem_codes'),
@@ -335,7 +336,8 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       await pool.query('ALTER TABLE submissions DROP COLUMN cover, DROP COLUMN review_note, DROP COLUMN review_version') // @only showcase
       await pool.query('ALTER TABLE approvals DROP COLUMN user_id') // @only agents
       // @module billing
-      await pool.query(`DROP TABLE redeem_campaign_claims;
+      await pool.query(`ALTER TABLE orders DROP COLUMN stripe_refund_json;
+        DROP TABLE redeem_campaign_claims;
         ALTER TABLE redeem_codes DROP COLUMN campaign_id;
         DROP TABLE redeem_campaigns;
         INSERT INTO redeem_codes (code, amount, limit_count, used_count, expires_at) VALUES ('OLD', 2, 1, 0, 100)`)

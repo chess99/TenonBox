@@ -1,10 +1,11 @@
 import { hasStorage } from "./storage.ts" // @only ai
 import type { Context, DomainState } from "../domain/index.ts"
-export type Target =
+export type Target = (
   | { taskId: unknown }
   | { orderId: unknown; settlement?: boolean; invoiceId?: string; stripeId?: string }
   | { reference: string } | { sessionId: string } | { checkoutKey: string }
   | { subscription: true } | { stripeId: string }
+) & { refundAudit?: "check" | "submit" | "record" }
 export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T, target: Target) => Promise<T>
 export type ProviderEnv = Partial<Record<
   "APP_URL" | "FAL_KEY" | "KIE_API_KEY" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |

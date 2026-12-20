@@ -2,15 +2,16 @@ import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
-import { setup } from "./fixtures.ts"
+import { setup, refundReads } from "./fixtures.ts"
 
 const hmac = (key: string, raw: string) => createHmac("sha256", key).update(raw).digest("hex")
 
 test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退款乱序和重放", { skip: !enabled("billing") }, async t => {
   const { state, mock, orderId, send, open } = setup(t, (url, opts) => {
+    if (opts.method === "GET") return refundReads(url, orderId, 900) ?? assert.fail(url)
     assert.equal(url, "https://api.stripe.com/v1/checkout/sessions")
     assert.equal((opts.body as URLSearchParams).get("line_items[0][price_data][unit_amount]"), "900")
-    return { id: "cs1", url: "https://checkout.stripe.com/session" }
+    return { id: "cs_1", url: "https://checkout.stripe.com/session" }
   })
   await open("stripe")
   await open("stripe")
@@ -22,7 +23,7 @@ test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退�
     const sign = hmac(key, time + "." + JSON.stringify(raw))
     return send("payments/stripe/webhook", raw, { "stripe-signature": "t=" + time + ",v1=" + sign })
   }
-  const paid = { id: "cs1", mode: "payment", payment_status: "paid", client_reference_id: orderId, amount_total: 900 }
+  const paid = { id: "cs_1", mode: "payment", payment_status: "paid", client_reference_id: orderId, amount_total: 900 }
   const name = "checkout.session.completed"
   const undo = () => event("charge.refunded", { refunded: true, amount_refunded: 900, amount: 900 })
   await assert.rejects(event(name, paid, "forged"))
@@ -86,6 +87,7 @@ test("PayPal 先验证通知再捕获，重试不重复扣款", { skip: !enabled
 test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和退款", { skip: !enabled("billing") }, async t => {
   let binding = "", cancellations = 0
   const { ctx, open, send, orderId, run, state } = setup(t, (url, opts) => {
+    if (opts.method === "GET") return refundReads(url, orderId, 1900, binding) ?? assert.fail(url)
     const body = opts.body as URLSearchParams
     if (url.endsWith("/sessions")) {
       assert.equal(body.get("mode"), "subscription")

@@ -210,12 +210,17 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       if (!webhook) await q.identity({ session })
       const user = webhook ? null : sessionUser(q.s, session)
       check(webhook || user, '请重新登录', 401)
+      if (path === '/api/payments/stripe/refund') check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
       await q.provider(user?.id, target)
     }, s => {
       const user = webhook ? null : sessionUser(s, session)
       check(webhook || user, '请重新登录', 401)
       const result = fn(s.domain, context(s, env, user))
-      record(s, user?.id ?? 'system', path)
+      if (target.refundAudit) {
+        const o = s.domain.orders.find(o => 'orderId' in target ? o.id === target.orderId : 'reference' in target && o.reference === target.reference)
+        record(s, user?.id ?? 'system', 'stripe.refund.' + target.refundAudit, undefined,
+          { orderId: o?.id, local: o?.status, channel: o?.stripeRefund?.state, requested: !!o?.stripeRefund?.request })
+      } else if (path !== '/api/payments/stripe/refund') record(s, user?.id ?? 'system', path)
       return result
     }, { workspaces: [] }), address)
   }

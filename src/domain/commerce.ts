@@ -1,6 +1,8 @@
 import { check, log, mine, owned, requireItem } from "./model.ts"
 import { catalog, checkQuote } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
+import { affiliate } from "./affiliate.ts" // @only affiliate
+import { expire } from "./credits.ts"
 import { fulfill } from "./fulfillment.ts"
 
 export function subscription(s: DomainState, userId: string, now: number) {
@@ -61,6 +63,28 @@ export function refund(s: DomainState, order: Order, now: number) {
   fulfill("refunded", s, order, now)
   s.events.push({ eventType: "order.refunded", userId: order.userId, aggregateId: order.id, occurredAt: now })
   return {}
+}
+
+// Stripe 全额退款只在已验证的渠道状态进入此处，与订单、权益、佣金和通知同一事务提交。
+export function confirmStripeRefund(s: DomainState, order: Order, now: number) {
+  const proof = order.stripeRefund
+  check(proof?.state === "succeeded" && order.status === "paid", "退款未确认", 409)
+  expire(s, now)
+  const credits = s.batches.filter(b => b.orderId === order.id && !b.refunded).reduce((sum, b) => sum + b.remaining, 0)
+  const pending = s.withdrawals.filter(w => w.userId === order.commission?.userId && w.status === "pending")
+  const entry = s.submissions.find(item => item.orderId === order.id)
+  refund(s, order, now)
+  proof.effects = { credits, commission: order.commission?.amount ?? 0,
+    period: order.subscriptionId ? proof.request?.period ?? "keep" : "none",
+    rejectedWithdrawals: pending.filter(w => (w.status as string) === "rejected").length,
+    showcase: entry?.status === "rejected" }
+  // @module affiliate
+  if (order.commission) {
+    proof.effects.frozenCommission = (order.commission.availableAt ?? 0) > now
+    // 提现按账户汇总；仅报告退款后尚待未来佣金抵扣的余额，不把某笔转账归因于此订单。
+    proof.effects.futureOffset = Math.max(0, -affiliate(s, order.commission.userId, now).available)
+  }
+  // @end
 }
 
 export type Invoice = {
