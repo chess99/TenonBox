@@ -32,6 +32,7 @@ export const timelineKinds = [
   'submission.changesRequested',
   'submission.unpublished',
   'subscription.renewalStopped',
+  'subscription.renewalResumed',
   'task.failed',
   'task.submitted',
   'task.succeeded',

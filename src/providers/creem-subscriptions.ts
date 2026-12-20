@@ -36,9 +36,9 @@ async function sync(env:ProviderEnv,mutate:Mutate,orderId:string,subId:string,bi
     if(ctx.user)match(first.userId===ctx.user.id)
     const next=status(proof)
     if(next==='stopped' && sub.canceledAt===undefined){
-      sub.canceledAt=ctx.now;log(s,sub.userId,ctx.now,'Creem 自动续费已关闭，本期权益保留至到期日','已停止续费')
+      sub.canceledAt=ctx.now;log(s,sub.userId,ctx.now,{kind:'subscription.renewalStopped',resourceId:sub.id},'Creem 自动续费已关闭，本期权益保留至到期日','已停止续费')
     } else if(next==='active' && sub.canceledAt!==undefined) {
-      delete sub.canceledAt;log(s,sub.userId,ctx.now,'Creem 已恢复自动续费')
+      delete sub.canceledAt;log(s,sub.userId,ctx.now,{kind:'subscription.renewalResumed',resourceId:sub.id},'Creem 已恢复自动续费')
     }
     return {status:next}
   },{orderId,settlement:true})
