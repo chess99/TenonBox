@@ -105,7 +105,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const actor = await identify(req)
       const state = await read(store, q => q.identity(actor), { workspaces: [] })
       const { user, agent } = actor(state)
-      return Response.json(permitted(state, user, agent))
+      const operations = permitted(state, user, agent)
+      if (url.searchParams.get('describe') === 'site')
+        return Response.json({siteName:(await readPresentation(store)).brand, operations})
+      return Response.json(operations)
     }
     // @module showcase
     if (enabled('showcase') && path === '/api/showcase') {

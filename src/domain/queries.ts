@@ -1,4 +1,3 @@
-import { check } from "./model.ts"
 import { int, operation, str } from "./operation.ts"
 
 const range = { offset: int(Number.MAX_SAFE_INTEGER, 0), limit: int(100) }
@@ -42,19 +41,15 @@ export const queries = [
   query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected", "correction", "withdrawn"]), // @only showcase
   // @module affiliate
   operation("admin", "affiliate.applications", "查询渠道申请、状态和审核意见", {}, { ...page, status: str(10, ["pending","approved","rejected"]) },
-    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
+    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
   operation("admin", "affiliate.payoutExport", "导出指定申请日期内的提现记录，不含收款账户",
-    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, ctx, a) => {
-      check(!ctx.machine, "需要管理员网页会话", 403); return a
-    }, read),
-  operation("admin", "affiliate.lines", "按订单查看佣金、渠道与打款分配", {}, { ...page, userId: str() }, (_s, ctx, a) => {
-    check(!ctx.machine, "需要管理员网页会话", 403); return a
-  }, read),
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, { ...read, browserOnly: true }),
+  operation("admin", "affiliate.lines", "按订单查看佣金、渠道与打款分配", {}, { ...page, userId: str() }, (_s, _ctx, a) => a, { ...read, browserOnly: true }),
   operation("user", "affiliate.myLines", "查询本人佣金，不含买家账户", {}, page, (_s, {user}, a) => ({...a, userId: user.id}), read),
   // @end
   // @module affiliate
   operation("admin", "affiliate.withdrawals", "查询提现申请（含收款账户）", {}, { ...filters, status: str(10, ["pending","paid","rejected"]) },
-    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
+    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
   // @end
   operation("admin", "redeem.list", "查询兑换码及使用次数", {}, { ...page, campaignId: str() }, (_s, _ctx, a) => a, read), // @only billing
   // @module billing
@@ -63,7 +58,7 @@ export const queries = [
   operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,read),
   operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
   operation("admin", "redeem.codeClaims", "查询一枚兑换码的领取记录及撤销状态", { code: str() }, page,
-    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
+    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
   operation("admin", "redeem.campaignClaims", "查询指定兑换活动的领取记录", { campaignId: str() }, page,
     (_s, _ctx, a) => a, read),
   // @end
@@ -81,10 +76,7 @@ export const queries = [
   operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
     { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
   operation("admin", "billing.periodReport", "按入账事件日期及币种比较两个等长期间",
-    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, ctx, a) => {
-      check(!ctx.machine, "需要管理员网页会话", 403)
-      return a
-    }, read),
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, read),
   ...([
     ['billing.subscriptions', '全站已登记的订阅', ['active','ending','expired']],
     ['billing.creditLedger', '全站积分流水和已生效的到期', ['grant','reserve','consume','release','expire','refund','revoke']],

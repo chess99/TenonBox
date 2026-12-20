@@ -56,15 +56,40 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   const tool=(client,slug,meta={})=>client.callTool({name:'post.publish',arguments:{...post,slug},_meta:meta})
   assert.equal((await tool(live,'first',{preview:true})).structuredContent.preview,true)
   assert.equal((await read(store)).approvals.length,0)
+  const headerCall = async (headers,args) => {
+    const res = await fetch(origin+'/api/mcp',{method:'POST',
+      headers:{...creds(service.token),'content-type':'application/json',accept:'application/json, text/event-stream',...headers},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'post.publish',arguments:{...post,...args}}})})
+    assert.equal(res.status,200)
+    return (await res.json()).result
+  }
+  assert.equal((await headerCall({'x-preview':'true','idempotency-key':'header-test'},{preview:false})).structuredContent.preview,true)
+  assert.equal((await headerCall({'idempotency-key':'header-test'},{idempotencyKey:'different'})).isError,true)
+  assert.equal((await read(store)).approvals.length,0)
 
   const stdio=new Client({name:'tenon-stdio-check',version:'1'})
   await stdio.connect(new StdioClientTransport({command:process.execPath,args:['cli/mcp-stdio.mjs'],
     env:{TENONBOX_SITE:origin,TENONBOX_TOKEN:service.token},stderr:'pipe'}))
   t.after(()=>stdio.close())
   assert.deepEqual((await stdio.listTools()).tools.map(v=>v.name),profile.scopes)
+  for (const client of [live,stdio]) {
+    const tools=(await client.listTools()).tools
+    const write=tools.find(t=>t.name==='post.publish'),readTool=tools.find(t=>t.name==='site.health')
+    assert(write.inputSchema.required.includes('idempotencyKey'))
+    assert.equal(write.inputSchema.properties.preview.type,'boolean')
+    assert.equal(readTool.inputSchema.properties.idempotencyKey,undefined)
+    assert.equal(readTool.annotations.openWorldHint,false)
+    assert.equal(write.annotations.idempotentHint,true)
+    const ins=client.getInstructions();assert(ins.includes('TenonBox') && ins.includes(origin))
+    const argCall=(args,meta={})=>client.callTool({name:'post.publish',arguments:{...post,...args},_meta:meta})
+    assert.equal((await argCall({preview:true,idempotencyKey:'post-1'})).structuredContent.preview,true)
+    assert.equal((await argCall({idempotencyKey:'post-1'},{idempotencyKey:'different'})).isError,true)
+    assert.equal((await argCall({})).isError,true)
+    assert.equal((await read(store)).approvals.length,0)
+  }
   assert.equal((await tool(stdio,'first',{preview:true})).structuredContent.preview,true)
   assert.equal((await stdio.callTool({name:'site.health',arguments:{}})).isError,undefined)
-  const {approvalId}= (await tool(stdio,'first',{idempotencyKey:'post-1'})).structuredContent
+  const {approvalId}= (await stdio.callTool({name:'post.publish',arguments:{...post,idempotencyKey:'post-1'}})).structuredContent
   assert(approvalId)
   assert.equal((await tool(live,'first',{idempotencyKey:'post-1'})).structuredContent.approvalId,approvalId)
   assert.equal((await read(store)).domain.posts.length,0)

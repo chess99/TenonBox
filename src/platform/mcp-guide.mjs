@@ -13,8 +13,8 @@ Never paste the token into prompts, a URL, command arguments or tool inputs. Con
 # Operate
 
 1. List tools on this connection. Its bearer credential has an explicit scope and can expire, rotate or be revoked.
-2. For any write, preview with the X-Preview: true HTTP header or tools/call params._meta.preview = true (stdio or HTTP). A preview has no persistent effect.
-3. If the operator authorizes the actual request, supply a fresh Idempotency-Key header or params._meta.idempotencyKey. Reuse the same key only for retrying the same arguments.
+2. For any write tool, include idempotencyKey and set preview: true in its arguments for a dry run. X-Preview: true (HTTP) and params._meta.preview are also accepted. A preview has no persistent effect.
+3. If the operator authorizes the actual request, send idempotencyKey in the tool arguments. HTTP Idempotency-Key or params._meta.idempotencyKey also work; never mix conflicting keys. Reuse the same key only for retrying the same arguments.
 4. A pending approvalId is a request, not a completed business action. The human must review in the site. This server cannot approve its own request. Do not retry it as a new action.
 5. Report only what the server returned. On scope loss or unknown completion, stop and verify instead of guessing.
 

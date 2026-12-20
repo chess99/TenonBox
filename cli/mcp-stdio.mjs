@@ -25,9 +25,10 @@ async function main() {
     return r.value
   }
   // Validate at startup, then recheck for every discovery and call.
-  await list()
+  const discovery = await request('operations?describe=site')
+  if (!Array.isArray(discovery.value?.operations) || typeof discovery.value.siteName !== 'string') throw new Error('Invalid site discovery')
   const handle = serveStdio(() => operationServer({
-    list, call: (name, input, { preview, key }) => request('actions/' + encodeURIComponent(name), {
+    list, siteName:discovery.value.siteName, origin:url.origin, call: (name, input, { preview, key }) => request('actions/' + encodeURIComponent(name), {
       method: 'POST', body: JSON.stringify(input),
       headers: { 'content-type': 'application/json', ...(preview && { 'x-preview': 'true' }), ...(typeof key === 'string' && { 'idempotency-key': key }) },
     }),

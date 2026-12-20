@@ -66,6 +66,12 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button',{name:'分页成员'})).toBeFocused()
   await page.goto('/zh/admin?section=roles')
+  await page.getByRole('button',{name:'新建权限组'}).click()
+  const roleScopes=(await (await page.request.get('/api/state')).json()).admin.roleScopes
+  expect((await modal.locator('input[name=scope]').evaluateAll(nodes=>nodes.map(n=>(n as HTMLInputElement).value))).sort())
+    .toEqual(roleScopes.map((s:{name:string})=>s.name).sort())
+  await expect(modal.locator('input[value="site.health"]')).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.getByRole('button',{name:/成员 · 0/}).click()
   await modal.getByRole('searchbox').fill(email)
   await expect(modal.locator('.list .row')).toHaveCount(1)

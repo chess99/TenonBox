@@ -80,9 +80,14 @@ for (const kind of ['sqlite','d1']) test(kind+' 渠道申请、注册归因、�
   assert(!JSON.stringify(exported).includes('internal-destination'))
   assert.equal((await send('affiliate.payoutExport',period,partner.headers)).status,403)
   if(enabled('agents')){
-    const {token}=await ok('agent.create',{name:'fixture',scopes:['affiliate.payoutExport','affiliate.withdrawals','billing.periodReport']})
-    for(const name of ['affiliate.payoutExport','affiliate.withdrawals','billing.periodReport'])
-      assert.equal((await send(name,name==='affiliate.withdrawals'?{}:period,{authorization:'Bearer '+token})).status,403,name)
+    const {token}=await ok('agent.create',{name:'fixture',scopes:['billing.periodReport']})
+    const machine={authorization:'Bearer '+token}
+    assert.equal((await send('billing.periodReport',period,machine)).status,200)
+    for(const name of ['affiliate.payoutExport','affiliate.withdrawals','affiliate.review','affiliate.decide']) {
+      assert.equal((await send('agent.create',{name:'forbidden',scopes:[name]},admin.headers)).status,400)
+      assert.equal((await send(name,name==='affiliate.withdrawals'?{}:period,machine)).status,403,name)
+    }
+    assert.equal((await send('billing.periodReport',period,partner.headers)).status,403)
   }
   const password=crypto.randomUUID()
   const archive=verify(await backup(db,password),password)

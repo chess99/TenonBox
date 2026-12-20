@@ -120,8 +120,7 @@ const actions = [
       log(s, user.id, now, { kind: 'withdrawal.requested', resourceId: w.id }, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),
-  operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, { reference: str(120) }, (s, { now, user, machine, sandbox }, a) => {
-    check(!machine, "需要管理员网页会话", 403)
+  operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, { reference: str(120) }, (s, { now, user, sandbox }, a) => {
     const w = requireItem(s.withdrawals.find(x => x.id === a.id))
     check(w.status === "pending", "申请已处理", 409)
     if (a.approve) {
@@ -131,7 +130,7 @@ const actions = [
     }
     w.status = a.approve ? "paid" : "rejected"
     log(s, w.userId, now, { kind: a.approve ? 'withdrawal.paid' : 'withdrawal.rejected', resourceId: w.id }, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
-  }),
+  }, { browserOnly:true }),
   // @end
 
   ...publishing, // @only showcase

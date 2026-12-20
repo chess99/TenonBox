@@ -39,6 +39,7 @@ export function canVisit(id: string, permissions: string[]) {
 const names: Record<string, [string, string]> = {
   'admin.users': ['查看脱敏用户资料', 'View masked users'],
   'admin.timeline': ['查看用户时间线', 'View user history'],
+  'site.health': ['查看站点健康状态', 'View site health'],
   'ai.tasks': ['查询生成任务', 'View generation tasks'], // @only ai
   // @module billing
   'billing.subscriptions': ['查看订阅台账（仅网页）', 'Read subscription register (web only)'],
@@ -67,11 +68,19 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
   } = useUi()
   const [scopes, select] = useState(role?.scopes ?? [])
   const groups = [
+    [t('站点运维', 'Site operations'), ['site']],
     [t('用户与任务', 'Users and tasks'), ['admin', 'ai']],
     [t('交易记录', 'Transactions'), ['billing']],
     [t('客户支持', 'Support'), ['ticket']],
     [t('内容管理', 'Content'), ['post']],
   ] as const
+  const all = admin!.roleScopes ?? []
+  const knownPrefixes = new Set<string>(groups.flatMap(([, prefixes]) => [...prefixes]))
+  const prefix = (name: string) => name.split('.')[0]
+  const sections = [
+    ...groups.map(([label, prefixes]) => ({ label, group: all.filter(s => prefixes.some(p => p === prefix(s.name))) })),
+    { label: t('其他权限', 'Other permissions'), group: all.filter(s => !knownPrefixes.has(prefix(s.name))) },
+  ]
   return (
     <AdminDialog wide close={close} title={role ? t('编辑权限组', 'Edit role') : t('新建权限组', 'Create role')}>
       <form
@@ -99,8 +108,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
           {t('权限组名称', 'Role name')}
           <Input name="name" autoComplete="off" required maxLength={60} defaultValue={role?.name} />
         </label>
-        {groups.map(([label, prefixes]) => {
-          const group = admin!.roleScopes?.filter((s) => prefixes.some((p) => s.name.startsWith(p + '.'))) ?? []
+        {sections.map(({label, group}) => {
           return group.length ? (
             <fieldset key={label} className="grid min-w-0 gap-2 rounded-control border border-border p-4">
               <legend className="px-1 text-sm font-semibold">{label}</legend>

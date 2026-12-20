@@ -38,7 +38,7 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 - GET /api/operations 按当前身份和令牌权限过滤操作。GET /api/openapi.json 提供公开业务 Schema，不包括内部系统操作、审批和账户管理。普通用户与管理员均可执行 `agent.create {name,scopes,expiresInDays?}`，scopes 使用具体操作名，至少选择一个。有效期 1–365 天，默认 90 天。令牌明文只在创建成功时返回一次，重试只返回编号。state.agents 仅列出本人最近 20 个令牌，`my.agents` 按状态分页查询本人全部令牌，管理员用 agent.list 分页查询全站令牌。
 - 写入 POST /api/actions/{名称} 必须带 Idempotency-Key，使用不超过 128 个字符的随机唯一字符串。幂等结果保留 24 小时，同一身份和同一键携带不同请求内容返回 409。Agent 携带 Authorization: Bearer 令牌。浏览器使用会话 cookie，写入需要同源 Origin 和 application/json。
 - 带 X-Preview: true 可以预览业务操作，不写入或提交审批。预览结果里的新编号只用于展示。Agent 对标记为 approval 的操作提交申请。管理员执行 `approval.decide {id,approve}` 时平台重新检查授权与最新状态，批准后在同一事务执行。撤销、过期、角色变更后不允许批准。
-- POST /api/mcp 使用无状态 HTTP JSON-RPC，支持 initialize、notifications/initialized、ping、tools/list 和 tools/call。工具名与操作名相同，写入需带 HTTP Idempotency-Key 或 params._meta.idempotencyKey，预览可用 params._meta.preview。GET /api/state 仅浏览器可用，Agent 读取个人视图请使用 workspace.read。
+- POST /api/mcp 使用无状态 HTTP JSON-RPC，支持 initialize、notifications/initialized、ping、tools/list 和 tools/call。工具名与操作名相同，标准客户端将 idempotencyKey 和可选的 preview 放入工具参数。也兼容 HTTP Idempotency-Key、X-Preview 或 params._meta；不同位置的幂等键须一致，任一预览标志为 true 都只做预演。GET /api/state 仅浏览器可用，Agent 读取个人视图请使用 workspace.read。
 
 ## 外部通知
 

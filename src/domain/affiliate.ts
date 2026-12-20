@@ -21,8 +21,7 @@ export const partnerOperations = [
     partners.unshift(application)
     return { id: application.id }
   }),
-  operation("admin", "affiliate.review", "审核渠道推广申请", {id: str(), approve: bool}, { note: str(240) }, (s, {user, machine, now}, a) => {
-    check(!machine, "需要管理员网页会话", 403)
+  operation("admin", "affiliate.review", "审核渠道推广申请", {id: str(), approve: bool}, { note: str(240) }, (s, {user, now}, a) => {
     const p = requireItem(s.partners?.find(x => x.id === a.id))
     check(p.status === "pending", "申请已处理", 409)
     check(p.userId !== user.id, "请另一位管理员审核本人申请", 403)
@@ -30,7 +29,7 @@ export const partnerOperations = [
     Object.assign(p, {status: a.approve ? "approved" : "rejected", reviewedAt: now, reviewerId: user.id, note: a.note})
     log(s, p.userId, now, { kind: a.approve ? 'partner.approved' : 'partner.rejected', resourceId: p.id }, a.approve ? "渠道推广申请已通过" : "渠道推广申请已退回", "推广申请")
     return { id: p.id, status: p.status }
-  }),
+  }, { browserOnly:true }),
   operation("user", "affiliate.channel", "为本人创建渠道链接", {label: str(60)}, {}, (s, {user, now}, a) => {
     check(s.partners?.some(p => p.userId === user.id && p.status === "approved"), "需要先通过渠道审核", 403)
     const channels = s.channels ??= []

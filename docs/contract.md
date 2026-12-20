@@ -4,7 +4,7 @@
 
 - 本人：`affiliate.apply {reason}`；`affiliate.portal {}` 返回本人申请、渠道和注册/付款计数；`affiliate.channel {label}`、`affiliate.channelState {id,active}`；`affiliate.myLines {query?,offset?,limit?}` 不接受替代 userId，不返回买家或收款资料。
 - 管理员网页会话：`affiliate.applications`（搜索、状态和分页），`affiliate.review {id,approve,note?}`（不能审批自己的申请，退回须说明）；`affiliate.lines {query?,userId?,offset?,limit?}`、`affiliate.withdrawals`；`affiliate.decide {id,approve,reference?}` 登记线下打款或退回，生产确认已打款须附流水号。所有写操作使用统一 Idempotency-Key，账户归属和当前状态在事务中重验。
-- `affiliate.payoutExport`、`billing.periodReport` 限管理员网页会话，都接收 `{start,end,zone}`。日期为 `YYYY-MM-DD` 且含首尾，时区仅 `UTC`/`Asia/Shanghai`。导出按申请时间，不含收款账户；报表按付款、退款各自本地入账日，原币分为单位，同币种对比前期，不合并换算、不返回利润。未授权、机器或匿名读取分别拒绝。详见 [商务运营](commerce.md)。
+- `affiliate.payoutExport` 仅限管理员网页会话；`billing.periodReport` 可由管理员会话或获该权限的管理员令牌只读调用。两者都接收 `{start,end,zone}`。日期为 `YYYY-MM-DD` 且含首尾，时区仅 `UTC`/`Asia/Shanghai`。导出按申请时间，不含收款账户；报表按付款、退款各自本地入账日，原币分为单位，同币种对比前期，不合并换算、不返回利润。未授权或匿名读取会被拒绝。详见 [商务运营](commerce.md)。
 
 
 开发时默认地址为 http://127.0.0.1:5173。业务接口使用 JSON，时间戳为 Unix 毫秒，ID 为字符串。金额使用对应币种的最小单位，USD 和 CNY 均以分存储。支付会话、外部回调与模拟结账的规则见 [支付与模型](providers.md) 和 [人民币收款](domestic.md)。
@@ -106,7 +106,7 @@ console.log(result.balance)
 
 - **个人令牌**受其持有者与已选择操作范围限制。**服务账户**由已验证的管理员网页会话签发，用于明确的站点任务，有独立账户编号、名称、期限和凭据。它不具有浏览器登录身份，只能选择站点明确允许委派的运营操作，不获得管理员的个人操作范围。赞助管理员禁用或丧失权限后不会继续享有原权限。
 - **轮换**要求账户当前凭据版本。账户编号、原期限及范围不变，旧密钥立即失效，轮换前待处理申请作废。只返还一次新密钥；相同幂等键重试只返回编号和版本，不返回密钥。撤销或到期的服务账户不能轮换复活。默认恢复备份时机器凭据也会被撤销。
-- **执行**：发现接口与每次调用分别校验当前权限。HTTP 写入以 `X-Preview: true` 预演；HTTP 或 stdio 均可设置 `tools/call.params._meta.preview = true`。提交时使用 `Idempotency-Key` 或 `_meta.idempotencyKey`；同一申请重试沿用原键。敏感操作只生成待审申请，必须由当前有权的人类在站内确认。
+- **执行**：发现接口与每次调用分别校验当前权限。MCP 写工具参数显式声明必填 `idempotencyKey` 和可选布尔 `preview`，这些控制字段不会传入业务参数。HTTP 写入可用 `X-Preview: true` 预演；HTTP 或 stdio 均可设置 `tools/call.params._meta.preview = true`。提交时使用 `Idempotency-Key` 或 `_meta.idempotencyKey`；同一申请重试沿用原键。敏感操作只生成待审申请，必须由当前有权的人类在站内确认。
 - **交给 Agent 的指南**：本机或已部署站点均提供 `GET /api/agents/SKILL.md`，无需认证，内容不含连接凭据。已连接的 MCP 客户端也可通过 `resources/read` 读取 `tenonbox://guides/agent`。
 
 ## 增加业务操作

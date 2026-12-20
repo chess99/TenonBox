@@ -41,12 +41,18 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
   const list = async () => operations
   const {createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport} = await import('@modelcontextprotocol/server')
   const {operationServer} = await import('./mcp-server.mjs')
+  const {readPresentation} = await import('./site-presentation.ts')
+  const siteName = (await readPresentation(store)).brand
+  const origin = new URL(env.APP_URL || env.BETTER_AUTH_URL || req.url).origin
   const factory = () => operationServer({
-    list,
+    list, siteName, origin,
     call: async (name: string, args: Input, meta: {preview: boolean; key?: unknown}) => {
       try {
+        const headerKey = req.headers.get('idempotency-key')
+        if (headerKey !== null && meta.key !== undefined && meta.key !== headerKey)
+          return {error:'Conflicting idempotency keys.'}
         const value = await action(store, env, req, name, args,
-          req.headers.get('idempotency-key') ?? meta.key, req.headers.get('x-preview') === 'true' || meta.preview)
+          headerKey ?? meta.key, req.headers.get('x-preview') === 'true' || meta.preview)
         return {value}
       } catch (error) {
         if (!(error instanceof HttpError)) return {error:'Service unavailable.'}
