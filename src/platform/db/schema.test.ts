@@ -147,7 +147,7 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
   order.run('three', 'receipt')
   assert.throws(() => order.run('four', 'receipt'), /orders.reference/)
   db.exec("INSERT INTO redeem_codes (code,amount,limit_count,used_count,expires_at) VALUES ('abc',10,2,0,100)")
-  const claim = db.prepare("INSERT INTO redeem_claims VALUES ('abc','u','w',1)")
+  const claim = db.prepare("INSERT INTO redeem_claims (code,user_id,workspace_id,claimed_at) VALUES ('abc','u','w',1)")
   claim.run()
   assert.throws(() => claim.run(), /redeem_claims.code, redeem_claims.user_id/)
 })
@@ -244,7 +244,11 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
     ])
     const legacy = await inspectMigrations(db.rows, false)
     assert.equal(legacy.legacyMissingTable, true)
-    assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
+    // Only fixture columns deliberately removed above should be added. Existing columns with no ledger entry need registration only.
+    const missing = new Set(['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id',
+      '0004_redeem_campaign', '0005_stripe_refund', '0007_ai_progress', '0009a_submission_cover',
+      '0009b_submission_review_note', '0009c_submission_review_version', '0070_code_pause', '0071_claim_expiry', '0072_claim_rights'])
+    assert.deepEqual(legacy.pending.map(m => [m.id,m.statements]), migrations.map(m => [m.id,missing.has(m.id) ? m.sql : []]))
     await Promise.all([openD1(DB, 'production'), openD1(DB, 'production')])
     await migrationHistory(db)
     assert.deepEqual(await DB.prepare("SELECT campaign_id FROM redeem_codes WHERE code='OLD'").first(), { campaign_id: null }) // @only billing
@@ -344,7 +348,10 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       // @end
       const legacy = await access(db, repo => inspectMigrations(repo.rows, true))
       assert.equal(legacy.legacyMissingTable, true)
-      assert.deepEqual(legacy.pending.map(m => m.statements), migrations.map(m => m.sql))
+      const missing = new Set(['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id',
+        '0004_redeem_campaign', '0005_stripe_refund', '0007_ai_progress', '0009a_submission_cover',
+        '0009b_submission_review_note', '0009c_submission_review_version'])
+      assert.deepEqual(legacy.pending.map(m => [m.id,m.statements]), migrations.map(m => [m.id,missing.has(m.id) ? m.sql : []]))
       await migrationHistory(await openPostgres(pool, 'sandbox'))
       assert.deepEqual((await pool.query("SELECT campaign_id FROM redeem_codes WHERE code='OLD'")).rows, [{ campaign_id: null }]) // @only billing
       assert.equal((await db.orm.query.roles.findFirst())?.updatedAt, 22)

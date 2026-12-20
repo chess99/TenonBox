@@ -29,7 +29,7 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 
 ## 物理分发范围
 
-根仓库始终保留 7 个模块、48 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
+根仓库始终保留 7 个模块和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
 
 每个生成项目可执行 `npm run check:arch` 查看实际表数、操作和模块路由数。`npm ci` 按该项目裁剪后的根锁文件安装。
 
