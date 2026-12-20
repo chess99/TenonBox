@@ -326,7 +326,7 @@ export class Selection {
     // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
     if (name.startsWith('role.') || [
       'user.update', 'delivery.retry',
-      'billing.plan', 'billing.settings', 'redeem.create', 'redeem.campaignState', // @only billing
+      'billing.plan', 'billing.settings', 'redeem.create', 'redeem.campaignState', 'redeem.codeState', // @only billing
       'affiliate.configure', // @only affiliate
       'post.publish', 'post.remove', // @only content
     ].includes(name)) await repo.window?.global()
@@ -431,17 +431,31 @@ export class Selection {
         d.trials = await repo.list('trialInvitations', sql`WHERE workspace_id=${w} AND user_id=${target}
           AND (id=${item} OR (status='invited' AND invite_until>${this.now}) OR (status='active' AND expires_at>${this.now}))`)
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} AND expires_at>${this.now}`)
-        d.memberships = await repo.list('memberships', sql`WHERE workspace_id=${w} AND expires_at>${this.now}`)
+        d.memberships = await repo.list('memberships', sql`WHERE workspace_id=${w} AND expires_at>${this.now} AND (starts_at IS NULL OR expires_at>starts_at)`)
         if (name !== 'trial.invite') await this.wallet(target, { batch: item })
         break
       }
       case 'credits.grant': case 'billing.gift':
         if (!(await this.users(sql`WHERE id=${user}`)).length) break
-        if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} ${newest} LIMIT 1`)
+        if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
         return this.wallet(user)
       case 'redeem.campaignState':
         d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${item}`)
         break
+      case 'redeem.codeState':
+        await this.codes(sql`WHERE code=${text(input.code).toUpperCase()} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
+        break
+      case 'redeem.revoke': {
+        if (!(await this.users(sql`WHERE id=${user}`)).length) break
+        const w = await this.space(user)
+        d.redeemClaims = await repo.list('redeemClaims', sql`WHERE code=${text(input.code).toUpperCase()}
+          AND user_id=${user} AND workspace_id=${w} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
+        const grantId = d.redeemClaims[0]?.rights?.grantId
+        if (!grantId || d.redeemClaims[0].rights?.revokedAt !== undefined) break
+        d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND workspace_id=${w}
+          AND (id=${grantId} OR expires_at>${this.now})`)
+        return this.wallet(user, { batch: grantId })
+      }
       case 'credits.redeem': {
         const code = text(input.code).toUpperCase()
         await this.codes(sql`WHERE code=${code}`)
@@ -453,7 +467,7 @@ export class Selection {
         }
         if ((await repo.rows(sql`SELECT 1 FROM redeem_claims WHERE code=${code} AND user_id=${id}`)).length)
           d.codes[0].usedBy.push(id)
-        if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
+        if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
         return this.wallet(id)
       }
       // @end
@@ -583,7 +597,7 @@ export class Selection {
     await this.totals(id, w)
     d.ledger = await first('ledger')
     d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
-    d.memberships = await repo.list('memberships', sql`${mine} ${newest} LIMIT 1`)
+    d.memberships = await repo.list('memberships', sql`${mine} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
     // @end
     d.outbox = await first('notifications')
     d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`) // @only affiliate
@@ -663,8 +677,8 @@ function project(s: SelectedRecords, now: number) {
   for (const item of d.redeemCampaigns ?? []) set.add('redeemCampaigns', item)
   for (const item of d.codes) {
     set.add('redeemCodes', { ...item, limitCount: item.limit, usedCount: item.usedCount ?? item.usedBy.length })
-    for (const userId of item.usedBy) set.add('redeemClaims', { code: item.code, userId, claimedAt: now })
   }
+  for (const item of d.redeemClaims ?? []) set.add('redeemClaims', item)
   for (const item of d.redeemCampaignClaims ?? []) set.add('redeemCampaignClaims', item)
   // @end
   for (const item of d.withdrawals) set.add('withdrawals', item) // @only affiliate

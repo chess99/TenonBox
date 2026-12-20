@@ -117,7 +117,7 @@ type Entry = Owned & {
   sourceId: string
 }
 type Membership = Owned & {
-  planId: string; name: string; credits: number; expiresAt: number; source: "gift" | "code"
+  planId: string; name: string; credits: number; expiresAt: number; startsAt?: number; source: "gift" | "code"
 }
 // @module ai
 export function taskResult({ id, status, error }: Task) {
@@ -139,6 +139,10 @@ export type DomainEvent = {
 }
 export type ConversationSummary = {
   id: string; title: string; turnCount: number; createdAt: number; updatedAt: number
+}
+export type RedemptionClaim = {
+  code: string; userId: string; claimedAt: number
+  rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
 }
 export type DomainState = {
   conversationSummaries?: { userId: string; items: ConversationSummary[] }
@@ -193,9 +197,10 @@ export type DomainState = {
   referrals: (Owned & { code: string; invitedBy?: string })[]
   redeemCampaigns?: { id: string; name: string; policy: string; status: string; createdAt: number }[]
   redeemCampaignClaims?: { campaignId: string; userId: string; code: string }[]
+  redeemClaims?: RedemptionClaim[]
   codes: {
     code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]; usedCount?: number
-    planId?: string; planName?: string; memberDays?: number; campaignId?: string
+    planId?: string; planName?: string; memberDays?: number; campaignId?: string; creditDays?: number; disabledAt?: number
   }[]
   withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]
   timeline: (Owned & { body: string; context?: TimelineContext })[]

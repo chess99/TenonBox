@@ -129,6 +129,10 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   }
   const suffix = sql`substr(code, length(code)-5)`
   if (name === 'redeem.list' && filter.campaignId) where.push(sql`campaign_id=${filter.campaignId}`)
+  if (name === 'redeem.codeClaims') {
+    check(filter.code, '请指定兑换码')
+    where.push(sql`code=${filter.code.toUpperCase()}`)
+  }
   if (name === 'redeem.campaignClaims') {
     check(filter.campaignId, '请指定兑换活动')
     where.push(sql`code IN (SELECT code FROM redeem_codes WHERE campaign_id=${filter.campaignId})`)
@@ -175,11 +179,14 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @end
     'affiliate.withdrawals': ['withdrawals', sql`id,user_id,amount,account,status,created_at,(SELECT reference FROM affiliate_payments WHERE id=withdrawals.id) AS transfer_reference`, ['id', 'user_id', 'account']], // @only affiliate
     // @module billing
-    'redeem.list': ['redeem_codes', sql`code,amount,limit_count AS "limit",used_count AS used,expires_at,plan_id,plan_name,member_days,campaign_id`,
+    'redeem.list': ['redeem_codes', sql`code,amount,limit_count AS "limit",used_count AS used,expires_at,plan_id,plan_name,member_days,campaign_id,credit_days,disabled_at`,
       ['code', 'plan_id', 'plan_name']],
     'redeem.campaigns': ['redeem_campaigns', sql`id,name,status,policy,created_at,
       CAST((SELECT COUNT(*) FROM redeem_codes c WHERE c.campaign_id=redeem_campaigns.id) AS INTEGER) AS code_count,
       CAST((SELECT COALESCE(SUM(used_count), 0) FROM redeem_codes c WHERE c.campaign_id=redeem_campaigns.id) AS INTEGER) AS claim_count`, ['id', 'name']],
+    'redeem.codeClaims': ['redeem_claims', sql`user_id,claimed_at,
+      CASE WHEN rights_json IS NULL THEN 'historical' WHEN ${repo.json('rights_json','revokedAt')} IS NULL THEN 'active'
+        ELSE 'revoked' END AS status`, ['user_id']],
     'redeem.campaignClaims': ['redeem_claims', sql`user_id,claimed_at,${suffix} AS code_suffix`, ['user_id']],
     // @end
     // @module agents
@@ -242,6 +249,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @module billing
     'billing.payments': sql`paid_at DESC, id DESC`, 'billing.refunds': sql`refunded_at DESC, id DESC`,
     'billing.plans': sql`sort_order, id`, 'redeem.list': sql`expires_at DESC, code DESC`,
+    'redeem.codeClaims': sql`claimed_at DESC, user_id DESC`,
     'redeem.campaignClaims': sql`claimed_at DESC, code DESC, user_id DESC`,
     // @end
     'post.list': sql`updated_at DESC, id DESC`, // @only content

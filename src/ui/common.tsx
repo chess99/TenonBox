@@ -89,6 +89,8 @@ export type Delivery = {
 export type Approval = Entry & { agentId: string; agentName: string; operation: string; input: unknown; quote?: object }
 export type Audit = Entry & { operation: string; agentId?: string }
 export type RedeemCode = {
+  disabledAt?: number
+  creditDays?: number
   planId?: string
   memberDays?: number
   code: string

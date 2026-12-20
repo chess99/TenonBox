@@ -15,7 +15,7 @@ export type HistoryKey = keyof typeof history
 export const historyKeys = Object.keys(history) as HistoryKey[]
 const filters = { ...page, userId: str() }
 const read = { read: true }
-export type Filter = { campaignId?: string; id?: string; orderId?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
+export type Filter = { campaignId?: string; code?: string; id?: string; orderId?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 function query(name: string, description: string, states: string[]) {
@@ -61,6 +61,8 @@ export const queries = [
   operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
   operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, read),
   operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "redeem.codeClaims", "查询一枚兑换码的领取记录及撤销状态", { code: str() }, page,
+    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
   operation("admin", "redeem.campaignClaims", "查询指定兑换活动的领取记录", { campaignId: str() }, page,
     (_s, _ctx, a) => a, read),
   // @end

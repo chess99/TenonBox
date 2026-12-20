@@ -127,7 +127,7 @@ const plan = () => text('plan_id').notNull().references(() => plans.id)
 
 export const memberships = sqliteTable('memberships', {
   ...owned(), planId: plan(), name: text('name').notNull(), credits: integer('credits').notNull(),
-  expiresAt: expires(), source: text('source', { enum: ['gift', 'code'] }).notNull(), createdAt: created(),
+  expiresAt: expires(), startsAt: time('starts_at'), source: text('source', { enum: ['gift', 'code'] }).notNull(), createdAt: created(),
 }, t => [index('memberships_workspace_created').on(t.workspaceId, t.createdAt)])
 
 // 邀请绑定具体账户，不存储可转发的兑换密钥。激活时使用同一 ID 创建专属积分批次。
@@ -279,11 +279,12 @@ export const redeemCodes = sqliteTable('redeem_codes', {
   code: text('code').primaryKey().notNull(), amount: integer('amount').notNull(),
   limitCount: integer('limit_count').notNull(), usedCount: integer('used_count').notNull(), expiresAt: expires(),
   planId: text('plan_id').references(() => plans.id), planName: text('plan_name'), memberDays: integer('member_days'),
+  creditDays: integer('credit_days'), disabledAt: time('disabled_at'),
 }, () => [check('redeem_counts', sql`limit_count > 0 AND used_count BETWEEN 0 AND limit_count`)])
 
 export const redeemClaims = sqliteTable('redeem_claims', {
   code: text('code').notNull().references(() => redeemCodes.code), userId: user(), workspaceId: workspace(),
-  claimedAt: time('claimed_at').notNull(),
+  claimedAt: time('claimed_at').notNull(), rightsJson: text('rights_json'),
 }, t => [primaryKey({ columns: [t.code, t.userId] })])
 
 export const redeemCampaignClaims = sqliteTable('redeem_campaign_claims', {

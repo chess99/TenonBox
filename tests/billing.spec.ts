@@ -286,3 +286,40 @@ test('手机英文暗色：键盘下单携带三个报价字段，人民币价�
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await action('my.orders',{limit:5,offset:0})).items).toHaveLength(0)
 })
+
+test('单码停用不影响已兑权益，管理员只撤销选中的一笔',async({page,request,baseURL})=>{
+  const origin={Origin:baseURL!}
+  const signup=await request.post('/api/auth/register',{headers:origin,
+    data:{name:'兑换验收',email:randomUUID()+'@example.org',password:randomUUID()}})
+  expect(signup.ok()).toBeTruthy()
+  const userId=(await signup.json()).user.id
+  const wallet=async()=>(await (await request.get('/api/state')).json()).data.balance as number
+  const initial=await wallet()
+  expect((await page.request.post('/api/auth/login',{headers:origin,
+    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  const issue=async(amount:number)=>{
+    const response=await page.request.post('/api/actions/redeem.create',{
+      headers:{...origin,'Idempotency-Key':randomUUID()},data:{amount,days:7,limit:2,creditDays:2}})
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).code as string
+  }
+  const code=await issue(31), other=await issue(7)
+  for(const value of [code,other]) expect((await request.post('/api/actions/credits.redeem',{
+    headers:{...origin,'Idempotency-Key':randomUUID()},data:{code:value}})).ok()).toBeTruthy()
+  expect(await wallet()).toBe(initial+38)
+  await page.goto('/zh/admin?section=codes')
+  const section=page.getByRole('region',{name:'兑换码',exact:true})
+  await section.getByRole('searchbox').fill(code)
+  const row=section.getByRole('row').filter({hasText:code})
+  await expect(row).toContainText('2 天兑得积分有效期')
+  await row.getByRole('button',{name:'停用此码'}).click()
+  await expect(row.getByText('已停用')).toBeVisible()
+  expect(await wallet()).toBe(initial+38)
+  await row.getByRole('button',{name:'领取记录'}).click()
+  await page.getByRole('dialog').getByRole('row').filter({hasText:userId}).getByRole('button',{name:'撤销此笔'}).click()
+  const dialog=page.getByRole('dialog',{name:'确认撤销一笔兑换'})
+  await expect(dialog).toContainText('不追缴已使用积分')
+  await dialog.getByRole('button',{name:'确认撤销'}).click()
+  await expect(page.getByRole('dialog').getByRole('row').filter({hasText:userId})).toContainText('已撤销')
+  expect(await wallet()).toBe(initial+7)
+})

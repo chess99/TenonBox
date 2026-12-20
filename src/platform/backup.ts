@@ -211,6 +211,19 @@ function inspect(archive: Archive) {
             ensure(validTimelineContext(context),invalid)
           }
         }
+        // @module billing
+        if (plain(row)) {
+          const oldColumns = [
+            ['redeem_codes','disabled_at','0070_code_pause'], ['redeem_codes','credit_days','0071_claim_expiry'],
+            ['redeem_claims','rights_json','0072_claim_rights'], ['memberships','starts_at','0073_member_segments'],
+          ]
+          for (const [owner,column,stamp] of oldColumns) {
+            if (table === owner && !Object.hasOwn(row,column) && !data.schema_migrations.some(m=>m.id===stamp)) row[column]=null
+          }
+          if (table === 'redeem_codes' && row.credit_days !== null)
+            ensure(Number.isSafeInteger(row.credit_days) && Number(row.credit_days)>=1 && Number(row.credit_days)<=3650, invalid)
+        }
+        // @end
         if (table === 'signup_origins' && plain(row)) {
           const {id,created_at,...origin}=row
           ensure(validOrigin(origin), invalid)
@@ -246,6 +259,16 @@ function inspect(archive: Archive) {
         OR (t.status='revoked' AND (t.revoked_at IS NULL OR t.revoked_by IS NULL OR t.recovered IS NULL OR t.recovered<0))
         OR (t.accepted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM credit_batches b
           WHERE b.id=t.id AND b.workspace_id=t.workspace_id AND b.user_id=t.user_id AND b.order_id IS NULL))`,
+      `SELECT 1 FROM redeem_claims r JOIN redeem_codes c ON c.code=r.code
+        WHERE r.rights_json IS NOT NULL AND (
+          NOT EXISTS(SELECT 1 FROM credit_batches b WHERE b.id=json_extract(r.rights_json,'$.grantId')
+            AND r.user_id=b.user_id AND r.workspace_id=b.workspace_id AND b.order_id IS NULL)
+          OR (c.plan_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM memberships m
+            WHERE m.id=json_extract(r.rights_json,'$.grantId') AND m.user_id=r.user_id AND m.workspace_id=r.workspace_id
+            AND m.plan_id=c.plan_id AND m.source='code' AND m.starts_at IS NOT NULL))
+          OR (json_extract(r.rights_json,'$.revokedAt') IS NOT NULL AND
+            (json_type(r.rights_json,'$.recovered') IS NOT 'integer' OR json_extract(r.rights_json,'$.recovered')<0
+            OR json_type(r.rights_json,'$.removedMs') IS NOT 'integer' OR json_extract(r.rights_json,'$.removedMs')<0)))`,
       `SELECT 1 FROM redeem_campaign_claims g JOIN redeem_codes c ON c.code=g.code
         JOIN redeem_campaigns campaign ON campaign.id=g.campaign_id
         WHERE c.campaign_id IS NULL OR c.campaign_id<>g.campaign_id OR campaign.policy<>'once'

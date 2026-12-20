@@ -70,10 +70,14 @@ export class Changes {
       if ('status' in row) where.append(sql` AND status = ${row.status}`)
       if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
       // @module billing
-      if (key === 'redeemCodes') where.append(sql` AND used_count < limit_count AND expires_at > ${now}
+      if (key === 'redeemCodes' && changed.includes('used_count')) where.append(sql` AND disabled_at IS NULL AND used_count < limit_count AND expires_at > ${now}
         AND (campaign_id IS NULL OR EXISTS (
           SELECT 1 FROM redeem_campaigns WHERE id=redeem_codes.campaign_id AND status='active'
         ))`)
+      if (key === 'redeemCodes' && changed.includes('disabled_at'))
+        where.append(row.disabled_at == null ? sql` AND disabled_at IS NULL` : sql` AND disabled_at=${row.disabled_at}`)
+      if (key === 'redeemClaims' && changed.includes('rights_json'))
+        where.append(row.rights_json == null ? sql` AND rights_json IS NULL` : sql` AND rights_json=${row.rights_json}`)
       if (key === 'creditBatches') {
         const debit = Number(row.remaining) - Number(after.remaining)
         if (debit > 0) where.append(sql` AND remaining >= ${debit}`)

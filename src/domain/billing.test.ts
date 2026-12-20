@@ -247,3 +247,49 @@ test("Stripe 退款保留或重算本地账期，不修改自动续费设置；�
     assert.equal(sub.canceledAt, undefined)
   }
 })
+
+test("单笔兑换撤销保留其他会员时长与已使用积分", { skip: !enabled("billing") }, () => {
+  const { ctx, run, state, records } = setup()
+  const { code } = run(admin, "redeem.create", {
+    limit: 2, days: 20, planId: "studio-month", memberDays: 10, creditDays: 4,
+  })
+  run(a, "credits.redeem", { code })
+  const claim = records().redeemClaims![0]
+  assert.equal(records().batches.find(b => b.id === claim.rights!.grantId)?.expiresAt, start + 4 * day)
+  ctx.now += 2 * day
+  run(admin, "billing.gift", { userId: a.id, planId: "studio-month", memberDays: 7 })
+  assert.equal(state().membership?.expiresAt, start + 17 * day)
+  if (enabled("ai")) {
+    const completed = run(a, "ai.create", { kind: "image", prompt: "当地演示" })
+    run(a, "ai.finish", { taskId: completed.taskId, success: true })
+  }
+  assert.throws(() => run(b, "redeem.revoke", { code, userId: a.id }), /管理员/)
+  const outcome = run(admin, "redeem.revoke", { code, userId: a.id })
+  assert.equal(outcome.recovered, enabled("ai") ? 296 : 300)
+  assert.equal(outcome.removedMs, 8 * day)
+  assert.equal(state().membership?.expiresAt, start + 9 * day)
+  assert.equal(state().balance, 300)
+  assert.equal(run(admin, "redeem.revoke", { code, userId: a.id }).alreadyRevoked, true)
+  assert.throws(() => run(a, "credits.redeem", { code }), /已使用/)
+  assert.equal(records().ledger.filter(x => x.type === "revoke").length, 1)
+  run(b, "credits.redeem", { code })
+  assert.equal(state(b).balance, 300)
+})
+
+test("已撤销的将来会员段不会使权益重新生效；兑换积分到期独立", { skip: !enabled("billing") }, () => {
+  const { ctx, run, state } = setup()
+  run(admin, "billing.gift", { userId: a.id, planId: "studio-month", memberDays: 4 })
+  const { code } = run(admin, "redeem.create", { limit: 1, days: 10, planId: "studio-month", memberDays: 4 })
+  run(a, "credits.redeem", { code })
+  run(admin, "redeem.revoke", { code, userId: a.id })
+  assert.equal(state().membership?.expiresAt, start + 4 * day)
+  const small = run(admin, "redeem.create", { limit: 1, days: 10, amount: 25, creditDays: 1 })
+  run(admin, "redeem.codeState", { code: small.code, active: false })
+  assert.throws(() => run(a, "credits.redeem", { code: small.code }), /失效/)
+  run(admin, "redeem.codeState", { code: small.code, active: true })
+  run(a, "credits.redeem", { code: small.code })
+  assert.equal(state().balance, 325)
+  ctx.now += day
+  assert.equal(state().balance, 300)
+  assert.equal(run(admin, "redeem.revoke", { code: small.code, userId: a.id }).recovered, 0)
+})

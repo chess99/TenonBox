@@ -16,7 +16,7 @@ type Remote = {
     | 'affiliate.withdrawals' // @only affiliate
     | 'redeem.list' // @only billing
     | 'redeem.campaigns' // @only billing
-    | 'redeem.campaignClaims' // @only billing
+    | 'redeem.campaignClaims' | 'redeem.codeClaims' // @only billing
     | 'approval.list' // @only agents
     | 'audit.list'
     | 'delivery.list'
@@ -40,6 +40,7 @@ type Remote = {
   roleId?: string
   userId?: string
   campaignId?: string
+  code?: string
 }
 type Page<T> = { items: T[]; total: number }
 type Table<T> = (Local<T> | Remote) & {
@@ -64,6 +65,7 @@ export function AdminList<T>(props: Table<T>) {
   const userId = 'operation' in props ? props.userId : undefined
   const onCategories = 'operation' in props ? props.onCategories : undefined
   const campaignId = 'operation' in props ? props.campaignId : undefined
+  const code = 'operation' in props ? props.code : undefined
   const roleId = 'operation' in props ? props.roleId : undefined
   const key = q.trim().toLocaleLowerCase()
   useEffect(() => {
@@ -83,6 +85,7 @@ export function AdminList<T>(props: Table<T>) {
               userId,
               roleId,
               campaignId,
+              code,
               limit: size,
               offset: page * size,
             }),
@@ -104,7 +107,7 @@ export function AdminList<T>(props: Table<T>) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [operation, key, status, userId, roleId, campaignId, size, page, state, retry, onCategories])
+  }, [operation, key, status, userId, roleId, campaignId, code, size, page, state, retry, onCategories])
   const filtered =
     'rows' in props
       ? props.rows.filter(

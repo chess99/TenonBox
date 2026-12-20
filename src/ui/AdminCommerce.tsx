@@ -265,6 +265,7 @@ type Campaign = {
   claimCount: number
 }
 type CampaignClaim = { userId: string; claimedAt: number; codeSuffix: string }
+type CodeClaim = { userId: string; claimedAt: number; status: 'active' | 'revoked' | 'historical' }
 
 export function Codes() {
   const { t, run, notify, busy } = useUi()
@@ -275,6 +276,7 @@ export function Codes() {
     memberDays: number
     unit: number
     once: boolean
+    creditDays?: number
   }>()
   const [checking, checkingNow] = useState(false)
   const label = (c: Campaign) => c.name || t('未命名批次', 'Unnamed batch') + ' · ' + c.id.slice(0, 8)
@@ -283,7 +285,9 @@ export function Codes() {
     [batch, result] = useState<string[]>([]),
     [campaignName, setCampaignName] = useState(''),
     [selected, select] = useState<Campaign>(),
-    [codeCampaign, filterCodes] = useState<Campaign>()
+    [codeCampaign, filterCodes] = useState<Campaign>(),
+    [claimCode, chooseClaimCode] = useState<string>(),
+    [revoke, chooseRevoke] = useState<CodeClaim>()
   return (
     <div className="grid min-w-0 gap-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -395,6 +399,7 @@ export function Codes() {
                 t('权益', 'Benefit'),
                 t('已用 / 限额', 'Used / limit'),
                 t('到期日', 'Expires'),
+                t('操作', 'Actions'),
               ]}
               rows={page.map((c) => [
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -405,24 +410,67 @@ export function Codes() {
                   ? c.planId + ' · ' + c.memberDays + t(' 天', ' days') + ' · ' + c.amount + t(' 积分', ' credits')
                   : c.amount + t(' 积分', ' credits'),
                 c.used + ' / ' + c.limit,
-                date(c.expiresAt),
+                <div className="grid gap-1">
+                  {date(c.expiresAt)}
+                  {c.disabledAt !== undefined && <span>{t('已停用', 'Disabled')}</span>}
+                  {c.creditDays !== undefined && <span>{c.creditDays} {t('天兑得积分有效期', 'days of credit validity')}</span>}
+                </div>,
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => chooseClaimCode(c.code)}>{t('领取记录','Claims')}</Button>
+                  <Button variant="outline" disabled={busy} onClick={() => void run('redeem.codeState',
+                    { code: c.code, active: c.disabledAt !== undefined })}>
+                    {c.disabledAt === undefined ? t('停用此码', 'Disable code') : t('恢复此码', 'Enable code')}
+                  </Button>
+                </div>,
               ])}
             />
           )}
         />
       </section>
+      {claimCode && !revoke && (
+        <Modal title={t('兑换码领取记录','Code claims') + ' · ' + claimCode.slice(-6)} close={() => chooseClaimCode(undefined)}>
+          <AdminList<CodeClaim> operation="redeem.codeClaims" code={claimCode}
+            placeholder={t('搜索账户 ID', 'Search account ID')} render={items => <Table
+              columns={[t('账户 ID', 'Account ID'), t('领取时间', 'Claimed at'), t('状态', 'Status'), t('操作', 'Actions')]}
+              rows={items.map(claim => [
+                claim.userId,
+                date(claim.claimedAt),
+                claim.status === 'revoked' ? t('已撤销', 'Revoked')
+                  : claim.status === 'historical' ? t('历史记录，无法自动撤销', 'Historical; no automatic revocation')
+                  : t('已领取', 'Claimed'),
+                claim.status === 'active' ? <Button variant="outline" onClick={() => chooseRevoke(claim)}>
+                  {t('撤销此笔', 'Revoke claim')}
+                </Button> : null,
+              ])}
+            />} />
+        </Modal>
+      )}
+      {claimCode && revoke && (
+        <Modal title={t('确认撤销一笔兑换', 'Confirm claim revocation')} close={() => chooseRevoke(undefined)}>
+          <p className="break-all">{t('账户', 'Account')}：{revoke.userId} · {t('码尾号', 'Code suffix')} {claimCode.slice(-6)}</p>
+          <p className="text-sm text-muted-foreground">{t(
+            '仅收回此笔未使用积分并结束此笔未履行的会员时间。不追缴已使用积分，不取消进行中的任务，也不恢复领取次数。',
+            'Removes only unspent credits and remaining membership from this claim. Spent credits and in-flight tasks are unaffected; claim limits are not reset.',
+          )}</p>
+          <Button variant="destructive" disabled={busy} onClick={() => void run('redeem.revoke',
+            { code: claimCode, userId: revoke.userId }, () => chooseRevoke(undefined))}>
+            {t('确认撤销','Confirm revocation')}
+          </Button>
+        </Modal>
+      )}
       {open && (
         <Modal title={t('生成兑换码', 'Create codes')} close={() => set(false)}>
           <form
             className="grid min-w-0 gap-4"
             onSubmit={async (e) => {
-              const { amount, days, limit, count, planId, memberDays, campaignPolicy } = values(e)
+              const { amount, days, limit, count, planId, memberDays, campaignPolicy, creditDays } = values(e)
               const input = {
                 ...(member ? { planId, memberDays: +memberDays } : { amount: +amount }),
                 days: +days,
                 limit: +limit,
                 count: +count,
                 campaignPolicy,
+                ...(creditDays && { creditDays: +creditDays }),
                 ...(campaignName.trim() && { campaignName: campaignName.trim() }),
               }
               checkingNow(true)
@@ -439,6 +487,7 @@ export function Codes() {
                   ...reply.quote.gross,
                   unit: reply.quote.credits,
                   once: campaignPolicy === 'once',
+                  creditDays: creditDays ? +creditDays : undefined,
                 })
                 set(false)
               } catch (err) {
@@ -492,6 +541,14 @@ export function Codes() {
               {t('兑换期限（天）', 'Code lifetime (days)')}
               <Input name="days" type="number" min="1" max="3650" defaultValue={30} required />
             </label>
+            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              {t('兑得积分有效期（天，可选）', 'Credit validity after claiming (days, optional)')}
+              <Input name="creditDays" type="number" min="1" max="3650" />
+              <small className="font-normal text-muted-foreground">{t(
+                '从实际领取日计算。留空时积分码不设积分期限，会员码积分有效至会员权益结束。',
+                'Starts on the claim date. If blank, credit-only codes do not expire; membership credits expire with the membership.',
+              )}</small>
+            </label>
             <small className="block text-sm leading-relaxed text-muted-foreground">
               {t(
                 '每批上限：100 万积分、36,500 会员天。',
@@ -520,6 +577,8 @@ export function Codes() {
             <dd>{review.credits.toLocaleString()}</dd>
             <dt>{t('会员总天数上限', 'Maximum membership days')}</dt>
             <dd>{review.memberDays.toLocaleString()}</dd>
+            {review.creditDays !== undefined && <><dt>{t('兑得积分有效期', 'Credit validity after claim')}</dt>
+              <dd>{review.creditDays} {t('天', 'days')}</dd></>}
           </dl>
           <Button
             disabled={busy}

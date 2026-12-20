@@ -263,6 +263,33 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     ])
   })
 
+  await t.test('single code state, paused-claim race and idempotent scoped revocation', async () => {
+    const client = await register(), other = await register()
+    const issued = await admin.ok('redeem.create', { limit: 2, amount: 29, days: 5, creditDays: 2, count: 2 })
+    const [code, sibling] = issued.codes as string[]
+    const disable = { code, active: false }
+    if (db.kind === 'd1') beforeBatch = async () => { await admin.ok('redeem.codeState', disable) }
+    else await admin.ok('redeem.codeState', disable)
+    assert.equal((await client.send('credits.redeem', { code })).status, 409)
+    await client.ok('credits.redeem', { code: sibling })
+    await admin.ok('redeem.codeState', { code, active: true })
+    await other.ok('credits.redeem', { code })
+    const claim = { code, userId: other.id }
+    assert.equal((await client.send('redeem.revoke', claim)).status, 403)
+    assert.equal((await client.send('redeem.codeClaims', { code })).status, 403)
+    assert.deepEqual((await admin.ok('redeem.codeClaims', { code })).items.map((v: any) => [v.userId, v.status]), [[other.id, 'active']])
+    assert.equal((await admin.send('redeem.revoke', { code, userId: client.id })).status, 404)
+    const repeat = await Promise.all([admin.ok('redeem.revoke', claim), admin.ok('redeem.revoke', claim)])
+    assert.deepEqual(repeat.map(v => v.recovered), [29, 29])
+    assert.equal(repeat.filter(v => v.alreadyRevoked).length, 1)
+    assert.equal((await other.state()).balance, 0)
+    assert.equal((await client.state()).balance, 29)
+    assert.equal((await admin.ok('redeem.codeClaims', { code })).items[0].status, 'revoked')
+    assert.equal((await other.send('credits.redeem', { code })).status, 409)
+    const ledger = await rows(sql`SELECT amount FROM credit_ledger WHERE user_id=${other.id} AND type='revoke'`)
+    assert.deepEqual(ledger.map(r => Number(r.amount)), [-29])
+  })
+
   if (enabled('ai')) await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
     await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30, submissionPrice: 500 })
     const clients = []

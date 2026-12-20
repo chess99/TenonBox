@@ -44,6 +44,9 @@
 - 用户沿用 credits.redeem {code}。过期、用尽或重复时不发放。管理员 billing.gift {userId,planId,memberDays} 直接授予指定用户会员。赠送、兑换均发放一次完整方案积分，积分到期时间为该次权益的终止时间。不会创建付款订单或产生推广佣金。
 - 批量创建时可选填 `campaignName`（最多 80 字）；同一次签发的码归属一个新活动，响应附加 `campaignId`。同名可创建独立活动，不会自动合并。默认 `campaignPolicy: "once"`（每个账户整个活动限领一次），也可选 `"per-code"`（每码限领一次）。未命名的新批次同样默认整个批次每人限领一次，生成时可明确选择每码一次。历史无活动编号的旧码仍按每人每码一次。无活动名、未指定策略的单码签发保持原响应格式。服务端用码数 × 每码领取上限核算最坏情况，整批最多 100 万积分和 36,500 会员天，不因每人限领而打折。后台须先预览，确认时重核每次额度；API 支持 `X-Preview: true`、可选 `expectedCredits`。
 - 管理员用 `redeem.campaigns {query?,offset?,limit?}` 查询活动及签发码数、成功领取次数；`redeem.list` 可通过 `campaignId` 查指定活动的码；`redeem.campaignClaims {campaignId,query?,offset?,limit?}` 分页查询指定活动，记录只有账户 ID、领取时间及兑换码末六位。用 `redeem.campaignState {id,status}` 切换 `active` / `paused`，操作记入审计。暂停仅拦截后续领取；恢复不重置有效期、次数或已领权益。
+- `redeem.codeState {code,active}` 可单独停用或恢复一枚码，不改变已领取的权益、次数或日期。停用/过期/活动暂停均阻止新领取。
+- `redeem.create` 可设置 `creditDays`（1–3650）。这是从实际领取时起算的积分有效期，与码的兑换截止日及会员期限独立；留空沿用旧默认。
+- 在单码的领取记录中可撤销一笔有凭据的兑换。系统只收回该笔剩余未预占积分和未履行的会员时长；已使用不追缴，已预占任务可完成、失败不退回已失效批次；同账户其他批次与付费订单不受影响。后续连续会员段保持原时长。撤销不可恢复，不重置领取额度或活动去重，历史无法追溯到专属批次的记录只读。管理员操作保留审计；自动化写操作仍需人工批准。
 - 启用命名活动之前，先完成数据库升级并下线仍以旧版执行兑换的实例。旧码不会迁入活动。
 - data.membership 为最近一笔独立会员权益，包含 id、planId、name、credits、createdAt、expiresAt、status（active 或 expired）、source（gift 或 code），无记录时为 null。同一套餐叠加时长，积分即刻发放。已有未到期的赠送会员时，其他套餐的会员码可等到期后再兑换。付费订阅与独立会员可并存，互不覆盖。到期时间点起失效。
 
