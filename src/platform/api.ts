@@ -71,7 +71,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
   if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
-  if (path === '/api/events') return recordPublicEvent(store,req,origin)
+  if (path === '/api/events') return recordPublicEvent(store,req,origin,Date.now(),()=>throttle(store,'public-events:'+address,90))
   if (req.method === 'GET') {
     const start=/^\/api\/auth\/oauth\/(google|github)$/.exec(path), callback=/^\/api\/identity\/callback\/(google|github)$/.exec(path)
     if(start || callback) {

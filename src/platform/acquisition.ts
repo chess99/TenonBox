@@ -183,7 +183,7 @@ export async function originSummary(repo:Repo, from:number, until:number) {
 // First-party aggregate only: fixed event vocabulary and 35 rolling date slots.
 // Never store URL, IP, user/session ID, raw event body, referrer, or a unique visitor ID here.
 const publicEvents = ['public_home','public_pricing','public_docs','public_blog','public_showcase']
-export async function recordPublicEvent(db:RelationalDb, req:Request, origin:string, now=Date.now()) {
+export async function recordPublicEvent(db:RelationalDb, req:Request, origin:string, now=Date.now(), admit?:()=>Promise<void>) {
   const result=()=>new Response(null,{status:204,headers:{'cache-control':'no-store'}})
   check(req.method==='POST','请求方法不允许',405)
   check(req.headers.get('origin')===origin && !req.headers.has('authorization'),'拒绝跨站请求',403)
@@ -207,6 +207,7 @@ export async function recordPublicEvent(db:RelationalDb, req:Request, origin:str
   try{ input=JSON.parse(body) }catch{ check(false,'无效事件') }
   check(input && typeof input==='object' && Object.keys(input).length===1 &&
     'event' in input && typeof input.event==='string' && publicEvents.includes(input.event),'未知事件')
+  await admit?.()
   const date=Math.floor(now/day)*day
   const key='acquisition:daily:'+input.event+':'+(date/day%35)
   await db.atomic([{query:sql`INSERT INTO app_config(key,value_json,updated_at) VALUES(${key},'1',${date})
