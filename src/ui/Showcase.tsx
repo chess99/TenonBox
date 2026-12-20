@@ -96,8 +96,7 @@ export function Showcase() {
       )}
       {open && (
         <Modal title={editing ? t('修改投稿', 'Revise listing') : t('提交项目', 'Submit project')} close={close}>
-          {editing && !current ? detail.error ? <Retry {...detail} /> : <Busy /> : <form key={editing || 'new'}
-            data-ui="modern" className="grid min-w-0 gap-4"
+          {editing && !current ? detail.error ? <Retry {...detail} /> : <Busy /> : <form key={editing || 'new'} className="grid min-w-0 gap-4"
             onSubmit={(e) =>
               run(editing ? 'submission.resubmit' : 'submission.create', { ...values(e), ...(current && { id: current.id, revision: current.reviewVersion ?? 0 }) }, (r) => {
                 close()

@@ -88,7 +88,7 @@ function Published({ time }: { time: number }) {
 
 export function Article({ post }: { post: ArticleData }) {
   const { t } = useUi()
-  return <main data-ui="modern" className="mx-auto grid w-full max-w-[790px] gap-7 px-5 pt-8 pb-16 sm:px-8 sm:pt-12">
+  return <main className="mx-auto grid w-full max-w-[790px] gap-7 px-5 pt-8 pb-16 sm:px-8 sm:pt-12">
     <Link to="/blog" className={textLink}><ArrowLeft aria-hidden="true" className="size-4"/>{t('博客', 'Blog')}</Link>
     <header className="grid gap-3 border-b border-border pb-6">
       <p className="text-sm text-muted-foreground">{post.category && post.category + ' · '}<Published time={post.createdAt}/></p>

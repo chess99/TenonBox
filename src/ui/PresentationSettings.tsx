@@ -29,7 +29,7 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
     edit(s => ({ ...s, [key]: value }))
     report('')
   }
-  return <form data-ui="modern" className="grid w-full max-w-[52rem] min-w-0 gap-5" onSubmit={async e => {
+  return <form className="grid w-full max-w-[52rem] min-w-0 gap-5" onSubmit={async e => {
     e.preventDefault()
     if (saving || !dirty || stale) return
     pending(true)

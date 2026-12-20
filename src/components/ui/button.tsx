@@ -9,5 +9,5 @@ export function buttonVariants({variant = 'default', size = 'default', className
 }
 
 export function Button({className, variant, size, ...props}: ComponentProps<'button'> & {variant?: ButtonVariant; size?: Size; className?: string}) {
-  return <button type="button" data-ui="modern" data-slot="button" className={buttonVariants({variant, size, className})} {...props} />
+  return <button type="button" data-slot="button" className={buttonVariants({variant, size, className})} {...props} />
 }

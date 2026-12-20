@@ -33,7 +33,7 @@ type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.re
 
 export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
   return (
-    <div data-ui="modern" className="grid gap-4 p-4">
+    <div className="grid gap-4 p-4">
       {events.map((item) => (
         <div key={item.id} className="group flex gap-3"><i aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-border group-first:bg-mark"/>
           <div>

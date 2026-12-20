@@ -285,7 +285,7 @@ export function Creator() {
     </>
   )
   return (
-    <main data-ui="modern" className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-1 content-start min-[801px]:grid-cols-[clamp(370px,31vw,470px)_minmax(0,1fr)] min-[801px]:content-stretch">
+    <main className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-1 content-start min-[801px]:grid-cols-[clamp(370px,31vw,470px)_minmax(0,1fr)] min-[801px]:content-stretch">
       <aside aria-labelledby="creator-title" className="flex min-w-0 flex-col gap-5 bg-card px-4 py-5 sm:px-7 min-[801px]:border-r min-[801px]:border-border min-[801px]:py-7" inert={drawing}>
         <h1 id="creator-title" className="text-2xl leading-tight font-bold tracking-tight">{t('AI 创作台', 'AI Studio')}</h1>
         <div role="group" aria-label={t('作品类型', 'Format')} className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1">
@@ -478,7 +478,7 @@ export function Creator() {
       </section>
       {large && (
         <Modal wide title={t('作品预览', 'Preview')} close={() => expand(false)}>
-          <div data-ui="modern" className={expandedFrame}>{current}</div>
+          <div className={expandedFrame}>{current}</div>
         </Modal>
       )}
     </main>
@@ -491,7 +491,7 @@ export function Studio() {
   const [id, set] = useState('')
   const task = tasks.find((x) => x.id === id)
   return (
-    <main data-ui="modern">
+    <main>
       <Layout
         title={t('作品库', 'Library')}
         action={
@@ -525,7 +525,7 @@ export function Studio() {
         {pager}
         {task && (
           <Modal wide close={() => set('')} title={t('作品详情', 'Work details')}>
-            <div data-ui="modern" className="grid min-w-0 gap-4">
+            <div className="grid min-w-0 gap-4">
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <Status value={task.status} /><time dateTime={new Date(task.createdAt).toISOString()}>{stamp(task.createdAt)}</time>
               </div>

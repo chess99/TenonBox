@@ -14,7 +14,6 @@ import { Busy, Context, request, useUi, type ArticleData, type Order, type Posts
 import { Footer } from './Integrations'
 import { Content } from './Content'
 import { Launch } from './Launch'
-import './editor.css' // @only ai
 
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
 const Auth = lazy(() => import('./Account').then(m => ({ default: m.Auth })))
@@ -211,7 +210,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2">{t('跳至主要内容', 'Skip to content')}</a>
       <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
-      <div id="page-content" tabIndex={-1} data-ui="legacy"><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
+      <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
       <Footer />
       {/* @module billing */}
       {checkout && state.user && (

@@ -48,10 +48,6 @@
     --success-ink: #176a43;
     --paper-shadow: 0 6px 20px #13161d0b, 0 2px 5px #13161d05;
     --head: 70px;
-    /* Read-only aliases for route styles pending conversion. */
-    --bg: var(--background); --paper: var(--card); --ink: var(--foreground);
-    --muted: var(--subtle); --soft: var(--surface); --line: var(--rule);
-    --brand: var(--vermilion); --accent: var(--accent-ink); --tint: var(--accent-wash); --shadow: var(--paper-shadow);
     font: 14px/1.5 Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     color-scheme: light;
   }

@@ -52,7 +52,7 @@ export function Auth() {
   const ref = query.get('ref') || undefined,
     token = query.get('token')
   return (
-    <main data-ui="modern" aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
+    <main aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
       <img src="/tenon.svg" alt="" width="42" height="42" className="dark:invert dark:hue-rotate-180" />
       <h1 id="auth-title" className={titleStyle}>{title}</h1>
       {path === '/login' && query.get('error') === 'oauth' && (
@@ -179,7 +179,7 @@ export function Account() {
   if (path === '/inbox') return <Inbox />
   return (
     <Layout title={t('账户设置', 'Account')}>
-      <div data-ui="modern" className="grid items-start gap-5 md:grid-cols-2">
+      <div className="grid items-start gap-5 md:grid-cols-2">
         <section className={panel}>
           <div className="grid gap-1">
             <h2 className={heading}>{t('个人资料', 'Profile')}</h2>
@@ -260,7 +260,7 @@ function Inbox() {
   return (
     <Layout title={t('通知', 'Inbox')}
       action={<Button variant="outline" disabled={busy} onClick={() => run('notification.read')}>{t('全部已读', 'Mark all read')}</Button>}>
-      <section data-ui="modern" className={paperStyle} aria-label={t('通知', 'Inbox')}>
+      <section className={paperStyle} aria-label={t('通知', 'Inbox')}>
         <ul className="divide-y divide-border">
           {notes.items.map(n => <li key={n.id} className="grid gap-2 py-4 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -276,7 +276,7 @@ function Inbox() {
         {!notes.items.length && !notes.loading && <Empty>{t('暂时没有通知。', 'No notifications yet.')}</Empty>}
         {notes.pager}
       </section>
-      <section data-ui="modern" className={panel}>
+      <section className={panel}>
         <h2 className={heading}>{t('操作记录', 'Activity')}</h2>
         <ul className="divide-y divide-border">
           {timeline.items.map(event => <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0" key={event.id}>

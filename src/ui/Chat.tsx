@@ -122,7 +122,7 @@ export function Chat() {
     </div>
   )
   return (
-    <main data-ui="modern" className="grid h-[calc(100dvh-var(--head))] min-h-96 min-w-0 grid-rows-[auto_minmax(0,1fr)] min-[731px]:grid-cols-[clamp(215px,22vw,275px)_minmax(0,1fr)] min-[731px]:grid-rows-1">
+    <main className="grid h-[calc(100dvh-var(--head))] min-h-96 min-w-0 grid-rows-[auto_minmax(0,1fr)] min-[731px]:grid-cols-[clamp(215px,22vw,275px)_minmax(0,1fr)] min-[731px]:grid-rows-1">
       <aside aria-label={historyLabel} className="hidden min-h-0 min-w-0 flex-col gap-5 overflow-y-auto border-r border-border bg-background px-4 py-5 min-[731px]:flex">
         {newChat}
         <h2 className="px-2 text-xs font-semibold text-muted-foreground">{historyLabel}</h2>
@@ -222,12 +222,12 @@ export function Chat() {
       </section>
       {historyOpen && (
         <Modal title={historyLabel} close={() => showHistory(false)}>
-          <div data-ui="modern">{historyList}</div>
+          <div>{historyList}</div>
         </Modal>
       )}
       {remove && active && (
         <Modal title={t('删除对话', 'Delete chat')} close={() => confirm(false)}>
-          <div data-ui="modern" className="grid gap-5">
+          <div className="grid gap-5">
             <p className="text-muted-foreground">{t('对话删除后无法恢复。', 'This conversation will be permanently deleted.')}</p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={() => confirm(false)}>{t('取消', 'Cancel')}</Button>

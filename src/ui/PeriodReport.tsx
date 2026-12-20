@@ -79,7 +79,6 @@ export function PeriodReport() {
   const { value: r, error, reload } = useRemote<Report>(valid ? 'actions/billing.periodReport' : '', input, state)
   return (
     <article
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
     >
       <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('期间经营报表', 'Period report')}</h2>

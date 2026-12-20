@@ -548,7 +548,7 @@ export function Admin() {
     window.scrollTo(0, 0)
   }
   const nav = (
-    <nav data-ui="modern" aria-label={t('管理导航','Admin navigation')} className="grid gap-5">
+    <nav aria-label={t('管理导航','Admin navigation')} className="grid gap-5">
       {groups.map(
         ([name, items]) =>
           items.some(allowed) && (
@@ -617,7 +617,7 @@ export function Admin() {
       body = admin ? <Operations section={id} initial={initial} /> : null
   }
   return (
-    <div data-ui="modern" className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-[218px_minmax(0,1fr)] max-[1060px]:grid-cols-[182px_minmax(0,1fr)] max-[870px]:grid-cols-[minmax(0,1fr)]">
+    <div className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-[218px_minmax(0,1fr)] max-[1060px]:grid-cols-[182px_minmax(0,1fr)] max-[870px]:grid-cols-[minmax(0,1fr)]">
       <aside className="border-r border-border bg-card max-[870px]:hidden"><div className="sticky top-0 max-h-dvh overflow-auto px-4 py-6">{nav}</div></aside>
       <main className="mx-auto w-full max-w-[1320px] min-w-0 px-[clamp(24px,4vw,60px)] pt-8 pb-16 max-[680px]:px-3 max-[680px]:pt-5">
         <div className="mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3">

@@ -360,7 +360,7 @@ export function Pager({ page, turn, more, label, loading }: {
   const { t } = useUi()
   if (!page && !more) return null
   return (
-    <nav data-ui="modern" className="pager flex items-center justify-center gap-3 py-1" aria-label={label}>
+    <nav className="pager flex items-center justify-center gap-3 py-1" aria-label={label}>
       <Button variant="outline" size="sm" disabled={!page} onClick={() => turn(page - 1)}>{t('上一页', 'Previous')}</Button>
       <small>{loading ? <Busy /> : t(`第 ${page + 1} 页`, `Page ${page + 1}`)}</small>
       <Button variant="outline" size="sm" disabled={!more || loading} onClick={() => turn(page + 1)}>{t('下一页', 'Next')}</Button>
@@ -411,7 +411,7 @@ export function Layout({ children, title, action }: { children: ReactNode; title
   return (
     <div className={pageStyle}>
       {links.some(([p]) => p === path) && (
-        <nav aria-label={t('账户导航', 'Account navigation')} data-ui="modern" className="flex max-w-full gap-1 overflow-auto p-1">
+        <nav aria-label={t('账户导航', 'Account navigation')} className="flex max-w-full gap-1 overflow-auto p-1">
           {links.map(([p, label]) => (
             <Link key={p} to={p} aria-current={path === p ? 'page' : undefined} className={buttonVariants({variant:'ghost',size:'sm',className:'aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-paper'})}>
               {label}
@@ -419,7 +419,7 @@ export function Layout({ children, title, action }: { children: ReactNode; title
           ))}
         </nav>
       )}
-      <div data-ui="modern" className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={titleStyle}>{title}</h1>
         {action}
       </div>

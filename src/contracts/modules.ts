@@ -34,7 +34,7 @@ export const modules: Record<string, ModuleSpec> = {
     files: [
       'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
-      'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/ui/editor.css', 'src/providers/storage.ts',
+      'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/providers/storage.ts',
     ],
     npmDeps: [],
   },

@@ -23,12 +23,12 @@ export function EditorialDesk({Preview}: {Preview: Preview}) {
   const remove = !!state.admin || !!state.permissions?.includes('post.remove')
   const remote = useRemote<{items: Meta[]; total: number}>(publish ? 'editorial?' + new URLSearchParams({query, offset:String(page * 20)}) : '', undefined, undefined, query ? 180 : 0)
   if (!publish) return <AdminList<Meta> operation="post.list" render={items => items.map(p =>
-    <div data-ui="modern" key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3">
+    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-3">
       <Link className="font-semibold text-accent-foreground hover:underline" to={'/blog/' + encodeURIComponent(p.slug)}>{p.title}</Link>
       {remove && <Button variant="outline" size="sm" className="text-destructive" onClick={() =>
         confirm(t('移除文章？', 'Remove article?')) && run('post.remove', {id:p.id})}>{t('移除', 'Remove')}</Button>}
     </div>)}/>
-  return <section data-ui="modern" className="grid min-w-0 gap-4" aria-label={t('文章工作台', 'Editorial desk')}>
+  return <section className="grid min-w-0 gap-4" aria-label={t('文章工作台', 'Editorial desk')}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="w-full sm:max-w-sm"><SearchField label={t('查找文章', 'Find an article')} placeholder={t('查找文章', 'Find an article')}
         value={query} onChange={e => { search(e.target.value); turn(0) }}/></div>
@@ -97,7 +97,7 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
     })
   }
   const persisted = !!id && head > 0, imgUrl = (v: string) => '/api/editorial/' + id + '/images/' + v
-  return <form data-ui="modern" className="grid min-w-0 gap-3" onSubmit={e => { e.preventDefault(); void job(publish) }}>
+  return <form className="grid min-w-0 gap-3" onSubmit={e => { e.preventDefault(); void job(publish) }}>
     <fieldset disabled={busy} className="grid min-w-0 gap-5 border-0 p-0">
       <label className={fieldLabel}>{t('标题', 'Title')}<Input value={title} onChange={e => setTitle(e.target.value)} required maxLength={200}/></label>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">

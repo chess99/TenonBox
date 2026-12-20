@@ -31,7 +31,7 @@ export function Rewards() {
   ]
   return (
     <Layout title={t('邀请奖励', 'Referrals')}>
-      <section data-ui="modern" className={panel}>
+      <section className={panel}>
         <div className="grid gap-2">
           <h2 className={heading}>{t('邀请好友，获得 ' + basisPoints / 100 + '% 佣金', 'Earn ' + basisPoints / 100 + '% on referrals')}</h2>
           <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
@@ -56,8 +56,7 @@ export function Rewards() {
       </section>
       <PartnerPortal />
       <CommissionLines mine />
-      <form
-        data-ui="modern" className={panel}
+      <form className={panel}
         onSubmit={e => {
           const { account, amount } = values(e)
           void run('affiliate.withdraw', { account, amount: Math.round(+amount * 100) }, withdrawals.first)
@@ -77,7 +76,7 @@ export function Rewards() {
           </p>}
         </div>
       </form>
-      <section data-ui="modern" className={panel}>
+      <section className={panel}>
         <h2 className={heading}>{t('提现记录', 'Payout history')}</h2>
         {withdrawals.items.length > 0 ? <Table>
           <TableHeader><TableRow>

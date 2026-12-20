@@ -51,7 +51,6 @@ export function Rights({ userId }: { userId?: string }) {
   )
   return (
     <section
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
       aria-label={t('权益记录', 'Benefit history')}
     >
@@ -71,7 +70,6 @@ export function Rights({ userId }: { userId?: string }) {
       {inviting && userId && (
         <form
           id={formId}
-          data-ui="modern"
           className="grid min-w-0 gap-4"
           onSubmit={(e) => {
             const { planId, days } = values(e)

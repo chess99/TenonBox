@@ -35,7 +35,7 @@ export function Tickets({
   const canReply = !delegated || state.permissions?.includes('ticket.respond')
   const canClose = !delegated || state.permissions?.includes('ticket.resolve')
   return (
-    <div data-ui="modern" className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-4">
       {!admin && (
         <form
           data-slot="ticket-create"

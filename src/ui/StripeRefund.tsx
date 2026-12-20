@@ -88,7 +88,6 @@ export function StripeRefund({ order, refresh }: { order: Order; refresh: () => 
   const effects = receipt?.effects
   return (
     <section
-      data-ui="modern"
       className="grid min-w-0 gap-4 border-t border-border pt-5"
       aria-label={t('Stripe 全额退款', 'Stripe full refund')}
     >

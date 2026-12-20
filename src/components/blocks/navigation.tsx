@@ -56,7 +56,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
       </Link>
     ))
   return (
-    <header data-ui="modern" className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-[clamp(15px,3vw,60px)] max-[600px]:gap-2 max-[355px]:px-2">
+    <header className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-[clamp(15px,3vw,60px)] max-[600px]:gap-2 max-[355px]:px-2">
       <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[22px] max-[600px]:text-[19px]" to="/">
         <img src="/tenon.svg" alt="" className="w-[33px] shrink-0 dark:hue-rotate-180 dark:invert max-[600px]:w-7" />
         <b className="truncate font-extrabold">{site.brand}</b>

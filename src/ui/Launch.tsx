@@ -27,7 +27,7 @@ export function Launch() {
     billing ? t('核对账单', 'Review your billing') : t('查看通知', 'Check your inbox'), billing ? t('在账单页查找订单和积分记录。', 'Find orders and credit history in your billing area.') : t('随时回到账户查看最新通知。', 'Revisit your inbox for account updates.'),
   ]
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
-  return <main data-ui="modern" className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
+  return <main className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
     <section data-block="hero" className="grid items-center gap-[clamp(24px,6vw,80px)] min-[691px]:grid-cols-[1.4fr_1fr]">
       <div>
         <p data-slot="kicker" className={kicker}>{site.brand} / {directory ? t('项目目录', 'PROJECT DIRECTORY') : t('会员服务', 'MEMBER SERVICES')}</p>

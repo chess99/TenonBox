@@ -118,7 +118,7 @@ export function AdminList<T>(props: Table<T>) {
     if (total !== undefined && page > last) turn(last)
   }, [page, last, total])
   return (
-    <section data-ui="modern" className="records min-w-0 rounded-card border border-border bg-card [&>.list]:px-4 [&>.list]:py-1">
+    <section className="records min-w-0 rounded-card border border-border bg-card [&>.list]:px-4 [&>.list]:py-1">
       {(props.placeholder || props.labels) && (
         <div className="flex flex-wrap items-center gap-3 border-b border-border p-4 max-[680px]:grid">
           {props.placeholder && (

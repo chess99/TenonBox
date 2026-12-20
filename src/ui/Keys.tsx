@@ -37,7 +37,7 @@ export function Keys() {
   return (
     <Layout title={t('访问令牌', 'API keys')}>
       <form
-        ref={formRef} data-ui="modern" className={paperStyle + ' grid gap-5'}
+        ref={formRef} className={paperStyle + ' grid gap-5'}
         onSubmit={e => {
           const form = e.currentTarget, { name, days } = values(e)
           const scopes = new FormData(form).getAll('scope')
@@ -73,7 +73,7 @@ export function Keys() {
         <div><Send disabled={!operations.value?.length}>{t('创建令牌', 'Create key')}</Send></div>
       </form>
 
-      <section data-ui="modern" className={paperStyle + ' grid gap-4'}>
+      <section className={paperStyle + ' grid gap-4'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className={heading}>{t('我的令牌', 'My keys')}</h2>
           <Select value={status} items={filters} onValueChange={value => {

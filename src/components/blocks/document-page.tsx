@@ -5,7 +5,7 @@ export const pageStyle = 'mx-auto flex w-full max-w-[1120px] min-w-0 flex-col ga
 export const titleStyle = 'text-[28px] leading-tight font-bold tracking-[-.04em] max-[600px]:text-2xl'
 export const paperStyle = 'min-w-0 rounded-card border border-border bg-card p-6 max-[600px]:p-5'
 export function DocumentPage({title, action, children}: {title: string; action?: ReactNode; children: ReactNode}) {
-  return <main data-ui="modern" className={pageStyle}>
+  return <main className={pageStyle}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className={titleStyle}>{title}</h1>{action}
     </div>

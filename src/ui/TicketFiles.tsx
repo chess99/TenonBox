@@ -11,7 +11,7 @@ export function TicketFiles({id, writable}: {id: string; writable: boolean}) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const path = 'tickets/' + id + '/attachments'
   const files = useRemote<{items: {id: string; size: number}[]}>(open ? path : '')
-  return <section data-ui="modern" className="min-w-0 rounded-control border border-border bg-card p-3">
+  return <section className="min-w-0 rounded-control border border-border bg-card p-3">
     <Button variant="ghost" size="sm" className="w-full justify-start" aria-controls={region} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Paperclip aria-hidden="true"/>{t('私密附件', 'Private attachments')}
       <ChevronDown aria-hidden="true" className={'ms-auto ' + (open ? 'rotate-180' : '')}/>

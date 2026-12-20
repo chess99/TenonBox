@@ -31,7 +31,7 @@ export function Pricing() {
   const enabled = usd || Object.keys(cny).length > 0
   return (
     <Layout title={t('定价', 'Pricing')}>
-      <div data-ui="modern" className="grid min-w-0 gap-6">
+      <div className="grid min-w-0 gap-6">
         {(data.signupCredits > 0 || feature('ai')) && (
           <p className="max-w-prose text-base leading-relaxed text-muted-foreground">
             {data.signupCredits > 0 &&

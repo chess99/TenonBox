@@ -65,7 +65,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
   const period = order.interval === 'month' ? t('按月', 'monthly') : t('按年', 'yearly')
   return (
     <Modal title={t('确认订单', 'Checkout')} close={() => pay('')}>
-      <div data-ui="modern" className="grid min-w-0 gap-4">
+      <div className="grid min-w-0 gap-4">
         <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-3 rounded-control bg-muted p-4">
           <div>
             <b>{order.planName ?? order.planId}</b>
@@ -188,12 +188,12 @@ export function Billing() {
     <Layout
       title={t('账单与积分', 'Billing')}
       action={
-        <Link to="/pricing" data-ui="modern" className={buttonVariants()}>
+        <Link to="/pricing" className={buttonVariants()}>
           {t('充值', 'Get credits')}
         </Link>
       }
     >
-      <div data-ui="modern" className="grid min-w-0 gap-6">
+      <div className="grid min-w-0 gap-6">
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
             <small className="block text-sm leading-relaxed text-muted-foreground">

@@ -37,7 +37,6 @@ export function PartnerPortal() {
   const { value: p, error, reload } = useRemote<Portal>('actions/affiliate.portal', {}, state)
   return (
     <section
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
     >
       <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('渠道推广', 'Partner channels')}</h2>
@@ -62,7 +61,6 @@ export function PartnerPortal() {
       )}
       {p && (!p.application || p.application.status === 'rejected') && (
         <form
-          data-ui="modern"
           className="grid min-w-0 gap-4"
           onSubmit={(e) => {
             const { reason } = values(e)
@@ -79,7 +77,6 @@ export function PartnerPortal() {
       {p?.application?.status === 'approved' && (
         <>
           <form
-            data-ui="modern"
             className="grid min-w-0 gap-4"
             onSubmit={(e) => {
               const { label } = values(e)
@@ -102,7 +99,6 @@ export function PartnerPortal() {
               stats = p.stats[c.id]
             return (
               <article
-                data-ui="modern"
                 className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
                 key={c.id}
               >
@@ -152,7 +148,6 @@ export function PartnerReview() {
     [item, set] = useState<Application>()
   return (
     <section
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
     >
       <h2 className="text-xl leading-tight font-semibold tracking-tight">
@@ -193,7 +188,6 @@ export function PartnerReview() {
         <Modal title={t('审核渠道合作', 'Review partnership')} close={() => set(undefined)}>
           <p>{item.reason}</p>
           <form
-            data-ui="modern"
             className="grid min-w-0 gap-4"
             onSubmit={(e) => {
               const { decision, note } = values(e)
@@ -245,7 +239,6 @@ export function CommissionLines({ mine = false }: { mine?: boolean }) {
   }
   return (
     <section
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
     >
       <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('佣金明细', 'Commission lines')}</h2>
@@ -301,7 +294,7 @@ export function MarkPayout({ payout: w }: { payout: Withdrawal }) {
       </Button>
       {open && (
         <Modal close={() => set(false)} title={t('核对线下打款', 'Reconcile manual payout')}>
-          <div data-ui="modern" className="grid gap-1 rounded-control bg-muted p-4">
+          <div className="grid gap-1 rounded-control bg-muted p-4">
             <strong className="text-2xl tabular-nums">{money(w.amount)} USD</strong>
             <span className="break-all font-mono text-sm">{w.account}</span>
           </div>
@@ -312,7 +305,6 @@ export function MarkPayout({ payout: w }: { payout: Withdrawal }) {
             )}
           </p>
           <form
-            data-ui="modern"
             className="grid min-w-0 gap-4"
             onSubmit={(e) => {
               const { reference } = values(e)
@@ -401,7 +393,7 @@ export function PayoutExport() {
     }
   }
   return (
-    <details data-ui="modern" className="min-w-0 rounded-card border border-border bg-card p-5">
+    <details className="min-w-0 rounded-card border border-border bg-card p-5">
       <summary className="cursor-pointer font-semibold">
         {t('导出提现核对表', 'Export payout reconciliation')}
       </summary>

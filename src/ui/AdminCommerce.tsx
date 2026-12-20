@@ -55,7 +55,7 @@ export function Catalog() {
     once: t('一次性', 'One-time'),
   }
   return (
-    <div data-ui="modern" className="grid min-w-0 gap-6">
+    <div className="grid min-w-0 gap-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('商品目录', 'Catalog')}</h2>
         <Button variant="default" onClick={() => set('')}>
@@ -154,7 +154,6 @@ export function Catalog() {
       {editing !== undefined && (
         <Modal close={() => set(undefined)} title={plan ? t('编辑套餐', 'Edit plan') : t('新增套餐', 'New plan')}>
           <form
-            data-ui="modern"
             className="grid min-w-0 gap-4"
             onSubmit={(e) => {
               const fields = values(e)
@@ -286,7 +285,7 @@ export function Codes() {
     [selected, select] = useState<Campaign>(),
     [codeCampaign, filterCodes] = useState<Campaign>()
   return (
-    <div data-ui="modern" className="grid min-w-0 gap-6">
+    <div className="grid min-w-0 gap-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <small className="block text-sm leading-relaxed text-muted-foreground">
           {t(
@@ -415,7 +414,6 @@ export function Codes() {
       {open && (
         <Modal title={t('生成兑换码', 'Create codes')} close={() => set(false)}>
           <form
-            data-ui="modern"
             className="grid min-w-0 gap-4"
             onSubmit={async (e) => {
               const { amount, days, limit, count, planId, memberDays, campaignPolicy } = values(e)
@@ -514,7 +512,6 @@ export function Codes() {
               : t('每个账户可领取多个不同的码。', 'Each account may claim several different codes.')}
           </p>
           <dl
-            data-ui="modern"
             className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 rounded-control bg-muted p-3 text-sm [&_dd]:font-semibold [&_dd]:tabular-nums"
           >
             <dt>{t('最多领取次数', 'Maximum claims')}</dt>
@@ -552,7 +549,6 @@ export function Codes() {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Copy value={batch.join('\n')} />
             <a
-              data-ui="modern"
               className={buttonVariants({ variant: 'secondary' })}
               href={'data:text/plain;charset=utf-8,' + encodeURIComponent(batch.join('\n'))}
               download="codes.txt"
@@ -582,7 +578,6 @@ export function Commission() {
   if (!policy) return null
   return (
     <form
-      data-ui="modern"
       className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
       onSubmit={(e) => {
         const { rate, freezeDays, firstN, minimum } = values(e)
