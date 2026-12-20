@@ -69,7 +69,11 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
   for (const command of ['disable', 'enable']) {
     projectCommand(root, 'cli/tenonbox.mjs', command, 'affiliate')
     projectCommand(root, 'scripts/check-arch.mjs')
-    const report = projectCommand(root, '--import', 'tsx', '--test', '--test-reporter=tap', 'src/**/*.test.ts')
+    // Enumerate this generated project's files, not the source checkout's test tree.
+    const files = globSync('src/**/*.test.ts', { cwd: root }).map(file => resolve(root, file))
+    assert.ok(files.length > 0)
+    assert.ok(files.every(file => file.startsWith(root + sep) && !file.endsWith(sep + 'cli.test.ts')))
+    const report = projectCommand(root, '--import', 'tsx', '--test', '--test-reporter=tap', ...files)
     assert.match(report, /^# fail 0$/m)
     for (const [name, active] of [['停用 affiliate 后', command === 'disable'], ['佣金超提', command === 'enable']] as const) {
       const line = report.split('\n').find(s => s.startsWith('ok ') && s.includes(name))
