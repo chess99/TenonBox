@@ -687,7 +687,9 @@ function project(s: SelectedRecords, now: number) {
   for (const item of d.redeemCampaigns ?? []) set.add('redeemCampaigns', item)
   for (const item of d.codes) {
     set.add('redeemCodes', { ...item, limitCount: item.limit, usedCount: item.usedCount ?? item.usedBy.length })
+    for (const userId of item.usedBy) set.add('redeemClaims', { code: item.code, userId, claimedAt: now })
   }
+  // Prefer the complete claim when the legacy projection includes the same (code, user).
   for (const item of d.redeemClaims ?? []) set.add('redeemClaims', item)
   for (const item of d.redeemCampaignClaims ?? []) set.add('redeemCampaignClaims', item)
   // @end

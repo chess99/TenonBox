@@ -212,13 +212,25 @@ test('campaign backup restores paused state and gates; older backup preserves un
     s.domain.redeemCampaigns = [{ id: 'campaign', name: 'Synth', status: 'paused', policy: 'once', createdAt: now }]
     s.domain.codes.push({ ...legacy, code: 'NAMED', campaignId: 'campaign' })
     s.domain.redeemCampaignClaims = [{ campaignId: 'campaign', userId: 'u', code: 'NAMED' }]
+    s.domain.batches.push({ id: 'named-grant', userId: 'u', createdAt: now, remaining: legacy.amount, spent: 0 })
+    s.domain.redeemClaims = [{ code: 'NAMED', userId: 'u', claimedAt: now, rights: { grantId: 'named-grant' } }]
   })
   const archive = verify(await backup(source, password), password)
+  const installed = verify(await backup(source, password, { scope: 'installed' }), password)
+  assert.deepEqual(installed.tables.redeem_claims, archive.tables.redeem_claims)
+  assert.equal(archive.tables.redeem_claims.find(row => row.code === legacy.code)?.rights_json, null)
+  const named = archive.tables.redeem_claims.find(row => row.code === 'NAMED')!
+  assert.equal(named.claimed_at, now)
+  assert.deepEqual(JSON.parse(String(named.rights_json)), { grantId: 'named-grant' })
   const broken = structuredClone(archive)
   broken.tables.redeem_campaign_claims[0].code = legacy.code
   await assert.rejects(restore(target, broken, true))
-  await restore(target, archive, true)
+  const badRights = structuredClone(installed)
+  badRights.tables.credit_batches = badRights.tables.credit_batches.filter(row => row.id !== 'named-grant')
+  await assert.rejects(restore(target, badRights, true))
+  await restore(target, installed, true)
   const result = await snapshot(target)
+  assert.deepEqual(result.redeem_claims.map(row=>({...row})), archive.tables.redeem_claims)
   assert.equal(result.redeem_campaigns[0].status, 'paused')
   assert.deepEqual(result.redeem_campaign_claims.map(row => ({ ...row })), archive.tables.redeem_campaign_claims)
   assert.equal(result.redeem_codes.find(row => row.code === 'NAMED')?.expires_at, legacy.expiresAt)
