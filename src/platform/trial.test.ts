@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sql } from 'drizzle-orm'
-import { fixture, other, person } from './fixtures.ts'
+import type { D1Database } from '@cloudflare/workers-types'
+import { createApi } from './api.ts'
+import { openD1 } from './db/runtime.ts'
+import { fixture, origin, other, person } from './fixtures.ts'
 import { enabled } from '../product.ts'
 
 test('试用按账户领取，撤销不追回已用或已预占积分，不扰动后来的付费订阅', { skip: !enabled('billing') }, async t => {
@@ -90,4 +93,68 @@ test('邀请不预先发放权益，过期或领前开通会员均不能激活�
   assert.equal((await post(client, 'trial.accept', {id})).status, 409)
   assert.deepEqual(await (await post(admin, 'trial.revoke', {id, userId})).json(), { trialId: id, recovered: 0 })
   assert.equal((await db.unit(tx => tx.rows(sql`SELECT id FROM credit_batches WHERE id=${id}`))).length, 0)
+})
+
+test('本地 D1 权益分页：八种来源、稳定顺序、空页计数、账户隔离', { skip: !enabled('billing') }, async t => {
+  const { getPlatformProxy } = await import('wrangler')
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  t.after(() => proxy.dispose())
+  const handle = createApi(await openD1(proxy.env.DB, 'sandbox'), { TENON_SANDBOX: 'true' })
+  const call = (path: string, args: object, cookie = '') => handle(new Request(origin + '/api/' + path, {
+    method: 'POST', headers: { origin, cookie, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+    body: JSON.stringify(args),
+  }))
+  async function register(email: string) {
+    const r = await call('auth/register', { ...person, email })
+    assert.equal(r.status, 200)
+    return { id: (await r.json()).user.id as string, cookie: r.headers.get('set-cookie')!.split(';')[0] }
+  }
+  type Account = Awaited<ReturnType<typeof register>>
+  const admin = await register(person.email), target = await register(other.email), outsider = await register('other@example.org')
+  const send = (a: Account, n: string, args: object = {}) => call('actions/' + n, args, a.cookie)
+  const ok = async (a: Account, n: string, args: object = {}) => {
+    const r = await send(a, n, args)
+    assert.equal(r.status, 200, n + ': ' + await r.clone().text())
+    return r.json()
+  }
+  const userId = target.id
+  const { trialId: id } = await ok(admin, 'trial.invite', { userId, planId: 'studio-month', memberDays: 5 })
+  await ok(target, 'trial.accept', { id })
+  await ok(admin, 'trial.revoke', { userId, id })
+  // 强制同一试用的三条事件并列，验证 kind 是非偶然的末级排序。
+  await proxy.env.DB.prepare("UPDATE trial_invitations SET accepted_at=created_at, revoked_at=created_at WHERE id=?").bind(id).run()
+  for (const planId of ['spark', 'studio-year']) {
+    const { orderId } = await ok(target, 'billing.checkout', { planId })
+    await ok(target, 'billing.pay', { orderId })
+    if (planId === 'studio-year') await ok(admin, 'billing.refund', { orderId })
+  }
+  await ok(admin, 'billing.gift', { userId, planId: 'studio-month', memberDays: 2 })
+  await ok(admin, 'credits.grant', { userId, amount: 7, reason: 'literal %_ test', days: 1 })
+  await ok(admin, 'credits.grant', { userId: outsider.id, amount: 99, reason: 'outsider-only-test' })
+  await proxy.env.DB.prepare(`UPDATE credit_batches SET expires_at=1 WHERE user_id=? AND id=(
+    SELECT source_id FROM credit_ledger WHERE user_id=? AND reason='literal %_ test')`).bind(userId, userId).run()
+
+  const all = await ok(target, 'my.rights', { limit: 100 })
+  const kinds = new Set(all.items.map((x: { kind: string }) => x.kind))
+  assert.deepEqual(kinds, new Set(['grant','revoke','paid','refund','refunded','gift','invite','trial','revoked','expire']))
+  assert.equal(all.total, all.items.length)
+  assert.deepEqual(all.items.filter((x: { id: string }) => x.id === id).map((x: { kind: string }) => x.kind), ['invite','revoked','trial'])
+  assert(all.items.filter((x: { id: string }) => x.id === id).every((x: { memberDays: number }) => x.memberDays === 5))
+  for (const mine of [true, false]) {
+    const page = (args: { limit: number; offset?: number; query?: string }) =>
+      mine ? ok(target, 'my.rights', args) : ok(admin, 'billing.rights', { userId, ...args })
+    const collected = []
+    for (let offset = 0; offset < all.total; offset += 3) {
+      const batch = await page({ limit: 3, offset })
+      assert.equal(batch.total, all.total)
+      collected.push(...batch.items)
+    }
+    assert.deepEqual(collected, all.items)
+    assert.deepEqual(await page({ limit: 3, offset: all.total + 5 }), { total: all.total, items: [] })
+    assert.deepEqual(await page({ limit: 3, offset: 100, query: '%_' }), { total: 1, items: [] })
+    assert.deepEqual((await page({ limit: 3, query: '%_' })).items.map((x: { label: string }) => x.label), ['literal %_ test'])
+    assert.deepEqual(await page({ limit: 3, query: 'outsider-only-test' }), { total: 0, items: [] })
+  }
+  assert.equal((await send(outsider, 'my.rights', { userId })).status, 400)
+  assert.equal((await send(outsider, 'billing.rights', { userId })).status, 403)
 })

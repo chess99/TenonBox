@@ -89,29 +89,42 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   // @module billing
   if (name === 'my.rights' || name === 'billing.rights') {
     check(userId, '请指定一个账户')
-    const mine = sql`WHERE user_id=${userId} AND workspace_id IN (SELECT id FROM workspaces WHERE owner_user_id=${userId} AND kind='personal')`
-    // 一条投影对应一项实际发生的动作；邀请发出、领取、终止保留各自日期，旧记录无需回填。
-    const rows = sql`FROM (
-      SELECT id,type AS kind,reason AS label,created_at,amount,CAST(NULL AS BIGINT) AS ends_at,CAST(NULL AS TEXT) AS phase FROM credit_ledger ${mine}
-        AND type IN ('grant','refund','revoke','expire')
-      UNION ALL SELECT id,'expire','积分到期',expires_at,-remaining,NULL,NULL FROM credit_batches ${mine}
-        AND remaining>0 AND expires_at<=${Date.now()}
-      UNION ALL SELECT id,source,name,created_at,credits,expires_at,NULL FROM memberships ${mine}
-      UNION ALL SELECT id,'paid',COALESCE(plan_name,plan_id),paid_at,credits,period_end,NULL FROM orders ${mine}
-        AND paid_at IS NOT NULL AND "interval"<>'once'
-      UNION ALL SELECT id,'refunded',COALESCE(plan_name,plan_id),refunded_at,NULL,period_end,NULL FROM orders ${mine}
-        AND refunded_at IS NOT NULL AND "interval"<>'once'
-      UNION ALL SELECT id,'invite',name,created_at,credits,invite_until,status FROM trial_invitations ${mine}
-      UNION ALL SELECT id,'trial',name,accepted_at,credits,expires_at,status FROM trial_invitations ${mine} AND accepted_at IS NOT NULL
-      UNION ALL SELECT id,'revoked',name,revoked_at,-recovered,NULL,status FROM trial_invitations ${mine} AND revoked_at IS NOT NULL
-    ) rights`
+    const mine = sql`WHERE user_id=${userId} AND workspace_id IN (SELECT id FROM workspaces
+      WHERE owner_user_id=${userId} AND kind='personal')`
     const where = query ? sql`WHERE lower(label) LIKE ${likePattern(query)} ESCAPE '!' OR id=${query}` : sql``
-    const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${rows} ${where}`)
-    const items = await repo.rows(sql`SELECT rights.*,
-      CASE WHEN kind IN ('invite','trial','revoked') THEN (SELECT member_days FROM trial_invitations t
-        WHERE t.id=rights.id AND t.user_id=${userId}) END AS member_days
-      ${rows} ${where} ORDER BY created_at DESC, id DESC, kind LIMIT ${limit} OFFSET ${offset}`)
-    return { total: Number(count.n), items: items.map((row): Row => decode(row)) }
+    const order = sql`ORDER BY created_at DESC, id DESC, kind ASC`
+    // D1 限制同一复合查询的项数，分组物化避免查询优化器重展平。一次 SQL 读取总数和分页，
+    // 空页也有总数；期间的支付、撤销或积分到期不会让 total 和 items 来自两个读窗口。
+    const rows = await repo.rows(sql`WITH wallet_events AS MATERIALIZED (
+      SELECT id,type AS kind,reason AS label,created_at,amount,
+        CAST(NULL AS BIGINT) AS ends_at,CAST(NULL AS TEXT) AS phase,CAST(NULL AS INTEGER) AS member_days
+        FROM credit_ledger ${mine} AND type IN ('grant','refund','revoke','expire')
+      UNION ALL SELECT id,'expire','积分到期',expires_at,-remaining,NULL,NULL,NULL FROM credit_batches ${mine}
+        AND remaining>0 AND expires_at<=${Date.now()}
+      UNION ALL SELECT id,source,name,created_at,credits,expires_at,NULL,NULL FROM memberships ${mine}
+    ), order_events AS MATERIALIZED (
+      SELECT id,'paid' AS kind,COALESCE(plan_name,plan_id) AS label,paid_at AS created_at,credits AS amount,
+        period_end AS ends_at,CAST(NULL AS TEXT) AS phase,CAST(NULL AS INTEGER) AS member_days FROM orders ${mine}
+        AND paid_at IS NOT NULL AND "interval"<>'once'
+      UNION ALL SELECT id,'refunded',COALESCE(plan_name,plan_id),refunded_at,NULL,period_end,NULL,NULL FROM orders ${mine}
+        AND refunded_at IS NOT NULL AND "interval"<>'once'
+    ), trial_events AS MATERIALIZED (
+      SELECT id,'invite' AS kind,name AS label,created_at,credits AS amount,invite_until AS ends_at,status AS phase,member_days
+        FROM trial_invitations ${mine}
+      UNION ALL SELECT id,'trial',name,accepted_at,credits,expires_at,status,member_days FROM trial_invitations ${mine}
+        AND accepted_at IS NOT NULL
+      UNION ALL SELECT id,'revoked',name,revoked_at,-recovered,NULL,status,member_days FROM trial_invitations ${mine}
+        AND revoked_at IS NOT NULL
+    ), rights AS MATERIALIZED (
+      SELECT * FROM wallet_events ${where}
+      UNION ALL SELECT * FROM order_events ${where}
+      UNION ALL SELECT * FROM trial_events ${where}
+    ), page AS (
+      SELECT * FROM rights ${order} LIMIT ${limit} OFFSET ${offset}
+    )
+    SELECT page.*, totals.n FROM (SELECT COUNT(*) AS n FROM rights) totals LEFT JOIN page ON TRUE ${order}`)
+    const items: Row[] = rows.flatMap(({ n, ...row }) => row.id == null ? [] : [decode(row)])
+    return { total: Number(rows[0].n), items }
   }
   const suffix = sql`substr(code, length(code)-5)`
   if (name === 'redeem.list' && filter.campaignId) where.push(sql`campaign_id=${filter.campaignId}`)
