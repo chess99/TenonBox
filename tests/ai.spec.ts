@@ -1,7 +1,8 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
-import {enabled} from '../src/product'
+import {enabled,product} from '../src/product'
+import {image, posterSamples, posterSamplePath, styles} from '../src/domain/art'
 import {fit,ensureAdmin,historySandbox} from './e2e'
 
 test.skip(!enabled('ai') || !enabled('billing'), 'ai 模块未启用')
@@ -154,4 +155,21 @@ test('作品库区分下载限流与存储未确认，中英和手机主题下�
   await expect(page.getByText('File storage was not confirmed.',{exact:false})).toBeVisible()
   await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0)
   await fit(page);expect(submissions).toBe(0)
+})
+
+test('内置海报按需请求：双语首页正文不重复嵌入 SVG', async ({request}) => {
+  test.skip(product.home !== '/','仅用于创作台首页')
+  for (const language of [0,1]) {
+    const response = await request.get(language ? '/' : '/zh/')
+    expect(response.status()).toBe(200)
+    const html = await response.text()
+    expect(Buffer.byteLength(html)).toBeLessThan(64*1024)
+    for (let i=0; i<posterSamples.length; i++) {
+      const url=posterSamplePath(i,language)
+      expect(html).toContain('src="'+url+'"')
+      const asset=await request.get(url)
+      expect(asset.headers()['content-type']).toMatch(/image\/svg\+xml/)
+      expect(await asset.text()).toBe(image(posterSamples[i][language],styles[i]+':3:4'))
+    }
+  }
 })

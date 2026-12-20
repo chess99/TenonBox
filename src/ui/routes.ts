@@ -40,4 +40,3 @@ export function interactivePath(path: string) {
     path === '/api-explorer' || // @only agents
     false)
 }
-

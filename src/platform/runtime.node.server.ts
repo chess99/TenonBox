@@ -13,7 +13,7 @@ export const settings: Settings = {
 type Instance = { store: RelationalDb; handle: ReturnType<typeof createApi> }
 const cache = globalThis as typeof globalThis & { tenonboxRuntime?: Promise<Instance> }
 
-// 路由入口共享一个连接池和通知定时器。首次访问时才初始化，构建不触及应用数据。
+// Nitro 在 Node 启动时初始化；路由和定时任务共用连接，构建不触及应用数据。
 async function start() {
   const store = await localStore({ ...process.env, TENON_SANDBOX: settings.TENON_SANDBOX })
   startTaskTimer(isolated(store, settings), settings)

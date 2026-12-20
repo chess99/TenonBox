@@ -19,21 +19,9 @@ import {
   Video,
 } from 'lucide-react'
 import { image, ratios, styles } from './art'
+import { posterSamples as names, posterSamplePath } from '../domain/art'
 import { useHistoryPage, Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from './common'
 
-const names = [
-  [
-    '山野之间\n夕阳落在层峦深处，一群飞鸟掠过山脊。复古旅行海报，细腻的纸张颗粒。',
-    'Alpine\nA red sunset over mountain ridges. A flock of birds, vintage travel print on textured paper.',
-  ],
-  [
-    '蓝调之夜\n爵士乐节现场，钴蓝色、黑胶唱片与弯曲的五线谱。',
-    'Blue Nights\nA jazz festival in cobalt blue, with a vinyl record and a flowing staff.',
-  ],
-  ['春日来信\n粉色背景下的几枝鲜花，明快的拼贴风格。', 'In Bloom\nCut-paper flowers on pale pink.'],
-  ['引力场\n荧光黄的细线轨道，深黑色背景，几何秩序。', 'Gravity\nNeon orbits in deep space.'],
-  ['橘子海\n海边日落，橘色的天空，抽象的波浪。', 'Sunset\nAbstract waves on the orange coast.'],
-]
 const media = [
   [Picture, '海报', 'Poster', 'image'],
   [FileText, '文案', 'Text', 'text'],
@@ -56,7 +44,7 @@ const url = (value: string) =>
   'data:image/svg+xml;charset=utf-8,' +
   encodeURIComponent(new TextDecoder().decode(new TextEncoder().encode(value)))
 function thumbnailSet(language: number) {
-  return names.map((n, i) => url(image(n[language], styles[i] + ':3:4')))
+  return names.map((_, i) => posterSamplePath(i, language))
 }
 type Draft = { kind: Task['kind']; prompt: string; theme: number; ratio: string }
 function save(d: Draft) {
@@ -210,7 +198,10 @@ export function Creator() {
     return () => clearTimeout(timer)
   }, [prompt])
   const style = styles[theme] + ':' + ratio
-  const preview = useMemo(() => url(image(debounced.trim(), style)), [debounced, style])
+  const preview = useMemo(() => {
+    const language = names[theme].indexOf(debounced.trim())
+    return ratio === ratios[0] && language >= 0 ? posterSamplePath(theme, language) : url(image(debounced.trim(), style))
+  }, [debounced, ratio, style, theme])
   const task = data.tasks.find((x) => x.id === taskId)
   const poster = kind === 'image'
   const choose = (patch: Partial<Draft>) => {
