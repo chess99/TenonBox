@@ -14,7 +14,7 @@ const files = {
   'src/styles': 'globals.css',
   'src/lib': 'utils.ts',
   'src/components/ui': 'button.tsx dialog.tsx feedback.tsx input.tsx select.tsx table.tsx tabs.tsx',
-  'src/components/blocks': 'listing-cover.tsx admin-controls.tsx legacy-modal.tsx navigation.tsx launch-print.tsx document-page.tsx',
+  'src/components/blocks': 'editorial-fields.tsx listing-cover.tsx admin-controls.tsx legacy-modal.tsx navigation.tsx launch-print.tsx document-page.tsx',
   'src/routes': '__root.tsx index.tsx docs.tsx help.tsx changelog.tsx terms.tsx privacy.tsx $.tsx blog.index.tsx blog.$slug.tsx cases.tsx pricing.tsx showcase.tsx api.$.ts sitemap[.]xml.ts robots[.]txt.ts llms[.]txt.ts',
   'src/contracts': 'modules.ts ownership.ts site-presentation.ts',
   'src/domain': 'affiliate.ts art.ts catalog.ts trial.ts commerce.ts community.ts posts.ts support.ts credits.ts fixtures.ts fulfillment.ts fulfillment.modules.ts showcase.ts subscription.ts generation.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts showcase.test.ts affiliate.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
