@@ -167,7 +167,7 @@ test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写�
   assert.equal(JSON.parse(file(source, 'package.json')).version, created.version)
   for (const name of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
     if (/\.(tsx?|css|json)$/.test(name)) {
-      const expected = name.split(sep).join('/') !== 'platform/cli.test.ts'
+      const expected = !['platform/cli.test.ts', 'platform/jobs.test.ts'].includes(name.split(sep).join('/'))
       assert.equal(existsSync(join(source, 'src', name)), expected, '生成清单不符 ' + name)
     }
   }
