@@ -73,6 +73,7 @@ function normalize(table: string, rows: Row[]) {
   for (const row of rows) for (const c of fields) {
     const value = row[c.name]
     if (c.dataType === 'boolean' && (value === 0 || value === 1)) row[c.name] = Boolean(value)
+    if (c.dataType === 'date' && value instanceof Date) row[c.name] = value.getTime()
     if (c.dataType === 'number' && typeof value === 'string' && /^-?\d+$/.test(value)) row[c.name] = Number(value)
   }
   return rows
@@ -81,6 +82,7 @@ function normalize(table: string, rows: Row[]) {
 async function readTables(rows: Reader, names: string[]) {
   const data: Data = Object.create(null)
   for (const name of names) {
+    if (name === 'identity_sessions' || name === 'identity_verifications') { data[name] = []; continue }
     const records = await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
     data[name] = keys.has(name) ? normalize(name, records) : records
   }
@@ -127,6 +129,7 @@ function inspect(archive: Archive) {
   // @end
   // Only archives preceding the introduction of each complete group may omit it.
   const mediaGroups: [string,string[]][] = [
+    ['0080_identity', ['identity_users','identity_sessions','identity_accounts','identity_verifications']],
     ['0010a_editorial', ['post_works','post_revisions','post_images']], // @only content
     ['0010b_ticket_files',['ticket_files']], // @only support
   ]
@@ -236,7 +239,8 @@ function inspect(archive: Archive) {
         ensure(plain(row) && Object.keys(row).length === fields.length, invalid)
         for (const c of fields) {
           const value = row[c.name]
-          ensure(value === null ? !c.notNull : typeof value === c.dataType, invalid)
+          ensure(value === null ? !c.notNull : typeof value === (c.dataType === 'date' ? 'number' : c.dataType), invalid)
+          if (c.dataType === 'date' && value !== null) ensure(Number.isSafeInteger(value) && !Number.isNaN(new Date(Number(value)).valueOf()), invalid)
           if (typeof value === 'number') ensure(Number.isSafeInteger(value), invalid)
           if (typeof value === 'string' && c.name.endsWith('_json')) JSON.parse(value)
           if (value != null && c.enumValues) ensure(c.enumValues.includes(String(value)), invalid)
@@ -373,13 +377,15 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
     }
     const now = Date.now()
     for (const table of tables) {
-      if (['sessions', 'verification_codes', 'tenon_meta', 'schema_migrations'].includes(table)) continue
+      if (['sessions', 'verification_codes', 'identity_sessions', 'identity_verifications', 'tenon_meta', 'schema_migrations'].includes(table)) continue
       for (const original of data[table]) {
         // 未恢复商品时不能留下已初始化标记，否则以后安装计费模块会得到空目录。
         if (table === 'app_config' && original.key === 'module:billing:seeded' &&
             !keys.has('plans') && archive.retained?.plans?.length !== 0) continue
         if (table === 'app_config' && original.key === 'module:affiliate:cursor' && !keys.has('referrals')) continue
         const row = { ...original }
+        if (store.kind === 'postgres') for (const c of columns(keys.get(table)!))
+          if (c.dataType === 'date' && row[c.name] !== null) row[c.name] = new Date(Number(row[c.name]))
         if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
         await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
       }

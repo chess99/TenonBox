@@ -107,6 +107,10 @@ export const migrations: MigrationSpec[] = [
   {id:'0073_member_segments', name:'会员时段起点', reversible:false, check:{table:'memberships',column:'starts_at'},
     sql:['ALTER TABLE memberships ADD COLUMN starts_at BIGINT']},
   // @end
+  {
+    id: '0080_identity', name: '独立认证账户与可撤销会话', reversible: false,
+    check: { table: 'identity_accounts', column: 'provider_id' }, sql: [],
+  },
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

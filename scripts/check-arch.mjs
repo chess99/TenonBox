@@ -270,8 +270,8 @@ async function checkModules() {
     }
   }
   compare(owners.routes, routes, '路由', 'routes')
-  if (!project && (owners.tables.size !== 49 || operations.length !== 99 || routes.length !== 13))
-    issue('core', '完整发行源须提供 49 张表、99 个操作、13 个路由入口')
+  if (!project && (owners.tables.size !== 53 || operations.length !== 99 || routes.length !== 13))
+    issue('core', '完整发行源须提供 53 张表、99 个操作、13 个路由入口')
   if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + local.names.length + ' 张表，' +
     local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

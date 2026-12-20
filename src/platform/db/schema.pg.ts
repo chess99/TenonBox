@@ -324,3 +324,5 @@ export const timelineEvents = pgTable('timeline_events', {
 export const inboxMessages = pgTable('inbox_messages', {
   ...owned(), title: text('title').notNull(), body: text('body').notNull(), read: flag('read'), createdAt: created(),
 }, t => [index('inbox_user_created').on(t.userId, t.createdAt)])
+
+export { user as identityUsers, session as identitySessions, account as identityAccounts, verification as identityVerifications } from '../identity/pg.ts'
