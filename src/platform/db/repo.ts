@@ -96,7 +96,7 @@ export class Changes {
       if (this.entries.has(id)) continue
       if (row.workspace_id === undefined && columns(key).some(c => c.name === 'workspace_id'))
         row.workspace_id = workspace.get(String(row.user_id)) ?? null
-      const list = ['users', 'workspaces', 'workspaceMembers', 'plans', 'subscriptions'].includes(key) ? parents : additions
+      const list = ['users', 'workspaces', 'workspaceMembers', 'plans', 'subscriptions', 'serviceAccounts'].includes(key) ? parents : additions
       const query = insert(key, row)
       if (key === 'redeemCampaignClaims') query.append(sql` ON CONFLICT (campaign_id, user_id) DO NOTHING`) // @only billing
       list.push({ query, expected: 1 })

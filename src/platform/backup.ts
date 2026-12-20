@@ -1,7 +1,7 @@
 import { validTimelineContext } from '../contracts/timeline.ts'
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
-import { readFile, realpath, writeFile } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { open, readFile, realpath, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { connectLibsql, readLibsql } from './turso.ts'
 import { localStore } from './local.ts'
@@ -132,6 +132,7 @@ function inspect(archive: Archive) {
   // @end
   // Only archives preceding the introduction of each complete group may omit it.
   const mediaGroups: [string,string[]][] = [
+    ['0034a_service_principal',['service_accounts']], // @only agents
     ['0081_identity_controls', ['identity_invitations','identity_challenges']],
     ['0010a_editorial', ['post_works','post_revisions','post_images']], // @only content
     ['0100_post_categories',['post_categories']], // @only content
@@ -203,9 +204,15 @@ function inspect(archive: Archive) {
       const key = keys.get(table)!
       const fields = columns(key)
       for (const row of data[table]) {
+        if (table==='audit_logs' && !data.schema_migrations.some(m=>m.id==='0034b_audit_outcome')) {
+          for (const field of ['status','target_id','duration_ms']) if (!Object.hasOwn(row,field)) row[field]=null
+        }
         // 早期关系快照没有工作区版本。仅补缺列，显式空值或非法版本仍须拒绝。
         // @module agents
         if (table === 'agent_tokens' && plain(row)) {
+          if (!data.schema_migrations.some(m=>m.id==='0034a_service_principal')) {
+            for (const field of ['service_account_id','key_prefix','last_used_at']) if (!Object.hasOwn(row,field)) row[field]=null
+          }
           if (!Object.hasOwn(row, 'credential_version') && !data.schema_migrations?.some(m => m.id === '0040_service_credentials')) row.credential_version = null
           ensure(row.credential_version === null || (Number.isSafeInteger(row.credential_version) && Number(row.credential_version) >= 1), invalid)
         }
@@ -332,6 +339,7 @@ function inspect(archive: Archive) {
        WHERE o.currency<>'USD' OR json_extract(o.commission_json,'$.userId') IS NOT p.user_id
        OR (SELECT SUM(z.amount) FROM affiliate_allocations z WHERE z.order_id=o.id)>json_extract(o.commission_json,'$.amount')`,
       // @end
+      'SELECT 1 FROM agent_tokens t JOIN service_accounts p ON p.id=t.service_account_id WHERE t.user_id<>p.sponsor_id OR t.credential_version IS NULL', // @only agents
       'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id', // @only agents
       'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id', // @only billing
       'SELECT 1 FROM submissions s JOIN orders o ON s.order_id=o.id WHERE s.workspace_id<>o.workspace_id', // @only showcase
@@ -478,11 +486,45 @@ async function readOnly<T>(env: NodeJS.ProcessEnv, inspect: (rows: Reader, pg: b
   } finally { db.close() }
 }
 
+// Read-only, stable snapshot; keep the live audit trail and never overwrite an archive.
+export async function archiveAudit(env:NodeJS.ProcessEnv, path:string, before:string) {
+  ensure(/^\d{4}-\d{2}-\d{2}$/.test(before) && Number.isFinite(Date.parse(before)) &&
+    new Date(before).toISOString().slice(0,10)===before,'Use a UTC cutoff date (YYYY-MM-DD)')
+  const parent=await realpath(dirname(resolve(path))), destination=resolve(parent,basename(path))
+  for (const dir of ['public','src','dist','.output','.output-worker','.git']) {
+    if (!existsSync(dir)) continue
+    const fromPublic=relative(await realpath(dir),parent)
+    ensure(isAbsolute(fromPublic) || fromPublic==='..' || fromPublic.startsWith('..'+sep),'Choose a private archive directory')
+  }
+  const mode=env.TENON_SANDBOX==='true'?'sandbox':'production'
+  const output=await open(destination,'wx',0o600)
+  try {
+    const count=await readOnly(env,async rows=>{
+      const [meta]=await rows(sql`SELECT env_mode,schema_version FROM tenon_meta WHERE id=1`); ensureEnvMode(mode,meta)
+      let count=0,at=-1,id=''
+      while(true){
+        const page=await rows(sql`SELECT id,user_id,agent_id,operation,status,target_id,duration_ms,created_at FROM audit_logs
+          WHERE created_at<${Date.parse(before)} AND (created_at>${at} OR (created_at=${at} AND id>${id}))
+          ORDER BY created_at,id LIMIT 500`)
+        if(!page.length)break
+        for (const row of page) await output.writeFile(JSON.stringify(row)+'\n')
+        const tail=page[page.length-1];at=Number(tail.created_at);id=String(tail.id);count+=page.length
+      }
+      return count
+    })
+    await output.sync();return {mode,before,count}
+  }finally{await output.close()}
+}
+
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained]'
+  const usage = '用法 npm run db -- status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained] | audit-archive <文件.jsonl> --before YYYY-MM-DD'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
+    if(command==='audit-archive'){
+      ensure(path && options.length===2 && options[0]==='--before','audit-archive <new-private.jsonl> --before YYYY-MM-DD')
+      output(await archiveAudit(process.env,path,options[1]));return
+    }
     if (command === 'status' || command === 'migrate') {
       ensure(path === undefined || (command === 'migrate' && path === '--dry-run' && !options.length), usage)
       const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'

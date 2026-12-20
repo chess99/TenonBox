@@ -426,7 +426,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
                   <div>
                     {a.operation}
                     <small className={ui.note}>
-                      {a.email ?? a.userId} · {a.agentId || 'Web'}
+                      {a.email ?? a.userId} · {a.agentId || 'Web'} · {a.status || '—'} {a.targetId} {a.durationMs != null && `· ${a.durationMs} ms`}
                     </small>
                   </div>
                   <small className={ui.note}>{stamp(a.createdAt)}</small>

@@ -21,7 +21,7 @@ import { operations, type User } from '../domain/index.ts'
 import { approvalQuote } from '../domain/index.ts' // @only billing
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
-import type { RelationalDb } from './storage.ts'
+import { HttpError, type RelationalDb } from './storage.ts'
 
 export type Actor = { user: User; agent?: Agent }
 export function permitted(s: SelectedRecords, user: User, agent?: Agent) {
@@ -42,6 +42,21 @@ function actionContext(s: SelectedRecords, env: Settings, user: User, agent?: Ag
   return { ...context(s, env, user), permissions: permissions(s, user, agent), machine: !!agent }
 }
 
+// @module agents
+const usedCredentials = new WeakMap<Request,{id:string;digest:string;lastUsedAt?:number}>()
+export async function finishCredentialUsage(db:RelationalDb,req:Request) {
+  const use=usedCredentials.get(req)
+  if (!use) return
+  usedCredentials.delete(req)
+  const now=Date.now(),since=now-60_000
+  if (use.lastUsedAt && use.lastUsedAt>since) return
+  await db.atomic([{query:sql`UPDATE agent_tokens SET last_used_at=${now} WHERE id=${use.id} AND digest=${use.digest}
+    AND revoked_at IS NULL AND expires_at>${now} AND (last_used_at IS NULL OR last_used_at<=${since})`,expected:1}]).catch(error=>{
+      // An intervening request advanced last-used, or the key was rotated/revoked.
+      if (!(error instanceof HttpError && error.status===409)) throw error
+    })
+}
+// @end
 export async function identify(req: Request, bearerOnly = false) {
   const authorization = req.headers.get('authorization')
   // @module agents
@@ -53,6 +68,7 @@ export async function identify(req: Request, bearerOnly = false) {
       const agent = s.agents.find(v => v.digest === digest && !v.revokedAt && v.expiresAt > Date.now() && !s.disabled[v.userId])
       const user = s.users.find(v => v.id === agent?.userId)
       check(agent && user && (!agent.credentialVersion || (user.role === 'admin' && user.verified)), '令牌无效或已撤销', 401)
+      usedCredentials.set(req,{id:agent.id,digest,lastUsedAt:agent.lastUsedAt})
       return { user, agent }
     }, { bearer: digest })
   }
@@ -91,7 +107,7 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     // @end
     let event = item.operation
     event = campaignAudit(event, result) // @only billing
-    record(s, owner.id, event, agent.id)
+    record(s, owner.id, event, agent.serviceAccountId || agent.id, undefined,{status:'approved',targetId:item.id})
   }
   item.status = input.approve ? 'approved' : 'rejected'
   item.decidedAt = Date.now()
@@ -119,6 +135,34 @@ function canonical(value: unknown): string {
 }
 
 export async function action(store: RelationalDb, env: Settings, req: Request, name: string, input: Input, key: unknown, preview: boolean) {
+  let authenticated:Actor|undefined
+  const started=Date.now()
+  const attempted=async (state:string)=>{
+    if (!authenticated || preview) return
+    const {user,agent}=authenticated
+    const target=opaqueTarget(input)
+    await store.atomic([{query:sql`INSERT INTO audit_logs(id,user_id,agent_id,operation,status,target_id,duration_ms,created_at)
+      VALUES(${crypto.randomUUID()},${user.id},${agent?.serviceAccountId || agent?.id || null},${name},${state},
+        ${target ?? null},${Math.min(2147483647,Math.max(0,Date.now()-started))},${Date.now()})`,expected:1}])
+  }
+  try {
+    const result=await perform(store,env,req,name,input,key,preview,started,actor=>{authenticated=actor})
+    if (authenticated?.agent && name!=='audit.list' && operations.some(o=>o.name===name&&!o.write))
+      await attempted('read').catch(()=>console.warn('Read audit unavailable'))
+    return result
+  } catch (error) {
+    await attempted(error instanceof HttpError && error.status<500?'failed':'unknown').catch(()=>console.warn('Attempt audit unavailable'))
+    throw error
+  }
+}
+
+function opaqueTarget(input:Input,result:Input={}) {
+  return [result.approvalId,result.orderId,result.taskId,result.id,input.orderId,input.userId,input.id].find((v):v is string =>
+    typeof v==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v))
+}
+
+async function perform(store:RelationalDb,env:Settings,req:Request,name:string,input:Input,key:unknown,preview:boolean,
+  started:number,authorized:(actor:Actor)=>void) {
   check(available(name), '该模块未启用', 403)
   const identifyActor = await identify(req)
   const operation = operations.find(o => o.name === name)
@@ -127,6 +171,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     await q.identity(identifyActor)
     const { user, agent } = identifyActor(q.s)
     check(permitted(q.s, user, agent).includes(operation), '无权执行该操作', 403)
+    authorized({user,agent})
     await q.action(user.id, name, input)
     if (!operation.write) q.s.domain = visible(q.s.domain)
     const ctx = actionContext(q.s, env, user, agent)
@@ -190,6 +235,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   const actor = identifyActor(state)
   if (operation) {
     check(permitted(state, actor.user, actor.agent).includes(operation), '无权执行该操作', 403)
+    authorized(actor)
   } else {
     check(!actor.agent, '令牌无权执行此操作', 403)
     check(!preview, '账户操作不支持预览')
@@ -295,7 +341,9 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       check(Array.isArray(scopes) && scopes.length && scopes.length <= allowed.length &&
         scopes.every(scope => allowed.some(v => v.name === scope)), '请选择有效的操作权限')
       const id = crypto.randomUUID()
-      s.agents.unshift({ id, digest, ...(service && {credentialVersion:1}), expiresAt: Date.now() + days * day, name: nameOf(input.name), userId: user.id, scopes: [...new Set(scopes)], createdAt: Date.now() })
+      const principal = service ? {id:crypto.randomUUID(),sponsorId:user.id,name:nameOf(input.name),createdAt:Date.now()} : undefined
+      if (principal) s.newServicePrincipal=principal
+      s.agents.unshift({ id, digest, keyPrefix:token.slice(0,13), ...(principal && {serviceAccountId:principal.id,credentialVersion:1}), expiresAt: Date.now() + days * day, name: nameOf(input.name), userId: user.id, scopes: [...new Set(scopes)], createdAt: Date.now() })
       result = { id, token, ...(service && { credentialVersion:1 }) }
       if (service) event += '.' + id
     } else if (name === 'serviceAccount.rotate') {
@@ -303,6 +351,11 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       const account = s.agents.find(a => a.id === input.id && a.userId === user.id && a.credentialVersion)
       check(account && !account.revokedAt && account.expiresAt > Date.now(), '服务账户不可用', 409)
       check(Number.isSafeInteger(input.credentialVersion) && input.credentialVersion === account.credentialVersion, '凭据版本已改变，请刷新', 409)
+      if (!account.serviceAccountId) {
+        s.newServicePrincipal={id:crypto.randomUUID(),sponsorId:account.userId,name:account.name,createdAt:Date.now()}
+        account.serviceAccountId=s.newServicePrincipal.id
+      }
+      account.keyPrefix=token.slice(0,13); delete account.lastUsedAt
       account.digest = digest
       account.credentialVersion = account.credentialVersion! + 1
       result = { id:account.id, token, credentialVersion:account.credentialVersion }
@@ -316,7 +369,11 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     else check(false, '操作不存在', 404)
 
     event = campaignAudit(event, result) // @only billing
-    record(s, user.id, event, agent?.id, roleChange)
+    const r = result && typeof result==='object' ? result as Input : {}
+    // Only opaque system IDs: never persist passwords, raw tokens, addresses, email or request bodies.
+    const targetId=opaqueTarget(input,r)
+    record(s,user.id,event,agent?.serviceAccountId || agent?.id,roleChange,{
+      status:r.approvalId?'pending':r.status==='rejected'?'rejected':'succeeded',targetId,durationMs:Math.max(0,Date.now()-started)})
     // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
     const cached =
       ['agent.create','serviceAccount.create','serviceAccount.rotate'].includes(name) ? {id:s.agents[0].id,...(s.agents[0].credentialVersion && {credentialVersion:s.agents[0].credentialVersion})} : // @only agents

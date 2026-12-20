@@ -92,6 +92,15 @@ export const migrations: MigrationSpec[] = [
     sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
   // @end
   // @module agents
+  {id:'0034a_service_principal',name:'独立服务主体与凭据使用信息',reversible:false,
+    check:{table:'agent_tokens',column:'service_account_id'},sql:[
+      'ALTER TABLE agent_tokens ADD COLUMN service_account_id TEXT REFERENCES service_accounts(id)',
+      'ALTER TABLE agent_tokens ADD COLUMN key_prefix TEXT','ALTER TABLE agent_tokens ADD COLUMN last_used_at BIGINT']},
+  // @end
+  {id:'0034b_audit_outcome',name:'操作结果、对象与耗时',reversible:false,
+    check:{table:'audit_logs',column:'target_id'},sql:['ALTER TABLE audit_logs ADD COLUMN target_id TEXT',
+      'ALTER TABLE audit_logs ADD COLUMN status TEXT','ALTER TABLE audit_logs ADD COLUMN duration_ms INTEGER']},
+  // @module agents
   {id:'0040_service_credentials',name:'服务账户凭据版本',reversible:false,
     check:{table:'agent_tokens',column:'credential_version'},sql:['ALTER TABLE agent_tokens ADD COLUMN credential_version INTEGER']},
   // @end

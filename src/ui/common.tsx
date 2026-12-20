@@ -56,7 +56,7 @@ export type Order = Entry & {
   manualRenewal?: boolean
 }
 export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: { userId: string; createdAt: number; body: string }[] }
-export type Agent = Entry & { credentialVersion?: number; name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
+export type Agent = Entry & {serviceAccountId?:string; keyPrefix?:string; lastUsedAt?:number; credentialVersion?: number; name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
 export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion?: number }
 export type Withdrawal = Entry & { account: string; amount: number; transferReference?: string }
 export type Timeline = Entry & { body: string; context?: { kind:string; resourceId?:string } }
@@ -88,7 +88,7 @@ export type Delivery = {
   lastError?: string
 }
 export type Approval = Entry & { agentId: string; agentName: string; operation: string; input: unknown; quote?: object }
-export type Audit = Entry & { operation: string; agentId?: string }
+export type Audit = Entry & { targetId?:string;status?:string;durationMs?:number; operation: string; agentId?: string }
 export type RedeemCode = {
   disabledAt?: number
   creditDays?: number

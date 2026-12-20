@@ -18,6 +18,7 @@ import { eligibleReferral } from '../acquisition.ts' // @only affiliate
 
 type Group = SelectedRecords['roles'][number]
 type Account = User & { passwordHash?: string; credentialId?: string; disabledAt?: number }
+const activePrincipal=sql`(credential_version IS NULL OR EXISTS (SELECT 1 FROM service_accounts p WHERE p.id=agent_tokens.service_account_id AND p.sponsor_id=agent_tokens.user_id))` // @only agents
 type Identity = { session?: string; bearer?: string }
 type Load = (q: Selection) => Promise<unknown>
 const newest = sql`ORDER BY created_at DESC, id DESC`
@@ -98,7 +99,7 @@ export class Selection {
 
   async identity({ bearer, session }: Identity, password = false) {
     const s = this.s
-    if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer}`) // @only agents
+    if (bearer) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer} AND ${activePrincipal}`) // @only agents
     if (!bearer && session) s.sessions = await this.owned('identitySessions', sql`WHERE id=${session} AND expires_at>${aliveAt(this.repo.pg,this.now)}`,sql`id AS digest,user_id,expires_at`)
     if (session && s.sessions[0]) this.repo.window?.guard(sql`EXISTS(SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${s.sessions[0].userId} AND expires_at>${this.now})`)
     const id = s.agents[0]?.userId ?? s.sessions[0]?.userId
@@ -373,7 +374,7 @@ export class Selection {
         s.approvals = await this.owned('approvals', sql`WHERE id=${item}`)
         const approval = s.approvals[0]
         if (approval?.status !== 'pending' || input.approve !== true) break
-        s.agents = await this.owned('agentTokens', sql`WHERE id=${approval.agentId}`)
+        s.agents = await this.owned('agentTokens', sql`WHERE id=${approval.agentId} AND ${activePrincipal}`)
         const owner = s.agents[0]?.userId
         if (!owner) break
         await this.users(sql`WHERE id=${owner}`)
@@ -655,6 +656,7 @@ function project(s: SelectedRecords, now: number) {
     for (const userId of role.memberIds) set.add('userRoles', { roleId: role.id, userId })
   }
   // @module agents
+  if (s.newServicePrincipal) set.add('serviceAccounts', s.newServicePrincipal)
   for (const agent of s.agents) set.add('agentTokens', agent)
   for (const item of s.approvals) {
     const userId = s.agents.find(a => a.id === item.agentId)?.userId
@@ -996,7 +998,6 @@ export async function maintain(db: RelationalDb) {
       ['identity_challenges', 'id', sql`expires_at<=${now}`],
       ['verification_codes', 'digest', sql`expires_at<=${now}`],
       ['idempotency_receipts', 'key', sql`expires_at<=${now}`],
-      ['audit_logs', 'id', sql`id IN (SELECT id FROM audit_logs ${newest} LIMIT 100 OFFSET 1000)`],
       ['outbox_deliveries', 'id', sql`id IN (SELECT id FROM outbox_deliveries WHERE status='sent' ${newest} LIMIT 100 OFFSET 100)`],
     ] as const) {
       const column = sql.identifier(key), source = sql.identifier(table)

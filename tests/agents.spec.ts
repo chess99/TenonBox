@@ -109,6 +109,14 @@ test('手机端签发服务账户、确认轮换并撤销', async ({page,baseURL
   await historySandbox(page,baseURL,true)
   await page.setViewportSize({width:375,height:820})
   await page.goto('/zh/keys')
+  const guide=page.locator('details').filter({hasText:'连接开发工具'})
+  await guide.locator('summary').click()
+  await expect(guide.locator('pre')).toHaveCount(3)
+  for (const snippet of await guide.locator('pre').allTextContents()) {
+    expect(snippet).toContain(baseURL+'/api/mcp')
+    expect(snippet).toContain('TENONBOX_TOKEN')
+  }
+  await guide.locator('summary').click()
   await page.getByRole('checkbox',{name:/服务账户/}).check()
   await expect(page.getByRole('checkbox',{name:'workspace.read',exact:true})).toHaveCount(0)
   await page.getByLabel('令牌名称').fill('站点巡检')

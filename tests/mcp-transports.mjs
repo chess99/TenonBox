@@ -3,6 +3,12 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import {sql} from 'drizzle-orm'
+import {clientConfig} from '../src/contracts/mcp-client.mjs'
+import {spawn} from 'node:child_process'
+import {mkdtemp,writeFile,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import { test } from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
@@ -28,6 +34,10 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   const service=await (await action('serviceAccount.create',profile,h)).json()
   assert.equal(service.credentialVersion,1)
   assert.deepEqual(await (await action('serviceAccount.create',profile,h)).json(),{id:service.id,credentialVersion:1})
+  const lookup=async()=> (await (await action('my.agents',{},admin.headers)).json()).items.find(k=>k.id===service.id)
+  const firstKey=await lookup()
+  assert(firstKey.serviceAccountId && firstKey.serviceAccountId!==service.id)
+  assert.equal(firstKey.keyPrefix,service.token.slice(0,13)); assert.equal(firstKey.lastUsedAt,undefined)
   const creds=token=>({authorization:'Bearer '+token})
   assert.equal((await action('serviceAccount.rotate', {id:service.id,credentialVersion:1},creds(service.token))).status,403)
 
@@ -43,6 +53,27 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   }).listen(0,'127.0.0.1')
   await once(http,'listening');origin='http://127.0.0.1:'+http.address().port
   t.after(async()=>{http.closeAllConnections();await new Promise(resolve=>http.close(resolve))})
+  const tmp=await mkdtemp(join(tmpdir(),'tenon-ops-profiles-'));t.after(()=>rm(tmp,{recursive:true,force:true}))
+  const profiles=join(tmp,'profiles.json')
+  await writeFile(profiles,JSON.stringify({stage:{origin,tokenEnv:'TENONBOX_TOKEN_STAGE'},ro:{origin,tokenEnv:'TENONBOX_TOKEN_OTHER'}}))
+  async function cli(alias,args,body={}) {
+    const p=spawn(process.execPath,['cli/site-ops.mjs',profiles,alias,...args],{windowsHide:true,
+      env:{...process.env,TENONBOX_TOKEN_STAGE:service.token,TENONBOX_TOKEN_OTHER:'invalid-test-only'}})
+    let out='',err='';p.stdout.on('data',b=>out+=b);p.stderr.on('data',b=>err+=b)
+    p.stdin.end(JSON.stringify(body));const [code]=await once(p,'close')
+    assert(!out.includes(service.token)&&!err.includes(service.token))
+    return {code,out,err}
+  }
+  assert.equal((await cli('ro',['list'])).code,1)
+  assert.equal((await cli('stage',['list'])).code,0)
+  const preview=await cli('stage',['call','post.publish'],{slug:'cli-preview',title:'CLI',body:'Preview'})
+  assert.equal(preview.code,0);assert.equal(JSON.parse(preview.out).result.preview,true)
+  for(const editor of ['claude','cursor','codex']){
+    const cfg=await cli('stage',['config',editor]);assert.equal(cfg.code,0);assert(cfg.out.includes('TENONBOX_TOKEN_STAGE'))
+    if(editor==='codex')assert(cfg.out.includes('[mcp_servers.stage]'));else assert(JSON.parse(cfg.out).mcpServers.stage.url.endsWith('/api/mcp'))
+  }
+  assert.throws(()=>clientConfig('codex','https://wrong.invalid/private'))
+  assert((await lookup()).lastUsedAt>=firstKey.createdAt)
   const live=new Client({name:'tenon-http-check',version:'1'})
   await live.connect(new StreamableHTTPClientTransport(new URL(origin+'/api/mcp'),{requestInit:{headers:creds(service.token)}}))
   t.after(()=>live.close())
@@ -100,6 +131,11 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   const rotate={id:service.id,credentialVersion:1}, rh={...admin.headers,'idempotency-key':'rotate-once'}
   assert.equal((await action('serviceAccount.rotate',rotate,member.headers)).status,403)
   const rotated=await (await action('serviceAccount.rotate',rotate,rh)).json()
+  const rotatedKey=await lookup();assert.equal(rotatedKey.serviceAccountId,firstKey.serviceAccountId)
+  assert.equal(rotatedKey.keyPrefix,rotated.token.slice(0,13));assert.notEqual(rotatedKey.keyPrefix,firstKey.keyPrefix)
+  assert.equal(rotatedKey.lastUsedAt,undefined)
+  const audit=await db.unit(u=>u.rows(sql`SELECT * FROM audit_logs WHERE operation='request.post.publish' AND target_id=${approvalId}`))
+  assert.equal(audit.length,1);assert.equal(audit[0].agent_id,firstKey.serviceAccountId);assert.equal(audit[0].status,'pending');assert(Number(audit[0].duration_ms)>=0)
   assert.equal(rotated.id,service.id);assert.equal(rotated.credentialVersion,2)
   assert(rotated.token && rotated.token!==service.token)
   assert.deepEqual(await (await action('serviceAccount.rotate',rotate,rh)).json(),{id:service.id,credentialVersion:2})
@@ -113,6 +149,16 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   assert.equal((await action('agent.revoke',{id:rotated.id},admin.headers)).status,200)
   assert.equal((await action('site.health',{},creds(rotated.token))).status,401)
   assert.equal((await read(store)).domain.posts.length,1)
+  // A pre-principal credential cannot act or fulfil an outstanding approval until rotated.
+  const legacy=await (await action('serviceAccount.create',{...profile,name:'Legacy fixture'},admin.headers)).json()
+  const pending=await (await action('post.publish',{...post,slug:'legacy-fixture'},{...creds(legacy.token),'idempotency-key':'old-approval'})).json()
+  assert(pending.approvalId)
+  await db.atomic([{query:sql`UPDATE agent_tokens SET service_account_id=NULL WHERE id=${legacy.id}`,expected:1}])
+  assert.equal((await action('site.health',{},creds(legacy.token))).status,401)
+  assert.equal((await action('approval.decide',{id:pending.approvalId,approve:true},admin.headers)).status,403)
+  const replaced=await (await action('serviceAccount.rotate',{id:legacy.id,credentialVersion:1},admin.headers)).json()
+  assert.equal((await action('site.health',{},creds(replaced.token))).status,200)
+  assert.equal((await read(store)).approvals.find(v=>v.id===pending.approvalId).status,'rejected')
 })
 
 // Opt in after building the Worker. Default tests do not use an old/unbuilt artifact.

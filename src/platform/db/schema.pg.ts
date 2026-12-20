@@ -82,8 +82,14 @@ export const userRoles = pgTable('user_roles', {
 }, t => [primaryKey({ columns: [t.userId, t.roleId] }), index('user_roles_role').on(t.roleId)])
 
 // @module agents
+export const serviceAccounts = pgTable('service_accounts', {
+  id:id(), sponsorId:text('sponsor_id').notNull().references(() => users.id),
+  name:text('name').notNull(), createdAt:created(),
+})
+
 export const agentTokens = pgTable('agent_tokens', {
-  ...owned(), name: text('name').notNull(), digest: text('digest').notNull(), credentialVersion: integer('credential_version'),
+  ...owned(), serviceAccountId:text('service_account_id').references(() => serviceAccounts.id),
+  keyPrefix:text('key_prefix'), lastUsedAt:time('last_used_at'), name: text('name').notNull(), digest: text('digest').notNull(), credentialVersion: integer('credential_version'),
   scopesJson: text('scopes_json').notNull(), expiresAt: expires(), createdAt: created(), revokedAt: time('revoked_at'),
 }, t => [uniqueIndex('agent_digest').on(t.digest), index('agent_owner').on(t.workspaceId, t.userId)])
 
@@ -104,7 +110,7 @@ export const idempotencyReceipts = pgTable('idempotency_receipts', {
 // 系统事件可能没有工作区，审计主体标识需在令牌移除后保留。
 export const auditLogs = pgTable('audit_logs', {
   id: id(), userId: text('user_id').notNull(), workspaceId: text('workspace_id'),
-  operation: text('operation').notNull(), agentId: text('agent_id'), roleChangeJson: text('role_change_json'),
+  operation: text('operation').notNull(), agentId: text('agent_id'), status:text('status'), targetId:text('target_id'), durationMs:integer('duration_ms'), roleChangeJson: text('role_change_json'),
   createdAt: created(),
 }, t => [index('audit_created').on(t.createdAt), index('audit_user_created').on(t.userId, t.createdAt)])
 

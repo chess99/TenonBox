@@ -131,3 +131,11 @@ console.log(result.balance)
 - 作者：`submission.resubmit {id,revision,title,url,body,cover?}` 仅接受本人 correction / withdrawn 的项目，保留原订单、再次待审。变更后的版本未通过之前始终不公开。
 - 作者 `submission.withdraw {id,revision}` 或管理员 `submission.unpublish {id,revision,reason}` 可将已公开项目下架（withdrawn）。以上写操作都不触发退款。资金确认退款后，履约处理将项目置为 rejected，不得重新送审。
 - 版本由 `reviewVersion` 读取，未设置按 0；每次编辑决策、送审或下架均递增。陈旧页面收到 409 后需重新读取当前稿件。普通用户不能审核他人；管理操作不因有订单读取权限而开放。令牌仍需操作范围，所有投稿写入需本人或有权限管理员审批。
+
+## 多站运维和 IDE 连接
+
+在「访问令牌」页面可复制 Claude Code、Cursor 或 Codex 配置；片段只有本站 URL 和本机环境变量名。每个编辑器启动前设置 TENONBOX_TOKEN。多站同时使用时为每个站点改用唯一变量及 server 名称，避免在错误站点写入。第三方配置格式请见 [Claude Code](https://code.claude.com/docs/en/mcp)、[Cursor](https://cursor.com/docs/mcp)、[Codex](https://developers.openai.com/codex/mcp/)。
+
+CLI 配置文件示例：`{"local":{"origin":"http://127.0.0.1:3000","tokenEnv":"TENONBOX_TOKEN_LOCAL"}}`。通过 `node cli/site-ops.mjs profiles.json local list` 查看实际权限；`call 操作名` 从标准输入读 JSON，对写操作只做预演，正式提交显式追加 `--commit 幂等键`。网络异常不重试，先核实原申请；待审操作仍由人员确认。
+
+服务主体有独立身份与 ID、不具备网页登录方式，其凭据绑定赞助管理员的状态与授权上限。管理界面只显示密钥前缀和最近鉴权时间（最多合并一分钟更新），不回读密钥。旧版尚无独立身份的服务凭据须由已验证的原管理员轮换后才能使用。恢复归档默认撤销令牌。

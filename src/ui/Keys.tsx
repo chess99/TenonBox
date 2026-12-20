@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {clientConfig} from '../contracts/mcp-client.mjs'
 import { historySize } from '../domain/model'
 import { paperStyle } from '../components/blocks/document-page'
 import { Button } from '../components/ui/button'
@@ -10,6 +11,15 @@ import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Layout, Send, s
 
 const heading = 'text-lg leading-snug font-bold tracking-tight'
 const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'
+
+function Connection({client,label}:{client:string;label:string}) {
+  const [origin,setOrigin]=useState('')
+  useEffect(()=>setOrigin(window.location.origin),[])
+  if (!origin) return null
+  let snippet=''
+  try {snippet=clientConfig(client,origin)} catch {return null}
+  return <div className="my-3"><strong>{label}</strong><Copy value={snippet}/><pre className="overflow-auto text-xs">{snippet}</pre></div>
+}
 
 export function Keys() {
   const { state, t, run, busy, toast, notify } = useUi()
@@ -41,6 +51,11 @@ export function Keys() {
   ]
   return (
     <Layout title={t('访问令牌', 'API keys')}>
+      <details className={paperStyle+' grid gap-2'}>
+        <summary className="cursor-pointer font-semibold">{t('连接开发工具','Connect a coding tool')}</summary>
+        <p>{t('在本机设置 TENONBOX_TOKEN，重启编辑器。在对应配置文件合并以下片段；不要复制密钥到文件中。','Set TENONBOX_TOKEN locally and restart the editor. Merge the snippet into its configuration; never save the token in this file.')}</p>
+        {(['claude','cursor','codex'] as const).map((client,i)=><Connection key={client} client={client} label={['Claude Code · .mcp.json','Cursor · .cursor/mcp.json','Codex · ~/.codex/config.toml'][i]}/>)}
+      </details>
       <form
         ref={formRef} className={paperStyle + ' grid gap-5'}
         onSubmit={e => {
@@ -111,6 +126,9 @@ export function Keys() {
                     selectKey(agent)
                   }}>{t('撤销', 'Revoke')}</Button>}
               </div>
+              {agent.keyPrefix && <code className="text-xs">{agent.keyPrefix}…</code>}
+              <small>{t('最近使用','Last used')}: {agent.lastUsedAt ? stamp(agent.lastUsedAt) : t('暂无记录','Not recorded')}</small>
+              {agent.serviceAccountId && <small>{t('服务主体','Service principal')}: {agent.serviceAccountId}</small>}
               {!!agent.expiresAt && <p className="text-xs text-muted-foreground">
                 {expired ? t('已过期', 'Expired') : t('有效期至', 'Expires')} {stamp(agent.expiresAt)}
               </p>}

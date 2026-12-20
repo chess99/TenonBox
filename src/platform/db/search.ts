@@ -194,10 +194,10 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     'approval.list': ['approvals', sql`id,user_id,agent_id,operation,input_json,quote_json,status,created_at,decided_at,
       (SELECT name FROM agent_tokens WHERE id=approvals.agent_id) AS agent_name`, ['id', 'agent_id', 'operation']],
     // @end
-    'audit.list': ['audit_logs', sql`id,user_id,agent_id,operation,role_change_json,created_at`, ['id', 'operation', 'user_id', 'agent_id']],
+    'audit.list': ['audit_logs', sql`id,user_id,agent_id,operation,status,target_id,duration_ms,role_change_json,created_at`, ['id', 'operation', 'user_id', 'agent_id']],
     'delivery.list': ['outbox_deliveries', sql`id,operation,channel,status,attempts,next_at,last_error,created_at`,
       ['id', 'operation', 'channel']],
-    'agent.list': ['agent_tokens', sql`id,user_id,name,scopes_json,created_at,expires_at,revoked_at,credential_version`, ['id', 'user_id', 'name']], // @only agents
+    'agent.list': ['agent_tokens', sql`id,user_id,name,scopes_json,created_at,expires_at,revoked_at,credential_version,service_account_id,key_prefix,last_used_at`, ['id', 'user_id', 'name']], // @only agents
   }
   const [table, fields, match] = definitions[name]
   if (name === 'post.list' && filter.category) where.push(sql`category=${filter.category}`) // @only content

@@ -17,7 +17,7 @@ import { publicProviders, visible } from './features.ts'
 import { view } from '../domain/index.ts'
 import { provider } from '../providers/index.ts' // @only billing
 import { action, identify, permitted } from './actions.ts'
-import { publicAgent } from './actions.ts' // @only agents
+import { publicAgent, finishCredentialUsage } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
 import { recordPublicEvent, saveChoices } from './acquisition.ts'
 import { accountMail } from './account-mail.ts'
@@ -340,6 +340,7 @@ export function createApi(db: RelationalDb, env: Settings, options: { files?: Fi
       if (!known) console.error('请求处理失败', error instanceof Error ? error.name : 'unknown')
       response = Response.json({ error: errorText(known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500) }, { status: known ? Number(error.status) : 500 })
     }
+    if (enabled('agents')) await finishCredentialUsage(store,req).catch(()=>console.warn('Credential usage timestamp unavailable')) // @only agents
     if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'no-store')
     response.headers.set('x-content-type-options', 'nosniff')
     return response

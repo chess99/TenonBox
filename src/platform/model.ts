@@ -23,12 +23,12 @@ export type Settings = import('./media-s3.ts').MediaS3Config & ProviderEnv & {
   TENON_SETTINGS_ENABLED?: string; TENON_SETTINGS_KEY?: string
 }
 export type Session = { userId: string; digest: string; expiresAt: number }
-export type Agent = { credentialVersion?: number; id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
+export type Agent = { serviceAccountId?:string; keyPrefix?:string; lastUsedAt?:number; credentialVersion?: number; id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
 type Approval = {
   id: string; agentId: string; operation: string; input: Input; createdAt: number; quote?: Input
   status: 'pending' | 'approved' | 'rejected'; decidedAt?: number
 }
-type Audit = { roleChange?: Input; id: string; userId: string; operation: string; agentId?: string; createdAt: number }
+type Audit = { status?:string; targetId?:string; durationMs?:number; roleChange?: Input; id: string; userId: string; operation: string; agentId?: string; createdAt: number }
 type Receipt = { key: string; hash: string; result: unknown; expiresAt: number }
 export type EventPayload = {
   facts?: EventFacts
@@ -54,6 +54,7 @@ export type SelectedRecords = {
   passwords: Record<string, string>
   sessions: Session[]
   codes: (Session & { purpose: 'reset' | 'verify' })[]
+  newServicePrincipal?: { id:string; sponsorId:string; name:string; createdAt:number }
   agents: Agent[]
   approvals: Approval[]
   audit: Audit[]
@@ -80,8 +81,9 @@ export function context(s: SelectedRecords, env: Settings, user: User | null): C
   return { user, users: s.users, now: Date.now(), sandbox: sandbox(env), providers: providers(env) }
 }
 
-export function record(s: SelectedRecords, userId: string, operation: string, agentId?: string, roleChange?: Input) {
-  s.audit.unshift({ id: crypto.randomUUID(), userId, operation, agentId, roleChange, createdAt: Date.now() })
+export function record(s: SelectedRecords, userId: string, operation: string, agentId?: string, roleChange?: Input,
+  outcome:Pick<Audit,'status'|'targetId'|'durationMs'> = {}) {
+  s.audit.unshift({ status:'succeeded', ...outcome, id: crypto.randomUUID(), userId, operation, agentId, roleChange, createdAt: Date.now() })
 }
 
 export function check(ok: unknown, message: string, status = 400): asserts ok {

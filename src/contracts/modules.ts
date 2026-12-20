@@ -113,12 +113,12 @@ export const modules: Record<string, ModuleSpec> = {
   },
   agents: {
     deps: [],
-    tables: ['agent_tokens', 'approvals'],
+    tables: ['service_accounts', 'agent_tokens', 'approvals'],
     operations: ['my.agents', 'agent.list', 'approval.list'],
     platformActions: ['agent.create', 'agent.revoke', 'serviceAccount.create', 'serviceAccount.rotate', 'approval.decide'],
     routes: ['/keys', '/api-explorer'],
     files: [
-      'src/platform/agents.test.ts', 'src/platform/mcp-guide.mjs', 'src/platform/mcp-server.mjs', 'cli/mcp-stdio.mjs', 'tests/mcp-transports.mjs', 'tests/agents.spec.ts',
+      'src/platform/agents.test.ts', 'src/platform/mcp-guide.mjs', 'src/platform/mcp-server.mjs', 'cli/mcp-stdio.mjs', 'cli/site-ops.mjs', 'src/contracts/mcp-client.mjs', 'tests/mcp-transports.mjs', 'tests/agents.spec.ts',
       'src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx',
     ],
     npmDeps: ['@modelcontextprotocol/server', '@modelcontextprotocol/client'],

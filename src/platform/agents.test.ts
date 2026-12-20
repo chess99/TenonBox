@@ -182,3 +182,20 @@ test('Agent 范围与运营权限取交集，审批执行重验，撤销后重�
     assert.equal((await execute('actions/billing.orders', {}, staff.headers)).status, 403)
     assert.deepEqual((await read(store)).roles, [])
   })
+
+test('审计超过千条仍保留；按 UTC 日界线私有导出，不覆盖、不清库',async t=>{
+  const {mkdtemp,readFile,rm}=await import('node:fs/promises'), {tmpdir}=await import('node:os'), {join}=await import('node:path')
+  const {sqliteStore}=await import('./local.ts'), {archiveAudit}=await import('./backup.ts'), {maintain}=await import('./db/select.ts')
+  const root=await mkdtemp(join(tmpdir(),'tenon-audit-'));t.after(()=>rm(root,{recursive:true,force:true}))
+  const db=await sqliteStore(root)
+  try {
+    await db.atomic([{query:sql`INSERT INTO audit_logs(id,user_id,operation,status,created_at) WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<1004) SELECT 'test-'||i,'system','local.action','succeeded',1000+i FROM seq`,expected:1005},
+      {query:sql`INSERT INTO audit_logs(id,user_id,operation,created_at) VALUES('boundary','system','control',86400000)`,expected:1}])
+    await maintain(db); assert.equal((await db.unit(u=>u.rows(sql`SELECT COUNT(*) AS n FROM audit_logs`)))[0].n,1006)
+  }finally{await db.close()}
+  const output=join(root,'audit.jsonl'),env={TENON_DATA_DIR:root,TENON_SANDBOX:'true'}
+  assert.equal((await archiveAudit(env,output,'1970-01-02')).count,1005)
+  const rows=(await readFile(output,'utf8')).trim().split('\n').map(line=>JSON.parse(line));assert.equal(new Set(rows.map(r=>r.id)).size,1005)
+  assert(!rows.some(r=>r.id==='boundary'))
+  await assert.rejects(archiveAudit(env,output,'1970-01-02'))
+})
