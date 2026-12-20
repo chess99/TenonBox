@@ -8,6 +8,7 @@ import { Header } from '../components/blocks/navigation'
 import { Button } from '../components/ui/button'
 import '../styles/globals.css'
 import { localized, unprefixed } from '../locale'
+import { surfaceVisible } from '../contracts/site-presentation'
 import { enabled, product } from '../product'
 import { auth, profile, restricted, visible } from './routes'
 import { Busy, Context, request, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
@@ -27,6 +28,8 @@ const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }
 const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
 
 export function HomePage() {
+  const {state}=useUi()
+  if(!surfaceVisible(product.home,state.site)) return <Launch/>
   if (!visible(product.home)) return <Content missing />
   if (product.home === '/welcome') return <Launch />
   if (product.home === '/') return <Creator /> // @only ai
@@ -36,7 +39,7 @@ export function HomePage() {
 
 export function Pages() {
   const { state, path } = useUi()
-  if (!visible(path)) return <Content missing />
+  if (!visible(path) || !surfaceVisible(path,state.site)) return <Content missing />
   if (path === '/welcome') return <Launch />
   if (path === '/create') return <Creator /> // @only ai
   if (path === product.home) return <HomePage />
@@ -64,7 +67,7 @@ type ShellProps = {
 }
 
 export function TenonShell({ initialChinese, initialState, initialPosts, initialShowcase, initialArticle, origin, children }: ShellProps) {
-  const path = useLocation({ select: l => l.pathname === '/' ? product.home : l.pathname.replace(/\/$/, '') })
+  const locationPath = useLocation({select:l=>l.pathname.replace(/\/$/,'')})
   const alternateHref = useLocation({ select: l => localized(unprefixed(l.pathname), initialChinese === false) + l.searchStr + (l.hash ? '#' + l.hash : '') })
   const navigate = useNavigate()
   const reportPath = useLocation({ select:l=>unprefixed(l.pathname) })
@@ -82,8 +85,10 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   const [state, set] = useState(initialState),
     [busy, lock] = useState(false),
     [error, fail] = useState('')
+  const path=locationPath || (surfaceVisible(product.home,state.site)?product.home:'/welcome')
   const en = !initialChinese
   const [theme, color] = useState('light')
+  const [identityReady,identified]=useState(false)
   const [toast, notify] = useState('')
   const [clientOrigin, setOrigin] = useState(origin ?? '')
   const article = { value: initialArticle, reload: () => window.location.reload() }
@@ -99,7 +104,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   const refresh = async () => {
     try {
       const params = new URLSearchParams({ offset: String(new Date().getTimezoneOffset()) })
-      set(await request('state?' + params))
+      set(await request('state?' + params)); identified(true)
       fail('')
     } catch (err) {
       fail((err as Error).message)
@@ -146,14 +151,21 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
     set(current => current.site === initialState.site ? current : { ...current, site: initialState.site })
   }, [initialState.site])
   useEffect(() => {
+    const media=window.matchMedia('(prefers-color-scheme: dark)')
+    const root=document.documentElement
+    Object.assign(root.dataset,{palette:state.site.palette,font:state.site.font,scale:state.site.textScale,layout:state.site.navigation})
+    const apply=()=>{
     let next = state.site.defaultTheme
     try {
       const preference = localStorage.getItem('theme')
       if (preference === 'dark' || preference === 'light') next = preference
     } catch { /* Storage may be unavailable. */ }
-    document.documentElement.dataset.theme = next
-    color(next)
-  }, [state.site.defaultTheme])
+    const resolved=next==='system' ? (media.matches?'dark':'light') : next
+    root.dataset.theme=resolved; color(resolved)
+    }
+    apply(); media.addEventListener('change',apply); window.addEventListener('storage',apply)
+    return ()=>{media.removeEventListener('change',apply); window.removeEventListener('storage',apply)}
+  }, [state.site])
   // 浏览器原生校验的默认语言取自系统，随界面语言切换提示。
   useEffect(() => {
     function validate(event: Event) {
@@ -225,9 +237,9 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
       <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
-      <Footer />
+      <Footer identityReady={identityReady} />
       {/* @module support */}
-      {enabled('support') && state.user && path!=='/support' && <a
+      {enabled('support') && surfaceVisible(state.site,'/support') && state.user && path!=='/support' && <a
         className="fixed bottom-4 right-4 z-20 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-accent-foreground shadow-md focus-visible:outline-2 focus-visible:outline-mark"
         href={localized('/support',!en)+'#new-ticket'}>{t('提交工单','Open support ticket')}</a>}
       {/* @end */}

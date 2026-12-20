@@ -1,3 +1,4 @@
+import { surfaceVisible } from '../contracts/site-presentation'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -15,7 +16,8 @@ const Markdown = lazy(() => import('react-markdown'))
 const links = ['/', '/docs', '/help', '/pricing', '/register', '/blog', '/showcase', '/cases', '/api-explorer', '/changelog', '/support']
 const textLink = 'inline-flex w-fit items-center gap-2 font-semibold text-accent-foreground underline-offset-4 hover:underline'
 function Action({ path, label }: { path: string; label: string }) {
-  return links.includes(path) && visible(path) ? (
+  const {state}=useUi()
+  return links.includes(path) && visible(path) && surfaceVisible(path,state.site) ? (
     <Link className={textLink} to={path}>{label}<ArrowRight aria-hidden="true" className="size-4"/></Link>
   ) : null
 }
@@ -106,7 +108,7 @@ export function Article({ post }: { post: ArticleData }) {
 }
 
 export function Journal() {
-  const { t, en, state: { admin }, initialPosts } = useUi()
+  const { t, en, state: { admin,site:appearance }, initialPosts } = useUi()
   const [query, search] = useState(''), [category, filter] = useState(''), [page, turn] = useState(0)
   const size = 10
   const params = new URLSearchParams({query: query.trim(), category, limit: String(size), offset: String(page * size)})
@@ -117,7 +119,7 @@ export function Journal() {
   const [categories, setCategories] = useState<string[]>(initialPosts?.categories ?? [])
   useEffect(() => { if (result.value) setCategories(result.value.categories) }, [result.value])
   const hero = site.marketing, lang = Number(en)
-  return <DocumentPage title={t('博客', 'Blog')} action={enabled('showcase') &&
+  return <DocumentPage title={t('博客', 'Blog')} action={enabled('showcase') && appearance.showcaseVisible &&
     <Link className={buttonVariants({variant:'outline'})} to="/showcase">{t('发现项目', 'Explore projects')}<ArrowRight/></Link>}>
     {product.preset === 'content' && hero.enabled && !query && !category &&
       <section className="relative isolate grid min-h-52 grid-cols-[minmax(0,1fr)_24%] items-center gap-4 overflow-hidden rounded-card border border-border bg-accent p-5 sm:min-h-64 sm:px-10">

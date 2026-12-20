@@ -80,12 +80,17 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return social(destinations(store,effective),effective,req,(start || callback)![1] as 'google'|'github',!!callback)
     }
     if (path === '/api/admin/invitations') return Response.json(await adminInvitations(store,req,'list'))
+    if (path==='/ads.txt') {
+      const {adsenseId}=await readPresentation(store)
+      return new Response(adsenseId?'google.com, '+adsenseId.slice(3)+', DIRECT, f08c47fec0942fa0\n':'', {status:adsenseId?200:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})
+    }
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
+      const site = publicPresentation(await readPresentation(store))
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
       if (enabled('billing')) paths.push('/pricing') // @only billing
-      if (enabled('showcase')) paths.push('/showcase') // @only showcase
+      if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase') // @only showcase
       // @module content
-      if (enabled('content')) {
+      if (enabled('content') && site.journalVisible) {
         paths.push('/blog', '/cases')
         for (const post of await access(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
@@ -96,7 +101,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         const privatePages = ['/admin','/account','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
         return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
-      const site = publicPresentation(await readPresentation(store))
       if (path === '/llms.txt') {
         let guide = ''
         if (enabled('agents')) guide = '\n## Agents\n\n- [Agent guide]('+origin+'/api/agents/SKILL.md)\n' // @only agents
@@ -123,6 +127,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
     // @module showcase
     if (enabled('showcase') && path === '/api/showcase') {
+      check((await readPresentation(store)).showcaseVisible,'Not found',404)
       const params = url.searchParams
       const query = params.get('query')?.trim()
       const limit = Number(params.get('limit') ?? 12), offset = Number(params.get('offset') ?? 0)
@@ -134,6 +139,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     // @end
     // @module content
     if (enabled('content') && path === '/api/posts') {
+      check((await readPresentation(store)).journalVisible,'Not found',404)
       const params = url.searchParams
       const query = params.get('query')?.trim(), category = params.get('category')?.trim()
       const limit = Number(params.get('limit') ?? 25), offset = Number(params.get('offset') ?? 0)
@@ -144,6 +150,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return Response.json(await access(store, repo => search(repo, 'post.list', { query, category, limit, offset }), { global: true }))
     }
     if (enabled('content') && path.startsWith('/api/posts/')) {
+      check((await readPresentation(store)).journalVisible,'Not found',404)
       let slug: string
       try { slug = decodeURIComponent(path.slice('/api/posts/'.length)) }
       catch { throw new HttpError(400, '文章路径无效') }

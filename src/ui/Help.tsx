@@ -1,3 +1,4 @@
+import { surfaceVisible } from '../contracts/site-presentation'
 import { PreferenceRadios } from '../components/ui/preference-radios'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -11,7 +12,7 @@ import { Input } from '../components/ui/input'
 export function Help() {
   const {
     t,
-    state: { sandbox, data },
+    state: { sandbox, data, site },
   } = useUi()
   const [query, search] = useState(''),
     [active, select] = useState('')
@@ -227,7 +228,7 @@ export function Help() {
       ],
     },
     // @end
-  ].filter((item) => item.enabled !== false)
+  ].filter((item) => item.enabled !== false && surfaceVisible(item.path,site))
   const searchText = query.trim().toLowerCase()
   const current = active || articles[0].name
   const results = articles

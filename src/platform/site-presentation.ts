@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { integrationDefaults, styleDefaults, surfaceDefaults, type Integrations } from '../contracts/site-presentation.ts'
 import { product } from '../product.ts'
 import type { PublicSite, SiteEditor, SitePresentation } from '../contracts/site-presentation.ts'
 import { access, insert, type Repo } from './db/repo.ts'
@@ -14,7 +15,7 @@ class InvalidPresentation extends HttpError {
 
 function defaults(): SitePresentation {
   return {
-    brand: product.brand, brandZh: product.brandZh, defaultTheme: 'light', discoveryLocale: 'en',
+    ...styleDefaults, ...surfaceDefaults, ...integrationDefaults, brand: product.brand, brandZh: product.brandZh, defaultTheme: 'light', discoveryLocale: 'en',
     noticeLive: false, noticeEn: '', noticeZh: '', listPageSize: 10,
   }
 }
@@ -30,11 +31,34 @@ function validate(input: unknown): SitePresentation {
   const brand = plain(input.brand, 64), brandZh = plain(input.brandZh, 64)
   const noticeEn = plain(input.noticeEn, 180), noticeZh = plain(input.noticeZh, 180)
   const { defaultTheme, discoveryLocale, noticeLive, listPageSize } = input
-  check(brand && (defaultTheme === 'light' || defaultTheme === 'dark') && (discoveryLocale === 'en' || discoveryLocale === 'zh-CN')
+  check(brand && (defaultTheme === 'light' || defaultTheme === 'dark' || defaultTheme === 'system') && (discoveryLocale === 'en' || discoveryLocale === 'zh-CN')
     && (listPageSize === 10 || listPageSize === 20 || listPageSize === 40)
     && typeof noticeLive === 'boolean', '请检查站点名称和选项')
   check(!noticeLive || (noticeEn && noticeZh), '发布公告前请填写中英文两个版本')
-  return { brand, brandZh, defaultTheme, discoveryLocale, noticeLive, noticeEn, noticeZh, listPageSize }
+  const one = <T extends string>(value:unknown, choices:readonly T[]) => {
+    check(choices.includes(value as T),'Invalid appearance option'); return value as T
+  }
+  const surfaces = { ...surfaceDefaults }
+  for (const k of Object.keys(surfaces) as (keyof typeof surfaces)[]) {
+    check(typeof input[k]==='boolean','Invalid visibility setting'); surfaces[k]=input[k] as boolean
+  }
+  const integrations = { ...integrationDefaults }
+  const host=/^(?=.{3,253}$)(?!.*\.(?:local|internal|localhost|test|invalid)$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i
+  for (const [key, pattern] of Object.entries({
+    ga4Id:/^G-[A-Z0-9]{4,20}$/, plausibleDomain:host, clarityId:/^[a-z0-9]{4,30}$/i,
+    adsCmpId:/^[1-9][0-9]{0,4}$/, adsenseId:/^ca-pub-[0-9]{16}$/, crispId:/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
+    tawkPath:/^[a-f0-9]{24}\/[a-z0-9]{4,32}$/i,
+  })) {
+    const v=input[key]; check(typeof v==='string' && (!v || pattern.test(v)) && !/[\r\n]/.test(v),'Invalid public integration identifier')
+    integrations[key as keyof Integrations]=v
+  }
+  const v=input.plausibleOrigin; let origin:URL|undefined
+  if(typeof v==='string' && v.length<=280) try { origin=new URL(v) } catch {}
+  check(origin && origin.protocol==='https:' && host.test(origin.hostname) && (v===origin.origin || v===origin.origin+'/'),'Enter a public HTTPS origin without credentials, path or query')
+  integrations.plausibleOrigin=origin.origin
+  return { brand, brandZh, defaultTheme, discoveryLocale, noticeLive, noticeEn, noticeZh, listPageSize, ...surfaces, ...integrations,
+    palette:one(input.palette,['vermilion','cobalt','forest'] as const), font:one(input.font,['humanist','editorial','system'] as const),
+    textScale:one(input.textScale,['compact','standard','large'] as const), navigation:one(input.navigation,['header','side'] as const) }
 }
 
 async function load(repo: Repo): Promise<{ editor: SiteEditor; raw?: string }> {
@@ -52,7 +76,10 @@ async function load(repo: Repo): Promise<{ editor: SiteEditor; raw?: string }> {
 // No draft, audit, environment or service credentials enter a public response. Do not spread a stored object.
 export function publicPresentation(values: SitePresentation): PublicSite {
   const { brand, brandZh, defaultTheme, discoveryLocale } = values
-  return { brand, brandZh, defaultTheme, discoveryLocale,
+  const {palette,font,textScale,navigation,journalVisible,showcaseVisible,chatVisible,explorerVisible,
+    ga4Id,plausibleDomain,plausibleOrigin,clarityId,adsenseId,adsCmpId,crispId,tawkPath}=values
+  return { brand, brandZh, defaultTheme, discoveryLocale, palette,font,textScale,navigation,journalVisible,showcaseVisible,chatVisible,explorerVisible,
+    ...((ga4Id||plausibleDomain||clarityId||adsenseId||crispId||tawkPath) && {integrations:{ga4Id,plausibleDomain,plausibleOrigin,clarityId,adsenseId,adsCmpId,crispId,tawkPath}}),
     ...(values.noticeLive && { notice: { en: values.noticeEn, zh: values.noticeZh } }) }
 }
 export function readPresentation(db: RelationalDb) {

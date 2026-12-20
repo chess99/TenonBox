@@ -43,7 +43,7 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
     } catch (err) {
       const code = (err as { status?: number }).status
       if (code === 409) conflict(true)
-      else report(code === 400 ? t('请检查文字和选项。文字不能包含网址、HTML 或控制字符。', 'Check the text and selections. URLs, HTML and control characters are not allowed.')
+      else report(code === 400 ? t('请检查文字和选项。文字不能包含网址、HTML 或控制字符。', 'Check the text and selections. Check public IDs, HTTPS origins and plain text.')
         : code === 403 ? t('当前账户没有修改权限。', 'Your account no longer has access to change these settings.')
         : t('未能确认保存结果。请重新载入后核对。', 'Could not confirm the save. Reload to check the current settings.'))
     } finally { pending(false) }
@@ -53,8 +53,15 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
       <label className={ui.label}>{t('站点名称', 'Site name')}<Input name="brand" required maxLength={64} value={draft.brand} onChange={e => change('brand', e.target.value)} /></label>
       <label className={ui.label}>{t('中文别名（可选）', 'Chinese alias (optional)')}<Input name="brandZh" maxLength={64} value={draft.brandZh} onChange={e => change('brandZh', e.target.value)} /></label>
       <AdminSelect label={t('访客初始主题','Initial visitor theme')} name="defaultTheme" disabled={saving} value={draft.defaultTheme}
-        options={[{value:'light',label:t('浅色','Light')},{value:'dark',label:t('深色','Dark')}]}
+        options={[{value:'light',label:t('浅色','Light')},{value:'dark',label:t('深色','Dark')},{value:'system',label:t('跟随系统','Follow device')}]}
         onChange={value => change('defaultTheme', value as SitePresentation['defaultTheme'])}/>
+      {([
+        ['palette',t('配色','Palette'),[['vermilion',t('纸白朱红','Paper & vermilion')],['cobalt',t('钴蓝','Cobalt')],['forest',t('林绿','Forest')]]],
+        ['font',t('字体','Typography'),[['humanist',t('人文无衬线','Humanist sans')],['system',t('系统字体','Device font')],['editorial',t('编辑衬线','Editorial serif')]]],
+        ['textScale',t('基础字号','Text scale'),[['compact',t('紧凑','Compact')],['standard',t('标准','Standard')],['large',t('较大','Large')]]],
+        ['navigation',t('桌面导航','Desktop navigation'),[['header',t('顶栏','Top bar')],['side',t('侧栏','Side rail')]]],
+      ] as const).map(([key,label,choices])=><AdminSelect key={key} label={label} name={key} value={draft[key]}
+        options={choices.map(([value,label])=>({value,label}))} onChange={v=>change(key,v as typeof draft[typeof key])}/>)}
       <small className={ui.note}>{t('访客自己选过的主题优先。', 'A visitor’s saved theme takes precedence.')}</small>
       <AdminSelect label={t('搜索引擎的默认语言版本','Default language for search engines')} name="discoveryLocale" disabled={saving} value={draft.discoveryLocale}
         options={[{value:'en',label:'English'},{value:'zh-CN',label:'简体中文'}]}
@@ -76,6 +83,20 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
       <AdminSelect label={t('默认每页条数','Default rows per page')} name="listPageSize" disabled={saving} value={String(draft.listPageSize)}
         options={[10,20,40].map(size => ({value:String(size),label:String(size)}))}
         onChange={value => change('listPageSize',Number(value) as SitePresentation['listPageSize'])}/>
+    </fieldset>
+    <fieldset className={ui.section} disabled={saving}>
+      <legend className="px-2 text-lg font-semibold">{t('公开功能入口','Public surfaces')}</legend>
+      <p className={ui.note}>{t('关闭后，导航与直接访问均隐藏此页面；不会删除数据或吊销服务账号。','Hiding a page removes its links and direct page access. Stored records and service account permissions do not change.')}</p>
+      {([['journalVisible',t('博客和案例','Journal and cases')],['showcaseVisible',t('项目目录','Project directory')],['chatVisible',t('AI 对话页','AI chat page')],['explorerVisible',t('API 浏览器','API explorer')]] as const).map(([key,label])=>
+        <label className="flex items-center gap-3" key={key}><input type="checkbox" checked={draft[key]} onChange={e=>change(key,e.target.checked)}/>{label}</label>)}
+    </fieldset>
+    <fieldset className={ui.section} disabled={saving}>
+      <legend className="px-2 text-lg font-semibold">{t('可选的第三方服务','Optional third-party services')}</legend>
+      <p className={ui.note}>{t('仅填公开 ID，不要填写密钥。留空即停用。访客可以分别拒绝统计、会话回放、广告和客服。广告另需认证的同意平台。','Use public identifiers only, never secrets. Leave an ID blank to disable it. Visitors choose each service separately. Ads also require a certified consent platform.')}</p>
+      {([['ga4Id','GA4','G-XXXXXXXXXX'],['plausibleDomain',t('Plausible 站点域名','Plausible site domain'),'journal.example.com'],
+        ['plausibleOrigin',t('Plausible 服务地址','Plausible HTTPS origin'),'https://plausible.io'],['clarityId','Microsoft Clarity','project ID'],
+        ['adsenseId','Google AdSense','ca-pub-XXXXXXXXXXXXXXXX'],['adsCmpId',t('已认证的 CMP ID','Certified CMP ID'),'TCF CMP ID'],['crispId','Crisp','Website UUID'],['tawkPath','Tawk.to','property-id/widget-id']] as const).map(([key,label,hint])=>
+        <label className={ui.label} key={key}>{label}<Input name={key} autoComplete="off" spellCheck={false} placeholder={hint} value={draft[key]} maxLength={280} onChange={e=>change(key,e.target.value.trim())}/></label>)}
     </fieldset>
     <small className={ui.note}>{t('已保存版本', 'Saved revision')}: {saved.revision}</small>
     {stale && <div className={ui.section} role="alert">

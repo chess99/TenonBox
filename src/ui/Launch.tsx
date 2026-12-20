@@ -1,3 +1,4 @@
+import { surfaceVisible } from '../contracts/site-presentation'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight } from 'lucide-react'
 import { enabled, landingCopy, product } from '../product'
@@ -12,7 +13,7 @@ const body = 'max-w-[75ch] leading-relaxed text-muted-foreground'
 // 两种首页都只指向真实安装的功能。即使后续移除模块，也保留可达的账户入口。
 export function Launch() {
   const { t, login, state: { user, site, data, providers, sandbox, registration } } = useUi()
-  const directory = product.preset === 'directory' && enabled('showcase')
+  const directory = product.preset === 'directory' && enabled('showcase') && site.showcaseVisible
   const billing = enabled('billing')
   const copy = landingCopy()
   const destination = directory ? '/showcase' : billing ? '/pricing' : '/settings'
@@ -55,7 +56,7 @@ export function Launch() {
       <p className={kicker}>01 / {t('站内导览','EXPLORE')}</p>
       <h2 id="features-title" className={heading}>{t('选一个入口开始。','Choose where to start.')}</h2>
       <div className="mt-5 grid gap-px overflow-hidden rounded-control border border-border bg-border sm:grid-cols-2">
-        {features.map(f=><Link key={f.href} to={f.href} className="group grid gap-2 bg-card p-5 focus-visible:outline-offset-[-3px]">
+        {features.filter(f=>surfaceVisible(f.href,site)).map(f=><Link key={f.href} to={f.href} className="group grid gap-2 bg-card p-5 focus-visible:outline-offset-[-3px]">
           <strong className="flex items-center justify-between gap-4">{f.title}<ArrowUpRight aria-hidden="true" className="size-4 text-accent-foreground group-hover:-translate-y-0.5"/></strong>
           <span className={body}>{f.text}</span></Link>)}
       </div>

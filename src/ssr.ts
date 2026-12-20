@@ -21,7 +21,7 @@ export const loadRouteData = createServerFn({ method: 'GET' })
 
 export async function pageLoader({ location }: { location: { publicHref: string } }) {
   const data = await loadRouteData({ data: new URL(location.publicHref, 'http://localhost').pathname })
-  return { ...data, missing: !data.info.publicPage && !interactivePath(data.info.route) }
+  return { ...data, missing: !data.info.available || !data.info.publicPage && !interactivePath(data.info.route) }
 }
 
 export type RouteData = Awaited<ReturnType<typeof pageLoader>>
