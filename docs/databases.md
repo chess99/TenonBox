@@ -9,8 +9,12 @@ Node 服务与备份工具读取相同的进程环境变量。配置数据库之
 | SQLite | 不设 DATABASE_URL 与 TURSO_DATABASE_URL，设置 TENON_DATA_DIR | 默认目录为 .data，文件名 tenon.sqlite，使用 WAL。容器需挂载持久卷 |
 | PostgreSQL | DATABASE_URL 使用 postgres:// 或 postgresql:// | 应使用主库地址，按托管商要求设置 TLS 和可信证书 |
 | Cloudflare D1 | Workers 环境的 DB 绑定 | 独立于 Node 连接串，使用 D1 控制台和供应商原生备份恢复工具 |
+| Turso / libSQL（Node） | 设置 TURSO_DATABASE_URL 和 TURSO_AUTH_TOKEN；DATABASE_URL 优先 | 采用官方客户端的 HTTPS 事务，令牌不放进 URL；独立文件型 libSQL 可用 file: 连接且不设置令牌 |
+| Workers + PostgreSQL | 用 HYPERDRIVE 替换 DB 绑定，开启 nodejs_compat | 使用主库，**关闭 Hyperdrive 查询缓存**，由 Node 运维命令在主库完成迁移后再切换。绑定不可同时出现 |
 
-Node 服务和备份命令只接受 SQLite 与 PostgreSQL。MySQL 和 libSQL 仅保留驱动协议测试。若环境中仍有 TURSO_DATABASE_URL，启动前需移除或显式指定 DATABASE_URL。Workers 入口使用 D1 绑定，打包时不加载 Node 驱动。
+Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)。在自己的 Wrangler 文件里把 `d1_databases` 换为 `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<实际 ID>" }]`。正式运行时仅校验环境与迁移状态，不用请求账号执行 DDL。每次请求新建轻量池，一次事务使用一个连接，归还后立即关闭，由 Hyperdrive 做跨请求池化。通过本地 Wrangler 的 `localConnectionString` 可连隔离的本机 PG 检查相同 Worker 代码。托管链路的 TLS、实际绑定和缓存策略仍须在自己的预发布环境确认。
+
+Turso 事务应保持短小，不能把网络调用、文件处理放进业务事务。SDK 连不上、提交结果未知或超时就返回失败，不自动重放。远程服务的事务超时和写入配额也适用于初始化与整库恢复；遇到超限使用供应商原生快照，在隔离环境预演。详见 [Turso TypeScript SDK](https://docs.turso.tech/sdk/ts/reference)。
 
 CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
 
@@ -74,7 +78,7 @@ npm run db -- reconcile
 
 ## 加密快照
 
-在与线上版本一致的完整源码目录内执行，使用 Node.js 24.12 或更新版本。精简生产镜像不包含 TypeScript 命令源码，可从独立维护环境连接数据库。命令直接读取当前进程的变量，不自动加载 .env 文件。通过安全的密钥注入方式设置 TENON_BACKUP_PASSWORD，使用独立的高熵随机口令，至少 16 个字符。口令与快照分开保管，丢失后无法恢复。
+在与线上版本一致的完整源码目录内执行，使用 Node.js 22.22+（22 LTS）或 24.12+。精简生产镜像不包含 TypeScript 命令源码，可从独立维护环境连接数据库。命令直接读取当前进程的变量，不自动加载 .env 文件。通过安全的密钥注入方式设置 TENON_BACKUP_PASSWORD，使用独立的高熵随机口令，至少 16 个字符。口令与快照分开保管，丢失后无法恢复。
 
 ```sh
 npm run db -- backup ../private-backups/site-001.tenon
@@ -90,7 +94,7 @@ npm run db -- verify ../private-backups/site-001.tenon
 
 ## 跨存储迁移
 
-SQLite 和 PostgreSQL 之间可使用同一格式的备份。D1 请使用平台提供的一致性备份和恢复功能，命令行工具不直接连接 D1。
+SQLite、PostgreSQL 与 Turso 使用相同的 TenonBox 逻辑备份格式，无需把连接串和令牌写入快照。D1 请使用平台提供的一致性备份和恢复功能，命令行工具不直接连接 D1。
 
 1. 确认源、目标使用兼容的应用版本和相同的沙盒模式。停止写入、定时任务和外部通知投递，安排支付回调暂停或后续重放。记录当前订单、用户、积分和待投递状态。
 2. 使用源库连接配置完成备份和离线校验。准备目标空库及所需对象存储，保留源库和原始快照。
@@ -107,12 +111,34 @@ npm run db -- restore ../private-backups/site-001.tenon
 
 ### 关系表运行时
 
-- Node 从 `runtime.node.ts` 调用 `openSQLite` 或 `openPostgres`，传入连接或连接池和环境。调用方负责关闭连接。Workers 从 `runtime.ts` 调用 `openD1`，传入 D1 绑定和环境。
-- 三端均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内逐条检查 `changes()`，每条写入额外需要一条检查语句。
-- PostgreSQL 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
+- Node 从 `runtime.node.ts` 调用 `openSQLite` 或 `openPostgres`，传入连接或连接池和环境。Turso 由 openTurso 初始化；调用方负责关闭连接。Workers 默认从 `runtime.ts` 调用 `openD1`，传入 D1 绑定和环境，也可使用 Hyperdrive 绑定选择预迁移的 PostgreSQL。
+- 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内逐条检查 `changes()`，每条写入额外需要一条检查语句。
+- PostgreSQL、Turso 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。核心包含 17 张表，完整发行共 35 张。审批归属回填随 `agents` 验证，支付凭证与兑换唯一性随 `billing` 验证。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。审批归属回填随 `agents` 验证，支付凭证与兑换唯一性随 `billing` 验证。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
 
 ### 备份与驱动协议
 
-`node --import tsx --test src/platform/databases.test.ts` 覆盖协议参数、并发写入竞争、限流计数、事务回滚、文件篡改、错误口令、离线校验和空库恢复。备份命令同时验证 `--scope all` 和 `--scope installed`。未安装令牌模块时，恢复测试用工作区成员关系验证外键约束。协议测试使用受控的 MySQL 驱动与 libSQL HTTP 响应，SQLite 使用真实数据库文件。上线前应在目标服务商的专用测试库验证权限、TLS、并发、配额和灾难恢复过程。
+`node --import tsx --test src/platform/databases.test.ts` 覆盖协议参数、并发写入竞争、限流计数、事务回滚、文件篡改、错误口令、离线校验和空库恢复。备份命令同时验证 `--scope all` 和 `--scope installed`。未安装令牌模块时，恢复测试用工作区成员关系验证外键约束。本地使用 SQLite 与文件型 libSQL 的真实数据库引擎验证；不等同于访问托管 Turso。上线前应在目标服务商的专用测试库验证权限、TLS、并发、配额和灾难恢复过程。
+
+## 在服务器端使用自定义业务表
+
+自建表可放在项目自己的目录，使用标准 Drizzle `sqliteTable` / `pgTable` 定义并由业务自己的迁移创建。具体驱动的 `orm` 可做类型化 CRUD、联表和分页；不要把自建表塞进 TenonBox 内置的受管表清单或从客户端导入连接。例：
+
+```ts
+import { eq } from 'drizzle-orm'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sqliteStore } from '../platform/local.ts'
+
+const notes = sqliteTable('project_notes', { id: text('id').primaryKey(), title: text('title').notNull() })
+const store = await sqliteStore('.data/dev', 'sandbox')
+try {
+  await store.transaction(async tx => {
+    await tx.insert(notes).values({ id: 'hello', title: '初稿' })
+    await tx.update(notes).set({ title: '定稿' }).where(eq(notes.id, 'hello'))
+  })
+  const rows = await store.orm.select().from(notes)
+} finally { await store.close() }
+```
+
+在应用路由中复用服务端运行时提供的 store，按 store.kind 区分方言后使用 store.orm，上例独立脚本执行并显式关闭。PG 使用 `openPostgres(...).orm` 和对应的 PG 表；D1 的事务入口是 `orm.batch([...])`，不能把交互式事务直接搬过去。Turso 使用 `tursoStore(...).orm`。自建表在 `db inspect` 中标记为 unmanaged；默认 TenonBox 逻辑备份不包含它们，自行备份或使用全库快照。

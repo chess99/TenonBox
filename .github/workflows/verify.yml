@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: '22.22.0'
           cache: npm
       - run: npm ci
       - run: npm run check:arch
@@ -52,7 +52,14 @@ jobs:
           TENON_MCP_WORKER: '1'
       - run: node --import tsx tests/upgrade-history.mjs
       - run: node tests/worker-payments.mjs
-      - run: node tests/matrix.mjs sqlite pg d1
+      - name: Local Hyperdrive → PostgreSQL
+        run: |
+          psql "$PGADMIN" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tenon_gate_worker'
+          node --import tsx tests/worker-hyperdrive.mjs
+        env:
+          PGADMIN: postgresql://postgres:local-ci-only@127.0.0.1:5432/postgres
+          TEST_HYPERDRIVE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/tenon_gate_worker
+      - run: node tests/matrix.mjs sqlite turso pg d1
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
       - run: npx playwright install --with-deps chromium
@@ -72,7 +79,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: '22.22.0'
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium

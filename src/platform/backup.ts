@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { connectLibsql, readLibsql } from './turso.ts'
 import { localStore } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, statSync } from 'node:fs'
@@ -359,7 +360,7 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
     throw new ArchiveError('备份包含未安装模块的历史表（' + names.join('，') + '），请先安装对应模块或使用 --skip-retained')
   }
   ensure(mode === (sandbox ? 'sandbox' : 'production') && mode === store.mode, '恢复环境与快照不一致')
-  ensure(store.kind !== 'd1', '恢复命令需要本机 SQLite 或 PostgreSQL 连接')
+  ensure(store.kind !== 'd1', '恢复命令需要SQLite、Turso 或 PostgreSQL 连接')
   await store.unit(async tx => {
     const { retained } = await discover(tx.rows, store.kind === 'postgres')
     const managed = [...tables, ...retained]
@@ -401,9 +402,13 @@ async function preview(env: NodeJS.ProcessEnv) {
 }
 
 async function readOnly<T>(env: NodeJS.ProcessEnv, inspect: (rows: Reader, pg: boolean) => Promise<T>) {
-  const connectionString = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+  const connectionString = env.DATABASE_URL || env.TURSO_DATABASE_URL
   if (connectionString) {
-    ensure(/^postgres(ql)?:/i.test(connectionString), '仅支持 SQLite 和 PostgreSQL')
+    if (/^(?:file|libsql|https?):/i.test(connectionString)) {
+      const client = await connectLibsql(connectionString, env.TURSO_AUTH_TOKEN)
+      try { return await readLibsql(client, rows => inspect(rows, false)) } finally { client.close() }
+    }
+    ensure(/^postgres(ql)?:/i.test(connectionString), '不支持此数据库连接类型')
     const pool = new Pool({ connectionString, connectionTimeoutMillis: 8000 })
     try {
       return await drizzle(pool).transaction(tx => inspect(async q => (await tx.execute(q)).rows, true),
@@ -442,7 +447,7 @@ async function main([command, path, ...options]: string[]) {
       ensure(path === undefined || (command === 'migrate' && path === '--dry-run' && !options.length), usage)
       const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
       const before = await readOnly(process.env, async (rows, pg) => {
-        const kind = pg ? 'postgres' : 'sqlite'
+        const kind = pg ? 'postgres' : /^(?:file|libsql|https?):/i.test(process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || '') ? 'turso' : 'sqlite'
         const { applied, pending } = await inspectMigrations(rows, pg)
         const tables = command === 'status' ? await tableReport(rows, pg, mode, kind) : {}
         return { mode, kind, ...tables, appliedMigrations: applied, pendingMigrations: pending }

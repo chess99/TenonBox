@@ -2,7 +2,7 @@
 
 ## Node 与容器
 
-1. 安装 Node.js 24.12+，执行 `npm ci`、`npm test` 和 `npm run build`。Nitro 产物位于 `.output/`，保留完整目录。
+1. 安装 Node.js 22.22+（22 LTS）或 24.12+，执行 `npm ci`、`npm test` 和 `npm run build`。Nitro 产物位于 `.output/`，保留完整目录。
 2. 用运行环境的密钥服务设置 APP_URL、ADMIN_EMAIL、邮件或 OAuth 凭据，关闭 TENON_SANDBOX，使用全新的 TENON_DATA_DIR 或 DATABASE_URL。生产入口直接读取进程环境。
 3. 执行 `node cli/tenonbox.mjs doctor --production` 检查配置。启动 `npm start`，使用 `NITRO_HOST=127.0.0.1`、`NITRO_PORT=3000` 可明确限制为本机访问。反向代理必须固定公开域名，转发正确的 Host 和 Origin，并在入口做按客户端来源的限流。
 4. 通过 HTTPS 注册并验证站点所有者，检查管理员入口和普通用户边界。先在第三方测试模式完成结账、退款和通知复核，再启用正式凭据。
@@ -11,7 +11,7 @@
 
 ## Workers
 
-本机用 `npm run worker:dev`，仅使用本地 D1。构建和验证命令见 [验证手册](testing.md)。部署前为独立环境创建 D1，将 wrangler.jsonc 中的全零数据库编号替换为绑定目标的真实编号，并检查 Worker 名称、定时任务和路由归属。根配置管理 DB 和 Cron；构建产物的配置会补上运行时入口和 ASSETS 绑定。
+默认 `npm run worker:dev` 使用本地 D1。要改用 Hyperdrive，先在独立 PG 上完成迁移，再按[数据库指南](databases.md)替换绑定。构建和验证命令见 [验证手册](testing.md)。部署前为独立环境创建 D1，将 wrangler.jsonc 中的全零数据库编号替换为绑定目标的真实编号，并检查 Worker 名称、定时任务和路由归属。根配置管理 DB 和 Cron；构建产物的配置会补上运行时入口和 ASSETS 绑定。
 
 生产密钥使用相应环境的 Workers Secrets，公开变量可从部署环境注入。勿将本机预览配置带入生产。检查绑定后执行 `npm run build:worker` 和 `npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json`，发布命令 `npm run worker:deploy` 会修改远程站点。不要在本机验证或 CI 验收中执行发布命令。
 

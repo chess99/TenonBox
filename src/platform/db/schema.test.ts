@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import type { D1Database } from '@cloudflare/workers-types'
 import { eq, getTableColumns, getTableName, sql, type Table } from 'drizzle-orm'
+import { pgTable, text as pgText } from 'drizzle-orm/pg-core'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { Pool } from 'pg'
 import { HttpError } from '../storage.ts'
 import { access } from './repo.ts'
@@ -16,6 +18,9 @@ import { openPostgres, openSQLite } from './runtime.node.ts'
 import * as pg from './schema.pg.ts'
 import * as sqlite from './schema.sqlite.ts'
 
+const projectSql = 'CREATE TABLE project_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL)'
+const projectSQLite = sqliteTable('project_notes', { id: text('id').primaryKey(), title:text('title').notNull() })
+const projectPG = pgTable('project_notes', { id: pgText('id').primaryKey(), title:pgText('title').notNull() })
 const manifest = new URL('../../../.tenonbox.json', import.meta.url)
 const installed: (keyof typeof modules)[] = existsSync(manifest)
   ? JSON.parse(readFileSync(manifest, 'utf8')).modules : allModules as (keyof typeof modules)[]
@@ -189,6 +194,13 @@ test('SQLite 串行交互事务、失败回滚、限流和条件写入', async t
   const read = runtime.orm.select().from(sqlite.tenonLimits).all()
   await assert.rejects(insert, /主动取消/)
   assert.deepEqual(await read, [])
+  db.exec(projectSql)
+  await runtime.orm.transaction(async tx => {
+    await tx.insert(projectSQLite).values({id:'one',title:'first'})
+    await tx.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))
+  })
+  assert.deepEqual(await runtime.orm.select().from(projectSQLite),[{id:'one',title:'second'}])
+  await runtime.orm.delete(projectSQLite).where(eq(projectSQLite.id,'one'))
   await contract(runtime)
 })
 
@@ -203,6 +215,11 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await assert.rejects(openD1(DB, 'sandbox'), status(503))
   assert.equal((await db.orm.select().from(sqlite.tenonMeta).get())?.envMode, 'production')
   await contract(db)
+  await DB.prepare(projectSql).run()
+  await db.orm.batch([db.orm.insert(projectSQLite).values({id:'one',title:'first'}),
+    db.orm.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))])
+  assert.deepEqual(await db.orm.select().from(projectSQLite),[{id:'one',title:'second'}])
+  await db.orm.delete(projectSQLite).where(eq(projectSQLite.id,'one'))
   await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
     await DB.batch([
       DB.prepare('DROP TABLE schema_migrations'),
@@ -360,6 +377,13 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
         const [meta] = await tx.select().from(pg.tenonMeta).for('update')
         assert.equal(meta.envMode, 'sandbox')
       })
+      await pool.query(projectSql)
+      await db.orm.transaction(async tx => {
+        await tx.insert(projectPG).values({id:'one', title:'first'})
+        await tx.update(projectPG).set({title:'second'}).where(eq(projectPG.id,'one'))
+      })
+      assert.deepEqual(await db.orm.select().from(projectPG),[{id:'one',title:'second'}])
+      await db.orm.delete(projectPG).where(eq(projectPG.id,'one'))
       await contract(db)
     } finally {
       await admin.query('DROP SCHEMA ' + schema + ' CASCADE')

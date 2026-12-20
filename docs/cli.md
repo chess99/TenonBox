@@ -1,6 +1,6 @@
 # 项目生成和升级
 
-使用 Node.js 24.12 或更新版本，CLI 使用 Node 标准库和项目内置的服务配置检测逻辑。从可信的 TenonBox 发行目录执行生成命令。目标需为空或尚未创建。
+使用 Node.js 22.22+（22 LTS）或 24.12+，CLI 使用 Node 标准库和项目内置的服务配置检测逻辑。从可信的 TenonBox 发行目录执行生成命令。目标需为空或尚未创建。
 
 ```sh
 node cli/tenonbox.mjs create ../my-site --preset studio
@@ -10,7 +10,7 @@ node cli/tenonbox.mjs doctor
 npm run dev
 ```
 
-默认生成全功能的 `studio`。所有[产品预设](presets.md)都使用同一个 [TanStack Start 根工程](start.md)和根锁文件；`--framework start` 可省略。`--database sqlite|pg|d1` 校验并记录目标数据库，默认 `sqlite`。该选项不创建远端资源，也不切换驱动。Node 按 `DATABASE_URL` 选择 PostgreSQL 或本机 SQLite，Workers 使用 D1 绑定。
+默认生成全功能的 `studio`。所有[产品预设](presets.md)都使用同一个 [TanStack Start 根工程](start.md)和根锁文件；`--framework start` 可省略。`--database sqlite|pg|d1|turso` 校验并记录目标数据库，默认 `sqlite`。该选项不创建远端资源，也不切换驱动。Node 根据环境选择 PostgreSQL、Turso 或本机 SQLite；Workers 选择 D1 或 Hyperdrive。
 
 ```sh
 node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase
@@ -25,7 +25,7 @@ node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --dat
 
 `src/routes/` 下的文件路由也随模块增减。`content` 管理 `blog.index.tsx`、`blog.$slug.tsx` 和 `cases.tsx`，`billing` 管理 `pricing.tsx`，`showcase` 管理 `showcase.tsx`。例如 `minimal` 加装 `billing` 后会补入定价路由并更新 `.tenonbox.json`。运行 `npm run check:arch` 可核对分发文件和指纹范围，再构建 Start 以重新生成路由树。自定义页面和测试也要遵守分层约束。
 
-工作流在 Node.js 24 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。默认 `sqlite` 无需数据库服务。`pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`，`d1` 会执行 Wrangler 本地打包预演。所有工作流都在根目录安装依赖并运行测试。
+工作流在最低版本 Node.js 22.22.0 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。默认 `sqlite` 无需数据库服务。`pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`，`d1` 会执行 Wrangler 本地打包预演。所有工作流都在根目录安装依赖并运行测试。
 
 `check`、`update`、`add` 和 `remove` 使用清单里的数据库目标生成工作流并比较指纹。生成项目用作发行源时，只能提供自身包含的模块。
 
@@ -68,7 +68,7 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 `doctor --production --json` 只读取本地发行文件与当前进程的变量。它不自动加载 .env，不登录数据库，不查询托管平台上的 Secrets，也不会向第三方发送测试请求。输出的 `checks` 只有检查名称、是否满足和可选的说明，不会输出变量值。
 
-- 持久化检查识别 DATABASE_URL、TURSO_DATABASE_URL、持久化目录和已填写编号的 D1 绑定。当前 Node 运行时仅接受 PostgreSQL 连接串或本机 SQLite 目录。检查通过不代表数据库可连接、目录可写、证书受信或表结构可用。
+- 持久化检查识别 DATABASE_URL、TURSO_DATABASE_URL、持久化目录和已填写编号的 D1 绑定。Node 运行时可选择 PostgreSQL、Turso 或本机 SQLite 目录。检查通过不代表数据库可连接、目录可写、证书受信或表结构可用。
 - 计费模块需要至少一组可用的服务变量。可选 Stripe、Creem、PayPal，也可单独选择支付宝或微信支付。人民币通道还需 CNY_PRICES 中至少一项有效的预设价格。测试支付模式不通过上线检查。
 - 模型模块需要至少一个已配置的模型服务。OpenAI、Gemini 可以只启用文本。Replicate 需指定至少一个媒体版本并配置结果存储。fal 和 Kie 也要求结果存储。检查不会验证模型权限、费用、商户审核、媒体地址或对象存储读写。
 - 启用 [后台凭据管理](settings.md) 后会检查开关值与主密钥格式，无法验证口令是否匹配已有密文。仅保存在数据库中的凭据会标为未验证，相关检查返回失败及退出码 2。请再通过已部署服务的配置状态与受控联调完成核验。

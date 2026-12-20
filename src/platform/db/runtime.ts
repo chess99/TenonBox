@@ -1,3 +1,7 @@
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import type { LibSQLDatabase } from 'drizzle-orm/libsql'
+import type { SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
+import type * as pgSchema from './schema.pg.ts'
 import type { D1Database } from '@cloudflare/workers-types'
 import { sql, type SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
@@ -8,14 +12,18 @@ import * as schema from './schema.sqlite.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
 type TransactionalDb = {
-  kind: 'sqlite' | 'postgres'
   mode: EnvMode
   unit<T>(work: (unit: Unit) => Promise<T>): Promise<T>
   count(id: string, until: number): Promise<number>
   prune(now: number): Promise<number>
   atomic(writes: Writes): Promise<void>
 }
-export type RelationalDb = (TransactionalDb | Awaited<ReturnType<typeof openD1>>) & {
+type SqlStore = TransactionalDb & (
+  { kind: 'sqlite'; orm: SqliteRemoteDatabase<typeof schema> } |
+  { kind: 'postgres'; orm: NodePgDatabase<typeof pgSchema> } |
+  { kind: 'turso'; orm: LibSQLDatabase<typeof schema> }
+)
+export type RelationalDb = (SqlStore | Awaited<ReturnType<typeof openD1>>) & {
   policy?: { adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
   close?(): Promise<void>
 }
@@ -72,7 +80,7 @@ export async function openD1(db: D1Database, mode: EnvMode) {
   return {
     kind: 'd1' as const, mode,
     async rows(query: SQL) { return (await orm.all<Row>(query)) },
-    orm: orm as Pick<typeof orm, 'select' | 'query'>,
+    orm,
     async count(id: string, until: number) {
       const row = await prepare(hit(id, until)).first<{ hits: number }>()
       if (!row) throw new Error('未返回限流计数')

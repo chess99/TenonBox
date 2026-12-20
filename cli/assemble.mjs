@@ -107,7 +107,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: '22.22.0'
           cache: npm
       - run: npm ci
       - run: npm run check:arch

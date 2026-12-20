@@ -139,7 +139,7 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   put('src/platform/custom.ts', 'export * from "../../cli/modules.mjs"')
   put('src/platform/runtime.worker.server.ts', 'export * from "./roles"')
   put('src/platform/roles.ts', 'void import("./auth.js")')
-  put('src/platform/auth.ts', 'import "./roles.ts"', 'void import("mysql2/promise")')
+  put('src/platform/auth.ts', 'import "./roles.ts"', 'void import("pg")')
   put('src/platform/db/runtime.ts', 'import type { X } from "./runtime.node.ts"')
   put('docs/custom.md', '# 本地扩展', 'ghp_' + 'a'.repeat(32))
   rmSync(join(root, 'docs/testing.md'))
@@ -583,7 +583,7 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
     assert.ok(run('create', dir, '--preset', 'minimal', '--framework', framework, '--database', database).ok)
     const workflow = () => readFileSync(join(dir, '.github/workflows/verify.yml'), 'utf8')
     const ci = workflow()
-    for (const step of ['actions/checkout@v4', 'actions/setup-node@v4', 'node-version: 24', 'cache: npm',
+    for (const step of ['actions/checkout@v4', 'actions/setup-node@v4', "node-version: '22.22.0'", 'cache: npm',
       'npm ci', 'npm run check:arch', 'npm test', 'npm run build', 'npx playwright install --with-deps chromium',
       'npm run test:e2e']) assert.ok(ci.includes(step), step)
     for (const pg of ['services:', 'postgres:17-alpine', 'TEST_POSTGRES_URL:']) assert.equal(ci.includes(pg), database === 'pg')

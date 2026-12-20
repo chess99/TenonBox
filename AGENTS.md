@@ -1,6 +1,6 @@
 # TenonBox 开发约定
 
-从项目根目录工作，使用 Node.js 24.12+ 和根锁文件。先看 `src/product.json` 的 `features`；生成项目还有 `.tenonbox.json`，其中 `modules` 为已安装模块。停用模块与移除模块不同，勿仅凭发行仓库存在某个文件就向裁剪工程添加导入。
+从项目根目录工作，使用 Node.js 22.22+（22 LTS）或 24.12+ 和根锁文件。先看 `src/product.json` 的 `features`；生成项目还有 `.tenonbox.json`，其中 `modules` 为已安装模块。停用模块与移除模块不同，勿仅凭发行仓库存在某个文件就向裁剪工程添加导入。
 
 ## 按任务选指南
 

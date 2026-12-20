@@ -127,7 +127,7 @@ function doctor(root, production) {
   const checks = []
   const check = (name, ok, note) => checks.push({ name, ok: !!ok, ...(note && { note }) })
   const [major, minor] = process.versions.node.split('.').map(Number)
-  check('Node.js 24.12+', major > 24 || major === 24 && minor >= 12)
+  check('Node.js 22.22+ LTS / 24.12+', (major === 22 && minor >= 22) || major > 24 || major === 24 && minor >= 12)
   check('依赖锁文件', read(root, 'package-lock.json'))
   // 工作区可能在上级目录统一安装依赖，按目标项目的 Node 解析路径检查。
   const require = createRequire(join(root, 'package.json'))
@@ -148,15 +148,21 @@ function doctor(root, production) {
       '未读取数据库或验证主密钥能否解密已有凭据')
     const serviceCheck = (name, ok) => check(name, ok, !ok && managed ? '环境配置不完整，数据库中的凭据尚未验证' : undefined)
     serviceCheck('邮件发送配置', env.RESEND_API_KEY && env.EMAIL_FROM)
-    const connection = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+    const connection = env.DATABASE_URL || env.TURSO_DATABASE_URL
     if (connection) {
       const url = URL.canParse(connection) ? new URL(connection) : null
-      check('关系数据库连接串', url && ['postgres:', 'postgresql:'].includes(url.protocol) &&
-        url.hostname && url.pathname.length > 1, 'Node 服务支持 PostgreSQL 连接串或本机 SQLite 目录')
+      const remoteTurso = url && ['https:', 'libsql:'].includes(url.protocol) && !!url.hostname && !url.username &&
+        !url.password && !url.search && !url.hash && ['', '/'].includes(url.pathname) && !!env.TURSO_AUTH_TOKEN
+      check('关系数据库连接串', remoteTurso || url && ['postgres:', 'postgresql:'].includes(url.protocol) &&
+        url.hostname && url.pathname.length > 1, 'Node 支持 PostgreSQL、Turso HTTPS/libsql 和本机 SQLite 目录')
     } else {
       const cfg = read(root, 'wrangler.jsonc')?.toString() ?? ''
       const id = cfg.match(/"database_id"\s*:\s*"([\da-f-]{36})"/i)?.[1]
-      check('持久化配置', env.TENON_DATA_DIR && env.TENON_DATA_DIR !== ':memory:' ||
+      const hyperdrive = cfg.match(/"hyperdrive"\s*:\s*\[\s*(\{[^}]*\})/i)?.[1] ?? ''
+      const hyperId = hyperdrive.match(/"id"\s*:\s*"([a-f\d]{32})"/i)?.[1]
+      const hasHyperdrive = /"binding"\s*:\s*"HYPERDRIVE"/.test(hyperdrive) && hyperId && !/^0+$/.test(hyperId)
+      check('数据库绑定无冲突', !(id && hasHyperdrive))
+      check('持久化配置', hasHyperdrive || env.TENON_DATA_DIR && env.TENON_DATA_DIR !== ':memory:' ||
         id && id !== '00000000-0000-0000-0000-000000000000')
     }
     const services = providers(env)
@@ -216,7 +222,7 @@ function verifyProject(root) {
     const { format, version, framework, database, modules, files } = project
     if (format < 3) fail('这是旧版分发清单；请用新发行目录的 CLI 运行 upgrade plan 和 upgrade apply，再执行 verify')
     if (!version || typeof version !== 'string' || framework !== 'start' ||
-        !['sqlite', 'pg', 'd1'].includes(database)) fail('发行版本、框架或数据库无效')
+        !['sqlite', 'pg', 'd1', 'turso'].includes(database)) fail('发行版本、框架或数据库无效')
     validateModules(modules)
     const distributed = new Set(distribution(framework, modules))
     const expected = new Set()
@@ -256,7 +262,7 @@ function run(argv) {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
     commands: ['doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--dry-run]',
       'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--framework start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
+    options: ['--dir <目标项目>', '--framework start', '--database sqlite|pg|d1|turso', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
@@ -280,7 +286,7 @@ function run(argv) {
   if (framework !== 'start') fail('仅支持 TanStack Start 根工程；旧项目请使用 upgrade plan 检查迁移')
   if (change && old.format < 3) fail('请先用新发行版运行 upgrade plan 和 upgrade apply，再修改模块')
   const database = opts['--database'] || old?.database || 'sqlite'
-  if (!['sqlite', 'pg', 'd1'].includes(database)) fail('仅支持 sqlite、pg 或 d1')
+  if (!['sqlite', 'pg', 'd1', 'turso'].includes(database)) fail('仅支持 sqlite、pg、d1 或 turso')
   const installed = old?.modules ?? allModules
   validateModules(installed)
   const previous = read(root, localConfig)

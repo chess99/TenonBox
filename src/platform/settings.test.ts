@@ -170,7 +170,7 @@ test('主密钥不匹配、密文替换或自定义模型地址不能外发凭�
   assert.equal(fetchMock.mock.callCount(), 0)
 })
 
-test('上线自查拒绝未迁移驱动，检查人民币支付、Replicate，标明数据库凭据未验证', {
+test('上线自查核对数据库地址，检查人民币支付、Replicate，标明数据库凭据未验证', {
   skip: !enabled('billing') || !enabled('ai'),
 }, () => {
   function doctor(patch: Record<string, string>) {
@@ -190,9 +190,9 @@ test('上线自查拒绝未迁移驱动，检查人民币支付、Replicate，�
     return JSON.parse(result.stdout)
   }
   assert(doctor({}).ok)
-  assert(!doctor({ DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: password }).ok)
+  assert(doctor({ DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: password }).ok)
   assert(!doctor({ DATABASE_URL: 'libsql://db.invalid', TURSO_AUTH_TOKEN: '' }).ok)
-  assert(!doctor({ DATABASE_URL: 'mysql://db.invalid/site' }).ok)
+  assert(!doctor({ DATABASE_URL: 'unknown://db.invalid/site' }).ok)
   assert(!doctor({ TENON_SETTINGS_ENABLED: 'true', TENON_SETTINGS_KEY: 'short' }).ok)
   const report = doctor({ ...setup(), REPLICATE_API_TOKEN: '' })
   assert(!report.ok)

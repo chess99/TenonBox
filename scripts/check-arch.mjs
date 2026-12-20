@@ -34,7 +34,7 @@ const listed = new Set(allowed)
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
 if (files.has('.tenonbox.json') && (project?.format !== 3 || typeof project.version !== 'string' || !project.version ||
     project.framework !== 'start' ||
-    !['sqlite', 'pg', 'd1'].includes(project.database) || !Array.isArray(project.modules) ||
+    !['sqlite', 'pg', 'd1', 'turso'].includes(project.database) || !Array.isArray(project.modules) ||
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
   throw new Error('.tenonbox.json 无效项目清单')
 if (!project) {
@@ -118,7 +118,7 @@ function imports(file) {
   return edges
 }
 
-const drivers = ['pg', 'mysql2', 'better-sqlite3', 'sqlite3', 'postgres', '@libsql/client']
+const drivers = ['pg', 'better-sqlite3', 'sqlite3', 'postgres', '@libsql/client']
 const domain = ['@tanstack/react-router', 'react', 'react-dom']
 const nodeOnly = name => name.startsWith('node:') || isBuiltin(name)
 const matches = (name, packages) => packages.some(p => name === p || name.startsWith(p + '/'))
@@ -147,7 +147,7 @@ function trace(file) {
   visited.add(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, 'Workers 无法静态确定导入目标')
-    else if (nodeOnly(name) || matches(name, drivers) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
+    else if (nodeOnly(name) || (matches(name, drivers) && !(name === 'pg' && ['src/platform/db/runtime.pg.ts','src/platform/db/hyperdrive.ts'].includes(file))) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
       fail(file, line, 'Workers 依赖链禁止引入 ' + name)
     else if (files.has(path) && /\.[cm]?[jt]sx?$/.test(path)) trace(path)
     else if (name.startsWith('.') && !files.has(path)) fail(file, line, 'Workers 缺少本地依赖 ' + name)

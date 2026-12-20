@@ -1,6 +1,7 @@
 import { enabled } from '../product.ts'
 import * as schema from './db/schema.sqlite.ts'
-import { getTableName } from 'drizzle-orm'
+import { eq, getTableName, sql } from 'drizzle-orm'
+import { blob, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,99 +10,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { localStore, sqliteStore } from './local.ts'
 import { write } from './db/select.ts'
-import { mysqlDriver, type Pool } from './mysql.ts'
-import { tursoStore } from './turso.ts'
+import { connectLibsql, libsqlConfig, openTurso, tursoStore } from './turso.ts'
 import { backup, restore, verify, snapshot } from './backup.ts'
 
 
-async function contract(store: Awaited<ReturnType<typeof tursoStore>>) {
-  assert.equal(await store.get('one'), undefined)
-  const texts = ["榫盒 🍊\n'abc'", '第二个值']
-  const results = await Promise.all(texts.map(value => store.create('one', value)))
-  assert.equal(results.filter(Boolean).length, 1)
-  assert.equal(await store.get('one'), texts[results.indexOf(true)])
-  assert.equal(await store.create('one', '冲突'), false)
-  assert.equal(await store.get('one'), texts[results.indexOf(true)])
-  const until = Date.now() + 60000
-  const counters = await Promise.all(Array.from({ length: 8 }, () => store.count('test', until)))
-  assert.deepEqual(counters.sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8])
-}
-
-test('Turso HTTP v3 参数编码、竞争写入与原子限流', async t => {
-  const db = new DatabaseSync(':memory:')
-  t.after(() => db.close())
-  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
-    assert.equal(url.href, 'https://demo.invalid/v3/pipeline')
-    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer private')
-    assert.equal(init.redirect, 'error')
-    const { requests } = JSON.parse(String(init.body))
-    assert.equal(requests.pop().type, 'close')
-    const results = requests.map(({ stmt }: { stmt: { sql: string; args: { type: string; value: string }[] } }) => {
-      const args = stmt.args.map(v => v.type === 'integer' ? Number(v.value) : v.value)
-      const statement = db.prepare(stmt.sql)
-      const rows = statement.all(...args).map(row => Object.values(row).map(v => ({
-        type: typeof v === 'number' ? 'integer' : 'text', value: String(v),
-      })))
-      const affected_row_count = Number(db.prepare('SELECT changes() AS n').get()!.n)
-      return { type: 'ok', response: { type: 'execute', result: { rows, affected_row_count } } }
-    })
-    return Response.json({ results: [...results, { type: 'ok', response: { type: 'close' } }] })
-  })
-  await assert.rejects(tursoStore('http://demo.invalid', 'private'))
-  await assert.rejects(tursoStore('libsql://demo.invalid'))
-  await assert.rejects(tursoStore('libsql://demo.invalid/?token=private', 'private'))
-  await assert.rejects(localStore({ DATABASE_URL: 'libsql://demo.invalid', TURSO_AUTH_TOKEN: 'private' }))
-  await contract(await tursoStore('libsql://demo.invalid', 'private'))
-})
-
-test('MySQL 驱动契约，事务计数失败需回滚并归还连接', async () => {
-  const db = new DatabaseSync(':memory:')
-  let unlock = () => {}
-  let queue = Promise.resolve()
-  let fail = false
-  let releases = 0
-  const execute: Pool['execute'] = async (sql, args = []) => {
-    let translated = sql
-    if (sql.startsWith('CREATE TABLE')) {
-      assert(sql.includes('ENGINE=InnoDB'))
-      translated = sql.includes('app_config') ? 'CREATE TABLE app_config(config_key TEXT PRIMARY KEY, value_json TEXT, updated_at INTEGER)' :
-        'CREATE TABLE tenon_limits(id TEXT PRIMARY KEY, hits INTEGER, until_ms INTEGER)'
-    }
-    if (sql.startsWith('INSERT IGNORE')) translated = sql.replace('INSERT IGNORE','INSERT OR IGNORE')
-    if (sql.startsWith('INSERT INTO tenon_limits')) {
-      assert(sql.includes('ON DUPLICATE KEY UPDATE hits=hits+1'))
-      translated = sql.replace('ON DUPLICATE KEY UPDATE', 'ON CONFLICT(id) DO UPDATE SET')
-    }
-    if (fail && sql.startsWith('SELECT hits')) throw new Error('计数查询失败')
-    const stmt = db.prepare(translated)
-    return [sql.startsWith('SELECT') ? stmt.all(...args) : { affectedRows: stmt.run(...args).changes }, {}]
-  }
-  const store = await mysqlDriver({
-    execute, async end() { db.close() },
-    async getConnection() {
-      const pending = queue
-      let next!: () => void
-      queue = new Promise<void>(resolve => { next = resolve })
-      await pending
-      unlock = next
-      return {
-        execute, async beginTransaction() { db.exec('BEGIN') },
-        async commit() { db.exec('COMMIT') }, async rollback() { db.exec('ROLLBACK') },
-        release() { releases++; unlock() },
-      }
-    },
-  })
-  try {
-    await contract(store)
-    fail = true
-    await assert.rejects(store.count('test', Date.now() + 60000))
-    fail = false
-    assert.equal(await store.count('test', Date.now() + 60000), 9)
-    assert.equal(releases, 10)
-  } finally { await store.close?.() }
-})
-
-async function seed(source: Awaited<ReturnType<typeof sqliteStore>>) {
+async function seed(source: import('./db/runtime.ts').RelationalDb) {
   await write(source, async () => {}, s => {
     const session = { userId: 'u', digest: 'sensitive', expiresAt: Date.now() + 600000 }
     s.users.push({ id: 'u', email: 'private@example.org', name: '用户', verified: true, role: 'user', createdAt: 1 })
@@ -110,6 +23,87 @@ async function seed(source: Awaited<ReturnType<typeof sqliteStore>>) {
     if (enabled('agents')) s.agents.push({ ...session, id: 'a', name: 'key', createdAt: 1, scopes: ['workspace.read'] })
   })
 }
+
+test('Turso libSQL 真实文件：业务注册、原子回滚、自建表与备份跨驱动恢复', async t => {
+  mkdirSync('.data', { recursive: true })
+  const base = resolve('.data')
+  const dir = process.env.TENON_TEST_LIBSQL_DIR || mkdtempSync(join(base, 'turso-'))
+  assert.equal(resolve(dir, '..'), base)
+  if (!process.env.TENON_TEST_LIBSQL_DIR) {
+    // The native Windows engine can hold a mapped file until process exit.
+    // Only the parent that created this temporary directory removes it.
+    const env = { ...process.env, TENON_TEST_LIBSQL_DIR: dir }
+    delete (env as NodeJS.ProcessEnv).NODE_TEST_CONTEXT
+    const run = spawnSync(process.execPath, ['--import', 'tsx','--test','--test-name-pattern=Turso libSQL', 'src/platform/databases.test.ts'],
+      { env, encoding:'utf8', windowsHide:true })
+    t.after(() => rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100}))
+    assert.equal(run.status,0,run.stdout + run.stderr)
+    assert.match(run.stdout, /libsql fixture verified/, run.stdout + run.stderr)
+    return
+  }
+  // libSQL uses a SQLite URI, not a URL inferred from caller environment.
+  const url = 'file:' + join(dir, 'business.db').replaceAll('\\\\', '/')
+  for (const value of ['libsql://secret@demo.invalid', 'https://demo.invalid?token=no', 'http://demo.invalid']) {
+    assert.throws(() => libsqlConfig(value, 'not-a-token'))
+  }
+  assert.throws(() => libsqlConfig('libsql://demo.invalid'))
+  assert.equal(libsqlConfig('libsql://demo.invalid', 'synthetic').url, 'https://demo.invalid')
+  const db = await tursoStore(url, undefined, 'sandbox')
+  try {
+    const custom = sqliteTable('project_notes', { id: text('id').primaryKey(), title: text('title').notNull(),
+      bytes: blob('bytes', { mode:'buffer' }), sequence: integer('sequence') })
+    await db.orm.run(sql.raw('CREATE TABLE project_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, bytes BLOB, sequence INTEGER)'))
+    await db.orm.insert(custom).values({ id: 'one', title: 'before', bytes:Buffer.from([0,255,10]), sequence: 4294968300 })
+    await db.orm.update(custom).set({title: 'after'}).where(eq(custom.id, 'one'))
+    const [actual] = await db.orm.select().from(custom)
+    assert.equal(actual.id,'one'); assert.equal(actual.title,'after')
+    assert.equal(actual.sequence,4294968300); assert.deepEqual([...new Uint8Array(actual.bytes!)],[0,255,10])
+    await assert.rejects(db.atomic([
+      { query: sql`INSERT INTO project_notes (id,title) VALUES ('rolled-back','one')`, expected: 1 },
+      { query: sql`DELETE FROM project_notes WHERE id='absent'`, expected: 1 },
+    ]), /记录数量/)
+    assert.equal((await db.orm.select().from(custom)).length, 1)
+    const values = await Promise.all(Array.from({length:6}, () => db.count('test', 100)))
+    assert.deepEqual(values,[1,2,3,4,5,6])
+    await db.orm.delete(custom).where(eq(custom.id,'one'))
+    await seed(db)
+    const pass = crypto.randomUUID()
+    const archive = verify(await backup(db, pass), pass)
+    const mirrorUrl = url.replace(/business\.db$/, 'restore.db')
+    const mirror = await tursoStore(mirrorUrl, undefined, 'sandbox')
+    try {
+      await restore(mirror,archive,true)
+      assert.equal((await snapshot(mirror)).users[0].id,'u')
+      await assert.rejects(restore(mirror,archive,true), /已有数据/)
+    } finally { await mirror.close() }
+    const dest = await sqliteStore(':memory:')
+    try {
+      await restore(dest,archive,true)
+      assert.equal((await snapshot(dest)).users[0].id,'u')
+    } finally { await dest.close() }
+  } finally { await db.close() }
+  // Simulate a delivered COMMIT whose acknowledgement is lost. The durable write occurs once.
+  const client = await connectLibsql(url)
+  try {
+    const wrapped = await openTurso(client,'sandbox')
+    let commits = 0
+    const original = client.transaction.bind(client)
+    client.transaction = async (mode?: import('@libsql/client/http').TransactionMode) => {
+      const tx = await original(mode)
+      const commit = tx.commit.bind(tx)
+      tx.commit = async () => { await commit(); if (++commits === 1) throw Error('synthetic lost commit response') }
+      return tx
+    }
+    await assert.rejects(wrapped.count('ambiguous',100), /lost commit response/)
+    assert.equal(commits,1)
+    assert.equal((await client.execute("SELECT hits FROM tenon_limits WHERE id='ambiguous'")).rows[0].hits,1)
+  } finally { client.close() }
+  await assert.rejects(tursoStore(url,undefined,'production'), /环境不匹配/)
+  const reopened = await localStore({ DATABASE_URL:url, TENON_SANDBOX:'true' })
+  try { assert.equal(reopened.kind,'turso'); assert.equal((await snapshot(reopened)).users.length,1) }
+  finally { await reopened.close() }
+  console.log('libsql fixture verified')
+})
 
 test('快照篡改和错误口令无法解密，跨环境、非空库及并发恢复受保护', async t => {
   const source = await sqliteStore(':memory:')

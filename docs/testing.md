@@ -20,7 +20,7 @@
 
 ## 发行仓库发布前检查
 
-使用 Node.js 24.12 或更高版本。从根目录执行 `npm ci`。准备 Playwright Chromium，或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。CI 单独运行裁剪矩阵。
+使用 Node.js 22.22+（22 LTS）或 24.12+。从根目录执行 `npm ci`。准备 Playwright Chromium，或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。CI 单独运行裁剪矩阵。
 
 ```sh
 npm run check:arch
@@ -122,10 +122,12 @@ git diff --check
 
 模型服务需核对任务提交、供应商状态、结果保存、访问权限、超时恢复和实际成本。对外提供服务前单独完成 HTTPS、密钥轮换、域名、邮件送达、备份恢复、隐私与负载验收。
 
-MySQL 与 libSQL 当前只做协议测试，服务端连接与迁移范围见[存储与迁移](databases.md)。
+本地文件型 libSQL 验证不代表真实托管 Turso、Hyperdrive 或远程 D1 已验证，服务端连接与迁移范围见[存储与迁移](databases.md)。
 
 ### 上线前仍需复核
 
 支付商户、OAuth、邮件、对象存储、推理模型、客服、统计和机器人通知使用本机沙盒、协议样例或模拟网络进行开发验证。没有真实扣款、推理费用、远程消息投递或生产环境发布。每种渠道的具体条件见 [服务商说明](providers.md)、[人民币收款](domestic.md)、[通知与认证](platform.md) 和 [凭据管理](settings.md)。
 
 当前版本侧重小型独立站。管理员完整列表的响应体随历史记录增长，生产环境定时检查超时任务。已验证的站点管理员可在订单详情核对并办理 Stripe、PayPal、Creem 及支付宝和微信直连商户的合资格全额退款；境内纯人民币订单需原收款商户及资金证据，见[渠道边界](domestic.md)。未提供部分退款、自动催收、线下佣金自动打款或任意模型工作流转换。部署前应按真实并发量、订单历史和模型耗时独立压测。
+
+本地 Hyperdrive 验收使用本机 PostgreSQL 的全新专用数据库（命名 tenon_gate_*），设置 TEST_HYPERDRIVE_URL。执行 npm run build:worker 后运行 node --import tsx tests/worker-hyperdrive.mjs。会初始化该空库并写入测试账号，不接受非回环地址。测试涵盖实际 workerd、Worker 重启后读取和 SSR，不能证明云端连接池、证书与访问策略。

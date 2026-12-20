@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { tursoStore } from './turso.ts'
 import { Pool } from 'pg'
 import { openSQLite, openPostgres } from './db/runtime.node.ts'
 import type { EnvMode } from './db/bootstrap.ts'
@@ -23,9 +24,10 @@ export async function postgresStore(connectionString: string, mode: EnvMode) {
 
 export async function localStore(env: NodeJS.ProcessEnv) {
   const mode = env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
-  const connection = env.DATABASE_URL ?? env.TURSO_DATABASE_URL
+  const connection = env.DATABASE_URL || env.TURSO_DATABASE_URL
   if (!connection) return sqliteStore(env.TENON_DATA_DIR || '.data', mode)
   if (!URL.canParse(connection)) throw new Error('数据库连接串无效')
   if (/^postgres(ql)?:/i.test(connection)) return postgresStore(connection, mode)
-  throw new Error('关系存储仅支持 SQLite、PostgreSQL 和 D1')
+  if (/^(?:libsql|https?|file):/i.test(connection)) return tursoStore(connection, env.TURSO_AUTH_TOKEN, mode)
+  throw new Error('不支持此数据库连接类型')
 }

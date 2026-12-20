@@ -1,45 +1,11 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
-import type { Pool } from 'pg'
-import { getTableConfig } from 'drizzle-orm/pg-core'
-import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { drizzle as proxy, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
-import { bootstrapPostgres, bootstrapSQLite } from './bootstrap.node.ts'
-import { createDDL, type EnvMode } from './bootstrap.ts'
+import { bootstrapSQLite } from './bootstrap.node.ts'
+import { type EnvMode } from './bootstrap.ts'
 import { checkChanges, hit, prune, sqliteQuery, validate, type Unit, type Writes } from './runtime.ts'
-import * as pg from './schema.pg.ts'
 import * as sqlite from './schema.sqlite.ts'
 
-const postgresDDL = createDDL(Object.values(pg).map(getTableConfig))
-
-export async function openPostgres(pool: Pool, mode: EnvMode) {
-  await bootstrapPostgres(pool, mode, postgresDDL)
-  const orm = postgres(pool, { schema: pg })
-  return {
-    kind: 'postgres' as const, mode,
-    unit<T>(work: (unit: Unit) => Promise<T>) {
-      return orm.transaction(tx => work({
-        rows: async query => (await tx.execute(query)).rows,
-        async apply(writes) {
-          validate(writes)
-          for (const w of writes) checkChanges((await tx.execute(w.query)).rowCount, w.expected)
-        },
-      }), { isolationLevel: 'serializable' })
-    },
-    orm: orm as Pick<typeof orm, 'select' | 'query'>,
-    transaction: orm.transaction.bind(orm),
-    async count(id: string, until: number) {
-      const { rows } = await orm.execute<{ hits: number }>(hit(id, until))
-      return rows[0].hits
-    },
-    async prune(now: number) { return (await orm.execute(prune(now))).rowCount! },
-    async atomic(writes: Writes) {
-      validate(writes)
-      await orm.transaction(async tx => {
-        for (const { query, expected } of writes) checkChanges((await tx.execute(query)).rowCount, expected)
-      })
-    },
-  }
-}
+export { openPostgres } from './runtime.pg.ts'
 
 // 同一连接上的普通查询也要排队，避免在另一个请求的事务内读到未提交的数据。
 const queues = new WeakMap<DatabaseSync, Promise<void>>()
@@ -82,7 +48,7 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
         },
       }))
     },
-    orm: reader as Pick<typeof reader, 'select' | 'query'>,
+    orm: Object.assign(reader, { transaction }),
     transaction,
     async count(id: string, until: number) {
       const query = sqliteQuery(hit(id, until))
