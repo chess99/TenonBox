@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Gift, Coins } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { Rights } from './Rights' // @only billing
-import { StripeRefund } from './StripeRefund' // @only billing
+import { PaymentRefund } from './StripeRefund' // @only billing
 import { MemberFields } from './AdminCommerce' // @only billing
 import { enabled } from '../product'
 import {
@@ -281,8 +281,8 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
                   <span>{stamp(detail.refundedAt)}</span>
                 </div>
               )}
-              {refreshable && admin && !sandbox && detail.paymentProvider === 'stripe' && detail.status !== 'pending' &&
-                <StripeRefund key={detail.id} order={detail} refresh={refresh} />}
+              {refreshable && admin && !sandbox && ['stripe', 'creem', 'paypal'].includes(detail.paymentProvider ?? '') && detail.status !== 'pending' &&
+                <PaymentRefund key={detail.id} order={detail} refresh={refresh} />}
               {admin && sandbox && detail.status === 'paid' && (
                 <AdminButton
                   onClick={() =>

@@ -17,7 +17,7 @@
 - 自动订阅按 invoice.paid 的账单行期间发放，校验签名、商户环境、下单时写入的绑定值、支付标识、金额和周期。首付沿用结账订单，续费每期一单。相同发票重试不会重复到账，新的重叠账期被拒绝。续费早于首付或退款早于收款时返回 409，请确保服务商重试，最终失败时按先支付后退款的顺序重放。未支付不延长权益。POST /api/payments/stripe/cancel 以本人会话停止续费，成功或收到取消事件后本地记为已停止。取消仅支持到期终止，不支持重新开启。支付平台退款不会自动停掉下一期扣款，需单独取消。
 - Creem 使用 HMAC-SHA256 签名的 checkout.completed 和 refund.created。CREEM_PRODUCTS 为商品 JSON 映射，如 `{"spark":"prod_x","studio-month":"prod_y","studio-year":"prod_z","submission":"prod_w"}`。每个商品须为 USD 单次付款，开启动态定价，禁用优惠。校验税前价格及含税实付，提交 custom_price 以服务端定价为准。
 - PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
-- Stripe 可由站点管理员在「订单」详情中办理全额退款，也可在 Stripe 后台办理。其他渠道仍在各自商户后台操作，本站只处理全额退款。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+- Stripe、PayPal 和 Creem 的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；国内通道仍在商户平台操作。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前先持久化唯一请求，响应丢失后只能复查；只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
 
 ### Stripe 退款：商户核对与恢复
 
@@ -41,7 +41,7 @@
 
 - Stripe [Checkout](https://docs.stripe.com/api/checkout/sessions/create)、[订阅事件](https://docs.stripe.com/billing/subscriptions/webhooks)、[发票对象](https://docs.stripe.com/api/invoices/object?api-version=2024-06-20)
 - Creem [结账](https://docs.creem.io/api-reference/endpoint/create-checkout)、[通知](https://docs.creem.io/code/webhooks)
-- PayPal [订单](https://developer.paypal.com/docs/api/orders/v2/)、[回调校验](https://developer.paypal.com/docs/api/webhooks/v1/)
+- PayPal [订单](https://developer.paypal.com/docs/api/orders/v2/)、[回调校验](https://developer.paypal.com/docs/api/webhooks/v1/)、[Capture 退款](https://developer.paypal.com/api/payments/v2)。Creem [原交易全退](https://docs.creem.io/api-reference/endpoint/refund-payment)
 - OpenAI [图片](https://platform.openai.com/docs/api-reference/images/create)、[文本](https://platform.openai.com/docs/api-reference/chat/create)，Gemini [文本](https://ai.google.dev/gemini-api/docs/text-generation)
 
 ## S3 与 Cloudflare R2

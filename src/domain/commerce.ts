@@ -67,9 +67,12 @@ export function refund(s: DomainState, order: Order, now: number) {
   return {}
 }
 
-// Stripe 全额退款只在已验证的渠道状态进入此处，与订单、权益、佣金和通知同一事务提交。
+// 只在渠道全额退款已核实后调用，与订单、权益、佣金和通知同一事务提交。
 export function confirmStripeRefund(s: DomainState, order: Order, now: number) {
-  const proof = order.stripeRefund
+  return confirmProviderRefund(s, order, now, order.stripeRefund)
+}
+
+export function confirmProviderRefund(s: DomainState, order: Order, now: number, proof: Order["stripeRefund"]) {
   check(proof?.state === "succeeded" && order.status === "paid", "退款未确认", 409)
   expire(s, now)
   const credits = s.batches.filter(b => b.orderId === order.id && !b.refunded).reduce((sum, b) => sum + b.remaining, 0)

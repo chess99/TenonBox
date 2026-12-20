@@ -1,3 +1,5 @@
+import { merchantRefundEffects } from "./merchant-refund.ts"
+import { confirmProviderRefund } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
 import { execute } from "../domain/index.ts"
@@ -126,7 +128,14 @@ export async function webhook(provider: string, req: Request, raw: string, env: 
     if (receipt.type === "refund") {
       const order = s.orders.find(o => o.reference === reference)
       ensure(order && order.amount === receipt.amount, "退款与原支付不符，请稍后重试", 409)
-      execute(s, ctx, "system.refund", { orderId: order.id })
+      if (order.checkout?.refund && order.status === 'paid') {
+        ensure(merchantRefundEffects(order), '请先恢复订单原有的权益模块，再核对退款', 409)
+        order.checkout.refund.state = 'succeeded'
+        order.checkout.refund.checkedAt = ctx.now
+        order.checkout.refund.observedRefund = true
+        order.checkout.refund.revision++
+        confirmProviderRefund(s, order, ctx.now, order.checkout.refund)
+      } else execute(s, ctx, "system.refund", { orderId: order.id })
     } else {
       const order = s.orders.find(o => o.id === receipt.orderId)
       ensure(order?.checkout?.provider === provider && !order.checkout.automatic && order.checkout.sessionId === receipt.sessionId,

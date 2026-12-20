@@ -35,26 +35,29 @@ const names = {
   review: ['渠道记录需要人工核对', 'Merchant review required'],
   succeeded: ['渠道已全额退款', 'Full refund confirmed by Stripe'],
 } as const
-async function request(orderId: string, action: string, period?: string, signal?: AbortSignal) {
-  const res = await fetch('/api/payments/stripe/refund', {
+async function request(provider: string, orderId: string, action: string, period?: string, signal?: AbortSignal) {
+  const res = await fetch('/api/payments/' + provider + '/refund', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ orderId, action, period }),
     signal,
   })
   const body = await res.json()
-  if (!res.ok || body.orderId !== orderId || !Object.hasOwn(names, body.state)) throw Error(body.error || 'Stripe')
+  if (!res.ok || body.orderId !== orderId || !Object.hasOwn(names, body.state)) throw Error(body.error || provider)
   return body as Receipt
 }
-export function StripeRefund({ order, refresh }: { order: Order; refresh: () => void }) {
-  const { t } = useUi()
+export function PaymentRefund({ order, refresh }: { order: Order; refresh: () => void }) {
+  const { t: translate } = useUi()
+  const provider = order.paymentProvider ?? 'stripe'
+  const name = provider === 'paypal' ? 'PayPal' : provider === 'creem' ? 'Creem' : 'Stripe'
+  const t = (zh: string, en: string) => translate(zh.replaceAll('Stripe',name), en.replaceAll('Stripe',name))
   const [receipt, set] = useState<Receipt>(),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
   const [period, choose] = useState('keep')
   useEffect(() => {
     const controller = new AbortController()
-    request(order.id, 'record', undefined, controller.signal)
+    request(provider, order.id, 'record', undefined, controller.signal)
       .then((r) => {
         if (!controller.signal.aborted) set(r)
       })
@@ -62,13 +65,13 @@ export function StripeRefund({ order, refresh }: { order: Order; refresh: () => 
         if (!controller.signal.aborted) fail(e.message)
       })
     return () => controller.abort()
-  }, [order.id])
+  }, [order.id, provider])
   async function act(action: 'check' | 'submit') {
     if (
       action === 'submit' &&
       !confirm(
         t('向 Stripe 原路全额退回 ', 'Refund the entire original payment of ') +
-          money(order.amount, order.currency) +
+          money(receipt?.amount ?? order.amount, order.currency) +
           t('？此操作不可撤销。', '? This cannot be undone.'),
       )
     )
@@ -76,7 +79,7 @@ export function StripeRefund({ order, refresh }: { order: Order; refresh: () => 
     wait(true)
     fail('')
     try {
-      const r = await request(order.id, action, action === 'submit' ? period : undefined)
+      const r = await request(provider, order.id, action, action === 'submit' ? period : undefined)
       set(r)
       if (r.local !== order.status) refresh()
     } catch (e) {
@@ -171,7 +174,7 @@ export function StripeRefund({ order, refresh }: { order: Order; refresh: () => 
               </label>
             )}
             <Button variant="destructive" disabled={busy} onClick={() => act('submit')}>
-              {t('全额退回 ', 'Refund ') + money(order.amount, order.currency)}
+              {t('全额退回 ', 'Refund ') + money(receipt?.amount ?? order.amount, order.currency)}
             </Button>
           </>
         )}
