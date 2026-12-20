@@ -29,7 +29,7 @@ test('邀请先通过服务端检查，再加载可取消的一键登录；旧�
       body: `
       window.google={accounts:{id:{
         initialize(v){if(v.nonce!=='mock-single-use'||v.auto_select!==false)throw Error('bad init');this.callback=v.callback},
-        prompt(){setTimeout(()=>this.callback({credential:'local-id-token'}),15)},
+        prompt(){window.provideTestCredential=()=>this.callback({credential:'local-id-token'})},
         cancel(){}
       }}};`,
     })
@@ -62,8 +62,16 @@ test('邀请先通过服务端检查，再加载可取消的一键登录；旧�
   expect(routeOrder).toEqual(['invalid'])
   await invite.fill(wanted)
   await tap.click()
+  await expect(page.getByText('请在 Google 窗口中继续。', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await page.evaluate(() => (window as Window & { provideTestCredential: () => void }).provideTestCredential())
+  await expect(tap).toBeEnabled()
+  expect(routeOrder).toEqual(['invalid', 'valid', 'challenge', 'sdk'])
+  await tap.click()
+  await expect(page.getByText('请在 Google 窗口中继续。', { exact: true })).toBeVisible()
+  await page.evaluate(() => (window as Window & { provideTestCredential: () => void }).provideTestCredential())
   await page.waitForURL('**/zh/')
-  expect(routeOrder).toEqual(['invalid', 'valid', 'challenge', 'sdk', 'token'])
+  expect(routeOrder).toEqual(['invalid', 'valid', 'challenge', 'sdk', 'valid', 'challenge', 'token'])
   expect(page.url()).not.toContain(wanted)
   await page.goto('/login')
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
