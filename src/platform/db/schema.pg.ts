@@ -220,7 +220,7 @@ export const postImages = pgTable('post_images', {
 
 // @module support
 export const tickets = pgTable('tickets', {
-  ...owned(), subject: text('subject').notNull(), status: text('status', { enum: ['open', 'closed'] }).notNull(),
+  ...owned(), subject: text('subject').notNull(), status: text('status', { enum: ['open', 'replied', 'closed'] }).notNull(),
   createdAt: created(),
 }, t => [index('tickets_workspace_created').on(t.workspaceId, t.createdAt)])
 

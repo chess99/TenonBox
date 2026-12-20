@@ -14,7 +14,7 @@ export async function ticketFiles(db:RelationalDb,req:Request,stores:FileStores)
     const [row]=await repo.rows(sql`SELECT user_id,status FROM tickets WHERE id=${ticket}`)
     check(row && (row.user_id===user.id||may('ticket.respond')),'工单不存在',404)
     if(writing){
-      check(row.status==='open','已关闭的工单不接受附件',409)
+      check(row.status!=='closed','已关闭的工单不接受附件',409)
       const [count]=await repo.rows(sql`SELECT COUNT(*) AS n FROM ticket_files WHERE ticket_id=${ticket}`)
       check(Number(count.n)<12,'此工单最多 12 个附件',409)
     }

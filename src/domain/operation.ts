@@ -21,7 +21,7 @@ export const delegable = new Set([
   "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger", // @only billing
   "billing.signupCohorts", "billing.periodReport", // @only billing
   "ai.tasks", // @only ai
-  "ticket.list", "ticket.respond", "ticket.resolve", // @only support
+  "ticket.list", "ticket.respond", "ticket.resolve", "ticket.reopenAny", // @only support
   "post.publish", "post.remove", // @only content
 ])
 type Role = "user" | "admin" | "system"

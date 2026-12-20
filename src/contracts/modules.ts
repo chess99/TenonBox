@@ -103,7 +103,7 @@ export const modules: Record<string, ModuleSpec> = {
   support: {
     deps: [],
     tables: ['tickets', 'ticket_messages','ticket_files'],
-    operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
+    operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.reopen', 'ticket.reopenAny', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
     files: [
       'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',

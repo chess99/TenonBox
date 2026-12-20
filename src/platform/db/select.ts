@@ -494,7 +494,7 @@ export class Selection {
         break
       // @end
       // @module support
-      case 'ticket.respond': case 'ticket.resolve': case 'ticket.reply': case 'ticket.close':
+      case 'ticket.reopen': case 'ticket.reopenAny': case 'ticket.respond': case 'ticket.resolve': case 'ticket.reply': case 'ticket.close':
         d.tickets = await this.owned('tickets', sql`WHERE id=${item}`)
         for (const ticket of d.tickets) ticket.messages = []
         break

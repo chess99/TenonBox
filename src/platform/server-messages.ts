@@ -1,5 +1,7 @@
 // System-authored messages only. Never translate customer content or provider payloads.
 export const english: Record<string, string> = {
+  "工单已重新打开": "Ticket reopened.",
+  "只能重开已关闭的工单": "Only closed tickets can be reopened.",
   "已有申请或已通过审核": "An application already exists or has been approved.",
   "需要管理员网页会话": "An administrator browser session is required.",
   "申请已处理": "This application has already been processed.",

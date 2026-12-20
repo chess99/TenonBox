@@ -7,7 +7,7 @@ const body = str(4000)
 
 function openTicket(s: DomainState, user: User, id: string, operator: boolean) {
   const ticket = requireItem(s.tickets.find(t => t.id === id && (t.userId === user.id || operator)))
-  check(ticket.status === "open", "工单已关闭", 409)
+  check(ticket.status !== "closed", "工单已关闭", 409)
   return ticket
 }
 
@@ -15,6 +15,7 @@ function handleTicket(s: DomainState, { user, now, machine }: Context & { user: 
                       input: { id: string; body?: string }, operator: boolean) {
   const ticket = openTicket(s, user, input.id, operator || (!machine && user.role === "admin"))
   if (input.body !== undefined) {
+    ticket.status = ticket.userId === user.id ? 'open' : 'replied'
     ticket.messages.push({ userId: user.id, createdAt: now, body: input.body })
     s.events.push({ eventType: 'ticket.reply', userId: ticket.userId, aggregateId: ticket.id, occurredAt: now,
       facts: machine ? { actorRole: 'agent' } : { actorId: user.id, actorRole: user.id === ticket.userId ? 'customer' : 'support' } })
@@ -23,8 +24,16 @@ function handleTicket(s: DomainState, { user, now, machine }: Context & { user: 
     ticket.status = "closed"
     log(s, ticket.userId, now, { kind: 'ticket.closed', resourceId: ticket.id }, "工单已关闭", "服务状态更新")
   }
+  return {status:ticket.status}
 }
 
+function reopen(s:DomainState,c:Context & {user:User},id:string,operator:boolean){
+  const ticket=requireItem(s.tickets.find(row=>row.id===id && (operator || row.userId===c.user.id)))
+  check(ticket.status==='closed','只能重开已关闭的工单',409)
+  ticket.status='open'
+  log(s,ticket.userId,c.now,{kind:'ticket.reopened',resourceId:id},'工单已重新打开','服务状态更新')
+  return {status:ticket.status}
+}
 export const support = [
   operation("user", "ticket.open", "提交工单", { subject: str(200), body }, {}, (s, { user, now }, a) => {
     const row = {
@@ -37,6 +46,8 @@ export const support = [
     return { id: row.id }
   }),
   operation("user", "ticket.reply", "回复工单", { id, body }, {}, (s, c, a) => handleTicket(s, c, a, false)),
+  operation("user","ticket.reopen","重新打开本人工单",{id},{},(s,c,a)=>reopen(s,c,a.id,false)),
+  operation("admin","ticket.reopenAny","重新打开指定工单",{id},{},(s,c,a)=>reopen(s,c,a.id,true)),
   operation("user", "ticket.close", "关闭工单", { id }, {}, (s, c, a) => handleTicket(s, c, a, false)),
   operation("admin", "ticket.respond", "客服回复指定工单", { id, body }, {}, (s, c, a) => handleTicket(s, c, a, true)),
   operation("admin", "ticket.resolve", "客服关闭指定工单", { id }, {}, (s, c, a) => handleTicket(s, c, a, true)),

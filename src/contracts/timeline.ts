@@ -40,6 +40,7 @@ export const timelineKinds = [
   'ticket.closed',
   'ticket.opened',
   'ticket.replied',
+  'ticket.reopened',
   'trial.accepted',
   'trial.invited',
   'trial.revoked',

@@ -32,7 +32,7 @@ GET /api/state 返回 permissions，列出当前账号可使用的运营操作�
 | ticket.respond、ticket.resolve | 分别回复或关闭指定工单 |
 | post.publish、post.remove | 分别发布或编辑文章、移除文章 |
 
-查询沿用 [后台查询约定](commerce.md)。ticket.list 接收 `{query?,userId?,status?,limit?,offset?}`，status 为 open 或 closed，返回 `{items,total}`。ticket.respond 接收 `{id,body}`，ticket.resolve 接收 `{id}`。既有 ticket.reply 和 ticket.close 对普通用户仍限制为本人创建的工单。为客服配置权限时，可按需组合工单列表和回复操作。
+查询沿用 [后台查询约定](commerce.md)。ticket.list 接收 `{query?,userId?,status?,limit?,offset?}`，status 为 open、replied 或 closed，返回 `{items,total}`。ticket.respond 接收 `{id,body}`，ticket.resolve 与 ticket.reopenAny 接收 `{id}`，分别授予关闭、重开他人工单的权限。既有 ticket.reply 和 ticket.close 对普通用户仍限制为本人创建的工单。为客服配置权限时，可按需组合工单列表和回复操作。
 
 ## 令牌与审批
 

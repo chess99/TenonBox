@@ -180,7 +180,7 @@ export type DomainState = {
   tickets: (Owned & {
     subject: string
     hasEarlier?: boolean
-    status: "open" | "closed"
+    status: "open" | "replied" | "closed"
     messages: { userId: string; body: string; createdAt: number }[]
   })[]
   submissions: (Owned & {

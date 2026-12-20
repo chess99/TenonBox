@@ -67,7 +67,7 @@ export const queries = [
   operation("admin", "delivery.list", "查询通知投递状态", {},
     { ...page, status: str(10, ["pending", "failed", "sent"]) }, (_s, _ctx, a) => a, read),
   query("agent.list", "查询访问令牌及授权范围", ["active", "revoked", "expired"]), // @only agents
-  query("ticket.list", "查询客服工单及消息正文", ["open", "closed"]), // @only support
+  query("ticket.list", "查询客服工单及消息正文", ["open", "replied", "closed"]), // @only support
   query("admin.users", "按编号、昵称或完整邮箱查询用户，邮箱脱敏", ["verified", "unverified"]),
   operation("admin", "admin.timeline", "按用户编号查询单个用户的业务时间线", { userId: str() }, page,
     (_s, _ctx, args) => args, read),
