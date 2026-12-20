@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Search, Plus, Eye, PencilLine } from 'lucide-react'
+import { ArrowRight, Search } from 'lucide-react'
 import { enabled, product } from '../product'
 import {
-  Busy, Empty, Layout, Modal, Pager, Retry, Send, useRemote, useUi, values,
-  type ArticleData, type Post, type PostsPage,
+  Busy, Empty, Layout, Pager, Retry, useRemote, useUi,
+  type ArticleData, type PostsPage,
 } from './common'
-import { AdminList } from './AdminList'
+import { EditorialDesk } from './EditorialDesk'
 import { image, styles } from './art'
 import { visible } from './routes'
 import site from './site.json'
@@ -80,7 +80,7 @@ function safeUrl(value: string) {
   } catch {}
   return ''
 }
-function Body({ value }: { value: string }) {
+export function Body({ value, previewId }: { value: string; previewId?: string }) {
   return (
     <div className="markdown">
       <Suspense fallback={<p>{value.slice(0, 150)}…</p>}>
@@ -108,7 +108,9 @@ function Body({ value }: { value: string }) {
           ]}
           components={{
             h1: ({ children }) => <h2>{children}</h2>,
-            img: ({ alt }) => <span>{alt}</span>,
+            img: ({ alt, src }) => typeof src==='string' && /^\/api\/blog-images\/[0-9a-f-]{36}$/.test(src)
+              ? <img alt={alt??''} loading="lazy" style={{maxWidth:'100%',height:'auto'}} src={previewId?'/api/editorial/'+previewId+'/images/'+src.slice(17):src}/>
+              : <span>{alt}</span>,
             a: ({ href, children }) =>
               href ? (
                 <a href={href} rel="noreferrer noopener nofollow">
@@ -148,6 +150,7 @@ export function Article({ post }: { post: ArticleData }) {
         <Published time={post.createdAt} />
       </small>
       <h1>{post.title}</h1>
+      {post.cover && <img alt="" style={{maxWidth:'100%',height:'auto'}} src={'/api/blog-images/'+post.cover} />}
       <article>
         <Body value={post.body} />
       </article>
@@ -278,129 +281,5 @@ export function Journal() {
   )
 }
 export function Posts() {
-  const {
-    state: { admin, permissions = [] }, t, run,
-  } = useUi()
-  const publish = !!admin || permissions.includes('post.publish')
-  const remove = !!admin || permissions.includes('post.remove')
-  const [categories, setCategories] = useState<string[]>([])
-  const [editing, set] = useState<Post | 'new'>()
-  return (
-    <>
-      {publish && (
-        <button className="dark" onClick={() => set('new')}>
-          <Plus />
-          {t('新建文章', 'New post')}
-        </button>
-      )}
-      <AdminList<Post>
-        operation="post.list"
-        onCategories={setCategories}
-        placeholder={t('搜索标题或正文', 'Search posts')}
-        render={(page) => page.map((p) => (
-          <div className="row card" key={p.id}>
-            <Link to={'/blog/' + encodeURIComponent(p.slug)}>
-              {p.title}
-              <small>{p.category}</small>
-            </Link>
-            <div className="group">
-              {publish && <button onClick={() => set(p)}>{t('编辑', 'Edit')}</button>}
-              {remove && (
-                <button
-                  onClick={() => confirm(t('确定移除文章？', 'Remove post?')) && run('post.remove', { id: p.id })}
-                >
-                  {t('移除', 'Remove')}
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      />
-      {publish && editing && (
-        <Modal wide title={t('编辑文章', 'Edit post')} close={() => set(undefined)}>
-          <Editor selection={editing} categories={categories} close={() => set(undefined)} />
-        </Modal>
-      )}
-    </>
-  )
-}
-
-type FullPost = Post & { body: string }
-function Editor({ selection, categories, close }: { selection: Post | 'new'; categories: string[]; close: () => void }) {
-  const { t } = useUi()
-  const detail = useRemote<FullPost>(selection === 'new' ? '' : 'actions/post.get',
-    selection === 'new' ? undefined : { slug: selection.slug })
-  if (selection !== 'new') {
-    if (detail.error) return <Retry {...detail} />
-    if (!detail.value) return <Busy />
-    if (detail.value.id !== selection.id) return <Empty>{t('文章已变更，请刷新列表', 'Post changed. Refresh the list.')}</Empty>
-  }
-  return <PostForm post={detail.value} categories={categories} close={close} />
-}
-
-function PostForm({ post, categories, close }: { post?: FullPost; categories: string[]; close: () => void }) {
-  const { t, run } = useUi()
-  const [body, update] = useState(post?.body ?? '')
-  const [preview, show] = useState(false)
-  return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        const valuesIn = values(e)
-        void run(
-          'post.publish',
-          { ...valuesIn, id: post?.id, category: valuesIn.category.trim() || undefined },
-          close,
-        )
-      }}
-    >
-      <label>
-        {t('标题', 'Title')}
-        <input name="title" defaultValue={post?.title} maxLength={200} required />
-      </label>
-      <div className="columns">
-        <label>
-          {t('文章路径', 'Slug')}
-          <input name="slug" placeholder="new-release" defaultValue={post?.slug} required maxLength={120} />
-        </label>
-        <label>
-          {t('分类', 'Category')}
-          <input name="category" list="categories" defaultValue={post?.category} maxLength={40} />
-        </label>
-        <datalist id="categories">
-          {categories.map((c) => (
-            <option value={c} key={c} />
-          ))}
-        </datalist>
-      </div>
-      <div className="row">
-        <label htmlFor="post-input">{t('正文', 'Body')} · Markdown</label>
-        <button type="button" onClick={() => show(!preview)}>
-          {preview ? (
-            <>
-              <PencilLine />
-              {t('继续编辑', 'Keep editing')}
-            </>
-          ) : (
-            <>
-              <Eye />
-              {t('预览', 'Preview')}
-            </>
-          )}
-        </button>
-      </div>
-      <textarea
-        id="post-input"
-        name="body"
-        rows={9}
-        value={body}
-        onChange={(e) => update(e.target.value)}
-        required
-        maxLength={50000}
-        hidden={preview}
-      />
-      {preview && <Body value={body} />}
-      <Send disabled={!body.trim()}>{t('发布', 'Publish')}</Send>
-    </form>
-  )
+  return <EditorialDesk Preview={Body}/>
 }

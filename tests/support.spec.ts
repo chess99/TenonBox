@@ -68,3 +68,20 @@ test('长工单跨页后仍能读到首条和最新回复',async({page,baseURL})
   await expect(page.getByText('后续回复 51',{exact:true})).toBeVisible()
   await fit(page)
 })
+
+test('工单中的截图通过私有下载通道提供',async({page,baseURL})=>{
+  const headers={Origin:baseURL!}, member='screenshot-'+randomUUID().slice(0,8)+'@example.org'
+  expect((await page.request.post('/api/auth/register',{headers,data:{name:'成员',email:member,password:randomUUID()}})).ok()).toBeTruthy()
+  const opened=await page.request.post('/api/actions/ticket.open',{headers:{...headers,'Idempotency-Key':randomUUID()},data:{subject:'截图工单',body:'See attached'}})
+  expect(opened.ok()).toBeTruthy()
+  await page.goto('/zh/support')
+  await page.locator('summary').filter({hasText:'截图工单'}).click()
+  await page.getByRole('button',{name:'私密附件'}).click()
+  await page.getByLabel('添加 PNG 截图',{exact:false}).setInputFiles({name:'issue.png',mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64')})
+  const link=page.getByRole('link',{name:/下载截图/})
+  await expect(link).toBeVisible()
+  const download=page.waitForEvent('download')
+  await link.click()
+  expect((await download).suggestedFilename()).toMatch(/^screenshot-[a-f0-9-]+\.png$/)
+})

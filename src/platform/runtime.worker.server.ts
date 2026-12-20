@@ -2,11 +2,17 @@ import { resumeTasks } from './jobs.ts'
 import { channels, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 
-import type { D1Database } from '@cloudflare/workers-types'
+import type { ObjectStore } from './media-files.ts'
+import type { D1Database, R2Bucket } from '@cloudflare/workers-types'
 import { maintain } from './db/select.ts'
 import { openD1 } from './db/runtime.ts'
 
-export type Bindings = Settings & { DB: D1Database }
+export type Bindings = Settings & { DB: D1Database; JOURNAL_FILES?:R2Bucket; TICKET_FILES?:R2Bucket }
+function bucket(binding:R2Bucket|undefined, prefix:string):ObjectStore|undefined {
+  if(!binding)return
+  return {async put(id,bytes){await binding.put(prefix+'/'+id+'.png',bytes)},
+    async get(id){const file=await binding.get(prefix+'/'+id+'.png');return file?file.arrayBuffer():null}}
+}
 const databases = new WeakMap<D1Database, ReturnType<typeof openD1>>()
 function database(env: Bindings) {
   let db = databases.get(env.DB)
@@ -29,5 +35,5 @@ export async function runtime(request: Request) {
   const env = cf?.env
   if (!cf || !env?.DB) throw new Error('缺少 Workers D1 绑定')
   const store = await database(env)
-  return { store, settings: env, handle: createApi(store, env, cf.context?.waitUntil.bind(cf.context)), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
+  return { store, settings: env, handle: createApi(store, env, { defer: cf.context?.waitUntil.bind(cf.context), files: {blog:bucket(env.JOURNAL_FILES,store.mode+'/journal'),tickets:bucket(env.TICKET_FILES,store.mode+'/tickets')} }), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
 }

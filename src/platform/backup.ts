@@ -120,6 +120,16 @@ function inspect(archive: Archive) {
   if (partnerTables.every(name => !Object.hasOwn(data, name) && !Object.hasOwn(retained ?? {}, name)))
     for (const name of partnerTables) data[name] = []
   // @end
+  // Only archives preceding the introduction of each complete group may omit it.
+  const mediaGroups: [string,string[]][] = [
+    ['0010a_editorial', ['post_works','post_revisions','post_images']], // @only content
+    ['0010b_ticket_files',['ticket_files']], // @only support
+  ]
+  for (const [marker, group] of mediaGroups) {
+    if (Array.isArray(data.schema_migrations) && !data.schema_migrations.some(row => row?.id === marker) &&
+      group.every(name => !Object.hasOwn(data,name) && !Object.hasOwn(retained ?? {},name)))
+      for (const name of group) data[name] = []
+  }
   const skippedRetainedTables: string[] = []
   for (const [name, rows] of Object.entries(retained ?? {})) {
     ensure(tableOwners.has(name) && Array.isArray(rows) && rows.every(row => plain(row) &&

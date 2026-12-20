@@ -63,7 +63,7 @@ export type Summary = Post & { excerpt: string }
 export type PostsPage = { items: Summary[]; categories: string[]; total: number }
 export type ShowcaseItem = { cover?: string; id: string; title: string; url: string; body: string; createdAt: number }
 export type ShowcasePage = { total: number; items: ShowcaseItem[] }
-export type ArticleData = Post & { body: string; related: Summary[] }
+export type ArticleData = Post & { cover?: string; body: string; related: Summary[] }
 type Lists = {
   conversations: ConversationSummary[]
   ledger: { id: string; createdAt: number; amount: number; reason: string; type: string }[]

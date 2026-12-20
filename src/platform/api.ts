@@ -26,6 +26,9 @@ import { oauth } from './oauth.ts'
 import { openapi } from './protocol.ts'
 import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
+import type { FileStores } from './media-files.ts'
+import { editorial } from './editorial.ts' // @only content
+import { ticketFiles } from './ticket-files.ts' // @only support
 export type { Settings }
 
 // 沙盒允许本地预览找回链接，禁止两个环境复用同一份账户和会话。
@@ -35,7 +38,7 @@ export function isolated(store: RelationalDb, env: Settings): RelationalDb {
   } }
 }
 
-async function handle(store: RelationalDb, env: Settings, req: Request, address: string): Promise<Response> {
+async function handle(store: RelationalDb, env: Settings, req: Request, address: string, files:FileStores): Promise<Response> {
   const deployment = env
   const url = new URL(req.url)
   const path = url.pathname
@@ -46,6 +49,12 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
   await reconcile(store, personalRequest)
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
+  if (req.method === 'POST' && /^\/api\/(editorial(?:\/|$)|tickets\/)/.test(path)) {
+    check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
+    await throttle(store,'file-route:'+address,180)
+  }
+  if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
+  if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
   if (req.method === 'GET') {
     if (path.startsWith('/api/auth/oauth/')) {
       await throttle(store, 'oauth:' + address, 30)
@@ -267,14 +276,15 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))
 }
 
-export function createApi(db: RelationalDb, env: Settings, defer?: (task: Promise<void>) => void) {
+export function createApi(db: RelationalDb, env: Settings, options: { files?: FileStores; defer?: (task: Promise<void>) => void } = {}) {
+  const { files = {}, defer } = options
   const store = isolated(db, env)
   if (store.policy && defer) store.policy.afterCommit = ids => defer(
     flush(store, env, ids).catch(() => { console.error('通知投递等待定时重试') }),
   )
   return async (req: Request, address = 'local') => {
     let response: Response
-    try { response = await handle(store, env, req, address) }
+    try { response = await handle(store, env, req, address, files) }
     catch (error) {
       const known = error instanceof HttpError || (error instanceof Error && 'status' in error &&
         typeof error.status === 'number' && error.status >= 400 && error.status < 500)

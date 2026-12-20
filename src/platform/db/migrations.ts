@@ -74,6 +74,12 @@ export const migrations: MigrationSpec[] = [
     sql: ['ALTER TABLE submissions ADD COLUMN review_version INTEGER'],
   },
   // @end
+  // @module content
+  { id: '0010a_editorial', name: '文章修订和图片', reversible: false, check: {table:'post_revisions',column:'seq'}, sql:[] },
+  // @end
+  // @module support
+  { id: '0010b_ticket_files', name: '私密工单附件', reversible: false, check: {table:'ticket_files',column:'digest'}, sql:[] },
+  // @end
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

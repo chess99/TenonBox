@@ -198,6 +198,20 @@ export const posts = pgTable('posts', {
   id: id(), userId: user(), slug: text('slug').notNull(), title: text('title').notNull(),
   body: text('body').notNull(), category: text('category'), createdAt: created(), updatedAt: updated(),
 }, t => [uniqueIndex('posts_slug').on(t.slug)])
+export const postWorks = pgTable('post_works', {
+  id: id(), userId: user(), slug: text('slug').notNull(), head: integer('head').notNull(),
+  published: integer('published'), version: integer('version').notNull(), archivedAt: time('archived_at'),
+  createdAt: created(), updatedAt: updated(),
+}, t => [uniqueIndex('post_work_slug').on(t.slug), index('post_work_owner').on(t.userId, t.updatedAt)])
+export const postRevisions = pgTable('post_revisions', {
+  id: id(), postId: text('post_id').notNull().references(() => postWorks.id), seq: integer('seq').notNull(),
+  userId: user(), title: text('title').notNull(), body: text('body').notNull(), category: text('category'),
+  cover: text('cover'), imagesJson: text('images_json').notNull(), createdAt: created(),
+}, t => [uniqueIndex('post_revision_number').on(t.postId,t.seq)])
+export const postImages = pgTable('post_images', {
+  id: id(), postId: text('post_id').notNull().references(() => postWorks.id), userId: user(),
+  size: integer('size').notNull(), digest: text('digest').notNull(), createdAt: created(),
+}, t => [index('post_image_library').on(t.postId,t.createdAt)])
 // @end
 
 // @module support
@@ -205,6 +219,11 @@ export const tickets = pgTable('tickets', {
   ...owned(), subject: text('subject').notNull(), status: text('status', { enum: ['open', 'closed'] }).notNull(),
   createdAt: created(),
 }, t => [index('tickets_workspace_created').on(t.workspaceId, t.createdAt)])
+
+export const ticketFiles = pgTable('ticket_files', {
+  id: id(), ticketId: text('ticket_id').notNull().references(() => tickets.id), userId: user(),
+  size: integer('size').notNull(), digest: text('digest').notNull(), createdAt: created(),
+}, t => [index('ticket_file_library').on(t.ticketId,t.createdAt)])
 
 export const ticketMessages = pgTable('ticket_messages', {
   id: id(), ticketId: text('ticket_id').notNull().references(() => tickets.id), userId: user(),

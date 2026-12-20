@@ -451,6 +451,8 @@ export class Selection {
         d.posts = await repo.list('posts', sql`WHERE slug=${text(input.slug)}`)
         break
       case 'post.publish': case 'post.remove':
+        check(!(await repo.rows(sql`SELECT id FROM post_works WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)).length,
+          '此文章已启用修订管理，请在文章编辑器中操作',409)
         d.posts = await repo.list('posts', sql`WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)
         break
       // @end

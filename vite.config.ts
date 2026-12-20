@@ -52,6 +52,6 @@ export default defineConfig(({ mode }) => {
     }), react()],
     ssr: { external: ['cloudflare:workers'] },
     resolve: { alias: {'@':resolve('src'), '#tenon/runtime': resolve('src/platform/runtime.' + (worker ? 'worker' : 'node') + '.server.ts')}, dedupe: ['react','react-dom','@tanstack/react-router'] },
-    server: { host:'127.0.0.1', port:5173, strictPort:true, fs:{deny:['.env*','.dev.vars*','*.sqlite','*.sqlite3','*.sqlite-*','*.sqlite3-*','*.db','*.db-*','*.pem','**/.git/**','**/.data/**','**/.wrangler/**']} },
+    server: { host:'127.0.0.1', port:5173, strictPort:true, fs:{deny:['.env*','.dev.vars*','*.sqlite','*.sqlite3','*.sqlite-*','*.sqlite3-*','*.db','*.db-*','*.pem','**/.git/**','**/.data/**','**/private-media/**','**/.wrangler/**']} },
   }
 })

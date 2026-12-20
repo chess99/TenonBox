@@ -37,7 +37,8 @@ function summarize(row: Row): Row {
 }
 
 export async function article(repo: Repo, slug: string) {
-  const [post] = await repo.rows(sql`SELECT ${postFields},body FROM posts WHERE slug=${slug}`)
+  const [post] = await repo.rows(sql`SELECT ${postFields},body,(SELECT r.cover FROM post_works w
+    JOIN post_revisions r ON r.post_id=w.id AND r.seq=w.published WHERE w.id=posts.id) AS cover FROM posts WHERE slug=${slug}`)
   if (!post) return
   const same = post.category == null ? sql`category IS NULL` : sql`category=${post.category}`
   const related = await repo.rows(sql`SELECT ${summary} FROM posts WHERE ${same} AND id<>${post.id}

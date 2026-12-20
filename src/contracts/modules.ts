@@ -66,16 +66,16 @@ export const modules: Record<string, ModuleSpec> = {
   },
   content: {
     deps: [],
-    tables: ['posts'],
+    tables: ['posts','post_works','post_revisions','post_images'],
     operations: ['post.list', 'post.get', 'post.publish', 'post.remove'],
     // /blog 同时管辖文章详情 /blog/<slug>。
     routes: ['/cases', '/blog'],
     files: [
       'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
-      'src/ui/Journal.tsx', 'src/domain/posts.ts',
+      'src/platform/editorial.ts', 'src/platform/editorial.test.ts', 'src/ui/EditorialDesk.tsx', 'src/ui/Journal.tsx', 'src/domain/posts.ts',
       'src/routes/blog.index.tsx', 'src/routes/blog.$slug.tsx', 'src/routes/cases.tsx',
     ],
-    npmDeps: ['react-markdown'],
+    npmDeps: ['react-markdown','mdast-util-from-markdown'],
   },
   showcase: {
     deps: ['billing'],
@@ -101,12 +101,12 @@ export const modules: Record<string, ModuleSpec> = {
   },
   support: {
     deps: [],
-    tables: ['tickets', 'ticket_messages'],
+    tables: ['tickets', 'ticket_messages','ticket_files'],
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
     files: [
       'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',
-      'src/ui/Support.tsx', 'src/domain/support.ts',
+      'src/platform/ticket-files.ts', 'src/ui/TicketFiles.tsx', 'src/ui/Support.tsx', 'src/domain/support.ts',
     ],
     npmDeps: [],
   },

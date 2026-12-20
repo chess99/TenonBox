@@ -1,5 +1,7 @@
 import { useHistoryPage, Empty, Layout, Send, Status, stamp, useUi, values, type Ticket } from './common'
 
+import { TicketFiles } from './TicketFiles'
+
 export function Support() {
   const { t } = useUi()
   const tickets = useHistoryPage('tickets', t('我的工单', 'My tickets'))
@@ -80,6 +82,7 @@ export function Tickets({
                 <div className="prose">{m.body}</div>
               </article>
             ))}
+            {(!delegated || canReply) && <TicketFiles id={id} writable={status==='open'}/>}
             {status === 'open' && (canReply || canClose) && (
               <form
                 className="stack"

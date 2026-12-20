@@ -1,6 +1,7 @@
 import { startTaskTimer } from './jobs.ts'
 import { maintain } from './db/select.ts'
 import { createApi, isolated, type Settings } from './api.ts'
+import { localFiles } from './media-files.node.ts'
 import { localStore } from './local.ts'
 import { channels, flush } from './outbox.ts'
 import type { RelationalDb } from './storage.ts'
@@ -25,7 +26,7 @@ async function start() {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))
     }, 15000).unref()
   }
-  return { store, handle: createApi(store, settings, task => { void task }) }
+  return { store, handle: createApi(store, settings, { defer: task => { void task }, files: localFiles(process.env.TENON_DATA_DIR || '.data',store.mode) }) }
 }
 export function instance() {
   return cache.tenonboxRuntime ??= start().catch(error => { delete cache.tenonboxRuntime; throw error })
