@@ -1,0 +1,32 @@
+import { resumeTasks } from './jobs.ts'
+import { channels, flush } from './outbox.ts'
+import { createApi, isolated, type Settings } from './api.ts'
+
+import type { D1Database } from '@cloudflare/workers-types'
+import { maintain } from './db/select.ts'
+import { openD1 } from './db/runtime.ts'
+
+export type Bindings = Settings & { DB: D1Database }
+const databases = new WeakMap<D1Database, ReturnType<typeof openD1>>()
+function database(env: Bindings) {
+  let db = databases.get(env.DB)
+  if (!db) {
+    db = openD1(env.DB, env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
+      .catch(error => { databases.delete(env.DB); throw error })
+    databases.set(env.DB, db)
+  }
+  return db
+}
+export async function scheduled(env: Bindings) {
+    const db = isolated(await database(env), env)
+    if (db.mode !== (env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')) throw new Error('数据库环境不匹配')
+    await maintain(db)
+    await Promise.all([resumeTasks(db, env), channels(env).length ? flush(db, env) : Promise.resolve()])
+}
+
+export async function runtime(request: Request) {
+  const env = (request as Request & {runtime?: {cloudflare?: {env: Bindings}}}).runtime?.cloudflare?.env
+  if (!env?.DB) throw new Error('缺少 Workers D1 绑定')
+  const store = await database(env)
+  return { store, settings: env, handle: createApi(store, env), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
+}

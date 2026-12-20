@@ -1,3 +1,4 @@
+import { isChinese, localized, unprefixed } from '../locale.ts'
 import { access } from './db/repo.ts'
 import { enabled, landingCopy, product } from '../product.ts'
 import { article as findPost, search } from './db/search.ts' // @only content
@@ -26,7 +27,9 @@ type Article = Post & { related: Summary[] }
 
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
-  const route = url.pathname === '/' ? product.home : url.pathname.replace(/\/$/, '')
+  const zh = isChinese(url.pathname)
+  const path = unprefixed(url.pathname)
+  const route = path === '/' ? product.home : path.replace(/\/$/, '')
   async function findArticle(): Promise<Article | undefined> {
     // @module content
     if (enabled('content') && route.startsWith('/blog/')) {
@@ -39,16 +42,19 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
     return undefined
   }
   const article = await findArticle()
-  const title = article?.title || (route === '/welcome' ? landingCopy().title[0] : titles.get(route))
+  const english = new Map([['/', 'AI Studio'], ['/welcome', 'Home'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', product.preset === 'minimal' ? 'Account center' : product.preset === 'api' ? 'API console' : 'Documentation']])
+  const title = article?.title || (route === '/welcome' ? landingCopy().title[zh ? 0 : 1] : (zh ? titles : english).get(route))
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
-  const brand = [product.brand, product.brandZh].filter(Boolean).join(' ')
+  const brand = [product.brand, zh ? product.brandZh : ''].filter(Boolean).join(' ')
   const heading = publicPage ? title + ' · ' + brand : brand
-  const description = article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[0] : route === '/' && enabled('ai')
-    ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : ''))
+  const description = article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[zh ? 0 : 1] : route === '/' && enabled('ai')
+    ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
-  const canonical = origin + (route === product.home ? '/' : route)
-  return { route, article, origin, heading, description, canonical, publicPage }
+  const canonicalPath = route === product.home ? '/' : route
+  const canonical = origin + localized(canonicalPath, zh)
+  const alternates = publicPage ? [{lang:'en', href:origin + canonicalPath}, {lang:'zh-CN', href:origin + localized(canonicalPath, true)}, {lang:'x-default', href:origin + canonicalPath}] : []
+  return { route, article, origin, heading, description, canonical, publicPage, alternates, zh }
 }
 
 export function jsonLd(info: Awaited<ReturnType<typeof pageInfo>>) {

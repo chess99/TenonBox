@@ -9,6 +9,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
+import { localized, unprefixed } from '../locale'
 import { enabled, product } from '../product'
 import { auth, profile, restricted, useMetadata, visible } from './routes'
 import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
@@ -28,7 +29,7 @@ const Pricing = lazy(() => import('./Pricing').then(m => ({ default: m.Pricing }
 const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }))) // @only billing
 const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
 
-function Header({ language, theme, toggle }: { language: () => void; theme: string; toggle: () => void }) {
+function Header({ alternateHref, language, theme, toggle }: { alternateHref?: string; language: () => void; theme: string; toggle: () => void }) {
   const {
     state: { user, data, permissions },
     t,
@@ -84,10 +85,11 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
       </Link>
       <nav>{links}</nav>
       <div className="tools">
-        <button className="plain language" onClick={language} title={t('English', '简体中文')}>
-          <Globe2 />
-          {t('EN', '中文')}
-        </button>
+        {alternateHref ? <a className="plain language" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'} title={t('English', '简体中文')}>
+          <Globe2 />{t('EN', '中文')}
+        </a> : <button className="plain language" onClick={language} title={t('English', '简体中文')}>
+          <Globe2 />{t('EN', '中文')}
+        </button>}
         <button className="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
           {theme === 'dark' ? <Sun /> : <Moon />}
         </button>
@@ -219,6 +221,7 @@ export function Pages() {
   return <Content />
 }
 type ShellProps = {
+  initialChinese?: boolean
   initialState?: State
   initialPosts?: PostsPage
   initialShowcase?: ShowcasePage
@@ -227,13 +230,14 @@ type ShellProps = {
   children?: ReactNode
 }
 
-export function TenonShell({ initialState, initialPosts, initialShowcase, initialArticle, origin, children }: ShellProps) {
+export function TenonShell({ initialChinese, initialState, initialPosts, initialShowcase, initialArticle, origin, children }: ShellProps) {
   const path = useLocation({ select: l => l.pathname === '/' ? product.home : l.pathname.replace(/\/$/, '') })
+  const alternateHref = useLocation({ select: l => localized(unprefixed(l.pathname), initialChinese === false) + l.searchStr + (l.hash ? '#' + l.hash : '') })
   const navigate = useNavigate()
   const [state, set] = useState(initialState),
     [busy, lock] = useState(false),
     [error, fail] = useState('')
-  const [en, language] = useState(false)
+  const [en, language] = useState(initialChinese === false)
   const [theme, color] = useState('light')
   const [toast, notify] = useState('')
   const [clientOrigin, setOrigin] = useState(origin ?? '')
@@ -295,8 +299,7 @@ export function TenonShell({ initialState, initialPosts, initialShowcase, initia
   }
   useEffect(() => {
     setOrigin(window.location.origin)
-    notify(new URLSearchParams(window.location.search).get('error') || '')
-    language(localStorage.getItem('locale') === 'en')
+    if (initialChinese === undefined) language(localStorage.getItem('locale') === 'en')
     color(document.documentElement.dataset.theme || 'light')
     void refresh()
   }, [])
@@ -332,6 +335,12 @@ export function TenonShell({ initialState, initialPosts, initialShowcase, initia
     }
   }, [en])
   function switchLanguage() {
+    if (initialChinese !== undefined) {
+      const url = new URL(window.location.href)
+      url.pathname = localized(unprefixed(url.pathname), en)
+      window.location.assign(url.href)
+      return
+    }
     const locale = en ? 'zh-CN' : 'en'
     localStorage.setItem('locale', locale)
     language(!en)
@@ -371,7 +380,7 @@ export function TenonShell({ initialState, initialPosts, initialShowcase, initia
     <Context.Provider
       value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
-      <Header language={switchLanguage} theme={theme} toggle={switchTheme} />
+      <Header alternateHref={initialChinese === undefined ? undefined : alternateHref} language={switchLanguage} theme={theme} toggle={switchTheme} />
       <Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense>
       <Footer />
       {/* @module billing */}

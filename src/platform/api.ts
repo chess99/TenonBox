@@ -50,7 +50,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       await throttle(store, 'oauth:' + address, 30)
       return oauth(store, env, req)
     }
-    if (path === '/sitemap.xml') {
+    if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
       if (enabled('billing')) paths.push('/pricing') // @only billing
       if (enabled('showcase')) paths.push('/showcase') // @only showcase
@@ -60,9 +60,22 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         for (const post of await access(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
       // @end
-      const entries = ['/', ...paths.filter(path => path !== product.home)].map(route => '<url><loc>' + new URL(route, origin).href + '</loc></url>').join('')
-      return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>',
-        { headers: { 'content-type': 'application/xml; charset=utf-8' } })
+      const pages = ['/', ...paths.filter(path => path !== product.home)]
+      const locales = (path:string) => [origin + path, origin + '/zh' + path]
+      if (path === '/robots.txt') {
+        const privatePages = ['/admin','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
+        return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
+      }
+      if (path === '/llms.txt') {
+        return new Response('# '+product.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n',{headers:{'content-type':'text/plain; charset=utf-8'}})
+      }
+      const xml = (s:string) => s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
+      const entries = pages.flatMap(route => {
+        const [en,zh] = locales(route).map(xml)
+        const alternates = [['en',en],['zh-CN',zh],['x-default',en]].map(([lang,url])=>'<xhtml:link rel="alternate" hreflang="'+lang+'" href="'+url+'"/>').join('')
+        return [en,zh].map(url=>'<url><loc>'+url+'</loc>'+alternates+'</url>')
+      }).join('')
+      return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
     }
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {

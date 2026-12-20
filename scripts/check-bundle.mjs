@@ -55,4 +55,4 @@ export function checkBundle(name, dir) {
   }
 }
 
-if (import.meta.main) checkBundle(process.argv[2] ?? 'Vite', 'dist/client')
+if (import.meta.main) checkBundle(process.argv[2] ?? 'Vite', process.argv[3] ?? 'dist/client')

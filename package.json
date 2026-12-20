@@ -8,19 +8,21 @@
     "node": ">=24.12.0"
   },
   "scripts": {
-    "dev": "tsx scripts/dev.ts",
+    "dev": "vite dev",
     "check:arch": "node scripts/check-arch.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
-    "build": "npm run typecheck && vite build && node scripts/check-bundle.mjs && tsc -p tsconfig.server.json",
-    "start": "node dist/server/platform/node.js",
-    "worker:dev": "vite build && wrangler dev --var TENON_SANDBOX:true",
-    "worker:deploy": "vite build && wrangler deploy",
+    "build": "vite build && tsc --noEmit && node scripts/check-bundle.mjs Start .output/public",
+    "start": "node .output/server/index.mjs",
+    "worker:dev": "npm run build:worker && wrangler dev --local --config .output-worker/server/wrangler.json --var TENON_SANDBOX:true",
+    "worker:deploy": "npm run build:worker && wrangler deploy --config .output-worker/server/wrangler.json",
     "test:e2e": "playwright test",
-    "db": "node src/platform/backup.ts"
+    "db": "node src/platform/backup.ts",
+    "build:worker": "vite build --mode worker && tsc --noEmit && node scripts/check-bundle.mjs Start .output-worker/public"
   },
   "dependencies": {
-    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.93.0",
     "pg": "^8.23.1",
@@ -37,6 +39,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "drizzle-kit": "^0.31.11",
+    "nitro": "3.0.261211-rc",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
