@@ -9,7 +9,7 @@ const files = {
   cli: 'mcp-stdio.mjs tenonbox.mjs assemble.mjs files.mjs modules.mjs',
   docs: 'identity.md ui.md settings.md start.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
   public: 'tenon.svg social.svg',
-  scripts: 'check-arch.mjs check-bundle.mjs',
+  scripts: 'check-arch.mjs check-bundle.mjs generate-routes.mjs',
   src: 'product.ts product.json cloudflare.d.ts locale.ts router.tsx server.tsx ssr.ts',
   'src/styles': 'globals.css',
   'src/lib': 'utils.ts',
