@@ -208,7 +208,11 @@ try{
   await withServer(dir,async baseURL=>{
    const page=await browser.newPage({baseURL})
    try{
-    await page.goto('/')
+    const response=await page.goto('/zh/')
+    assert.equal(response.status(),200)
+    const html=await response.text()
+    assert.match(html,/<html\b[^>]*lang="zh-CN"/)
+    assert.match(html,/<h1\b/i)
     await page.locator('h1').first().waitFor({state:'attached',timeout:5000})
     const title=await page.locator('h1').first().textContent()
     assert(title && !/404|不存在|找不到/.test(title))
