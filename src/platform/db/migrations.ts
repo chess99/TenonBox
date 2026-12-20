@@ -82,15 +82,15 @@ export const migrations: MigrationSpec[] = [
   // @end
   {id:'0020_signup_origins', name:'注册来源分类',reversible:false,
     check:{table:'signup_origins',column:'referrer'},sql:[]},
-  {id:'0032a_utm_term', name:'归因关键词类别',reversible:false,check:{table:'signup_origins',column:'term'},
-    sql:["ALTER TABLE signup_origins ADD COLUMN term TEXT NOT NULL DEFAULT 'unknown'"]},
-  {id:'0032b_utm_content', name:'归因素材类别',reversible:false,check:{table:'signup_origins',column:'content'},
-    sql:["ALTER TABLE signup_origins ADD COLUMN content TEXT NOT NULL DEFAULT 'unknown'"]},
   // @module ai
   { id: '0030_chat_stream', name: '对话模型与流式检查点', reversible: false,
     check: { table: 'tasks', column: 'chat_draft' },
     sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
   // @end
+  {id:'0032a_utm_term', name:'归因关键词类别',reversible:false,check:{table:'signup_origins',column:'term'},
+    sql:["ALTER TABLE signup_origins ADD COLUMN term TEXT NOT NULL DEFAULT 'unknown'"]},
+  {id:'0032b_utm_content', name:'归因素材类别',reversible:false,check:{table:'signup_origins',column:'content'},
+    sql:["ALTER TABLE signup_origins ADD COLUMN content TEXT NOT NULL DEFAULT 'unknown'"]},
   // @module agents
   {id:'0034a_service_principal',name:'独立服务主体与凭据使用信息',reversible:false,
     check:{table:'agent_tokens',column:'service_account_id'},sql:[
