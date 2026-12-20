@@ -127,6 +127,8 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   assert.equal((await action('approval.decide',{id:approvalId,approve:true},creds(service.token))).status,403)
   assert.equal((await action('approval.decide',{id:approvalId,approve:true},admin.headers)).status,200)
   assert.equal((await read(store)).domain.posts.length,1)
+  const [executed]=await db.unit(u=>u.rows(sql`SELECT status,target_id,duration_ms FROM audit_logs WHERE operation='post.publish' AND status='approved' AND agent_id=${firstKey.serviceAccountId}`))
+  assert.equal(executed.status,'approved');assert(executed.target_id);assert(executed.duration_ms!==null && Number(executed.duration_ms)>=0)
   const stale=(await tool(live,'second',{idempotencyKey:'post-2'})).structuredContent.approvalId
   const rotate={id:service.id,credentialVersion:1}, rh={...admin.headers,'idempotency-key':'rotate-once'}
   assert.equal((await action('serviceAccount.rotate',rotate,member.headers)).status,403)

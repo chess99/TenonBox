@@ -99,6 +99,7 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
         '商品已下架或变更，请重新提交', 409)
     }
     // @end
+    const started=Date.now()
     const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
     // @module billing
     const quote = approvalQuote(s.domain, item.operation, item.input, result)
@@ -107,7 +108,9 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     // @end
     let event = item.operation
     event = campaignAudit(event, result) // @only billing
-    record(s, owner.id, event, agent.serviceAccountId || agent.id, undefined,{status:'approved',targetId:item.id})
+    record(s, owner.id, event, agent.serviceAccountId || agent.id, undefined,{status:'approved',
+      targetId:opaqueTarget(item.input,result && typeof result==='object'?result as Input:{}) ?? item.id,
+      durationMs:Math.max(0,Date.now()-started)})
   }
   item.status = input.approve ? 'approved' : 'rejected'
   item.decidedAt = Date.now()
