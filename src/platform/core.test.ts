@@ -74,7 +74,7 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
 })
 
 test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
-  const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', APP_URL: origin })
+  const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', BETTER_AUTH_URL: origin })
   t.after(()=>db.close())
   const begin=async () => {
     const r=await execute('auth/oauth/google?lang=zh')

@@ -11,7 +11,7 @@ import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
 import { view, type DomainState } from '../domain/index.ts'
 import { publicProviders, visible } from './features.ts'
-import { check, context, oauthNames, sandbox, type Settings } from './model.ts'
+import { check, context, requestOrigin, oauthNames, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
 const titles = new Map([
@@ -53,7 +53,7 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   const heading = publicPage ? title + ' · ' + brand : brand
   const description = article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[zh ? 0 : 1] : route === '/' && enabled('ai')
     ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
-  const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
+  const origin = requestOrigin(env, url)
   const canonicalPath = route === product.home ? '/' : route
   const canonical = origin + localized(canonicalPath, zh)
   const alternates = publicPage ? [{lang:'en', href:origin + canonicalPath}, {lang:'zh-CN', href:origin + localized(canonicalPath, true)}, {lang:'x-default', href:origin + localized(canonicalPath, site.discoveryLocale === 'zh-CN')}] : []

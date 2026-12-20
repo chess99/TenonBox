@@ -58,3 +58,17 @@ test('邀请不可替代现账号登录；一次使用及撤销；管理员改�
     assert.equal(Number((await db.unit(tx=>tx.rows(sql`SELECT COUNT(*) AS n FROM users`)))[0].n),2)
   } finally {await db.close()}
 })
+
+test('账户改名在同一事务同步身份表，重放请求不覆盖后续改名', async t => {
+  const db=await sqliteStore(':memory:','sandbox'); t.after(()=>db.close())
+  const {execute,register}=fixtureDb(db,{TENON_SANDBOX:'true'}), {user,headers}=await register()
+  const rename=(name:string,key:string)=>execute('actions/account.update',{name},{...headers,'idempotency-key':key})
+  assert.equal((await rename('First','rename-1')).status,200)
+  assert.equal((await rename('Last','rename-2')).status,200)
+  assert.equal((await rename('First','rename-1')).status,200)
+  assert.equal((await rename('Wrong','rename-1')).status,409)
+  const rows=await db.unit(tx=>tx.rows(sql`SELECT u.name,i.name AS identity_name FROM users u JOIN identity_users i ON i.id=u.id WHERE u.id=${user.id}`))
+  assert.deepEqual({...rows[0]},{name:'Last',identity_name:'Last'})
+  const state=await (await execute('state',undefined,headers)).json()
+  assert.equal(state.user.name,'Last');assert.deepEqual(state.account,{hasPassword:true,providers:[]})
+})

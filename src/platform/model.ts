@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../contracts/site-origin.ts'
 import type { EventFacts } from '../domain/model.ts'
 import type { CredentialVault } from './settings.ts'
 import type { RoleGroup } from './roles.ts'
@@ -60,10 +61,16 @@ export function emptyRecords(): SelectedRecords {
   return { roles: [], deliveries: [], domain: initial(), users: [], disabled: {}, credentialIds: {}, passwords: {}, sessions: [], codes: [], agents: [], approvals: [], audit: [], receipts: [] }
 }
 export function sandbox(env: Settings) { return env.TENON_SANDBOX === 'true' }
+export function requestOrigin(env: Settings, url: URL) {
+  if (env.APP_URL === undefined && env.BETTER_AUTH_URL === undefined) return url.origin
+  const origin = configuredOrigin(env)
+  check(origin, '请检查认证与应用的站点地址', 503)
+  return origin
+}
 export function oauthNames(env: Settings) {
   const names: string[] = []
-  if (env.APP_URL && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) names.push('google')
-  if (env.APP_URL && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) names.push('github')
+  if (configuredOrigin(env) && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) names.push('google')
+  if (configuredOrigin(env) && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) names.push('github')
   return names
 }
 export function context(s: SelectedRecords, env: Settings, user: User | null): Context {

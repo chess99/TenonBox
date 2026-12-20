@@ -20,7 +20,7 @@ import { services as serviceStatus } from './admin.ts'
 import { saveChoices } from './acquisition.ts'
 import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
-import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
+import { check, context, requestOrigin, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
@@ -52,7 +52,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   installLookup(store,env,req)
   const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
   await reconcile(store, personalRequest)
-  const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
+  const origin = requestOrigin(env, url)
   if (req.method === 'POST' && /^\/api\/(editorial(?:\/|$)|tickets\/)/.test(path)) {
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
     await throttle(store,'file-route:'+address,180)
@@ -82,7 +82,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const pages = ['/', ...paths.filter(path => path !== product.home)]
       const locales = (path:string) => [origin + path, origin + '/zh' + path]
       if (path === '/robots.txt') {
-        const privatePages = ['/admin','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
+        const privatePages = ['/admin','/account','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
         return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
       const site = publicPresentation(await readPresentation(store))
@@ -170,9 +170,15 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
+    let account: { hasPassword:boolean; providers:string[] } | undefined
     const s = await read(store, async q => {
       await q.identity({ session }, true)
       const user = sessionUser(q.s, session)
+      account = undefined
+      if (user) {
+        const rows = await q.repo.rows(sql`SELECT DISTINCT provider_id FROM identity_accounts WHERE user_id=${user.id} AND provider_id IN ('github','google') ORDER BY provider_id`)
+        account = { hasPassword:!!q.s.passwords[user.id], providers:rows.map(r=>String(r.provider_id)) }
+      }
       await q.repo.window?.global(user?.role === 'admin')
       if (settingsEnabled(deployment)) await q.credentials()
       const offset = Number(url.searchParams.get('offset'))
@@ -203,7 +209,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     const presentation = await readPresentation(store)
     const site = publicPresentation(presentation)
     return Response.json({
-      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
+      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, ...(account && {account}), permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
       providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,

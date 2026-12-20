@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { sql } from 'drizzle-orm'
 import { APIError } from 'better-auth/api'
 import { intake, clearIntake } from '../acquisition.ts'
@@ -43,9 +44,8 @@ export function installLookup(store: RelationalDb, env: Settings, request: Reque
 async function service(store: RelationalDb, env: Settings, req: Request, input: Input = {}) {
   const prev = services.get(req)
   if (prev) return prev
-  const origin = (sandbox(env) ? new URL(req.url).origin : (env.BETTER_AUTH_URL || env.APP_URL))
+  const origin = (sandbox(env) ? new URL(req.url).origin : configuredOrigin(env))
   check(origin, '请配置身份服务站点地址', 503)
-  if (!sandbox(env) && env.APP_URL && env.BETTER_AUTH_URL) check(new URL(env.APP_URL).origin === new URL(env.BETTER_AUTH_URL).origin,'认证地址和应用地址不同源',503)
   const key = await signingKey(store,env,req)
   const orm = (store as RelationalDb & {orm?: Parameters<typeof identityService>[0]['database']}).orm
   check(orm, '未挂接认证数据库', 503)
@@ -107,7 +107,7 @@ function onlyCookies(response: Response) {
   return headers
 }
 function nativeRequest(env: Settings, req: Request, path: string, body?: unknown) {
-  const origin = sandbox(env) ? new URL(req.url).origin : (env.BETTER_AUTH_URL || env.APP_URL)!
+  const origin = sandbox(env) ? new URL(req.url).origin : configuredOrigin(env)!
   const headers = new Headers(req.headers)
   headers.delete('content-length'); headers.delete('host')
   if (body) {headers.set('content-type','application/json');headers.set('origin',origin)}
@@ -153,7 +153,7 @@ export async function social(store:RelationalDb, env:Settings, req:Request, prov
     const r=await a.handler(req)
     const h=onlyCookies(r)
     const location=r.headers.get('location')
-    const base = sandbox(env)?new URL(req.url).origin:new URL((env.BETTER_AUTH_URL||env.APP_URL)!).origin
+    const base = sandbox(env)?new URL(req.url).origin:configuredOrigin(env)!
     const uri=location ? new URL(location,base) : undefined, zh=cookieValue(req,'tenon_oauth_lang')==='zh'
     const success=uri?.origin===base && (uri.pathname==='/' || uri.pathname==='/zh/')
     h.set('location',success?uri!.pathname:(zh?'/zh/login?error=oauth':'/login?error=oauth'))

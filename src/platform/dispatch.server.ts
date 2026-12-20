@@ -1,10 +1,11 @@
+import { requestOrigin } from './model.ts'
 import { imageLimit } from './media-files.ts'
 import { runtime } from './runtime.server.ts'
 
 export async function dispatch(request: Request) {
   const { settings, handle, address } = await runtime(request)
   const url = new URL(request.url)
-  const origin = settings.APP_URL ? new URL(settings.APP_URL).origin : url.origin
+  const origin = requestOrigin(settings, url)
   const isImageUpload = request.method === 'POST' &&
     request.headers.get('content-type')?.split(';')[0] === 'image/png' &&
     /^\/api\/(?:editorial\/[\w-]{1,80}\/images|tickets\/[\w-]{1,80}\/attachments)$/.test(url.pathname)

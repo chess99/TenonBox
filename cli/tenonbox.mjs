@@ -8,6 +8,7 @@ import { distribution, retiredFiles, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import { assemble, json } from './assemble.mjs'
 import { starterFiles, generatedFiles, fileOwnership } from '../src/contracts/ownership.ts'
+import { configuredOrigin } from '../src/contracts/site-origin.ts'
 import { providers } from '../src/providers/types.ts'
 
 const presets = {
@@ -140,8 +141,8 @@ function doctor(root, production) {
   check('产品功能依赖', true)
   if (production) {
     check('关闭本地沙盒', env.TENON_SANDBOX !== 'true')
-    const origin = URL.canParse(env.APP_URL) ? new URL(env.APP_URL) : undefined
-    check('HTTPS 公开地址 APP_URL', origin?.protocol === 'https:' && !origin.username && !origin.password)
+    const origin = configuredOrigin(env)
+    check('HTTPS 公开地址 BETTER_AUTH_URL / APP_URL', origin?.startsWith('https://'))
     check('身份签名密钥 BETTER_AUTH_SECRET', (env.BETTER_AUTH_SECRET?.length ?? 0) >= 32,
       '仅检查长度；使用专用高熵密钥，不回显或读取部署平台里的值')
     check('管理员邮箱 ADMIN_EMAIL', /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(env.ADMIN_EMAIL ?? ''))

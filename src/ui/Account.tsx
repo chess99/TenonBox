@@ -170,7 +170,7 @@ export function Auth() {
 
 export function Account() {
   const {
-    state: { user, accountMail },
+    state: { user, account, accountMail },
     busy,
     run,
     t,
@@ -184,6 +184,7 @@ export function Account() {
   if (path === '/keys') return <Keys /> // @only agents
   if (path === '/rewards') return <Rewards /> // @only affiliate
   if (path === '/inbox') return <Inbox />
+  if (path === '/account') return <AccountOverview />
   return (
     <Layout title={t('账户设置', 'Account')}>
       <div className="grid items-start gap-5 md:grid-cols-2">
@@ -227,7 +228,14 @@ export function Account() {
             <Send>{t('保存', 'Save')}</Send>
           </form>
         </section>
-        <form
+        <section className={panel}>
+          <h2 className={heading}>{t('已绑定的登录方式', 'Connected sign-in methods')}</h2>
+          <ul className="grid gap-2">
+            {account?.hasPassword && <li>{t('邮箱与密码', 'Email and password')}</li>}
+            {account?.providers.map(provider => <li key={provider}>{provider === 'github' ? 'GitHub' : 'Google'}</li>)}
+          </ul>
+        </section>
+        {account?.hasPassword ? <form
           className={panel}
           onSubmit={(e) => {
             const form = e.currentTarget
@@ -254,10 +262,40 @@ export function Account() {
             />
           </label>
           <Send>{t('修改密码', 'Update password')}</Send>
-        </form>
+        </form> : account && <section className={panel}>
+          <h2 className={heading}>{t('账户密码', 'Account password')}</h2>
+          <p>{t('你使用第三方账户登录，尚未设置本站密码。', 'You sign in with a connected account and haven’t set a password here.')}</p>
+          {accountMail === 'unavailable' ? <Alert>{t(unavailableZh, unavailableEn)}</Alert> :
+            <Link className={textLink} to="/forgot">{t('通过邮箱设置初始密码', 'Set your first password by email')}</Link>}
+        </section>}
       </div>
     </Layout>
   )
+}
+
+function AccountOverview() {
+  const { state:{user, data, account}, t } = useUi()
+  const u = user!
+  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword)
+  return <Layout title={t('账户概览','Account overview')}>
+    <section className={panel}>
+      <h2 className={heading}>{u.name}</h2>
+      <p className="break-all">{u.email}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+        <dt>{t('邮箱状态','Email status')}</dt><dd>{u.verified ? t('已验证','Verified') : t('未验证','Unverified')}</dd>
+        <dt>{t('登录方式','Sign-in methods')}</dt><dd>{count}</dd>
+      </dl>
+      <Link className={textLink} to="/settings">{t('管理个人资料与登录方式','Manage profile and sign-in methods')}</Link>
+    </section>
+    {/* @module billing */}
+    {enabled('billing') && <section className={panel}>
+      <h2 className={heading}>{t('账单与积分','Billing and credits')}</h2>
+      <p>{t('可用积分','Available credits')}: {data.balance}</p>
+      <Link className={textLink} to="/billing">{t('查看账单','View billing')}</Link>
+    </section>}
+    {/* @end */}
+    <Link className={textLink} to="/inbox">{t('查看通知与近期活动','View notifications and recent activity')}</Link>
+  </Layout>
 }
 
 function Inbox() {

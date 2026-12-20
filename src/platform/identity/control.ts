@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { sql } from 'drizzle-orm'
 import { access, type Repo } from '../db/repo.ts'
 import { read, write } from '../db/select.ts'
@@ -74,7 +75,7 @@ export async function adminInvitations(store: RelationalDb, req: Request, action
 }
 
 export function enabledOneTap(env: Settings) {
-  return !sandbox(env) && env.GOOGLE_ONE_TAP === 'true' && env.APP_URL?.startsWith('https://') && env.GOOGLE_CLIENT_SECRET ? env.GOOGLE_CLIENT_ID : undefined
+  return !sandbox(env) && env.GOOGLE_ONE_TAP === 'true' && configuredOrigin(env)?.startsWith('https://') && env.GOOGLE_CLIENT_SECRET ? env.GOOGLE_CLIENT_ID : undefined
 }
 const challengeCookie = 'tenon_google_challenge'
 export async function oneTapChallenge(store: RelationalDb, env: Settings, req: Request) {

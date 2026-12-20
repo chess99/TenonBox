@@ -22,7 +22,7 @@ export function visible(path: string) {
 
 export const auth = ['/register', '/login', '/forgot', '/reset', '/verify']
 export const profile = [
-  '/settings', '/inbox',
+  '/account', '/settings', '/inbox',
   '/keys', // @only agents
   '/rewards', // @only affiliate
   '/support', // @only support

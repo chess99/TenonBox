@@ -116,6 +116,7 @@ export type State = {
   }
   user: User | null
   sandbox: boolean
+  account?: {hasPassword:boolean; providers:string[]}
   accountMail: 'sandbox' | 'configured' | 'unavailable'
   oauth: string[]
   registration?: 'open' | 'invite'
@@ -419,7 +420,8 @@ export function Layout({ children, title, action }: { children: ReactNode; title
     ['/billing', t('账单与积分', 'Billing')], // @only billing
     ['/rewards', t('邀请奖励', 'Referrals')], // @only affiliate
     ['/support', t('支持工单', 'Support')], // @only support
-    ['/settings', t('账户设置', 'Account')],
+    ['/account', t('账户概览', 'Overview')],
+    ['/settings', t('账户设置', 'Account settings')],
     ['/keys', t('访问令牌', 'API keys')], // @only agents
     ['/inbox', t('通知', 'Inbox')],
     ...(user?.role === 'admin' || permissions?.length ? [['/admin', t('管理后台', 'Admin')]] : []),

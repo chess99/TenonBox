@@ -1,3 +1,4 @@
+import { aliveAt } from './identity/session.ts'
 import { siteHealth } from './site-health.ts'
 import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
@@ -223,7 +224,13 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       'user.update', 'delivery.retry',
     ].includes(name))
       check(user.role === 'admin' && !agent, '需要管理员权限', 403)
-    if (!await q.receipt(receiptKey)) await q.action(user.id, name, input)
+    if (!await q.receipt(receiptKey)) {
+      await q.action(user.id, name, input)
+      if (name === 'account.update') {
+        const name = nameOf(input.name)
+        q.repo.writes.push({ query: sql`UPDATE identity_users SET name=${name},updated_at=${aliveAt(q.repo.pg,q.now)} WHERE id=${user.id}`, expected:1 })
+      }
+    }
   }, s => {
     const { user, agent } = identifyActor(s)
     if (name.startsWith('role.')) check(user.role === 'admin' && !agent, '仅管理员可修改权限组', 403)

@@ -139,6 +139,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
                   {/* @module billing */}
                   {enabled('billing') && <Link to="/billing">{t('账单与积分', 'Billing')}</Link>}
                   {/* @end */}
+                  <Link to="/account">{t('账户概览', 'Account overview')}</Link>
                   <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
                   <Link to="/inbox">{t('通知', 'Inbox')}</Link>
                   {/* @module support */}

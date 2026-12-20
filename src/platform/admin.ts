@@ -2,7 +2,7 @@ import { accountMail } from './account-mail.ts'
 import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
 import { providers } from '../providers/index.ts'
-import { check, sandbox, type Input, type Settings, type SelectedRecords } from './model.ts'
+import { check, oauthNames, sandbox, type Input, type Settings, type SelectedRecords } from './model.ts'
 
 export function updateUser(s: SelectedRecords, env: Settings, actor: User, input: Input) {
   check(actor.role === 'admin', '需要管理员权限', 403)
@@ -41,8 +41,8 @@ export function services(env: Settings) {
     status('feishu', '飞书', env.FEISHU_WEBHOOK_URL),
     status('telegram', 'Telegram', env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN),
     status('email', 'Resend', accountMail(env).mode === 'configured', true),
-    status('google', 'Google OAuth', env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.APP_URL),
-    status('github', 'GitHub OAuth', env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.APP_URL),
+    status('google', 'Google OAuth', oauthNames(env).includes('google')),
+    status('github', 'GitHub OAuth', oauthNames(env).includes('github')),
     status('stripe', 'Stripe', payments.includes('stripe'), true), // @only billing
     status('paypal', 'PayPal', payments.includes('paypal')), // @only billing
     status('creem', 'Creem', payments.includes('creem')), // @only billing

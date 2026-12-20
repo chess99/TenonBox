@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { services } from './admin.ts'
+import { oauthNames } from './model.ts'
+import { enabledOneTap } from './identity/control.ts'
 import { accountMail } from './account-mail.ts'
 import { createApi } from './api.ts'
 import { write } from './db/select.ts'
@@ -12,6 +15,19 @@ const unavailable = { ...configured, RESEND_API_KEY: '' }
 
 test('account mail checks configuration locally and conservatively', () => {
   assert.equal(accountMail(configured).mode, 'configured')
+  const options={...configured,GOOGLE_CLIENT_ID:'fixture-client',GOOGLE_CLIENT_SECRET:'fixture',GOOGLE_ONE_TAP:'true'}
+  for(const candidate of [{...options,APP_URL:undefined},{...options,BETTER_AUTH_URL:undefined},options]) {
+    assert.deepEqual(oauthNames(candidate),['google'])
+    assert.equal(enabledOneTap(candidate),'fixture-client')
+    assert.equal(services(candidate).find(s=>s.id==='google')?.configured,true)
+    assert.equal(accountMail(candidate).mode,'configured')
+  }
+  for(const candidate of [{...options,BETTER_AUTH_URL:'https://other.invalid'}, {...options,APP_URL:origin+'/path'}]){
+    assert.deepEqual(oauthNames(candidate),[])
+    assert(!enabledOneTap(candidate))
+    assert.equal(services(candidate).find(s=>s.id==='google')?.configured,false)
+    assert.equal(accountMail(candidate).mode,'unavailable')
+  }
   assert.equal(accountMail({ TENON_SANDBOX: 'true' }).mode, 'sandbox')
   for (const APP_URL of ['', 'garbage', 'http://example.org', 'https://example.org/sub', 'https://example.org/?', 'https://a@localhost', 'https://example.org/#']) {
     assert.equal(accountMail({ ...configured, APP_URL }).mode, 'unavailable', APP_URL)

@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../contracts/site-origin.ts'
 import { read, write } from './db/select.ts'
 import { enabled } from '../product.ts'
 import type { User } from '../domain/index.ts'
@@ -69,7 +70,7 @@ const aad = (id: Field) => encode('tenonbox:settings:v1:' + id)
 
 async function derive(env: Settings) {
   const raw = env.TENON_SETTINGS_KEY
-  check(raw && /^[\da-f]{64}$/i.test(raw) && env.APP_URL?.startsWith('https://') && env.ADMIN_EMAIL?.trim(),
+  check(raw && /^[\da-f]{64}$/i.test(raw) && configuredOrigin(env)?.startsWith('https://') && env.ADMIN_EMAIL?.trim(),
     '凭据管理的部署配置不完整', 503)
   const root = await crypto.subtle.importKey('raw', decode(raw), 'HKDF', false, ['deriveKey'])
   const params = (scope: string) => ({
