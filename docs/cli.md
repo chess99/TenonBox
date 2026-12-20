@@ -66,7 +66,7 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 ## 上线自查范围
 
-`doctor --production --json` 只读取本地发行文件与当前进程的变量。它不自动加载 .env，不登录数据库，不查询托管平台上的 Secrets，也不会向第三方发送测试请求。输出的 `checks` 只有检查名称、是否满足和可选的说明，不会输出变量值。
+`doctor --production --json` 只读取本地发行文件与当前进程的变量。它不自动加载 .env，不登录数据库，不查询托管平台上的 Secrets，也不会向第三方发送测试请求。输出的 `checks` 只有检查名称、是否满足和可选的说明，不会输出变量值。 生产环境须提供不少于 32 个字符的专用高熵 `BETTER_AUTH_SECRET`；诊断仅检查长度。
 
 - 持久化检查识别 DATABASE_URL、TURSO_DATABASE_URL、持久化目录和已填写编号的 D1 绑定。Node 运行时可选择 PostgreSQL、Turso 或本机 SQLite 目录。检查通过不代表数据库可连接、目录可写、证书受信或表结构可用。
 - 计费模块需要至少一组可用的服务变量。可选 Stripe、Creem、PayPal，也可单独选择支付宝或微信支付。人民币通道还需 CNY_PRICES 中至少一项有效的预设价格。测试支付模式不通过上线检查。

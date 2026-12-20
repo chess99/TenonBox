@@ -39,6 +39,19 @@ function projectCommand(cwd: string, ...args: string[]) {
   return result.stdout
 }
 
+test('生产诊断检查身份签名密钥且永不回显', t => {
+  const root = temporaryRoot(t)
+  assert(run('create', root, '--preset', 'minimal').ok)
+  const signing = crypto.randomUUID() + crypto.randomUUID()
+  for (const [value, ok] of [['',false],['short',false],[signing,true]] as const) {
+    const result = spawnSync(process.execPath, ['cli/tenonbox.mjs','doctor','--dir',root,'--production','--json'],
+      {encoding:'utf8',windowsHide:true,env:{...process.env,BETTER_AUTH_SECRET:value}})
+    const checked = JSON.parse(result.stdout)
+    assert.equal(checked.checks.find((item:{name:string}) => item.name.includes('BETTER_AUTH_SECRET'))?.ok,ok)
+    assert(!result.stdout.includes(signing)); assert(!result.stderr.includes(signing))
+  }
+})
+
 test('Docker 构建上下文独立通过类型检查、服务端编译和前端打包', t => {
   const root = temporaryRoot(t)
   const rules = readFileSync('.dockerignore', 'utf8').split(/\r?\n/).map(s => s.trim())
