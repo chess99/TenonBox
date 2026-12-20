@@ -163,3 +163,24 @@ test('login errors follow the current site language without relying on Referer o
     await expect(page.getByText(message,{exact:true})).toBeVisible()
   }
 })
+
+test('Markdown 文档目录与查找、双语无脚本隐私表单',async({page,browser,baseURL})=>{
+  await page.goto('/docs')
+  await expect(page.getByRole('heading',{name:'Documentation',exact:true})).toBeVisible()
+  const toc=page.getByRole('navigation',{name:'On this page'})
+  await expect(toc.getByRole('link',{name:'Start here'})).toHaveAttribute('href','#start-here')
+  await page.getByRole('searchbox',{name:'Search this page'}).fill('verification')
+  await expect(toc.getByRole('link')).toHaveCount(1)
+  await page.getByRole('searchbox',{name:'Search this page'}).fill('does-not-exist-426')
+  await expect(page.getByRole('status')).toHaveText('No matching sections.')
+  const ctx=await browser.newContext({baseURL,javaScriptEnabled:false})
+  try {
+    const nojs=await ctx.newPage();await nojs.goto('/zh/privacy')
+    await expect(nojs.getByRole('heading',{name:'隐私条款',exact:true})).toBeVisible()
+    await expect(nojs.getByRole('navigation',{name:'本页目录'}).getByRole('link',{name:'账户与使用记录'})).toBeVisible()
+    await nojs.getByRole('group',{name:'注册来源统计'}).getByRole('radio',{name:'关闭'}).check()
+    await nojs.getByRole('button',{name:'保存本浏览器的选择'}).click()
+    await expect(nojs).toHaveURL('/zh/privacy')
+    await expect(nojs.getByRole('group',{name:'注册来源统计'}).getByRole('radio',{name:'关闭'})).toBeChecked()
+  } finally{await ctx.close()}
+})

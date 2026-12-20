@@ -558,10 +558,10 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   const removed = spawnSync(process.execPath, ['cli/tenonbox.mjs', 'remove', 'content', '--json'],
     { cwd: root, encoding: 'utf8', windowsHide: true })
   assert.equal(removed.status, 0, removed.stdout)
-  assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts', 'post_works', 'post_revisions', 'post_images'])
+  assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts', 'post_works', 'post_revisions', 'post_images', 'post_categories'])
   assert(!existsSync(file(journal)))
-  assert(!JSON.parse(read('package.json')).dependencies['react-markdown'])
-  assert(!JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
+  assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
+  assert.ok(JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
   assert(!read('src/platform/db/schema.sqlite.ts').includes("sqliteTable('posts'"))
   assert.match(modify('enable').error, /add .*--source/)
   assert.equal(checkArch(root).status, 0)

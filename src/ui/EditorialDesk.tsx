@@ -1,3 +1,4 @@
+import { CategoryCatalog } from './CategoryCatalog'
 import { ImageUploader } from './ImageUploader'
 import { siteFetch } from './common'
 import { useConfirmation } from '../components/ui/confirmation'
@@ -22,7 +23,7 @@ type EditorProps = {Preview: Preview; changed: () => void; close: () => void; ca
 export function EditorialDesk({Preview}: {Preview: Preview}) {
   const ask = useConfirmation()
   const {t, state, run} = useUi()
-  const [editing, edit] = useState(''), [query, search] = useState(''), [page, turn] = useState(0)
+  const [catalog,manage] = useState(false), [editing, edit] = useState(''), [query, search] = useState(''), [page, turn] = useState(0)
   const publish = !!state.admin || !!state.permissions?.includes('post.publish')
   const remove = !!state.admin || !!state.permissions?.includes('post.remove')
   const remote = useRemote<{items: Meta[]; total: number}>(publish ? 'editorial?' + new URLSearchParams({query, offset:String(page * 20)}) : '', undefined, undefined, query ? 180 : 0)
@@ -36,7 +37,10 @@ export function EditorialDesk({Preview}: {Preview: Preview}) {
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="w-full sm:max-w-sm"><SearchField label={t('查找文章', 'Find an article')} placeholder={t('查找文章', 'Find an article')}
         value={query} onChange={e => { search(e.target.value); turn(0) }}/></div>
-      <Button onClick={() => edit('new')}><Plus aria-hidden="true"/>{t('新建文章', 'New post')}</Button>
+      <div className="flex flex-wrap gap-2">
+        {state.admin&&<Button variant="outline" onClick={()=>manage(true)}>{t('管理文章分类','Manage categories')}</Button>}
+        <Button onClick={() => edit('new')}><Plus aria-hidden="true"/>{t('新建文章', 'New post')}</Button>
+      </div>
     </div>
     {remote.error ? <Retry {...remote}/> : !remote.value ? <Busy/> : remote.value.items.length === 0 ? <Empty>{t('暂无匹配文章', 'No matching articles')}</Empty> :
       <ul className="divide-y divide-border rounded-card border border-border bg-card px-4">
@@ -50,6 +54,7 @@ export function EditorialDesk({Preview}: {Preview: Preview}) {
         </li>)}
       </ul>}
     <Pager label={t('文章工作台', 'Editorial desk')} page={page} turn={turn} loading={!remote.value} more={(page + 1) * 20 < Number(remote.value?.total)}/>
+    {catalog&&<CategoryCatalog close={()=>manage(false)} changed={remote.reload}/>}
     {editing && <Modal wide title={t('编辑文章', 'Edit post')} close={() => edit('')}><Editor key={editing} id={editing} Preview={Preview} canArchive={remove}
       changed={remote.reload} close={() => { edit(''); remote.reload() }}/></Modal>}
   </section>
@@ -69,6 +74,25 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
   const [body, setBody] = useState(initial?.body ?? ''), [cover, setCover] = useState(initial?.cover ?? ''), [images, setImages] = useState<ImageRef[]>(initial?.images ?? [])
   const [history, setHistory] = useState(initial?.history ?? []), [preview, show] = useState(false), [busy, wait] = useState(false), [msg, note] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
+  const catalog = useRemote<{items:{id:string;name:string;active:boolean}[]}>('editorial/categories')
+  function format(prefix:string,suffix='',sample=''){
+    const el=area.current
+    if(!el)return
+    const start=el.selectionStart,end=el.selectionEnd,selected=body.slice(start,end)||sample
+    const value=body.slice(0,start)+prefix+selected+suffix+body.slice(end)
+    if(value.length>50_000){note(t('正文超过 50,000 字符。','The body exceeds 50,000 characters.'));return}
+    setBody(value)
+    requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start+prefix.length,start+prefix.length+selected.length)})
+  }
+  const commands=[
+    {label:t('插入二级标题','Insert level-two heading'),mark:'H2',prefix:'\n## ',suffix:'\n',sample:t('标题','Heading')},
+    {label:t('加粗','Bold'),mark:'B',prefix:'**',suffix:'**',sample:t('文字','Text')},
+    {label:t('斜体','Italic'),mark:'I',prefix:'*',suffix:'*',sample:t('文字','Text')},
+    {label:t('引用','Quote'),mark:'❝',prefix:'\n> ',suffix:'\n',sample:t('引用','Quote')},
+    {label:t('列表','List'),mark:'•',prefix:'\n- ',suffix:'\n',sample:t('条目','Item')},
+    {label:t('代码块','Code block'),mark:'</>',prefix:'\n```\n',suffix:'\n```\n',sample:'code'},
+    {label:t('链接','Link'),mark:'↗',prefix:'[',suffix:'](https://example.org)',sample:t('链接文字','Link text')},
+  ]
   async function job(fn: () => Promise<void>) {
     if (busy) return
     wait(true); note('')
@@ -108,13 +132,19 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <label className={fieldLabel}>{t('永久路径', 'Slug')}<Input value={slug} onChange={e => setSlug(e.target.value)}
           readOnly={!!id} className="read-only:bg-muted" required maxLength={120} placeholder="new-release"/></label>
-        <label className={fieldLabel}>{t('分类', 'Category')}<Input value={category} onChange={e => setCategory(e.target.value)} maxLength={40}/></label>
+        <label className={fieldLabel}>{t('分类', 'Category')}<Input value={category} onChange={e => setCategory(e.target.value)} maxLength={40} list="editorial-category-catalog"/>
+          <datalist id="editorial-category-catalog">{catalog.value?.items.filter(c=>c.active).map(c=><option key={c.id} value={c.name}/>)}</datalist>
+        </label>
       </div>
       <div className="grid min-w-0 gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className={fieldLabel} htmlFor="post-input">{t('正文', 'Body')} · Markdown</label>
           <Button size="sm" variant="outline" aria-pressed={preview} onClick={() => show(!preview)}>{preview ? t('继续编辑', 'Keep editing') : t('预览', 'Preview')}</Button>
         </div>
+        {!preview&&<div className="flex flex-wrap gap-1 rounded-control border border-border bg-muted/45 p-1" role="group" aria-label={t('Markdown 格式','Markdown formatting')}>
+          {commands.map(x=><Button key={x.label} size="sm" variant="ghost" title={x.label} aria-label={x.label}
+            onClick={()=>format(x.prefix,x.suffix,x.sample)}>{x.mark}</Button>)}
+        </div>}
         <Textarea ref={area} id="post-input" value={body} className="font-mono text-sm leading-relaxed" onChange={e => setBody(e.target.value)}
           rows={9} hidden={preview} maxLength={50000}/>
         {preview && <article aria-label={t('草稿预览', 'Draft preview')} className="min-w-0 rounded-control border border-border bg-background p-4">

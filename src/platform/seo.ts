@@ -18,7 +18,7 @@ const titles = new Map([
   ['/welcome', '首页'], ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
   ['/help', '帮助中心'], ['/cases', '使用案例'],
   ['/', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
-  ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
+  ['/docs', '使用文档'],
 ])
 
 type Post = Omit<DomainState['posts'][number], 'userId'>
@@ -45,7 +45,7 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
     return undefined
   }
   const article = await findArticle()
-  const english = new Map([['/', 'AI Studio'], ['/welcome', 'Home'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', product.preset === 'minimal' ? 'Account center' : product.preset === 'api' ? 'API console' : 'Documentation']])
+  const english = new Map([['/', 'AI Studio'], ['/welcome', 'Home'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', 'Documentation']])
   const title = article?.title || (route === '/welcome' ? landingCopy().title[zh ? 0 : 1] : (zh ? titles : english).get(route))
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))

@@ -177,7 +177,7 @@ function checkProject(dir,framework,name,features){
       if(required)assert.ok(Object.hasOwn(lock.packages,'node_modules/'+dep))
     }
   }
-  assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content') || features.includes('ai'))
+  assert.ok(pkg.dependencies['react-markdown'])
   const files=distribution(framework,features)
   assert.equal(manifest.format,3)
   assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())

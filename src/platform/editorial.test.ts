@@ -92,3 +92,30 @@ test('editorial projections, ticket isolation, metadata and separate object rest
   assert.equal((await (await call(p+'?revision=2',restored)).json()).body,body)
   assert.equal((await call(p+'/images/'+file,restored)).status,200)
 })
+
+test('category catalog administration retains historical labels and disallows retired labels on new drafts',{skip:!enabled('content')},async t=>{
+  const f=await fixture(env);t.after(()=>f.db.close())
+  const admin=await f.register(),member=await f.register(other),handle=createApi(f.db,env)
+  const call=(path:string,who=admin,data?:object,source=origin)=>handle(new Request(origin+path,{
+    method:data?'POST':'GET',body:data?JSON.stringify(data):undefined,headers:{...who.headers,'content-type':'application/json',origin:source}}))
+  const cats='/api/editorial/categories'
+  assert.equal((await call(cats,member)).status,403)
+  assert.equal((await call(cats,member,{action:'save',name:'Field notes'})).status,403)
+  assert.equal((await call(cats,admin,{action:'save',name:'Field notes'},'https://other.invalid')).status,403)
+  const created=await call(cats,admin,{action:'save',name:'Field notes'});assert.equal(created.status,200)
+  const {id}=await created.json()
+  assert.equal((await call(cats,admin,{action:'save',name:'field notes'})).status,409)
+  const entry={title:'Mountain',slug:'mountain',category:'Field notes',body:'Footnotes'}
+  const opened=await call('/api/editorial',admin,entry);assert.equal(opened.status,200)
+  const article=await opened.json(),path='/api/editorial/'+article.id
+  assert.equal((await call(path+'/publish',admin,{version:article.version})).status,200)
+  const renamed=await call(cats,admin,{action:'save',id,name:'Journeys'});assert.equal(renamed.status,200)
+  assert.equal((await (await call('/api/posts/mountain')).json()).category,'Field notes')
+  assert.equal((await (await call(path+'?revision=1')).json()).category,'Field notes')
+  assert.equal((await call('/api/editorial',admin,{...entry,slug:'forest'})).status,409)
+  const saved=await call(path,admin,{...entry,body:'A new note',version:article.version+1});assert.equal(saved.status,200)
+  assert.equal((await call(cats,admin,{action:'retire',id})).status,200)
+  assert.equal((await call('/api/editorial',admin,{...entry,slug:'forest',category:'Journeys'})).status,409)
+  assert.equal((await call(cats,admin,{action:'restore',id})).status,200)
+  assert.equal((await call('/api/editorial',admin,{...entry,slug:'forest',category:'Journeys'})).status,200)
+})

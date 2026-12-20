@@ -202,6 +202,9 @@ export const posts = pgTable('posts', {
   id: id(), userId: user(), slug: text('slug').notNull(), title: text('title').notNull(),
   body: text('body').notNull(), category: text('category'), createdAt: created(), updatedAt: updated(),
 }, t => [uniqueIndex('posts_slug').on(t.slug)])
+export const postCategories = pgTable('post_categories', {
+  id:id(),name:text('name').notNull(),key:text('key').notNull(),createdAt:created(),retiredAt:time('retired_at'),
+},t=>[uniqueIndex('post_categories_key').on(t.key)])
 export const postWorks = pgTable('post_works', {
   id: id(), userId: user(), slug: text('slug').notNull(), head: integer('head').notNull(),
   published: integer('published'), version: integer('version').notNull(), archivedAt: time('archived_at'),

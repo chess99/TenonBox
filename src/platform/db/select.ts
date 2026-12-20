@@ -491,6 +491,13 @@ export class Selection {
         check(!(await repo.rows(sql`SELECT id FROM post_works WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)).length,
           '此文章已启用修订管理，请在文章编辑器中操作',409)
         d.posts = await repo.list('posts', sql`WHERE id=${item} OR slug=${text(input.slug).toLowerCase()}`)
+        if(name==='post.publish'){
+          const category=text(input.category).trim().normalize('NFC')
+          if(category && !d.posts.some(p=>p.id===item && p.category===category)){
+            const [entry]=await repo.rows(sql`SELECT retired_at FROM post_categories WHERE key=${category.toLowerCase()}`)
+            check(entry?.retired_at==null,'Choose an active category',409)
+          }
+        }
         break
       // @end
       // @module support

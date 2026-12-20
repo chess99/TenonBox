@@ -134,6 +134,7 @@ function inspect(archive: Archive) {
   const mediaGroups: [string,string[]][] = [
     ['0081_identity_controls', ['identity_invitations','identity_challenges']],
     ['0010a_editorial', ['post_works','post_revisions','post_images']], // @only content
+    ['0100_post_categories',['post_categories']], // @only content
     ['0010b_ticket_files',['ticket_files']], // @only support
   ]
   for (const [marker, group] of mediaGroups) {

@@ -40,14 +40,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     ['/showcase', t('发现', 'Explore')], // @only showcase
     ['/pricing', t('定价', 'Pricing')], // @only billing
     ['/blog', t('博客', 'Blog')], // @only content
-    [
-      '/docs',
-      product.preset === 'minimal'
-        ? t('账户中心', 'Account')
-        : product.preset === 'api'
-          ? 'API'
-          : t('文档', 'Docs'),
-    ],
+    ['/docs', t('文档', 'Docs')],
   ]
     .filter(([href]) => visible(href))
     .map(([href, title]) => (

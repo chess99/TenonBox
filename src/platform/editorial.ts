@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { fromMarkdown } from 'mdast-util-from-markdown'
+import { postCategories } from './post-categories.ts'
 import { access, type Repo } from './db/repo.ts'
 import { check, throttle, type Input } from './model.ts'
 import { actor, audit, fileSession, imageResponse, jsonInput, uid, upload, type FileStores } from './media-files.ts'
@@ -18,7 +19,7 @@ function field(v:unknown,max:number,required=false) {
 }
 function document(input:Input) {
   const title=field(input.title,200,true).trim(),slug=field(input.slug,120,true).trim().toLowerCase()
-  const body=field(input.body,50000),category=field(input.category,40).trim(),cover=field(input.cover,36)
+  const body=field(input.body,50000),category=field(input.category,40).trim().normalize('NFC'),cover=field(input.cover,36)
   check(/^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u.test(slug),'请使用字母、汉字、数字和连字符命名文章路径')
   const refs=new Set<string>()
   if(cover){check(uid.test(cover),'封面无效');refs.add(cover)}
@@ -53,6 +54,7 @@ export async function editorial(db:RelationalDb,req:Request,stores:FileStores) {
     check(row && (JSON.parse(String(row.images_json)) as string[]).includes(id),'图片不存在',404)
     return imageResponse(stores.blog,id,{size:row.size,digest:row.digest})
   }
+  if(path==='/api/editorial/categories')return postCategories(db,req)
   const match=/^\/api\/editorial(?:\/([\w-]{1,80})(?:\/(publish|archive|images)(?:\/([a-f0-9-]{36}))?)?)?$/.exec(path)
   check(match,'接口不存在',404)
   const [,id,action,file]=match
@@ -118,6 +120,13 @@ export async function editorial(db:RelationalDb,req:Request,stores:FileStores) {
     check(!id || input.version===(w?Number(w.version):-Number(p!.updated_at)),'文章版本已变化，请重新打开编辑器',409)
     if(!action){
       const d=document(input)
+      if(d.category){
+        const [catalog]=await repo.rows(sql`SELECT retired_at FROM post_categories WHERE key=${d.category.toLowerCase()}`)
+        if(catalog?.retired_at!=null) {
+          const prior=w?await revision(repo,key,Number(w.head)):p
+          check(prior?.category===d.category,'Choose an active category',409)
+        }
+      }
       if(id)check((w??p!).slug===d.slug,'已有文章不能更改永久路径',409)
       else check(!(await one(repo,sql`SELECT id FROM posts WHERE slug=${d.slug} UNION ALL SELECT id FROM post_works WHERE slug=${d.slug}`)),'此路径已被使用',409)
       if(d.images.length){
