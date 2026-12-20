@@ -1,7 +1,7 @@
 // 发行仓库专用：用固定历史提交实际创建合成数据，然后让当前代码原地升级。
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
@@ -98,7 +98,55 @@ async function round(target, oldCode, current) {
   }
 }
 
+function upgradeStarters() {
+  const release = join(root, 'old-release')
+  mkdirSync(release)
+  const archive = join(root, 'old-cli.tar')
+  const beforeRootStart = '6025b9ec7a9d6692a3b84cf77053d09007aa6394'
+  execFileSync('git', ['archive', '--format=tar', '--output=' + archive, beforeRootStart], { windowsHide: true })
+  execFileSync('tar', ['-xf', archive, '-C', release], { windowsHide: true })
+  function cli(cwd, ...args) {
+    const p = spawnSync(process.execPath, ['cli/tenonbox.mjs', ...args, '--json'], { cwd, encoding: 'utf8', windowsHide: true })
+    assert.ok([0, 2].includes(p.status), p.stderr + p.stdout)
+    return JSON.parse(p.stdout)
+  }
+  for (const [framework, preset] of [['vite', 'minimal'], ['next', 'content'], ['start', 'studio']]) {
+    const target = join(root, 'upgrade-' + framework)
+    assert.ok(cli(release, 'create', target, '--framework', framework, '--preset', preset, '--brand', 'Local Brand').ok)
+    const file = name => join(target, name)
+    const own = framework === 'vite' ? 'src/ui/Local.tsx' : 'adapters/' + framework + '/own.ts'
+    writeFileSync(file(own), '// owner')
+    writeFileSync(file('index.html'), '<title>Owner</title>')
+    const upgrade = sub => cli(resolve('.'), 'upgrade', sub, '--dir', target)
+    const original = readFileSync(file('.tenonbox.json'), 'utf8')
+    const product = readFileSync(file('src/product.json'), 'utf8')
+    const plan = upgrade('plan')
+    assert.ok(plan.ok && plan.fromFramework === framework && plan.fromFormat === 2, JSON.stringify(plan))
+    assert.ok(plan.plan.remove.includes('src/ui/entry.tsx') && !plan.plan.remove.includes('index.html'))
+    if (framework !== 'vite') assert.ok(plan.plan.remove.includes('adapters/' + framework + '/package-lock.json'))
+    const oldEntry = file('src/ui/entry.tsx'), clean = readFileSync(oldEntry)
+    writeFileSync(oldEntry, '// keep mine')
+    const rejected = upgrade('apply')
+    assert.deepEqual(rejected.plan.conflicts, ['src/ui/entry.tsx'])
+    assert.equal(readFileSync(file('.tenonbox.json'), 'utf8'), original)
+    assert.equal(existsSync(file('src/router.tsx')), false)
+    writeFileSync(oldEntry, clean)
+    assert.ok(upgrade('apply').ok && upgrade('verify').ok)
+    for (const retired of plan.plan.remove) assert.equal(existsSync(file(retired)), false, retired)
+    assert.equal(readFileSync(file(own), 'utf8'), '// owner')
+    assert.equal(readFileSync(file('index.html'), 'utf8'), '<title>Owner</title>')
+    assert.equal(readFileSync(file('src/product.json'), 'utf8'), product)
+    const installed = JSON.parse(readFileSync(file('.tenonbox.json'), 'utf8'))
+    assert.equal(installed.format, 3)
+    assert.equal(installed.framework, 'start')
+    assert.deepEqual(installed.modules, JSON.parse(original).modules)
+    assert.deepEqual(upgrade('plan').plan.remove, [])
+    console.log('CLI ' + framework + '/' + preset + ': 历史生成项目成功迁移，定制页面、品牌与自建文件保留')
+  }
+}
+
 try {
+  upgradeStarters()
   const archive = join(root, 'baseline.tar')
   // 只导出本仓库指定历史对象的源代码；不切换工作树、下载或执行旧版安装脚本。
   execFileSync('git', ['archive', '--format=tar', '--output=' + archive, beforeCampaigns, 'src', 'package.json'], { windowsHide: true })

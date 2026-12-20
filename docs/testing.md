@@ -69,7 +69,7 @@ git diff --check
 
 ### 升级与迁移回归
 
-`node --import tsx tests/upgrade-history.mjs` 从本仓库的固定提交 `e1e8b13` 导出旧代码，在空白 SQLite 文件及本地 D1 中实际注册、购买、兑换和发布，再用当前代码打开同一数据库。核对历史会话、订单、账本、佣金和已用/未用兑换码，最后二次初始化确认迁移没有重放。运行需要 Git、tar 和包含该提交的本地历史，无需数据库 URL；不切换工作树、不启动公网服务，也不读取线上数据。D1 在本地绑定运行；完整 Workers HTTP 入口由数据库矩阵单独覆盖。
+`node --import tsx tests/upgrade-history.mjs` 从本仓库的固定提交 `e1e8b13` 导出旧代码，在空白 SQLite 文件及本地 D1 中实际注册、购买、兑换和发布，再用当前代码打开同一数据库。核对历史会话、订单、账本、佣金和已用/未用兑换码，最后二次初始化确认迁移没有重放。此外，脚本从 `6025b9e` 的旧 CLI 生成 Vite/minimal、Next/content、Start/studio 三个项目，验证退役文件的指纹、冲突阻止写入、原有品牌与自建文件保留及重复升级。运行需要 Git、tar 和包含这些提交的本地历史，无需数据库 URL；不切换工作树、不启动公网服务，也不读取线上数据。D1 在本地绑定运行；完整 Workers HTTP 入口由数据库矩阵单独覆盖。
 
 - `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划。双方修改同一受管文件时整批停止。初始文件和自建文件保持原样。应用后用 `upgrade verify` 检查完整性，旧清单转为格式 3 后不应含初始文件指纹。
 - `src/platform/cli.test.ts` 比较旧库执行 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 前后的文件字节，再执行两次 `npm run db -- migrate` 核对首次登记和重复执行结果。
