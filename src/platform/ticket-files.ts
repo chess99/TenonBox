@@ -1,15 +1,16 @@
 import { sql } from 'drizzle-orm'
 import { access, type Repo } from './db/repo.ts'
 import { check } from './model.ts'
-import { actor, audit, imageResponse, uid, upload, type FileStores } from './media-files.ts'
+import { actor, audit, fileSession, imageResponse, uid, upload, type FileStores } from './media-files.ts'
 import type { RelationalDb } from './storage.ts'
 
 export async function ticketFiles(db:RelationalDb,req:Request,stores:FileStores) {
   const match=/^\/api\/tickets\/([\w-]{1,80})\/attachments(?:\/([a-f0-9-]{36}))?$/.exec(new URL(req.url).pathname)
   check(match,'附件不存在',404)
   const [,ticket,file]=match
+  const session=await fileSession(req)
   const authorize=async(repo:Repo,writing=false)=>{
-    const {user,may}=await actor(repo,db,req)
+    const {user,may}=await actor(repo,db,session)
     const [row]=await repo.rows(sql`SELECT user_id,status FROM tickets WHERE id=${ticket}`)
     check(row && (row.user_id===user.id||may('ticket.respond')),'工单不存在',404)
     if(writing){

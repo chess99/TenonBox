@@ -15,9 +15,14 @@ export type FileStores = { blog?: ObjectStore; tickets?: ObjectStore }
 export const uid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 export const imageLimit = 2 * 1024 * 1024
 export const digest = async (bytes: Bytes) => hex(await crypto.subtle.digest('SHA-256', bytes))
-export async function actor(repo:Repo, db:RelationalDb, req:Request) {
+// Better Auth may read its own store while resolving a browser request. Resolve it outside
+// the application transaction; then recheck the same session and permissions inside each write.
+export async function fileSession(req:Request) {
   check(!req.headers.has('authorization'), '请使用浏览器登录', 403)
-  const session = await sessionDigest(req), q = new Selection(repo,db)
+  return sessionDigest(req)
+}
+export async function actor(repo:Repo, db:RelationalDb, session:string) {
+  const q = new Selection(repo,db)
   await q.identity({ session })
   const user = sessionUser(q.s, session)
   check(user, '请先登录',401)

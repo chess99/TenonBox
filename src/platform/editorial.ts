@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { access, type Repo } from './db/repo.ts'
 import { check, throttle, type Input } from './model.ts'
-import { actor, audit, imageResponse, jsonInput, uid, upload, type FileStores } from './media-files.ts'
+import { actor, audit, fileSession, imageResponse, jsonInput, uid, upload, type FileStores } from './media-files.ts'
 import type { RelationalDb } from './storage.ts'
 
 import type { Row } from './db/runtime.ts'
@@ -56,8 +56,9 @@ export async function editorial(db:RelationalDb,req:Request,stores:FileStores) {
   const match=/^\/api\/editorial(?:\/([\w-]{1,80})(?:\/(publish|archive|images)(?:\/([a-f0-9-]{36}))?)?)?$/.exec(path)
   check(match,'接口不存在',404)
   const [,id,action,file]=match
+  const session=await fileSession(req)
   const who=async(repo:Repo)=>{
-    const {user,may}=await actor(repo,db,req)
+    const {user,may}=await actor(repo,db,session)
     check(may('post.publish'),'需要文章编辑权限',403)
     return {user,may}
   }
