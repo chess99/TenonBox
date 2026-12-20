@@ -181,12 +181,13 @@ test('TenonBox • 本机独立验收', async t => {
       tasks:({userId,finishedAt,style,...item})=>item.kind==='image'||style!=='alpine:3:4'?{...item,style}:item,
       ledger:({userId,sourceId,...item})=>item,
       notifications:({id,read,title,createdAt})=>({id,read,title,createdAt}),
-      timeline:({userId,...item})=>item,
+      timeline:({userId,context,...item})=>item,
     }
     for(const key of ['orders','tickets','ledger','tasks','notifications','timeline','submissions','withdrawals']){
       const history=await buyer.do('my.'+key)
       assert.deepEqual(history.items,workspace[key])
       assert.deepEqual(compact[key]?history.items.map(compact[key]):history.items,state[key])
+      if(key==='timeline')assert(history.items.some(item=>item.context?.kind==='ticket.opened'&&item.context.resourceId===id))
       await buyer.do('my.'+key,{userId:owner.id},reject)
       await visitor.do('my.'+key,{},reject)
     }
