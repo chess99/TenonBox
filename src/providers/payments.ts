@@ -39,8 +39,8 @@ async function creem(env: ProviderEnv, row: Order, back: string) {
   return { id: session.id, url: session.checkout_url }
 }
 
-export async function checkout(provider: string, env: ProviderEnv, mutate: Mutate, orderId: unknown) {
-  const back = https(env.APP_URL).origin + "/billing"
+export async function checkout(provider: string, env: ProviderEnv, mutate: Mutate, orderId: unknown, locale?: unknown) {
+  const site = https(env.APP_URL).origin
   const row = await mutate((s, ctx) => {
     const row = s.orders.find(o => o.id === orderId && o.userId === ctx.user?.id)
     ensure(row, "订单不存在", 404)
@@ -56,6 +56,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     return row
   }, { orderId })
   if (row.checkout?.url) return { url: row.checkout.url }
+  const back = site + (locale === "zh" ? "/zh" : "") + "/billing?checkout=" + encodeURIComponent(row.id)
   const session = provider === "stripe" ? await stripe(env, row, back)
     : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
   const sessionId = string(session.id)

@@ -105,3 +105,11 @@ Agent 提交 billing.checkout、billing.renew、billing.pay、billing.refund、s
 - `trial.accept({id})`：仅邀请账户的本人会话可领取，不能代领或用机器令牌领取。邀请及领取两步均检查重叠：有效付费订阅（包括已停续费但仍在有效期）、有效赠送/兑换会员、其他未结束试用均不叠加。
 - `trial.revoke({userId,id})`：仅管理员可撤销指定账户的邀请或试用。已领取时返回实际收回的 `recovered`，仅收回本次尚可使用的积分；已花的积分不追缴，正在使用的预占可完成，失败也不会让到期批次复活。后来购买的订阅、其他积分均不动。发起与撤销若来自已授权的管理员机器令牌，须审批并复核。
 - `my.rights({limit,offset,query?})` 只读本人，`billing.rights({userId,limit,offset,query?})` 仅管理员/获相应范围的管理员令牌可读。权益记录按时间显示积分、会员、订阅和邀请动作（同一次会员发放可分列“会员权益”和“积分入账”，金额不能相加）；不返回兑换密钥、账户邮箱或渠道凭证。管理变更审计含操作人与试用 ID。
+
+### 支付回跳与渠道查单
+
+Stripe、Creem 和 PayPal 的托管结账使用本站固定的 `/billing?checkout=订单号` 或中文路径。登录买家返回后可向商户接口查单，待支付订单也可手动复查。授权中的 PayPal 付款不会被查询动作扣款。Stripe 自动续费仍以独立发票确认账期，国内通道仍以验签通知确认。查询失败、失配、已退款或资金未确认时不补发；不要因跳回网站就再次支付。
+
+查询只使用本站已经保存的商户、会话和订单绑定。服务端核对凭据、币种、金额和最终状态，确认后与回调共用同一订单结算和权益去重。网址、浏览器和客服转述均不是收款凭据。
+
+接口依据：[Stripe Checkout Session](https://docs.stripe.com/api/checkout/sessions/retrieve)、[PayPal Orders v2](https://developer.paypal.com/api/orders/v2)、[Creem Checkout](https://docs.creem.io/api-reference/endpoint/get-checkout)、[Creem Transaction](https://docs.creem.io/api-reference/endpoint/get-transaction)。本地合成商户测试不代替正式商户的上线验收。

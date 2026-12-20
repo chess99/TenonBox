@@ -3,7 +3,7 @@ import { ensure, first, object, post, string } from "./http.ts"
 import type { Receipt } from "./payments.ts"
 import type { Mutate, ProviderEnv } from "./types.ts"
 
-async function client(env: ProviderEnv) {
+export async function paypalClient(env: ProviderEnv) {
   const base = env.PAYMENT_TEST_MODE === "true" ? "https://api-m.sandbox.paypal.com" : "https://api-m.paypal.com"
   const auth = btoa(env.PAYPAL_CLIENT_ID + ":" + env.PAYPAL_CLIENT_SECRET)
   const token = await post(base + "/v1/oauth2/token", { Authorization: "Basic " + auth },
@@ -20,7 +20,7 @@ async function client(env: ProviderEnv) {
 }
 
 export async function paypalCheckout(env: ProviderEnv, row: Order, back: string) {
-  const paypal = await client(env)
+  const paypal = await paypalClient(env)
   const reply = await paypal.send("/v2/checkout/orders", {
     intent: "CAPTURE",
     purchase_units: [{ custom_id: row.id, amount: { currency_code: "USD", value: (row.amount / 100).toFixed(2) } }],
@@ -33,7 +33,7 @@ export async function paypalCheckout(env: ProviderEnv, row: Order, back: string)
   return { id: reply.id, url: link?.href }
 }
 
-function cents(value: unknown) {
+export function paypalCents(value: unknown) {
   const amount = object(value)
   ensure(amount.currency_code === "USD" && /^\d{1,8}\.\d{2}$/.test(string(amount.value)), "金额格式无效", 400)
   return Number(string(amount.value).replace(".", ""))
@@ -51,7 +51,7 @@ export async function paypalWebhook(req: Request, raw: string, env: ProviderEnv,
     transmission_sig: header("transmission-sig"), transmission_time: header("transmission-time"),
     webhook_id: env.PAYPAL_WEBHOOK_ID, webhook_event: event,
   }
-  const paypal = await client(env)
+  const paypal = await paypalClient(env)
   const verified = await paypal.send("/v1/notifications/verify-webhook-signature", credentials)
   ensure(verified.verification_status === "SUCCESS", "回调签名无效", 400)
   const resource = object(event.resource)
@@ -59,7 +59,7 @@ export async function paypalWebhook(req: Request, raw: string, env: ProviderEnv,
     const capture = string(object(object(resource.supplementary_data).related_ids).capture_id)
     const tx = await paypal.read("/v2/payments/captures/" + encodeURIComponent(capture))
     if (tx.status !== "REFUNDED") return null
-    return { type: "refund", amount: cents(tx.amount), reference: capture }
+    return { type: "refund", amount: paypalCents(tx.amount), reference: capture }
   }
   const approved = event.event_type === "CHECKOUT.ORDER.APPROVED"
   if (!approved && event.event_type !== "PAYMENT.CAPTURE.COMPLETED") return null
@@ -73,7 +73,7 @@ export async function paypalWebhook(req: Request, raw: string, env: ProviderEnv,
   let capture = resource
   if (approved) {
     const unit = first(resource.purchase_units)
-    ensure(resource.status === "APPROVED" && unit.custom_id === order.id && cents(unit.amount) === order.amount,
+    ensure(resource.status === "APPROVED" && unit.custom_id === order.id && paypalCents(unit.amount) === order.amount,
       "授权数据与订单不符", 409)
     const result = await paypal.send("/v2/checkout/orders/" + encodeURIComponent(sessionId) + "/capture", {},
       { "PayPal-Request-Id": "capture-" + sessionId, Prefer: "return=representation" })
@@ -81,5 +81,5 @@ export async function paypalWebhook(req: Request, raw: string, env: ProviderEnv,
     capture = first(object(first(result.purchase_units).payments).captures)
   }
   if (capture.status !== "COMPLETED") return null
-  return { type: "paid", reference: string(capture.id), amount: cents(capture.amount), sessionId, orderId: order.id }
+  return { type: "paid", reference: string(capture.id), amount: paypalCents(capture.amount), sessionId, orderId: order.id }
 }

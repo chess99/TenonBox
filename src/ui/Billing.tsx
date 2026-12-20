@@ -6,6 +6,7 @@ import { Link } from '@tanstack/react-router'
 import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
 import {
+  request,
   Busy,
   Retry,
   useHistoryPage,
@@ -28,6 +29,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
     state: { data, sandbox, providers },
     pay,
     go,
+    en,
     run,
     busy,
     t,
@@ -129,6 +131,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
                   'payments/' + key + '/session',
                   {
                     orderId: id,
+                    ...(!domestic(key) && { locale: en ? "en" : "zh" }),
                     ...(domestic(key) && {
                       expectedAmount: order.cnyPrice,
                       mode: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'h5' : 'pc',
@@ -165,6 +168,36 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
     </Modal>
   )
 }
+// 查询以站内订单号为索引；即使地址栏带 paid/amount 等参数也不会发送。
+function ReturnedPayment({ id, initialCheck = false }: { id: string; initialCheck?: boolean }) {
+  const { t, refresh } = useUi()
+  const [attempt, checkAgain] = useState(initialCheck ? 1 : 0)
+  const [state, set] = useState<'loading' | 'paid' | 'refunded' | 'waiting' | 'failed' | ''>('')
+  useEffect(() => {
+    if (!attempt) return
+    let active = true
+    set('loading')
+    void request('payments/status', { orderId: id }).then(result => {
+      if (!active) return
+      const status = result.status
+      set(status === 'paid' || status === 'refunded' ? status : 'waiting')
+      if (status === 'paid' || status === 'refunded') void refresh()
+    }).catch(() => { if (active) set('failed') })
+    return () => { active = false }
+  }, [id, attempt])
+  return <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <Button variant="outline" disabled={state === 'loading'} onClick={() => checkAgain(n => n + 1)}>
+      {state === 'loading' ? t('正在查单…', 'Checking…') : t('向支付渠道查单', 'Check with payment provider')}
+    </Button>
+    {state && state !== 'loading' && <small role="status" className="text-muted-foreground">
+      {state === 'paid' ? t('支付已确认，权益已入账。', 'Payment confirmed. Benefits have been recorded.')
+        : state === 'refunded' ? t('此订单已退款。', 'This order has been refunded.')
+        : state === 'waiting' ? t('尚无足够的付款凭据。请勿再次付款，可稍后复查。', 'Payment is not confirmed yet. Do not pay again; check later.')
+        : t('未能核实这笔订单。请核对登录账户，稍后重试。', 'Could not verify this order. Check the signed-in account and try again later.')}
+    </small>}
+  </div>
+}
+
 export function Billing() {
   const {
     state: {
@@ -183,6 +216,11 @@ export function Billing() {
     pager: ledgerPager,
     loading: ledgerLoading,
   } = useHistoryPage('ledger', t('积分明细', 'Credit history'))
+  const [returned, setReturned] = useState('')
+  useEffect(() => {
+    const id = new URL(location.href).searchParams.get('checkout')
+    if (!sandbox && id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) setReturned(id)
+  }, [sandbox])
   const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
@@ -287,6 +325,11 @@ export function Billing() {
             )}
           </div>
         </div>
+        {returned && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
+          <h2 className="font-semibold">{t('支付回跳核对', 'Checkout return')}</h2>
+          <code className="break-all text-xs">{returned}</code>
+          <ReturnedPayment key={returned} id={returned} initialCheck />
+        </section>}
         <Rights />
         {membership && (
           <article className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
@@ -340,6 +383,8 @@ export function Billing() {
                     </small>
                   </div>
                   <Status value={o.status} />
+                  {!sandbox && o.id !== returned && o.status === 'pending' && o.paymentProvider &&
+                    ['stripe', 'creem', 'paypal'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
                   {o.status === 'pending' && (
                     <Button variant="outline" onClick={() => pay(o.id, o)}>
                       {t('继续支付', 'Pay')}

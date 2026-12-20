@@ -140,3 +140,67 @@ test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和�
   await invoice(1)
   assert.equal(state().balance, 0)
 })
+
+test('stripe 回跳仅查询已绑定会话，拒绝金额、完成前和退款后的凭据；重放不增发', { skip: !enabled('billing') }, async t => {
+  let mode = 'pending', reads = 0
+  const { state, send, orderId, open } = setup(t, (url, opts) => {
+    if (opts.method === 'POST') {
+      assert.equal((opts.body as URLSearchParams).get('success_url'), 'https://app.invalid/billing?checkout=' + orderId)
+      return { id:'cs_x', url:'https://checkout.stripe.com/start' }
+    }
+    assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions/cs_x?expand[]=payment_intent.latest_charge')
+    reads++
+    return { id:'cs_x', client_reference_id:orderId, mode:'payment', livemode:false, status:mode==='pending'?'open':'complete',
+      payment_status:mode==='pending'?'unpaid':'paid', currency:'usd', amount_total:mode==='bad'?10:900,
+      payment_intent: { id:'pi_x', livemode:false, status:'succeeded', currency:'usd', amount:900, amount_received:900,
+        latest_charge:{payment_intent:'pi_x',livemode:false, currency:'usd', paid:true,captured:true,amount:900,
+          amount_captured:900, refunded:mode==='refunded',amount_refunded:mode==='refunded'?900:0,disputed:false} } }
+  })
+  await open('stripe')
+  const verify=async ()=>(await send('payments/status',{orderId})).json()
+  await assert.rejects(send('payments/status',{orderId,paid:true}))
+  await assert.rejects(send('payments/status',{orderId:'other-person'}))
+  assert.equal(reads,0)
+  assert.equal((await verify()).status,'unconfirmed')
+  mode='bad'; await assert.rejects(verify())
+  mode='refunded'; assert.equal((await verify()).status,'unconfirmed')
+  assert.equal(state().balance,30)
+  mode='paid'; assert.equal((await verify()).status,'paid')
+  assert.equal((await verify()).status,'paid')
+  assert.equal(state().balance,130)
+  assert.equal(reads,4)
+})
+
+test('PayPal 回跳不会捕获，仅核对绑定的订单和完整 Capture', { skip: !enabled('billing') }, async t => {
+  let completed=false
+  const { state, open, send, orderId }=setup(t,(url,opts)=>{
+    if (url.endsWith('/token')) return {access_token:'t'}
+    if (url.endsWith('/orders') && opts.method==='POST') return {id:'pp',links:[{rel:'payer-action',href:'https://paypal.com/start'}]}
+    const amount={currency_code:'USD',value:'9.00'}
+    if (url.endsWith('/orders/pp')) return {id:'pp', intent:'CAPTURE',status:completed?'COMPLETED':'APPROVED',
+      purchase_units:[{custom_id:orderId,amount,payments:{captures:[{id:'CAPTURE',status:'COMPLETED', amount}]}}]}
+    assert.ok(url.endsWith('/captures/CAPTURE'))
+    return {id:'CAPTURE',status:'COMPLETED',amount}
+  })
+  await open('paypal')
+  assert.equal((await (await send('payments/status',{orderId})).json()).status,'unconfirmed')
+  completed=true
+  assert.equal((await (await send('payments/status',{orderId})).json()).status,'paid')
+  assert.equal(state().balance,130)
+})
+
+test('Creem 回跳核对合法环境和含税交易，已退和待付不会发货', { skip: !enabled('billing') }, async t=>{
+  let refunded=true
+  const {state,orderId,open,send}=setup(t,(url,opts)=>{
+    if(opts.method==='POST') return {id:'chk_x',checkout_url:'https://test.creem.io/start'}
+    if(url.endsWith('/checkouts?checkout_id=chk_x')) return {id:'chk_x',mode:'test',request_id:orderId,status:'completed',
+      order:{id:'ord_x',currency:'USD',amount:900,status:'paid',amount_due:990,amount_paid:990,transaction:'tx_x'}}
+    assert.ok(url.endsWith('/transactions?transaction_id=tx_x'))
+    return {id:'tx_x',mode:'test',currency:'USD',order:'ord_x',amount:900,amount_paid:990,status:refunded?'refunded':'paid',refunded_amount:refunded?990:0}
+  })
+  await open('creem')
+  assert.equal((await (await send('payments/status',{orderId})).json()).status,'unconfirmed')
+  refunded=false
+  assert.equal((await (await send('payments/status',{orderId})).json()).status,'paid')
+  assert.equal(state().balance,130)
+})

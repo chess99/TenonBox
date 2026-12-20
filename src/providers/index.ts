@@ -7,6 +7,7 @@ import { ensure, object } from "./http.ts"
 // @end
 import { runModel } from "./models.ts" // @only ai
 // @module billing
+import { reconcileCheckout } from "./checkout-status.ts"
 import { checkout, webhook } from "./payments.ts"
 import { providers, type Mutate, type ProviderEnv } from "./types.ts"
 // @end
@@ -19,6 +20,11 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
     const raw = await req.text()
     ensure(raw.length <= 256 * 1024, "请求体过大", 413)
     if (path === "/api/ai/run") return Response.json(await runModel(env, mutate, object(JSON.parse(raw)))) // @only ai
+    if (path === "/api/payments/status") {
+      const input = object(JSON.parse(raw))
+      ensure(Object.keys(input).length === 1 && typeof input.orderId === "string" && input.orderId.length <= 128, "请提供本站订单号", 400)
+      return Response.json(await reconcileCheckout(env, mutate, input.orderId))
+    }
     if (path === "/api/payments/stripe/refund") {
       const input = object(JSON.parse(raw))
       ensure(input.action === "record" || providers(env).payments.includes("stripe"), "Stripe 未启用", 409)
@@ -34,7 +40,7 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
       return await domestic(req, raw, env, mutate, match[1], match[2] === "webhook", ip)
     }
     const result = match[2] === "session"
-      ? await checkout(match[1], env, mutate, object(JSON.parse(raw)).orderId)
+      ? await checkout(match[1], env, mutate, object(JSON.parse(raw)).orderId, object(JSON.parse(raw)).locale)
       : await webhook(match[1], req, raw, env, mutate)
     return Response.json(result)
   } catch (error) {
