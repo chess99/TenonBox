@@ -163,6 +163,11 @@ test('campaign backup restores paused state and gates; older backup preserves un
   await write(source, async () => {}, s => { s.domain.codes.push(legacy) })
   const password = crypto.randomUUID()
   const oldArchive = verify(await backup(source, password), password)
+  const damagedTrial = structuredClone(oldArchive)
+  delete damagedTrial.tables.trial_invitations
+  await assert.rejects(restore(older, damagedTrial, true))
+  delete oldArchive.tables.trial_invitations
+  oldArchive.tables.schema_migrations = oldArchive.tables.schema_migrations.filter(row => row.id !== '0006_trial_invitations')
   const oldRows = oldArchive.tables.redeem_codes
   delete oldRows[0].campaign_id
   // Exercise legacy data found in the retained billing tables of a smaller deployment.

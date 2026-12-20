@@ -181,6 +181,23 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     }
   })
 
+  await t.test('未命名新批次默认按账户限领，试用接受并发仅入账一次', async () => {
+    const a = await register(), b = await register()
+    const { codes } = await admin.ok('redeem.create', { amount: 4, count: 2, limit: 2, days: 7 })
+    const handles = instances ?? [api]
+    const claims = await Promise.all(codes.map((code: string, i: number) =>
+      a.send('credits.redeem', { code }, handles[i % handles.length])))
+    assert.deepEqual(claims.map(r => r.status).sort(), [200, 409])
+    const grant = await admin.ok('trial.invite', { userId: b.id, planId: 'studio-month', memberDays: 3 })
+    const accept = { id: grant.trialId }
+    const outcomes = await Promise.all([0, 1].map(i => b.send('trial.accept', accept, handles[i % handles.length])))
+    assert.deepEqual(outcomes.map(r => r.status).sort(), [200, 409])
+    assert.equal((await b.state()).membership.source, 'trial')
+    assert.equal((await b.state()).balance, 300)
+    assert.equal((await admin.ok('trial.revoke', { ...accept, userId: b.id })).recovered, 300)
+    assert.equal((await b.state()).balance, 0)
+  })
+
   await t.test('named campaign: cross-code race, scoped history, pause/resume and per-code opt-out', async () => {
     const client = await register()
     const other = await register()

@@ -204,7 +204,7 @@ export class Selection {
   // @end
 
   // @module billing
-  async wallet(id: string, options: { task?: string; chat?: string; deleteChat?: boolean; order?: string } = {}) {
+  async wallet(id: string, options: { task?: string; chat?: string; deleteChat?: boolean; order?: string; batch?: string } = {}) {
     const w = await this.space(id)
     const d = this.s.domain
     let held = sql``
@@ -227,7 +227,7 @@ export class Selection {
       (SELECT id FROM tasks WHERE ${where} AND status='pending'))` : sql``
     // @end
     const order = options.order ? sql`OR order_id=${options.order}` : sql``
-    d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${held} ${order})
+    d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${held} ${order} ${options.batch ? sql`OR id=${options.batch}` : sql``})
       ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC`)
     const [sum] = await this.repo.rows(sql`SELECT COALESCE(SUM(amount),0) AS balance FROM credit_ledger WHERE workspace_id=${w}`)
     d.openingBalance = Number(sum.balance)
@@ -317,7 +317,7 @@ export class Selection {
       return this.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
     // @end
     // @module billing
-    if (name === 'billing.plan' || name === 'billing.gift' || (name === 'redeem.create' && input.planId))
+    if (name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
       await this.plan(name === 'billing.plan' ? item : text(input.planId))
     // @end
     switch (name) {
@@ -378,6 +378,18 @@ export class Selection {
         break
       // @end
       // @module billing
+      case 'trial.invite': case 'trial.accept': case 'trial.revoke': {
+        const target = name === 'trial.accept' ? id : user
+        if (name !== 'trial.accept' && !(await this.users(sql`WHERE id=${target}`)).length) break
+        if (name === 'trial.invite') check(!s.disabled[target], '账户已停用', 409)
+        const w = await this.space(target)
+        d.trials = await repo.list('trialInvitations', sql`WHERE workspace_id=${w} AND user_id=${target}
+          AND (id=${item} OR (status='invited' AND invite_until>${this.now}) OR (status='active' AND expires_at>${this.now}))`)
+        d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} AND expires_at>${this.now}`)
+        d.memberships = await repo.list('memberships', sql`WHERE workspace_id=${w} AND expires_at>${this.now}`)
+        if (name !== 'trial.invite') await this.wallet(target, { batch: item })
+        break
+      }
       case 'credits.grant': case 'billing.gift':
         if (!(await this.users(sql`WHERE id=${user}`)).length) break
         if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} ${newest} LIMIT 1`)
@@ -520,6 +532,7 @@ export class Selection {
     const first = <K extends HistoryKey>(key: K) =>
       historyRows(repo, key, historySource(key, w, this.now), historySize + 1, 0, true)
     // @module billing
+    d.trials = await repo.list('trialInvitations', sql`${mine} AND status='active' AND expires_at>${this.now} ${newest} LIMIT 1`)
     await this.totals(id, w)
     d.ledger = await first('ledger')
     d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
@@ -572,6 +585,7 @@ function project(s: SelectedRecords, now: number) {
   d.catalog?.forEach((plan, sortOrder) => set.add('plans', { sortOrder, ...plan }))
   for (const item of d.subscriptions) set.add('subscriptions', item)
   for (const item of d.orders) set.add('orders', { currency: 'USD', ...item })
+  for (const item of d.trials ?? []) set.add('trialInvitations', item)
   for (const item of d.memberships ?? []) set.add('memberships', item)
   for (const item of d.batches) set.add('creditBatches', { refunded: false, ...item })
   for (const item of d.ledger) set.add('creditLedger', item)

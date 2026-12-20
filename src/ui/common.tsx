@@ -124,7 +124,7 @@ export type State = {
       createdAt: number
       expiresAt: number
       status: string
-      source: 'gift' | 'code'
+      source: 'gift' | 'code' | 'trial'
     } | null
     balance: number
     reserved: number
@@ -175,6 +175,7 @@ export type Result = {
   taskId?: string
   code?: string
   codes?: string[]
+  mailAccepted?: boolean
   previewUrl?: string
 }
 type Ui = {

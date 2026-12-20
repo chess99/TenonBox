@@ -87,6 +87,32 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const where: SQL[] = []
   if (workspace) where.push(sql`workspace_id=${workspace}`)
   // @module billing
+  if (name === 'my.rights' || name === 'billing.rights') {
+    check(userId, '请指定一个账户')
+    const mine = sql`WHERE user_id=${userId} AND workspace_id IN (SELECT id FROM workspaces WHERE owner_user_id=${userId} AND kind='personal')`
+    // 一条投影对应一项实际发生的动作；邀请发出、领取、终止保留各自日期，旧记录无需回填。
+    const rows = sql`FROM (
+      SELECT id,type AS kind,reason AS label,created_at,amount,CAST(NULL AS BIGINT) AS ends_at,CAST(NULL AS TEXT) AS phase FROM credit_ledger ${mine}
+        AND type IN ('grant','refund','revoke','expire')
+      UNION ALL SELECT id,'expire','积分到期',expires_at,-remaining,NULL,NULL FROM credit_batches ${mine}
+        AND remaining>0 AND expires_at<=${Date.now()}
+      UNION ALL SELECT id,source,name,created_at,credits,expires_at,NULL FROM memberships ${mine}
+      UNION ALL SELECT id,'paid',COALESCE(plan_name,plan_id),paid_at,credits,period_end,NULL FROM orders ${mine}
+        AND paid_at IS NOT NULL AND "interval"<>'once'
+      UNION ALL SELECT id,'refunded',COALESCE(plan_name,plan_id),refunded_at,NULL,period_end,NULL FROM orders ${mine}
+        AND refunded_at IS NOT NULL AND "interval"<>'once'
+      UNION ALL SELECT id,'invite',name,created_at,credits,invite_until,status FROM trial_invitations ${mine}
+      UNION ALL SELECT id,'trial',name,accepted_at,credits,expires_at,status FROM trial_invitations ${mine} AND accepted_at IS NOT NULL
+      UNION ALL SELECT id,'revoked',name,revoked_at,-recovered,NULL,status FROM trial_invitations ${mine} AND revoked_at IS NOT NULL
+    ) rights`
+    const where = query ? sql`WHERE lower(label) LIKE ${likePattern(query)} ESCAPE '!' OR id=${query}` : sql``
+    const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${rows} ${where}`)
+    const items = await repo.rows(sql`SELECT rights.*,
+      CASE WHEN kind IN ('invite','trial','revoked') THEN (SELECT member_days FROM trial_invitations t
+        WHERE t.id=rights.id AND t.user_id=${userId}) END AS member_days
+      ${rows} ${where} ORDER BY created_at DESC, id DESC, kind LIMIT ${limit} OFFSET ${offset}`)
+    return { total: Number(count.n), items: items.map((row): Row => decode(row)) }
+  }
   const suffix = sql`substr(code, length(code)-5)`
   if (name === 'redeem.list' && filter.campaignId) where.push(sql`campaign_id=${filter.campaignId}`)
   if (name === 'redeem.campaignClaims') {

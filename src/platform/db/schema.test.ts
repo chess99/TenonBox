@@ -32,7 +32,7 @@ const legacyApprovals = `CREATE TABLE approvals (
 async function migrationHistory(db: RelationalDb) {
   const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
   assert.equal(report.legacyMissingTable, false)
-  assert.equal(report.known, 2 + Number(installed.includes('agents')) + Number(installed.includes('billing')))
+  assert.equal(report.known, 2 + Number(installed.includes('agents')) + 2 * Number(installed.includes('billing')))
   assert.deepEqual(report.pending, [])
   assert.deepEqual(report.applied.map(({ id, name }) => ({ id, name })), migrations.map(({ id, name }) => ({ id, name })))
   for (const record of report.applied) assert(Number.isSafeInteger(record.appliedAt) && record.appliedAt > 0)
@@ -199,6 +199,7 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
       DB.prepare(legacyApprovals), // @only agents
       DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
       // @module billing
+      DB.prepare('DROP TABLE trial_invitations'),
       DB.prepare('DROP TABLE redeem_campaign_claims'),
       DB.prepare('DROP TABLE redeem_claims'),
       DB.prepare('DROP TABLE redeem_codes'),

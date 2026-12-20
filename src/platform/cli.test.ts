@@ -84,10 +84,10 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
   }
 })
 
-test('架构门禁对齐两套方言的 37 张表、全部操作和查询', () => {
+test('架构门禁对齐两套方言的 38 张表、全部操作和查询', () => {
   const result = checkArch('.')
   assert.equal(result.status, 0, result.stderr)
-  assert.ok(result.stdout.includes('7 个模块，37 张表'))
+  assert.ok(result.stdout.includes('7 个模块，38 张表'))
   assert.ok(result.stdout.includes(operations.length + ' 个操作'))
   for (const query of queries) assert.ok(operations.includes(query.meta))
 })

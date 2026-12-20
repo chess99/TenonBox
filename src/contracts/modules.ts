@@ -42,18 +42,20 @@ export const modules: Record<string, ModuleSpec> = {
     deps: [],
     tables: [
       'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
-      'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
+      'trial_invitations', 'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
     ],
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
       'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
       'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
+      'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
       'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState',
     ],
     routes: ['/billing', '/pricing'],
     files: [
       'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/concurrency.test.ts',
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts',
+      'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
       'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
       'src/ui/Pricing.tsx', 'adapters/start/src/routes/pricing.tsx',

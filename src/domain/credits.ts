@@ -60,8 +60,8 @@ function offset(s: DomainState, userId: string, now: number) {
 }
 
 export function grant(s: DomainState, userId: string, now: number, amount: number, reason: string,
-                      expiresAt?: number, orderId?: string) {
-  const batch = { ...owned(userId, now), remaining: amount, spent: 0, expiresAt, orderId }
+                      expiresAt?: number, orderId?: string, batchId?: string) {
+  const batch = { ...owned(userId, now), ...(batchId && { id: batchId }), remaining: amount, spent: 0, expiresAt, orderId }
   s.batches.unshift(batch)
   record(s, userId, now, "grant", amount, reason, orderId ?? batch.id)
   if (expired(batch, now)) expire(s, now)

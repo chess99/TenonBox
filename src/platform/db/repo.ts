@@ -22,7 +22,7 @@ export function decode(row: Row) {
     const key = field.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
     if (key.endsWith('Json')) result[key.slice(0, -4)] = JSON.parse(String(value))
     else if (['enabled', 'read', 'verified', 'refunded', 'member'].includes(key)) result[key] = Boolean(value)
-    else result[key] = /(_at|period_start|period_end|until_ms)$/.test(field) ? Number(value) : value
+    else result[key] = /(_at|period_start|period_end|invite_until|until_ms)$/.test(field) ? Number(value) : value
   }
   return result
 }

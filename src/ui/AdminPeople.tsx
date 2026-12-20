@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Gift, Coins } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
+import { Rights } from './Rights' // @only billing
 import { MemberFields } from './AdminCommerce' // @only billing
 import { enabled } from '../product'
 import {
@@ -372,7 +373,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
   const [tab, select] = useState('history')
   const tabs = [
     ['history', t('时间线', 'Timeline')],
-    ...(enabled('billing') ? [['orders', t('订单', 'Orders')]] : []), // @only billing
+    ...(enabled('billing') ? [['rights', t('权益', 'Benefits')], ['orders', t('订单', 'Orders')]] : []), // @only billing
     ...(enabled('ai') ? [['tasks', t('任务', 'Tasks')]] : []), // @only ai
   ]
   function done() {
@@ -448,7 +449,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         />
       )}
       {/* @module billing */}
-      {tab === 'credits' ? (
+      {tab === 'rights' ? <Rights userId={target.id} /> : tab === 'credits' ? (
         <form
           className="stack"
           onSubmit={(e) => {

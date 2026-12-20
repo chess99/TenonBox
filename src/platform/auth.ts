@@ -79,17 +79,25 @@ async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'v
   if (mail.mode === 'unavailable') return {}
   const token = secret()
   const digest = await sha(token)
-  await write(store, async q => {
+  const staged = await sha(secret())
+  const expiresAt = Date.now() + 30 * 60_000
+  const load = async (q: import('./db/select.ts').Selection) => {
     await q.users(sql`WHERE id=${user.id}`, true)
     q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${user.id} AND purpose=${purpose}`)
-  }, s => {
+  }
+  // 先占位，原始链接不能消费占位摘要。成功消费旧链接会在同一事务中删除占位。
+  const prior = await write(store, load, s => {
     check(!s.disabled[user.id], '账户已停用', 403)
-    check(password === s.passwords[user.id], '账户信息已变化，请重试', 409)
-    s.codes = s.codes.filter(v => v.userId !== user.id || v.purpose !== purpose)
-    s.codes.push({ purpose, digest, userId: user.id, expiresAt: Date.now() + 30 * 60_000 })
+    check(password === s.passwords[user.id] && (purpose !== 'verify' || !s.users[0]?.verified), '账户信息已变化，请重试', 409)
+    s.codes = s.codes.filter(v => v.expiresAt > Date.now())
+    const prior = s.codes.map(v => v.digest)
+    if (mail.mode === 'sandbox') s.codes = []
+    s.codes.push({ purpose, digest: mail.mode === 'sandbox' ? digest : staged, userId: user.id, expiresAt })
+    return prior
   }, { workspaces: [] })
   const path = '/' + purpose + '?token=' + token
   if (mail.mode === 'sandbox') return { previewUrl: path }
+  let accepted = false
   const subject = purpose === 'reset' ? '重置 ' + product.brand + ' 密码' : '验证 ' + product.brand + ' 邮箱'
   try {
     const res = await fetch('https://api.resend.com/emails', {
@@ -98,8 +106,21 @@ async function deliver(store: RelationalDb, env: Settings, purpose: 'reset' | 'v
       body: JSON.stringify({ from: mail.from, to: [user.email], subject,
         text: subject + '，请在 30 分钟内打开链接。若非本人操作，请忽略此邮件。\n' + new URL(path, mail.origin) }),
     })
-    if (!res.ok) console.error('邮件服务响应异常', res.status)
+    accepted = res.ok
+    if (!accepted) console.error('邮件服务响应异常', res.status)
   } catch { console.error('邮件服务不可用') }
+  const active = await write(store, load, s => {
+    const pending = s.codes.find(v => v.digest === staged)
+    if (!pending) return false
+    s.codes = s.codes.filter(v => v.digest !== staged)
+    if (!accepted || pending.expiresAt <= Date.now() || s.disabled[user.id] || password !== s.passwords[user.id] ||
+        (purpose === 'verify' && s.users[0]?.verified)) return false
+    // 只替换签发时已存在的链接；绝不覆盖稍后开始的邮件请求。
+    s.codes = s.codes.filter(v => !prior.includes(v.digest))
+    s.codes.push({ purpose, digest, userId: user.id, expiresAt })
+    return true
+  }, { workspaces: [] })
+  if (purpose === 'verify' && !active) return { mailAccepted: false }
   return {}
 }
 

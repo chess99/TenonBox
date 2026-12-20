@@ -186,7 +186,9 @@ export function Account() {
                 onClick={() =>
                   run('auth/resend', {}, (r) => {
                     setPreviewUrl(r.previewUrl || '')
-                    notify(accountMail === 'sandbox'
+                    notify(r.mailAccepted === false
+                      ? t('本次未能签发验证链接。之前尚未过期的链接仍可使用。', 'No new link was issued. An earlier unexpired link can still be used.')
+                      : accountMail === 'sandbox'
                       ? t('已请求本地验证链接', 'Local verification link requested')
                       : t('已请求验证邮件，尚未确认送达', 'Verification requested. Delivery is not confirmed.'))
                   })

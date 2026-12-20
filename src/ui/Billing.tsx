@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { domestic, expected, price } from './Pricing'
 import { Link } from '@tanstack/react-router'
+import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
 import { Busy, Retry, useHistoryPage, useRemote, type Order, Empty, Layout, Modal, Send, Status, date, money, stamp, useUi, values } from './common'
 
@@ -233,12 +234,13 @@ export function Billing() {
           )}
         </div>
       </div>
+      <Rights />
       {membership && (
         <article className="card stack">
           <div className="row">
             <h2>
               {membership.name} ·{' '}
-              {membership.source === 'gift'
+              {membership.source === 'trial' ? t('受邀试用', 'Invited trial') : membership.source === 'gift'
                 ? t('赠送会员', 'Gift membership')
                 : t('兑换会员', 'Redeemed membership')}
             </h2>

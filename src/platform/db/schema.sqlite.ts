@@ -124,6 +124,17 @@ export const memberships = sqliteTable('memberships', {
   expiresAt: expires(), source: text('source', { enum: ['gift', 'code'] }).notNull(), createdAt: created(),
 }, t => [index('memberships_workspace_created').on(t.workspaceId, t.createdAt)])
 
+// 邀请绑定具体账户，不存储可转发的兑换密钥。激活时使用同一 ID 创建专属积分批次。
+export const trialInvitations = sqliteTable('trial_invitations', {
+  ...owned(), planId: plan(), name: text('name').notNull(), credits: integer('credits').notNull(),
+  memberDays: integer('member_days').notNull(), inviteUntil: time('invite_until').notNull(),
+  issuedBy: text('issued_by').notNull().references(() => users.id),
+  status: text('status').notNull(), acceptedAt: time('accepted_at'), expiresAt: time('expires_at'),
+  revokedAt: time('revoked_at'), revokedBy: text('revoked_by').references(() => users.id),
+  recovered: integer('recovered'), createdAt: created(),
+}, t => [index('trial_invites_account').on(t.userId, t.createdAt),
+  check('trial_invite_status', sql`status IN ('invited','active','revoked')`)])
+
 // 到期重订会产生新记录，保留工作区的历史订阅。
 export const subscriptions = sqliteTable('subscriptions', {
   ...owned(), planId: plan(), expiresAt: expires(), canceledAt: time('canceled_at'),
@@ -158,7 +169,7 @@ export const creditBatches = sqliteTable('credit_batches', {
 ])
 
 export const creditLedger = sqliteTable('credit_ledger', {
-  ...owned(), type: text('type', { enum: ['grant', 'reserve', 'consume', 'release', 'expire', 'refund'] }).notNull(),
+  ...owned(), type: text('type', { enum: ['grant', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke'] }).notNull(),
   amount: integer('amount').notNull(), reason: text('reason').notNull(), sourceId: text('source_id').notNull(),
   createdAt: created(),
 }, t => [index('ledger_workspace_created').on(t.workspaceId, t.createdAt)])

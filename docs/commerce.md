@@ -31,7 +31,7 @@
 
 - 管理员 redeem.create 接收 `{limit,days,count?,amount?,planId?,memberDays?}`。积分码填写 amount。会员码填写月付或年付方案 planId 与 memberDays，省略 amount。两类不可混用。count 默认为 1，最多 100。每个码独立设置可用次数 limit（1 至 100000），每人每码限用一次。days 为兑换截止前天数，memberDays 为兑换后的会员天数，均为 1 至 3650。传入 count 时返回 `{code,codes}`，code 是 codes 数组的首项。省略 count 时沿用单码返回结构 `{code}`。redeem.list 返回的会员码额外带 planId 和 memberDays，amount 为创建时的全额方案积分。
 - 用户沿用 credits.redeem {code}。过期、用尽或重复时不发放。管理员 billing.gift {userId,planId,memberDays} 直接授予指定用户会员。赠送、兑换均发放一次完整方案积分，积分到期时间为该次权益的终止时间。不会创建付款订单或产生推广佣金。
-- 批量创建时可选填 `campaignName`（最多 80 字）；同一次签发的码归属一个新活动，响应附加 `campaignId`。同名可创建独立活动，不会自动合并。默认 `campaignPolicy: "once"`（每个账户整个活动限领一次），也可选 `"per-code"`（每码限领一次）。未命名码仍沿用原规则。
+- 批量创建时可选填 `campaignName`（最多 80 字）；同一次签发的码归属一个新活动，响应附加 `campaignId`。同名可创建独立活动，不会自动合并。默认 `campaignPolicy: "once"`（每个账户整个活动限领一次），也可选 `"per-code"`（每码限领一次）。未命名的新批次同样默认整个批次每人限领一次，生成时可明确选择每码一次。历史无活动编号的旧码仍按每人每码一次。无活动名、未指定策略的单码签发保持原响应格式。服务端用码数 × 每码领取上限核算最坏情况，整批最多 100 万积分和 36,500 会员天，不因每人限领而打折。后台须先预览，确认时重核每次额度；API 支持 `X-Preview: true`、可选 `expectedCredits`。
 - 管理员用 `redeem.campaigns {query?,offset?,limit?}` 查询活动及签发码数、成功领取次数；`redeem.list` 可通过 `campaignId` 查指定活动的码；`redeem.campaignClaims {campaignId,query?,offset?,limit?}` 分页查询指定活动，记录只有账户 ID、领取时间及兑换码末六位。用 `redeem.campaignState {id,status}` 切换 `active` / `paused`，操作记入审计。暂停仅拦截后续领取；恢复不重置有效期、次数或已领权益。
 - 启用命名活动之前，先完成数据库升级并下线仍以旧版执行兑换的实例。旧码不会迁入活动。
 - data.membership 为最近一笔独立会员权益，包含 id、planId、name、credits、createdAt、expiresAt、status（active 或 expired）、source（gift 或 code），无记录时为 null。同一套餐叠加时长，积分即刻发放。已有未到期的赠送会员时，其他套餐的会员码可等到期后再兑换。付费订阅与独立会员可并存，互不覆盖。到期时间点起失效。
@@ -85,3 +85,10 @@
 ## 审批报价
 
 Agent 提交 billing.checkout、billing.renew、billing.pay、billing.refund、submission.create、billing.gift 或会员兑换码创建时，预览和审批记录附带 quote。记录只包含商品编号、名称、周期、积分以及适用的价格和币种。审批通过时，在同一业务事务中按最新状态重新计算报价。报价变化或历史申请缺少快照时整笔回滚并返回 409。审批人应拒绝旧申请并要求重新提交。订单创建后按其快照收款，不受之后的目录更新影响。
+
+## 账户试用与权益记录
+
+- `trial.invite({userId, planId, memberDays})`：管理员向已有且未停用的账户发送站内邀请；套餐必须为可用会员方案，天数 1–30。冻结邀请时的商品名及积分，七天内可领取；不发邮件，不建订单，不自动续订。
+- `trial.accept({id})`：仅邀请账户的本人会话可领取，不能代领或用机器令牌领取。邀请及领取两步均检查重叠：有效付费订阅（包括已停续费但仍在有效期）、有效赠送/兑换会员、其他未结束试用均不叠加。
+- `trial.revoke({userId,id})`：仅管理员可撤销指定账户的邀请或试用。已领取时返回实际收回的 `recovered`，仅收回本次尚可使用的积分；已花的积分不追缴，正在使用的预占可完成，失败也不会让到期批次复活。后来购买的订阅、其他积分均不动。发起与撤销若来自已授权的管理员机器令牌，须审批并复核。
+- `my.rights({limit,offset,query?})` 只读本人，`billing.rights({userId,limit,offset,query?})` 仅管理员/获相应范围的管理员令牌可读。权益记录按时间显示积分、会员、订阅和邀请动作（同一次会员发放可分列“会员权益”和“积分入账”，金额不能相加）；不返回兑换密钥、账户邮箱或渠道凭证。管理变更审计含操作人与试用 ID。

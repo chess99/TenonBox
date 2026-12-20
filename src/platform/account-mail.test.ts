@@ -88,3 +88,38 @@ test('production forgot response is uniform for enabled, disabled, unknown and p
   await forgot('unknown@example.org')
   assert.equal(mock.mock.callCount(), 5)
 })
+
+test('accepted then failed resend leaves the delivered link usable once; competing consumption wins over delayed acceptance', async t => {
+  const tokens: string[] = []
+  let status = 202
+  let release: undefined | (() => void)
+  let entered!: () => void
+  const pending = new Promise<void>(r => { entered = r })
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    tokens.push(new URL(JSON.parse(String(init.body)).text.split('\n')[1]).searchParams.get('token')!)
+    if (status === 0) { entered(); await new Promise<void>(r => { release = r }) }
+    return new Response(null, { status: status || 202 })
+  })
+  const { db, execute, register } = await fixture(configured)
+  t.after(() => db.close())
+  const account = await register()
+  status = 503
+  const resend = await execute('auth/resend', {}, account.headers)
+  assert.deepEqual(await resend.json(), { ok: true, mailAccepted: false })
+  assert.equal((await execute('auth/verify', { token: tokens[1] })).status, 400)
+  const verified = await Promise.all([0, 1].map(() => execute('auth/verify', { token: tokens[0] })))
+  assert.deepEqual(verified.map(r => r.status).sort(), [200, 400])
+  const forgot = () => execute('auth/forgot', { email: person.email })
+  const reset = (i: number) => execute('auth/reset', { token: tokens[i], password: 'test-only-password-change' })
+  status = 202; await forgot()
+  status = 503; assert.deepEqual(await (await forgot()).json(), { ok: true })
+  assert.equal((await reset(3)).status, 400)
+  status = 0
+  const underway = forgot()
+  await pending
+  assert.equal((await reset(2)).status, 200)
+  release!()
+  assert.deepEqual(await (await underway).json(), { ok: true })
+  assert.equal((await reset(4)).status, 400)
+  assert.equal((await reset(2)).status, 400)
+})

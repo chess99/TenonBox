@@ -103,6 +103,8 @@ function inspect(archive: Archive) {
   // 早期 TENONDB2 快照没有迁移记录，恢复时沿用目标库的记录。
   const data: Data = { schema_migrations: [], ...archive.tables }
   // @module billing
+  if (!Object.hasOwn(data, 'trial_invitations') && !Object.hasOwn(retained ?? {}, 'trial_invitations') &&
+      Array.isArray(data.schema_migrations) && !data.schema_migrations.some(m => m?.id === '0006_trial_invitations')) data.trial_invitations = []
   const legacyRedeem = !Object.hasOwn(data, 'redeem_campaigns') && !Object.hasOwn(data, 'redeem_campaign_claims') &&
       !Object.hasOwn(retained ?? {}, 'redeem_campaigns') && !Object.hasOwn(retained ?? {}, 'redeem_campaign_claims')
   if (legacyRedeem) {
@@ -169,6 +171,12 @@ function inspect(archive: Archive) {
       'SELECT 1 FROM tasks t WHERE cost<>(SELECT COALESCE(SUM(amount),0) FROM task_holds h WHERE h.task_id=t.id)', // @only ai
       'SELECT 1 FROM redeem_codes c WHERE used_count<>(SELECT COUNT(*) FROM redeem_claims r WHERE r.code=c.code)', // @only billing
       // @module billing
+      `SELECT 1 FROM trial_invitations t WHERE t.member_days NOT BETWEEN 1 AND 30 OR t.credits<1
+        OR (t.status='invited' AND (t.accepted_at IS NOT NULL OR t.revoked_at IS NOT NULL))
+        OR (t.status='active' AND (t.accepted_at IS NULL OR t.expires_at IS NULL OR t.revoked_at IS NOT NULL))
+        OR (t.status='revoked' AND (t.revoked_at IS NULL OR t.revoked_by IS NULL OR t.recovered IS NULL OR t.recovered<0))
+        OR (t.accepted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM credit_batches b
+          WHERE b.id=t.id AND b.workspace_id=t.workspace_id AND b.user_id=t.user_id AND b.order_id IS NULL))`,
       `SELECT 1 FROM redeem_campaign_claims g JOIN redeem_codes c ON c.code=g.code
         JOIN redeem_campaigns campaign ON campaign.id=g.campaign_id
         WHERE c.campaign_id IS NULL OR c.campaign_id<>g.campaign_id OR campaign.policy<>'once'

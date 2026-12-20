@@ -24,6 +24,8 @@ type Remote = {
     | 'ai.tasks'
     | 'ticket.list' // @only support
     // @module billing
+    | 'my.rights'
+    | 'billing.rights'
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'

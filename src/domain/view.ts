@@ -40,7 +40,13 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     // @module billing
     plans: catalog(s, providers?.cnyPrices).filter(p => p.enabled), ...settings(s),
     costs, // @only ai
-    membership: membership(s, uid, now),
+    membership: (() => {
+      const current = membership(s, uid, now)
+      const trial = s.trials?.find(v => v.userId === uid && v.status === 'active' && v.expiresAt! > now)
+      if (!trial || current?.status === 'active' || s.subscriptions.some(v => v.userId === uid && v.expiresAt > now)) return current
+      return { id: trial.id, planId: trial.planId, name: trial.name, credits: trial.credits, expiresAt: trial.expiresAt!,
+        createdAt: trial.acceptedAt!, source: 'trial', status: 'active' }
+    })(),
     // @end
     // @module showcase
     showcase: s.submissions.filter(e => e.status === "approved").map(({ id, title, body, url, createdAt }) =>

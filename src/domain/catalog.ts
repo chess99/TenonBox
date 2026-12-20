@@ -23,7 +23,7 @@ export function effectivePrices(s: DomainState, prices: Record<string, number>) 
   return result
 }
 
-function membershipPlan(s: DomainState, id: string) {
+export function membershipPlan(s: DomainState, id: string) {
   const chosen = requireItem(catalog(s).find(p => p.enabled && p.id === id))
   check(chosen.interval !== "once", "会员权益需要月付或年付方案")
   return chosen
@@ -56,6 +56,11 @@ export function checkQuote(order: { amount: number; currency?: string; credits: 
     (input.expectedCredits === undefined || input.expectedCredits === order.credits) &&
     (input.expectedCnyPrice === undefined || input.expectedCnyPrice === (order.cnyPrice ?? 0)),
     "商品报价已变化，请刷新页面或从账单查看待支付订单", 409)
+}
+
+export function redemptionExposure(count: number, uses: number, amount: number, memberDays = 0) {
+  const claims = count * uses
+  return { claims, credits: claims * amount, memberDays: claims * memberDays, cap: 1_000_000, daysCap: 36_500 }
 }
 
 export const catalogActions = [
@@ -98,14 +103,17 @@ export const catalogActions = [
   }),
   operation("admin", "redeem.create", "批量创建积分码或限时会员码",
     { limit: int(100_000), days: int(3650) },
-    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650),
+    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650), expectedCredits: int(),
       campaignName: str(80), campaignPolicy: str(8, ['once', 'per-code']) }, (s, { now }, a) => {
-      check(!a.campaignPolicy || a.campaignName, "请填写活动名称")
-      const campaignId = a.campaignName ? crypto.randomUUID() : undefined
+      const count = a.count ?? 1
+      const campaignId = count > 1 || a.campaignName || a.campaignPolicy ? crypto.randomUUID() : undefined
       check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, "请选择积分或限时会员中的一项")
       const plan = a.planId ? membershipPlan(s, a.planId) : undefined
+      check(a.expectedCredits === undefined || a.expectedCredits === (plan?.credits ?? a.amount), "额度已变化，请重新预览", 409)
+      const gross = redemptionExposure(count, a.limit, plan?.credits ?? a.amount!, a.memberDays)
+      check(gross.credits <= gross.cap && gross.memberDays <= gross.daysCap, "整批可发放的积分或会员天数超过上限", 400)
       if (campaignId) (s.redeemCampaigns ??= []).push({
-        id: campaignId, name: a.campaignName!, policy: a.campaignPolicy ?? 'once', status: 'active', createdAt: now,
+        id: campaignId, name: a.campaignName ?? '', policy: a.campaignPolicy ?? 'once', status: 'active', createdAt: now,
       })
       const codes = Array.from({ length: a.count ?? 1 }, () => crypto.randomUUID().replaceAll("-", "").toUpperCase())
       const rows = codes.map(code => ({
@@ -155,7 +163,13 @@ export function approvalQuote(s: DomainState, name: string, input: Record<string
       price: row.amount, currency: row.currency ?? "USD", cnyPrice: row.cnyPrice,
     }
   }
-  if (name === "billing.gift" || (name === "redeem.create" && input.planId)) {
+  if (name === "redeem.create") {
+    const plan = input.planId ? membershipPlan(s, String(input.planId).trim()) : undefined
+    return { ...(plan && { planId: plan.id, name: plan.name, interval: plan.interval }),
+      credits: plan?.credits ?? Number(input.amount), policy: input.campaignPolicy ?? 'once',
+      gross: redemptionExposure(Number(input.count ?? 1), Number(input.limit), plan?.credits ?? Number(input.amount), Number(input.memberDays ?? 0)) }
+  }
+  if (name === "billing.gift" || name === "trial.invite") {
     const plan = membershipPlan(s, String(input.planId).trim())
     return { planId: plan.id, name: plan.name, interval: plan.interval, credits: plan.credits }
   }

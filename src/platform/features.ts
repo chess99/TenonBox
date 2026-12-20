@@ -6,6 +6,7 @@ import type { DomainState } from '../domain/index.ts'
 
 const modules = new Map<string, Feature>([
   ['my.conversations', 'ai'], ['my.conversation', 'ai'], ['my.agents', 'agents'],
+  ['my.rights', 'billing'], ['trial', 'billing'],
   ['my.orders', 'billing'], ['my.ledger', 'billing'], ['my.tasks', 'ai'], ['my.tickets', 'support'],
   ['my.submissions', 'showcase'], ['my.withdrawals', 'affiliate'],
   ['system.pay', 'billing'], ['system.refund', 'billing'], ['system.finish', 'ai'],
@@ -45,7 +46,7 @@ export function visible(state: DomainState): DomainState {
   if (!enabled('billing')) {
     delete visible.walletTotals
     visible.batches = []; visible.ledger = []; visible.orders = []
-    visible.subscriptions = []; visible.codes = []; visible.memberships = []; visible.catalog = []
+    visible.subscriptions = []; visible.codes = []; visible.trials = []; visible.memberships = []; visible.catalog = []
   }
   if (!enabled('content')) visible.posts = []
   if (!enabled('affiliate')) { delete visible.affiliateTotals; visible.referrals = []; visible.withdrawals = [] }

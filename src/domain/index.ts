@@ -1,5 +1,6 @@
 import { queries } from "./queries.ts"
 import { catalogActions, expected, settings } from "./catalog.ts" // @only billing
+import { trialActions } from "./trial.ts" // @only billing
 import { generation, sandboxChat } from "./generation.ts" // @only ai
 import { checkout, pay, refund, subscription } from "./commerce.ts" // @only billing
 import { affiliate } from "./affiliate.ts" // @only affiliate
@@ -38,6 +39,7 @@ const actions = [
   ...community,
   ...posts, // @only content
   ...support, // @only support
+  ...trialActions, // @only billing
   ...catalogActions, // @only billing
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),

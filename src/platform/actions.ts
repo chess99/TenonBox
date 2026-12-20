@@ -65,7 +65,7 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     const owner = s.users.find(u => u.id === agent?.userId)
     check(agent && owner && permitted(s, owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
     // @module billing
-    if (item.quote && ['billing.checkout', 'billing.renew', 'billing.gift', 'redeem.create'].includes(item.operation)) {
+    if (item.quote?.planId && ['trial.invite', 'billing.checkout', 'billing.renew', 'billing.gift', 'redeem.create'].includes(item.operation)) {
       check(s.domain.catalog?.some(plan => plan.id === item.quote!.planId && plan.enabled),
         '商品已下架或变更，请重新提交', 409)
     }
@@ -88,6 +88,7 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
 
 // @module billing
 function campaignAudit(name: string, result: unknown) {
+  if (result && typeof result === 'object' && 'trialId' in result) return name + '.' + result.trialId
   if (result && typeof result === 'object' && 'campaignId' in result) {
     const status = 'status' in result ? '.' + result.status : ''
     return name + '.' + result.campaignId + status
@@ -141,7 +142,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       }
       // @end
     }
-    return preview ? { preview: true, approval: !!agent && operation.approval, result,
+    return preview ? { preview: true, approval: !!agent && operation.approval, result: name === 'redeem.create' ? {} : result,
       quote: approvalQuote(q.s.domain, name, input, result), // @only billing
     } : result
   }, name.startsWith('my.') ||

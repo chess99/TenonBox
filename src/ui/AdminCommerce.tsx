@@ -239,7 +239,10 @@ type Campaign = { id: string; name: string; status: string; policy: string; crea
 type CampaignClaim = { userId: string; claimedAt: number; codeSuffix: string }
 
 export function Codes() {
-  const { t, run } = useUi()
+  const { t, run, notify } = useUi()
+  const [review, inspect] = useState<{ input: object; credits: number; claims: number; memberDays: number; unit: number; once: boolean }>()
+  const [checking, checkingNow] = useState(false)
+  const label = (c: Campaign) => c.name || t('未命名批次', 'Unnamed batch') + ' · ' + c.id.slice(0, 8)
   const [open, set] = useState(false),
     [member, choose] = useState(false),
     [batch, result] = useState<string[]>([]),
@@ -249,7 +252,7 @@ export function Codes() {
   return (
     <>
       <div className="row">
-        <small>{t('未命名的兑换码仍按每人每码限领一次。', 'Unnamed codes still allow one claim per account per code.')}</small>
+        <small>{t('新批次默认每位用户限领一次。历史兑换码继续按原规则领取。', 'New batches default to one claim per account. Existing codes keep their original rules.')}</small>
         <button className="primary" onClick={() => { setCampaignName(''); set(true) }}>
           <Plus />
           {t('生成兑换码', 'Create codes')}
@@ -263,7 +266,7 @@ export function Codes() {
           render={(page) => <Table
             columns={[t('活动', 'Campaign'), t('领取规则', 'Claim rule'), t('码数 / 领取次数', 'Codes / claims'), t('状态', 'Status'), t('操作', 'Actions')]}
             rows={page.map(c => [
-              <div>{c.name}<br /><small>{date(c.createdAt)}</small></div>,
+              <div>{label(c)}<br /><small>{date(c.createdAt)}</small></div>,
               c.policy === 'once' ? t('每人每活动一次', 'Once per account per campaign') : t('每人每码一次', 'Once per account per code'),
               c.codeCount + ' / ' + c.claimCount,
               c.status === 'active' ? t('未暂停', 'Not paused') : t('已暂停', 'Paused'),
@@ -279,7 +282,7 @@ export function Codes() {
           />}
         />
       </section>
-      {selected && <Modal title={selected.name + ' · ' + t('领取记录', 'Claims')} close={() => select(undefined)}>
+      {selected && <Modal title={label(selected) + ' · ' + t('领取记录', 'Claims')} close={() => select(undefined)}>
         <AdminList<CampaignClaim>
           operation="redeem.campaignClaims"
           campaignId={selected.id}
@@ -293,7 +296,7 @@ export function Codes() {
       <section aria-labelledby="redeem-codes-heading">
         <h3 id="redeem-codes-heading">{t('兑换码', 'Redemption codes')}</h3>
         {codeCampaign && <div className="row">
-          <small>{codeCampaign.name}</small>
+          <small>{label(codeCampaign)}</small>
           <button onClick={() => filterCodes(undefined)}>{t('查看全部兑换码', 'Show all codes')}</button>
         </div>}
         <AdminList<RedeemCode>
@@ -328,35 +331,36 @@ export function Codes() {
         <Modal title={t('生成兑换码', 'Create codes')} close={() => set(false)}>
           <form
             className="stack"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               const { amount, days, limit, count, planId, memberDays, campaignPolicy } = values(e)
-              void run(
-                'redeem.create',
-                {
-                  ...(member ? { planId, memberDays: +memberDays } : { amount: +amount }),
-                  days: +days,
-                  limit: +limit,
-                  count: +count,
-                  ...(campaignName.trim() && { campaignName: campaignName.trim(), campaignPolicy }),
-                },
-                (r) => {
-                  set(false)
-                  result(r.codes ?? [r.code!])
-                },
-              )
+              const input = { ...(member ? { planId, memberDays: +memberDays } : { amount: +amount }),
+                days: +days, limit: +limit, count: +count, campaignPolicy,
+                ...(campaignName.trim() && { campaignName: campaignName.trim() }) }
+              checkingNow(true)
+              try {
+                const response = await fetch('/api/actions/redeem.create', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Preview': 'true' },
+                  body: JSON.stringify(input),
+                })
+                const reply = await response.json()
+                if (!response.ok) throw Error(reply.error || 'HTTP ' + response.status)
+                inspect({ input, ...reply.quote.gross, unit: reply.quote.credits, once: campaignPolicy === 'once' })
+                set(false)
+              } catch (err) { notify(err instanceof Error ? err.message : t('预览失败', 'Preview failed')) }
+              finally { checkingNow(false) }
             }}
           >
             <label>
               {t('活动名称（可选）', 'Campaign name (optional)')}
               <input value={campaignName} maxLength={80} onChange={e => setCampaignName(e.target.value)} />
             </label>
-            {campaignName.trim() && <label>
+            <label>
               {t('领取规则', 'Claim rule')}
               <select name="campaignPolicy" defaultValue="once">
                 <option value="once">{t('每人每活动一次', 'Once per account per campaign')}</option>
                 <option value="per-code">{t('每人每码一次', 'Once per account per code')}</option>
               </select>
-            </label>}
+            </label>
             <label>
               {t('权益类型', 'Benefit')}
               <select onChange={(e) => choose(e.target.value === 'plan')} value={member ? 'plan' : 'credits'}>
@@ -386,10 +390,21 @@ export function Codes() {
               {t('兑换期限（天）', 'Code lifetime (days)')}
               <input name="days" type="number" min="1" max="3650" defaultValue={30} required />
             </label>
-            <Send>{t('确认生成', 'Generate')}</Send>
+            <small>{t('每批上限：100 万积分、36,500 会员天。', 'Per batch: up to 1,000,000 credits and 36,500 membership days.')}</small>
+            <button className="primary" disabled={checking}>{t('预览整批权益', 'Preview batch')}</button>
           </form>
         </Modal>
       )}
+      {review && <Modal title={t('确认批次额度', 'Review batch limits')} close={() => inspect(undefined)}>
+        <p>{review.once ? t('每人整个批次限领一次。', 'One claim per account across this batch.') :
+          t('每个账户可领取多个不同的码。', 'Each account may claim several different codes.')}</p>
+        <dl><dt>{t('最多领取次数', 'Maximum claims')}</dt><dd>{review.claims.toLocaleString()}</dd>
+          <dt>{t('最多发放积分', 'Maximum credits')}</dt><dd>{review.credits.toLocaleString()}</dd>
+          <dt>{t('会员总天数上限', 'Maximum membership days')}</dt><dd>{review.memberDays.toLocaleString()}</dd></dl>
+        <button className="primary" onClick={() => void run('redeem.create', { ...review.input, expectedCredits: review.unit }, r => {
+          inspect(undefined); result(r.codes ?? [r.code!])
+        })}>{t('确认生成', 'Generate codes')}</button>
+      </Modal>}
       {batch.length > 0 && (
         <Modal
           title={t('已生成 ' + batch.length + ' 个兑换码', batch.length + ' codes created')}

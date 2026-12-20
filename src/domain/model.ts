@@ -54,6 +54,11 @@ export type Order = Owned & {
   periodEnd?: number
   commission?: { userId: string; amount: number; availableAt?: number }
 }
+export type Trial = Owned & {
+  planId: string; name: string; credits: number; memberDays: number; inviteUntil: number
+  issuedBy: string; status: "invited" | "active" | "revoked"
+  acceptedAt?: number; expiresAt?: number; revokedAt?: number; revokedBy?: string; recovered?: number
+}
 export type Batch = Owned & {
   remaining: number
   spent: number
@@ -89,7 +94,7 @@ export function taskTimedOut(task: Task, now: number) {
 
 type Entry = Owned & {
   amount: number
-  type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund"
+  type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund" | "revoke"
   reason: string
   sourceId: string
 }
@@ -131,6 +136,7 @@ export type DomainState = {
   catalog?: Plan[]
   settings?: { signupCredits: number; signupDays: number; submissionPrice: number }
   policy?: Policy
+  trials?: Trial[]
   memberships?: Membership[]
   orders: Order[]
   subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string })[]
