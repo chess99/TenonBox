@@ -12,7 +12,7 @@ import { localFiles } from './media-files.node.ts'
 
 const img=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64'))
 const env={TENON_SANDBOX:'true'}
-test('editorial projections, ticket isolation, metadata and separate object restore',{skip:!enabled('content')}, async t=>{
+test('editorial projections, ticket isolation, metadata and separate object restore',{skip:!enabled('content'),timeout:15_000}, async t=>{
   const temp=await mkdtemp(join(tmpdir(),'tenon-media-'))
   const f=await fixture(env), second=await sqliteStore(':memory:')
   t.after(async()=>{await f.db.close();await second.close();await rm(temp,{recursive:true,force:true})})

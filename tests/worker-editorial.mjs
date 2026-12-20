@@ -24,7 +24,7 @@ assert(png.length>256*1024 && png.length<=2*1024*1024)
 const external=[]
 const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,host:'127.0.0.1',cf:false,
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
-  bindings:{TENON_SANDBOX:'true',APP_URL:origin},d1Databases:{DB:'media'},r2Buckets:['JOURNAL_FILES','TICKET_FILES'],
+  bindings:{TENON_SANDBOX:'true',APP_URL:origin,BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID()},d1Databases:{DB:'media'},r2Buckets:['JOURNAL_FILES','TICKET_FILES'],
   resourcePersistencePath:dir,outboundService:req=>{external.push(req.url);return new Response(null,{status:503})}}))
 try{
   async function call(path,cookie='',data,payload){
