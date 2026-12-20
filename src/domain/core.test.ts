@@ -20,8 +20,8 @@ test("查询元数据、管理员授权和分页参数在领域内校验", () =>
     assert.throws(() => run(null, meta.name), /请先登录/)
     if (meta.role === "admin") assert.throws(() => run(a, meta.name), /需要管理员权限/)
     const args = meta.name === "my.conversation" ? { id: "x" } : ["admin.timeline", "billing.rights"].includes(meta.name) ? { userId: a.id } : meta.name === "redeem.campaignClaims" ? { campaignId: "x" } : {}
-    assert.throws(() => run(admin, meta.name, { ...args, limit: 101 }), /参数 limit/)
-    assert.throws(() => run(admin, meta.name, { ...args, offset: -1 }), /参数 offset/)
+    assert.throws(() => run(admin, meta.name, { ...args, limit: 101 }), Object.hasOwn(meta.schema.properties, "limit") ? /参数 limit/ : /未声明的参数/)
+    assert.throws(() => run(admin, meta.name, { ...args, offset: -1 }), Object.hasOwn(meta.schema.properties, "offset") ? /参数 offset/ : /未声明的参数/)
   }
   assert.throws(() => run(admin, "admin.timeline"))
   assert.throws(() => run(admin, "admin.timeline", { userId: a.id, offset: -1 }))
