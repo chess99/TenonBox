@@ -10,10 +10,10 @@ test('品牌首页：区块、双语明暗主题、手机注册并继续原旅�
   const directory = product.preset === 'directory' && enabled('showcase')
   await page.goto('/zh/')
   await expect(page.locator('main h1')).toBeVisible()
-  await expect(page.locator('main .launch-kicker').first()).toContainText(product.brand)
+  await expect(page.locator('main [data-slot=kicker]').first()).toContainText(product.brand)
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
-  const classes = await page.locator('main > section').evaluateAll(nodes => nodes.map(e => e.className))
-  expect(classes).toEqual(['launch-hero', ...blocks.map(b => 'launch-' + (b === 'workflow' ? 'steps' : b))])
+  const classes = await page.locator('main > section').evaluateAll(nodes => nodes.map(e => e.getAttribute('data-block')))
+  expect(classes).toEqual(['hero', ...blocks])
   await fit(page)
   await page.getByRole('link', { name: 'EN', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')

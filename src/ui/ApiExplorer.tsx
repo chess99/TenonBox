@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight, Play } from 'lucide-react'
-import { Busy, Copy, Layout, useUi } from './common'
+import { Busy, Copy, useUi } from './common'
+
+import { Button, buttonVariants } from '../components/ui/button'
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
+import { Textarea } from '../components/ui/input'
+import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 
 type Schema = {
   required: string[]
@@ -23,8 +29,8 @@ function example(schema: Schema) {
 }
 function Shell({ command }: { command: string }) {
   return (
-    <div className="shell">
-      <pre>{command}</pre>
+    <div className="flex min-w-0 items-start justify-between gap-2 rounded-control bg-[#1e252a] p-4 text-[#f3f4f7] [&_button]:text-white">
+      <pre className="max-h-96 overflow-auto font-mono text-sm leading-relaxed break-all whitespace-pre-wrap">{command}</pre>
       <Copy value={command} />
     </div>
   )
@@ -79,22 +85,22 @@ function Request({ op }: { op: Operation }) {
     }
   }
   return (
-    <div className="stack">
-      <div className="group">
+    <div className="grid min-w-0 gap-5">
+      <div className="flex flex-wrap items-center gap-2">
         <code>POST {endpoint}</code>
         <Copy value={origin + endpoint} />
       </div>
-      <p>{op.description}</p>
+      <p className="leading-relaxed text-muted-foreground">{op.description}</p>
       {op.approval && (
-        <small>{t('令牌执行此操作时需要审批。', 'API key requests require approval for this operation.')}</small>
+        <small className="text-sm text-muted-foreground">{t('令牌执行此操作时需要审批。', 'API key requests require approval for this operation.')}</small>
       )}
       <details>
-        <summary>{t('参数结构', 'Request schema')}</summary>
+        <summary className="cursor-pointer font-semibold">{t('参数结构', 'Request schema')}</summary>
         <Shell command={JSON.stringify(op.schema, null, 2)} />
       </details>
       <label>
         {t('请求体', 'Request body')} · JSON
-        <textarea
+        <Textarea className="mt-2 font-mono"
           rows={5}
           spellCheck={false}
           maxLength={10000}
@@ -106,17 +112,17 @@ function Request({ op }: { op: Operation }) {
         />
       </label>
       <Shell command={curl} />
-      <div className="row">
-        <small>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <small className="text-sm text-muted-foreground">
           {t('预览使用当前账户权限，不会保存更改。', 'Preview uses your session without saving changes.')}
         </small>
         {user ? (
-          <button className="primary" onClick={preview} disabled={sending}>
+          <Button onClick={preview} disabled={sending}>
             {sending ? <Busy /> : <Play />}
             {t('预览请求', 'Preview request')}
-          </button>
+          </Button>
         ) : (
-          <Link className="button primary" to="/login">
+          <Link className={buttonVariants()} to="/login">
             {t('登录后预览', 'Log in to preview')}
           </Link>
         )}
@@ -183,47 +189,50 @@ export function ApiExplorer() {
     2,
   )
   return (
-    <Layout
+    <DocumentPage
       title={t('API 控制台', 'API console')}
       action={
-        <div className="group">
-          <a className="button" href="/api/openapi.json">
+        <div className="flex flex-wrap items-center gap-2">
+          <a className={buttonVariants({variant:'outline'})} href="/api/openapi.json">
             OpenAPI
             <ArrowUpRight />
           </a>
-          <Link className="button dark" to="/keys">
+          <Link className={buttonVariants({variant:'secondary'})} to="/keys">
             {t('管理令牌', 'Manage keys')}
           </Link>
         </div>
       }
     >
-      <section className="card stack api-explorer">
+      <Tabs defaultValue="http">
+        <TabsList className="w-fit" aria-label={t('接口协议', 'API protocol')}>
+          <TabsTrigger value="http">HTTP</TabsTrigger><TabsTrigger value="mcp">MCP</TabsTrigger>
+        </TabsList>
+        <TabsContent value="http"><section className={documentPanel}>
         {error ? (
-          <p>{error}</p>
+          <p className="leading-relaxed text-muted-foreground">{error}</p>
         ) : selected ? (
           <>
-            <label>
-              {t('可用操作', 'Available operations')}
-              <select value={selected.name} onChange={(e) => choose(e.target.value)}>
-                {ops.map((op) => (
-                  <option key={op.name}>{op.name}</option>
-                ))}
-              </select>
-            </label>
+            <div className="grid gap-2">
+              <span id="operation-label" className="font-semibold">{t('可用操作', 'Available operations')}</span>
+              <Select value={selected.name} onValueChange={value => { if (value) choose(value) }}>
+                <SelectTrigger aria-labelledby="operation-label"><SelectValue/></SelectTrigger>
+                <SelectContent>{ops.map(op => <SelectItem key={op.name} value={op.name}>{op.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
             <Request key={selected.name} op={selected} />
           </>
         ) : (
-          <p>{t('通过 OpenAPI 查看操作和参数。', 'See OpenAPI for operations and parameters.')}</p>
+          <p className="leading-relaxed text-muted-foreground">{t('通过 OpenAPI 查看操作和参数。', 'See OpenAPI for operations and parameters.')}</p>
         )}
-      </section>
-      <article className="card stack">
-        <div className="row">
-          <h2>MCP</h2>
-          <Link to="/help" className="accent">
+        </section></TabsContent>
+        <TabsContent value="mcp"><article className={documentPanel}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold">MCP</h2>
+          <Link to="/help" className="text-accent-foreground hover:underline">
             {t('帮助中心', 'Help center')} →
           </Link>
         </div>
-        <p>
+        <p className="leading-relaxed text-muted-foreground">
           {t(
             '在客户端配置 HTTP 端点和 Bearer 令牌。下面的 JSON-RPC 请求需要 workspace.read 权限。',
             'Configure an HTTP endpoint and a Bearer token. This JSON-RPC example requires workspace.read.',
@@ -231,7 +240,8 @@ export function ApiExplorer() {
         </p>
         <Shell command={origin + '/api/mcp'} />
         <Shell command={call} />
-      </article>
-    </Layout>
+        </article></TabsContent>
+      </Tabs>
+    </DocumentPage>
   )
 }

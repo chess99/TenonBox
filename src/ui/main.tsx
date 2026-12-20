@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Link,
   useLocation,
   useNavigate,
-  useRouter,
 } from '@tanstack/react-router'
-import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun, X } from 'lucide-react'
+import { X } from 'lucide-react'
+import { Header } from '../components/blocks/navigation'
+import { Button } from '../components/ui/button'
+import '../styles/globals.css'
 import { localized, unprefixed } from '../locale'
 import { enabled, product } from '../product'
 import { auth, profile, restricted, visible } from './routes'
@@ -25,178 +26,6 @@ const Chat = lazy(() => import('./Chat').then(m => ({ default: m.Chat }))) // @o
 const Pricing = lazy(() => import('./Pricing').then(m => ({ default: m.Pricing }))) // @only billing
 const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }))) // @only billing
 const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
-
-function Header({ alternateHref, theme, toggle }: { alternateHref: string; theme: string; toggle: () => void }) {
-  const {
-    state: { user, data, permissions },
-    t,
-    en,
-    path,
-    run,
-    go,
-  } = useUi()
-  const router = useRouter()
-  const [menu, show] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => show(false), [path])
-  useEffect(() => {
-    const hide = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) show(false)
-    }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') show(false)
-    }
-    document.addEventListener('click', hide)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('click', hide)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [])
-  const links = [
-    [product.home === '/' ? '/' : '/create', t('创作台', 'Create')], // @only ai
-    ['/chat', t('对话', 'Chat')], // @only ai
-    ['/showcase', t('发现', 'Explore')], // @only showcase
-    ['/pricing', t('定价', 'Pricing')], // @only billing
-    ['/blog', t('博客', 'Blog')], // @only content
-    [
-      '/docs',
-      product.preset === 'minimal'
-        ? t('账户中心', 'Account')
-        : product.preset === 'api'
-          ? 'API'
-          : t('文档', 'Docs'),
-    ],
-  ]
-    .filter(([href]) => visible(href))
-    .map(([href, title]) => (
-      <Link key={href} to={href} className={path === href ? 'selected' : ''}>
-        {title}
-      </Link>
-    ))
-  return (
-    <header>
-      <Link className="brand" to="/">
-        <img src="/tenon.svg" alt="" />
-        <b className="brand-word">{product.brand}</b>
-        {!en && product.brandZh && <span>{product.brandZh}</span>}
-      </Link>
-      <nav>{links}</nav>
-      <div className="tools">
-        <a className="plain language" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'}
-          onClick={event => {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-            event.preventDefault()
-            // Keep mounted forms, dialogs and pagination while the localized loader and head are refreshed.
-            const dest = new URL(alternateHref, window.location.origin)
-            dest.hash = window.location.hash
-            router.history.push(dest.pathname + dest.search + dest.hash)
-            void router.invalidate()
-          }} title={t('English', '简体中文')}>
-          <Globe2 />{t('EN', '中文')}
-        </a>
-        <button className="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
-          {theme === 'dark' ? <Sun /> : <Moon />}
-        </button>
-        <i />
-        {user ? (
-          <>
-            {/* @module billing */}
-            {enabled('billing') && (
-              <Link className="balance" to="/billing">
-                <Coins />
-                {data.balance}
-              </Link>
-            )}
-            {/* @end */}
-            <Link to="/inbox" className="inbox" title={t('通知', 'Inbox')}>
-              <Bell />
-              {data.notifications.some((n) => !n.read) && <b />}
-            </Link>
-          </>
-        ) : (
-          <>
-            <Link to="/login" className="sign-in">
-              {t('登录', 'Log in')}
-            </Link>
-            <Link to="/register" className="button dark sign-up">
-              {t('免费注册', 'Sign up')}
-            </Link>
-          </>
-        )}
-        <div ref={ref} className={user ? 'account' : 'guest'}>
-          <button
-            className="plain"
-            title={user?.name || t('菜单', 'Menu')}
-            aria-expanded={menu}
-            onClick={() => show(!menu)}
-          >
-            {user ? (
-              <>
-                <b className="avatar">{Array.from(user.name)[0].toUpperCase()}</b>
-                <ChevronDown />
-              </>
-            ) : (
-              <Menu />
-            )}
-          </button>
-          {menu && (
-            <div className="menu" onClick={() => show(false)}>
-              {user && (
-                <>
-                  <strong>{user.name}</strong>
-                  <small>{user.email}</small>
-                  <hr />
-                </>
-              )}
-              <div className="mobile-links">{links}</div>
-              {user ? (
-                <>
-                  {/* @module ai */}
-                  {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
-                  {/* @end */}
-                  {/* @module billing */}
-                  {enabled('billing') && <Link to="/billing">{t('账单与积分', 'Billing')}</Link>}
-                  {/* @end */}
-                  <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
-                  <Link to="/inbox">{t('通知', 'Inbox')}</Link>
-                  {/* @module support */}
-                  {enabled('support') && <Link to="/support">{t('支持工单', 'Support')}</Link>}
-                  {/* @end */}
-                  {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
-                  <hr />
-                  <button
-                    onClick={() =>
-                      run('auth/logout', {}, () => {
-                        for (const item of [
-                          'draft',
-                          'prompt-text',
-                          'prompt-video',
-                          'prompt-music',
-                          'prompt-image',
-                          'return',
-                          'chat-id',
-                          'chat-draft',
-                        ])
-                          sessionStorage.removeItem(item)
-                        go('/')
-                      })
-                    }
-                  >
-                    <LogOut />
-                    {t('退出登录', 'Log out')}
-                  </button>
-                </>
-              ) : (
-                <Link to="/register">{t('免费注册', 'Sign up')}</Link>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </header>
-  )
-}
 
 export function HomePage() {
   if (!visible(product.home)) return <Content missing />
@@ -353,11 +182,11 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   }, [path])
   if (!state || error)
     return (
-      <div className="empty">
+      <div className="grid min-h-36 place-content-center gap-3 text-muted-foreground">
         {error ? (
           <>
             <p>{error}</p>
-            <button onClick={refresh}>{t('重试', 'Retry')}</button>
+            <Button variant="outline" onClick={refresh}>{t('重试', 'Retry')}</Button>
           </>
         ) : (
           <Busy />
@@ -368,8 +197,9 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
     <Context.Provider
       value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
+      <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2">{t('跳至主要内容', 'Skip to content')}</a>
       <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
-      <Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense>
+      <div id="page-content" tabIndex={-1} data-ui="legacy"><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
       <Footer />
       {/* @module billing */}
       {checkout && state.user && (
@@ -377,11 +207,11 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       )}
       {/* @end */}
       {toast && (
-        <div role="status" className="toast">
+        <div role="status" className="toast fixed bottom-6 left-1/2 z-30 flex max-w-[95vw] -translate-x-1/2 items-center gap-3 rounded-xl bg-foreground py-2 pr-2 pl-4 text-card shadow-paper">
           {toast}
-          <button className="icon" title={t('关闭', 'Close')} onClick={() => notify('')}>
-            <X />
-          </button>
+          <Button variant="ghost" size="icon" className="text-card hover:bg-card/15 hover:text-card" title={t('关闭', 'Close')} onClick={() => notify('')}>
+            <X aria-hidden="true"/>
+          </Button>
         </div>
       )}
     </Context.Provider>

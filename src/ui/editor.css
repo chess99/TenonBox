@@ -1,3 +1,7 @@
+@layer theme, base, components, utilities;
+/* Route-local compatibility island. Converted blocks are excluded. */
+@layer components {
+@scope ([data-ui="legacy"]) to ([data-ui="modern"]) {
 .editor {
   display: grid;
   grid-template-columns: clamp(390px, 31vw, 470px) 1fr;
@@ -526,4 +530,7 @@
   .chat-room > .row {
     padding: 9px 2px;
   }
+}
+
+}
 }

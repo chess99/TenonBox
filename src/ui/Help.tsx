@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Search } from 'lucide-react'
 import { enabled } from '../product'
-import { Empty, Layout, useUi } from './common'
+import { Empty, useUi } from './common'
+import { DocumentPage, documentPanel } from '../components/blocks/document-page'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Input } from '../components/ui/input'
 
 export function Help() {
   const {
@@ -235,29 +238,29 @@ export function Help() {
     }))
     .filter((item) => item.questions.length)
   return (
-    <Layout
+    <DocumentPage
       title={t('帮助中心', 'Help center')}
       action={
         enabled('support') && (
-          <Link to="/support" className="button">
+          <Link to="/support" className={buttonVariants({variant:'outline'})}>
             {t('联系支持', 'Contact support')}
           </Link>
         )
       }
     >
-      <label className="search">
-        <Search />
-        <input
+      <label className="relative flex items-center">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 size-[17px] text-muted-foreground"/>
+        <Input aria-label={t('搜索帮助', 'Search help')} className="pl-10"
           type="search"
           placeholder={t('搜索问题、操作或关键词', 'Search questions or keywords')}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
       </label>
-      <div className="manual">
-        <nav>
+      <div className="grid min-w-0 gap-5 min-[721px]:grid-cols-[215px_minmax(0,1fr)] min-[721px]:gap-8">
+        <nav aria-label={t('帮助主题', 'Help topics')} className="flex max-w-full items-start gap-1 overflow-x-auto p-1 min-[721px]:flex-col">
           {articles.map((item) => (
-            <button
+            <Button variant="ghost" className="shrink-0 justify-start aria-pressed:bg-card aria-pressed:text-accent-foreground aria-pressed:shadow-paper"
               key={item.path}
               aria-pressed={!searchText && item.name === current}
               onClick={() => {
@@ -266,20 +269,20 @@ export function Help() {
               }}
             >
               {item.name}
-            </button>
+            </Button>
           ))}
         </nav>
-        <div className="stack">
+        <div className="grid min-w-0 gap-5">
           {results.map((item) => (
-            <section className="card stack" key={item.path}>
-              <h2>{item.name}</h2>
+            <section className={documentPanel} key={item.path}>
+              <h2 className="text-xl font-bold tracking-tight">{item.name}</h2>
               {item.questions.map(([q, a]) => (
                 <article key={q}>
-                  <h3>{q}</h3>
-                  <p>{a}</p>
+                  <h3 className="mb-2 text-base font-semibold">{q}</h3>
+                  <p className="max-w-[80ch] leading-[1.85] text-muted-foreground">{a}</p>
                 </article>
               ))}
-              <Link to={item.path} className="group accent">
+              <Link to={item.path} className="inline-flex w-fit items-center gap-2 text-accent-foreground hover:underline [&_svg]:size-4">
                 {item.path === '/api-explorer'
                   ? t('打开 API 控制台', 'Open API console')
                   : t('前往', 'Open ') + item.name}
@@ -289,14 +292,14 @@ export function Help() {
           ))}
           {!results.length && (
             <Empty>
-              <button onClick={() => search('')}>
+              <Button variant="outline" onClick={() => search('')}>
                 {t('未找到匹配的问题，清除搜索', 'No results. Clear search')}
-              </button>
+              </Button>
             </Empty>
           )}
         </div>
       </div>
-    </Layout>
+    </DocumentPage>
   )
 }
 export function Info() {
@@ -429,7 +432,7 @@ export function Info() {
           // @end
         ]
   return (
-    <Layout
+    <DocumentPage
       title={
         changes
           ? t('更新日志', 'Changelog')
@@ -438,19 +441,19 @@ export function Info() {
             : t('服务约定', 'Terms of service')
       }
     >
-      <article className="card stack legal">
+      <article className={documentPanel}>
         {entries.map(([heading, text]) => (
           <section key={heading}>
-            <h2>{heading}</h2>
-            <p>{text}</p>
+            <h2 className="text-xl font-bold tracking-tight">{heading}</h2>
+            <p className="max-w-[80ch] leading-[1.85] text-muted-foreground">{text}</p>
           </section>
         ))}
       </article>
       {enabled('support') && (
-        <Link className="accent" to="/support">
+        <Link className="w-fit text-accent-foreground hover:underline" to="/support">
           {t('联系支持', 'Contact support')} →
         </Link>
       )}
-    </Layout>
+    </DocumentPage>
   )
 }

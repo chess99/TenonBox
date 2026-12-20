@@ -1,0 +1,87 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss" source(none);
+@source "../ui";
+@source "../components";
+@source "../routes";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--surface);
+  --color-muted-foreground: var(--subtle);
+  --color-primary: var(--action);
+  --color-primary-foreground: var(--on-action);
+  --color-secondary: var(--surface);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent: var(--accent-wash);
+  --color-accent-foreground: var(--accent-ink);
+  --color-border: var(--rule);
+  --color-input: var(--input-rule);
+  --color-ring: var(--accent-ink);
+  --color-destructive: var(--danger-ink);
+  --color-success: var(--success-ink);
+  --color-mark: var(--vermilion);
+  --shadow-paper: var(--paper-shadow);
+  --radius-control: 9px;
+  --radius-card: 16px;
+}
+@layer base {
+  :root {
+    --background: #f8f8f6;
+    --foreground: #1d1e20;
+    --card: #fff;
+    --surface: #f4f4f2;
+    --subtle: #65676c;
+    --rule: #e6e6e4;
+    --input-rule: #96979a;
+    --vermilion: #ed4a24;
+    --action: #b83817;
+    --on-action: #fff;
+    --accent-wash: #fff3ee;
+    --accent-ink: #bb3613;
+    --danger-ink: #ae2422;
+    --success-ink: #176a43;
+    --paper-shadow: 0 6px 20px #13161d0b, 0 2px 5px #13161d05;
+    --head: 70px;
+    /* Read-only aliases for route styles pending conversion. */
+    --bg: var(--background); --paper: var(--card); --ink: var(--foreground);
+    --muted: var(--subtle); --soft: var(--surface); --line: var(--rule);
+    --brand: var(--vermilion); --accent: var(--accent-ink); --tint: var(--accent-wash); --shadow: var(--paper-shadow);
+    font: 14px/1.5 Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    --background: #171819; --card: #222325; --foreground: #f3f4f7;
+    --surface: #303133; --subtle: #adb0b8; --rule: #3a3b3d; --input-rule: #777b82;
+    --vermilion: #eb4d24; --action: #ff805f; --on-action: #25180f; --accent-wash: #4b3025;
+    --accent-ink: #ff967c; --danger-ink: #ff9e98; --success-ink: #7ed4a7;
+    --paper-shadow: 0 8px 24px #0003;
+    color-scheme: dark;
+  }
+  @media (max-width: 600px) { :root { --head: 59px; } }
+  body { @apply bg-background text-foreground; overflow-wrap: anywhere; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
+  /* Prevent fixed popovers from painting behind application content. */
+  #root { isolation: isolate; }
+}
+
+/* Shared button and field recipes live below utilities; callers may override one
+   property without shipping a class resolver in the public shell. */
+@layer components {
+  .tb-button { @apply inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50; }
+  .tb-button svg { @apply size-[17px] shrink-0; }
+  .tb-button-default { @apply bg-primary text-primary-foreground hover:brightness-95; }
+  .tb-button-secondary { @apply bg-foreground text-card hover:opacity-90; }
+  .tb-button-outline { @apply border border-border bg-card text-foreground hover:bg-muted; }
+  .tb-button-ghost { @apply text-muted-foreground hover:bg-muted hover:text-foreground; }
+  .tb-button-destructive { @apply bg-destructive text-background hover:brightness-95; }
+  .tb-button-default-size { @apply min-h-11 px-4 py-2; }
+  .tb-button-sm-size { @apply min-h-9 px-3 py-1; }
+  .tb-button-icon-size { @apply size-10 p-0; }
+  .tb-input { @apply w-full min-w-0 rounded-control border border-input bg-card px-3 py-2.5 text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-destructive; }
+}

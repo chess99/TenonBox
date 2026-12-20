@@ -1,24 +1,7 @@
-.footer {
-  max-width: 1064px;
-  margin: 0 auto;
-  padding: 22px 22px 32px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px 24px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.footer > b {
-  color: var(--ink);
-  font-size: 16px;
-  letter-spacing: -0.5px;
-  margin-right: auto;
-}
-.footer .modal-body {
-  font-size: 14px;
-}
+@layer theme, base, components, utilities;
+/* Route-local compatibility island. Converted blocks are excluded. */
+@layer components {
+@scope ([data-ui="legacy"]) to ([data-ui="modern"]) {
 .choice {
   display: flex;
   align-items: flex-start;
@@ -58,45 +41,6 @@
 .search:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.manual {
-  display: grid;
-  grid-template-columns: 215px 1fr;
-  gap: 30px;
-}
-.manual nav {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-self: start;
-}
-.manual nav button {
-  justify-content: flex-start;
-  border: none;
-  color: var(--muted);
-  background: none;
-}
-.manual nav [aria-pressed='true'] {
-  background: var(--paper);
-  box-shadow: var(--shadow);
-  color: var(--accent);
-}
-.manual .card,
-.legal {
-  padding: 30px 36px;
-  gap: 25px;
-}
-.manual h3 {
-  font-size: 15px;
-  margin-bottom: 8px;
-}
-.manual p,
-.legal p {
-  color: color-mix(in srgb, var(--ink) 76%, var(--paper));
-  max-width: 80ch;
-}
-.legal h2 {
-  margin-bottom: 8px;
 }
 .journal-hero {
   display: flex;
@@ -264,21 +208,6 @@
   font-family: Consolas, monospace;
 }
 @media (max-width: 720px) {
-  .manual {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-  .manual nav {
-    flex-direction: row;
-    overflow: auto;
-    width: 100%;
-    padding-bottom: 6px;
-  }
-  .manual .card,
-  .legal {
-    padding: 20px;
-  }
   .journal-search {
     display: flex;
     flex-direction: column;
@@ -309,9 +238,6 @@
   .case .journal-cover {
     width: 150px;
   }
-  .footer > b {
-    width: 100%;
-  }
   .shell {
     padding: 10px;
   }
@@ -321,3 +247,6 @@
 .listing-cover.weave { background: repeating-linear-gradient(38deg,#385155 0 12px,#b6c9b1 12px 20px,#e3c196 20px 25px); }
 .listing-cover.hills { background: radial-gradient(ellipse at 15% 160%,#47675c 0 63%,transparent 64%),radial-gradient(ellipse at 85% 124%,#9eb09a 0 63%,transparent 64%),#eedbbb; }
 .listing-cover.orbit { background: repeating-radial-gradient(circle at 12% 120%,#3a4667 0 26px,#e3bdb0 27px 30px,#515e82 31px 52px); }
+
+}
+}

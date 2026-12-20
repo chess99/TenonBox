@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { enabled, product } from '../product'
 import { Modal, useUi } from './common'
+import { Button } from '../components/ui/button'
 import site from './site.json'
 
 const analytics = /^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
@@ -76,34 +77,34 @@ export function Footer() {
   }
   if (path === '/' || path === '/chat') return null
   return (
-    <footer className="footer">
-      <b>{product.brand}</b>
+    <footer data-ui="modern" className="mx-auto flex max-w-[1064px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-[22px] pt-6 pb-8 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
+      <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{product.brand}</b>
       <Link to="/help">{t('帮助中心', 'Help')}</Link>
       {enabled('content') && <Link to="/cases">{t('应用案例', 'Use cases')}</Link>}
       <Link to="/changelog">{t('更新日志', 'Changelog')}</Link>
       <Link to="/privacy">{t('隐私条款', 'Privacy')}</Link>
       <Link to="/terms">{t('服务约定', 'Terms')}</Link>
       {(analytics || chat) && (
-        <button
-          className="plain"
+        <Button variant="ghost" size="sm"
+          className="px-1"
           onClick={() => {
             edit(consent)
             open('settings')
           }}
         >
           {t('隐私设置', 'Privacy settings')}
-        </button>
+        </Button>
       )}
       {chat && (
-        <button
-          className="plain"
+        <Button variant="ghost" size="sm"
+          className="px-1"
           onClick={() => {
             edit(consent)
             open(consent.chat ? 'chat' : 'settings')
           }}
         >
           {t('在线客服', 'Live chat')}
-        </button>
+        </Button>
       )}
       {modal === 'settings' && (
         <Modal title={t('隐私设置', 'Privacy settings')} close={() => open('')}>

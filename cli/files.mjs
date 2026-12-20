@@ -4,20 +4,24 @@ export const secretPattern = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:sk_live
 
 // 正向清单。新模块须显式登记，所有源文件和目标路径都经逐级检查。
 const files = {
-  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE NOTICE README.md package-lock.json package.json playwright.config.ts tsconfig.json vite.config.ts wrangler.jsonc',
+  '': 'components.json .dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE NOTICE README.md package-lock.json package.json playwright.config.ts tsconfig.json vite.config.ts wrangler.jsonc',
   '.github/workflows': 'verify.yml',
   cli: 'tenonbox.mjs assemble.mjs files.mjs modules.mjs',
   docs: 'settings.md start.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
   public: 'tenon.svg social.svg',
   scripts: 'check-arch.mjs check-bundle.mjs',
   src: 'product.ts product.json cloudflare.d.ts locale.ts router.tsx server.tsx ssr.ts',
+  'src/styles': 'globals.css',
+  'src/lib': 'utils.ts',
+  'src/components/ui': 'button.tsx dialog.tsx feedback.tsx input.tsx select.tsx table.tsx tabs.tsx',
+  'src/components/blocks': 'legacy-modal.tsx navigation.tsx launch-print.tsx document-page.tsx',
   'src/routes': '__root.tsx index.tsx docs.tsx help.tsx changelog.tsx terms.tsx privacy.tsx $.tsx blog.index.tsx blog.$slug.tsx cases.tsx pricing.tsx showcase.tsx api.$.ts sitemap[.]xml.ts robots[.]txt.ts llms[.]txt.ts',
   'src/contracts': 'modules.ts ownership.ts',
   'src/domain': 'affiliate.ts art.ts catalog.ts trial.ts commerce.ts community.ts posts.ts support.ts credits.ts fixtures.ts fulfillment.ts fulfillment.modules.ts showcase.ts subscription.ts generation.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts showcase.test.ts affiliate.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
   'src/platform': 'trial.test.ts backup.ts jobs.ts jobs.test.ts site-health.ts concurrency.test.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts account-mail.ts account-mail.test.ts features.ts local.ts model.ts dispatch.server.ts runtime.server.ts runtime.node.server.ts runtime.worker.server.ts worker-cron.ts node-start.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts fixtures.ts core.test.ts billing.test.ts stripe-refunds.test.ts ai.test.ts content.test.ts showcase.test.ts support.test.ts affiliate.test.ts agents.test.ts storage.test.ts cli.test.ts',
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts period-report.ts affiliate-lines.ts migrations.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts stripe-refunds.ts paypal.ts subscriptions.ts storage.ts types.ts fixtures.ts models.test.ts payments.test.ts',
-  'src/ui': 'Launch.tsx launch.css PeriodReport.tsx PartnerOps.tsx SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx StripeRefund.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css main.tsx routes.ts',
+  'src/ui': 'Launch.tsx PeriodReport.tsx PartnerOps.tsx SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx StripeRefund.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css main.tsx routes.ts',
   tests: 'launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
 }
 const paths = directories => Object.entries(directories).flatMap(([dir, names]) =>
@@ -39,7 +43,7 @@ export const retiredFiles = [
     'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
     'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
   }),
-  'docs/next.md', 'scripts/dev.ts', 'src/ui/entry.tsx', 'public/robots.txt', 'tsconfig.server.json',
+  'src/ui/launch.css', 'docs/next.md', 'scripts/dev.ts', 'src/ui/entry.tsx', 'public/robots.txt', 'tsconfig.server.json',
   'src/platform/node.ts', 'src/platform/worker.ts', 'src/platform/http.ts',
   ...repoOnly, 'adapters/start/src/meta.ts', 'src/domain/domain.test.ts', 'src/platform/platform.test.ts',
   'src/providers/providers.test.ts', 'tests/workbench.spec.ts',

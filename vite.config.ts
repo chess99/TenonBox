@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig, type Plugin } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import { nitro } from 'nitro/vite'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 
 // The ten built-in illustrations are deterministic build assets. A visitor's own prompt
@@ -40,7 +41,7 @@ function posterAssets(): Plugin {
 export default defineConfig(({ mode }) => {
   const worker = mode === 'worker'
   return {
-    plugins: [posterAssets(), tanstackStart(), nitro({
+    plugins: [tailwindcss(), posterAssets(), tanstackStart(), nitro({
       preset: worker ? 'cloudflare_module' : 'node_server',
       renderer: false,
       compatibilityDate: '2026-01-01',
@@ -50,7 +51,7 @@ export default defineConfig(({ mode }) => {
       routeRules: { '/**': { headers: { 'referrer-policy':'no-referrer','x-frame-options':'DENY','x-content-type-options':'nosniff' } } },
     }), react()],
     ssr: { external: ['cloudflare:workers'] },
-    resolve: { alias: {'#tenon/runtime': resolve('src/platform/runtime.' + (worker ? 'worker' : 'node') + '.server.ts')}, dedupe: ['react','react-dom','@tanstack/react-router'] },
+    resolve: { alias: {'@':resolve('src'), '#tenon/runtime': resolve('src/platform/runtime.' + (worker ? 'worker' : 'node') + '.server.ts')}, dedupe: ['react','react-dom','@tanstack/react-router'] },
     server: { host:'127.0.0.1', port:5173, strictPort:true, fs:{deny:['.env*','.dev.vars*','*.sqlite','*.sqlite3','*.sqlite-*','*.sqlite3-*','*.db','*.db-*','*.pem','**/.git/**','**/.data/**','**/.wrangler/**']} },
   }
 })

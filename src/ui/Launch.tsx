@@ -2,7 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { ArrowUpRight } from 'lucide-react'
 import { enabled, landingCopy, product } from '../product'
 import { useUi } from './common'
-import './launch.css'
+import { Button, buttonVariants } from '../components/ui/button'
+import { LaunchPrint } from '../components/blocks/launch-print'
+const kicker = 'font-mono text-xs font-semibold tracking-widest text-accent-foreground'
+const section = 'mt-10 border-t border-border pt-6'
+const heading = 'my-2 text-xl font-bold tracking-tight'
+const body = 'max-w-[75ch] leading-relaxed text-muted-foreground'
 
 // 两种首页都只指向真实安装的功能。即使后续移除模块，也保留可达的账户入口。
 export function Launch() {
@@ -22,33 +27,33 @@ export function Launch() {
     billing ? t('核对账单', 'Review your billing') : t('查看通知', 'Check your inbox'), billing ? t('在账单页查找订单和积分记录。', 'Find orders and credit history in your billing area.') : t('随时回到账户查看最新通知。', 'Revisit your inbox for account updates.'),
   ]
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
-  return <main className={'launch' + (directory ? ' launch-directory' : '')}>
-    <section className="launch-hero">
+  return <main data-ui="modern" className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
+    <section data-block="hero" className="grid items-center gap-[clamp(24px,6vw,80px)] min-[691px]:grid-cols-[1.4fr_1fr]">
       <div>
-        <p className="launch-kicker">{product.brand} / {directory ? t('项目目录', 'PROJECT DIRECTORY') : t('会员服务', 'MEMBER SERVICES')}</p>
-        <h1>{t(...copy.title)}</h1>
-        <p className="launch-intro">{t(...copy.summary)}</p>
-        <div className="group">
-          {user ? <Link className="button dark" to={directory ? '/showcase' : '/settings'}>{primary}</Link> :
-            <button className="dark" onClick={() => login(destination)}>{primary}</button>}
-          {(directory || billing) && <Link className="button" to={destination}>{directory ? t('浏览目录', 'Browse the directory') : t('查看定价', 'See pricing')} <ArrowUpRight /></Link>}
+        <p data-slot="kicker" className={kicker}>{product.brand} / {directory ? t('项目目录', 'PROJECT DIRECTORY') : t('会员服务', 'MEMBER SERVICES')}</p>
+        <h1 className="my-[.34em] max-w-[15ch] text-[clamp(36px,5.2vw,76px)] leading-[1.08] font-bold tracking-[-.05em] text-balance">{t(...copy.title)}</h1>
+        <p className="mt-4 mb-6 max-w-[52ch] text-lg leading-relaxed text-muted-foreground">{t(...copy.summary)}</p>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {user ? <Link className={buttonVariants({variant:'secondary'})} to={directory ? '/showcase' : '/settings'}>{primary}</Link> :
+            <Button variant="secondary" onClick={() => login(destination)}>{primary}</Button>}
+          {(directory || billing) && <Link className={buttonVariants({variant:'outline'})} to={destination}>{directory ? t('浏览目录', 'Browse the directory') : t('查看定价', 'See pricing')} <ArrowUpRight /></Link>}
         </div>
       </div>
-      <div className="launch-print" aria-hidden="true"><i /><i /><i /><b>{directory ? 'INDEX' : 'EDITION'} / 01</b></div>
+      <LaunchPrint directory={directory}/>
     </section>
-    {blocks.map(key => key === 'story' ? <section className="launch-story" key={key}>
-      <p className="launch-kicker">{directory ? t('收录原则', 'EDITORIAL POLICY') : t('开始之前', 'BEFORE YOU BEGIN')}</p>
-      <h2>{directory ? t('付费送审，通过后收录。', 'A review fee, not a promise of placement.') : t('先逛逛，再决定。', 'Explore before you commit.')}</h2>
-      <p>{directory ? t('编辑会核对简介和链接。退回修改后可沿用原订单再次送审。', 'An editor checks the description and link. If changes are requested, resubmit using the same order.') :
+    {blocks.map(key => key === 'story' ? <section data-block="story" className={section} key={key}>
+      <p data-slot="kicker" className={kicker}>{directory ? t('收录原则', 'EDITORIAL POLICY') : t('开始之前', 'BEFORE YOU BEGIN')}</p>
+      <h2 className={heading}>{directory ? t('付费送审，通过后收录。', 'A review fee, not a promise of placement.') : t('先逛逛，再决定。', 'Explore before you commit.')}</h2>
+      <p className={body}>{directory ? t('编辑会核对简介和链接。退回修改后可沿用原订单再次送审。', 'An editor checks the description and link. If changes are requested, resubmit using the same order.') :
         t('注册不需要银行卡，不会自动创建付费订单。', 'Registration does not require a card or create a paid order.')}</p>
-    </section> : key === 'workflow' ? <section className="launch-steps" key={key} aria-label={t('使用流程', 'How it works')}>
-      {[0, 1, 2].map(i => <article key={i}><small>0{i + 1}</small><h2>{journey[i * 2]}</h2><p>{journey[i * 2 + 1]}</p></article>)}
-    </section> : key === 'faq' ? <section className="launch-faq" key={key}>
-      <h2>{t('常见问题', 'Common questions')}</h2>
-      <details><summary>{directory ? t('项目下架会自动退款吗？', 'Does taking a listing down issue a refund?') : t('我需要马上付费吗？', 'Do I need to pay now?')}</summary>
-        <p>{directory ? t('不会。下架只改变公开状态，退款需另行处理。', 'No. Taking a listing down changes its visibility only. Refunds are handled separately.') :
+    </section> : key === 'workflow' ? <section data-block="workflow" className={section + ' grid gap-6 min-[691px]:grid-cols-3'} key={key} aria-label={t('使用流程', 'How it works')}>
+      {[0, 1, 2].map(i => <article key={i}><small className={kicker}>0{i + 1}</small><h2 className={heading}>{journey[i * 2]}</h2><p className={body}>{journey[i * 2 + 1]}</p></article>)}
+    </section> : key === 'faq' ? <section data-block="faq" className={section} key={key}>
+      <h2 className={heading}>{t('常见问题', 'Common questions')}</h2>
+      <details className="py-3"><summary className="cursor-pointer font-semibold">{directory ? t('项目下架会自动退款吗？', 'Does taking a listing down issue a refund?') : t('我需要马上付费吗？', 'Do I need to pay now?')}</summary>
+        <p className={body}>{directory ? t('不会。下架只改变公开状态，退款需另行处理。', 'No. Taking a listing down changes its visibility only. Refunds are handled separately.') :
           t('不用。创建账户不会扣费。', 'No. Creating an account is free.')}</p></details>
-      <Link to="/help">{t('前往帮助中心', 'Visit the help center')} ↗</Link>
+      <Link className="font-semibold text-accent-foreground hover:underline" to="/help">{t('前往帮助中心', 'Visit the help center')} ↗</Link>
     </section> : null)}
   </main>
 }

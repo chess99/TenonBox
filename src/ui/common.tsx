@@ -1,8 +1,13 @@
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { historySize, type ConversationSummary } from '../domain/model'
 import { visible } from './routes'
 import { Link } from '@tanstack/react-router'
-import { Check, Clipboard, LoaderCircle, X } from 'lucide-react'
+import { Check, Clipboard, LoaderCircle } from 'lucide-react'
+import { Button, buttonVariants } from '../components/ui/button'
+import { Badge } from '../components/ui/feedback'
+import { pageStyle, titleStyle } from '../components/blocks/document-page'
+const LegacyModal = lazy(() => import('../components/blocks/legacy-modal'))
+
 export type User = {
   id: string
   email: string
@@ -232,18 +237,17 @@ export const statusNames: Record<string, string> = {
 }
 export function Status({ value }: { value: string }) {
   const { t } = useUi()
-  return <span className={'badge ' + value}>{t(statusNames[value] || value, value === 'correction' ? 'Changes requested' : value)}</span>
+  const tone = ['succeeded','active','approved','paid','verified'].includes(value) ? 'success' : ['pending','unpaid','correction'].includes(value) ? 'accent' : ['failed','rejected'].includes(value) ? 'danger' : 'neutral'
+  return <Badge className="badge" tone={tone}>{t(statusNames[value] || value, value === 'correction' ? 'Changes requested' : value)}</Badge>
 }
 export function Busy() {
-  return <LoaderCircle className="spin" size={18} aria-label="Loading" />
+  return <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" role="status" aria-label="Loading" />
 }
 export function Copy({ value }: { value: string }) {
   const { t, notify } = useUi()
   const [done, set] = useState(false)
   return (
-    <button
-      type="button"
-      className="icon"
+    <Button type="button" variant="ghost" size="icon"
       title={t('复制', 'Copy')}
       onClick={async () => {
         try {
@@ -256,7 +260,7 @@ export function Copy({ value }: { value: string }) {
       }}
     >
       {done ? <Check /> : <Clipboard />}
-    </button>
+    </Button>
   )
 }
 export function Modal({
@@ -270,46 +274,14 @@ export function Modal({
   close: () => void
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const { t, toast } = useUi()
-  useEffect(() => {
-    const el = ref.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  return (
-    <dialog
-      className={wide ? 'wide' : ''}
-      ref={ref}
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-      aria-label={title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close()
-      }}
-    >
-      <div className="modal-body stack">
-        <div className="row">
-          <h2>{title}</h2>
-          <button className="icon" onClick={close} title={t('关闭', 'Close')}>
-            <X />
-          </button>
-        </div>
-        {children}
-        {toast && (
-          <small role="status" className="accent">
-            {toast}
-          </small>
-        )}
-      </div>
-    </dialog>
-  )
+  return <Suspense fallback={<Busy />}><LegacyModal title={title} closeLabel={t('关闭', 'Close')} close={close} wide={wide} message={toast}>
+    {children}
+  </LegacyModal></Suspense>
 }
 export function Empty({ children }: { children?: ReactNode }) {
   const { t } = useUi()
-  return <div className="empty">{children ?? t('暂无记录', 'No records yet')}</div>
+  return <div className="flex min-h-32 flex-wrap items-center justify-center gap-2 text-muted-foreground">{children ?? t('暂无记录', 'No records yet')}</div>
 }
 export function Send({
   children,
@@ -322,10 +294,10 @@ export function Send({
 }) {
   const { busy } = useUi()
   return (
-    <button disabled={disabled || busy} className={variant} type="submit">
+    <Button disabled={disabled || busy} variant={variant === 'dark' ? 'secondary' : 'default'} type="submit">
       {busy && <Busy />}
       {children}
-    </button>
+    </Button>
   )
 }
 export function values(event: FormEvent<HTMLFormElement>) {
@@ -377,7 +349,7 @@ export function useRemote<T>(path: string, input?: object, version?: unknown, de
 
 export function Retry({ error, reload }: Pick<Remote<unknown>, 'error' | 'reload'>) {
   const { t } = useUi()
-  return <Empty>{error?.message} <button onClick={reload}>{t('重试', 'Retry')}</button></Empty>
+  return <Empty>{error?.message} <Button variant="outline" onClick={reload}>{t('重试', 'Retry')}</Button></Empty>
 }
 
 export function Pager({ page, turn, more, label, loading }: {
@@ -386,10 +358,10 @@ export function Pager({ page, turn, more, label, loading }: {
   const { t } = useUi()
   if (!page && !more) return null
   return (
-    <nav className="pager" aria-label={label}>
-      <button disabled={!page} onClick={() => turn(page - 1)}>{t('上一页', 'Previous')}</button>
+    <nav data-ui="modern" className="pager flex items-center justify-center gap-3 py-1" aria-label={label}>
+      <Button variant="outline" size="sm" disabled={!page} onClick={() => turn(page - 1)}>{t('上一页', 'Previous')}</Button>
       <small>{loading ? <Busy /> : t(`第 ${page + 1} 页`, `Page ${page + 1}`)}</small>
-      <button disabled={!more || loading} onClick={() => turn(page + 1)}>{t('下一页', 'Next')}</button>
+      <Button variant="outline" size="sm" disabled={!more || loading} onClick={() => turn(page + 1)}>{t('下一页', 'Next')}</Button>
     </nav>
   )
 }
@@ -435,18 +407,18 @@ export function Layout({ children, title, action }: { children: ReactNode; title
     ...(user?.role === 'admin' || permissions?.length ? [['/admin', t('管理后台', 'Admin')]] : []),
   ].filter(([href]) => visible(href))
   return (
-    <div className="page stack">
+    <div className={pageStyle}>
       {links.some(([p]) => p === path) && (
-        <nav className="tabs">
+        <nav aria-label={t('账户导航', 'Account navigation')} data-ui="modern" className="flex max-w-full gap-1 overflow-auto p-1">
           {links.map(([p, label]) => (
-            <Link key={p} to={p} className={path === p ? 'chosen' : ''}>
+            <Link key={p} to={p} aria-current={path === p ? 'page' : undefined} className={buttonVariants({variant:'ghost',size:'sm',className:'aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-paper'})}>
               {label}
             </Link>
           ))}
         </nav>
       )}
-      <div className="row">
-        <h1>{title}</h1>
+      <div data-ui="modern" className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={titleStyle}>{title}</h1>
         {action}
       </div>
       {children}

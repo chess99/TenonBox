@@ -1,3 +1,7 @@
+@layer theme, base, components, utilities;
+/* Route-local compatibility island. Converted blocks are excluded. */
+@layer components {
+@scope ([data-ui="legacy"]) to ([data-ui="modern"]) {
 .admin-shell {
   display: grid;
   grid-template-columns: 218px minmax(0, 1fr);
@@ -501,4 +505,7 @@
   font:
     12px/1.6 Consolas,
     monospace;
+}
+
+}
 }
