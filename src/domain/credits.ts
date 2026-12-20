@@ -92,6 +92,7 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
     else if (error === "等待生成超时") task.progress = task.progress === "dispatching" ? "dispatch_unconfirmed" : "timed_out"
     else if (error === "付款已退回，任务取消") task.progress = "cancelled"
   }
+  delete task.chatDraft
   delete task.nextPollAt
   delete task.pollingAt
   task.finishedAt = now

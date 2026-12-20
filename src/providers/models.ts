@@ -60,6 +60,7 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
     ensure(task, "任务不存在", 404)
     if (task.status !== "pending") return { result: taskResult(task) }
+    ensure(!task.chatModel, "请从对话流恢复本轮", 409)
     ensure(task.kind === "text" || (task.kind === "image" && provider === "openai" && enabled.images),
       "此模型不支持该任务", 400)
     ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)

@@ -27,7 +27,7 @@
 
 ## 生成服务
 
-POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。先在事务内持久化领取标记，再发起网络请求。OpenAI、Gemini 已领取的任务不会二次外发。失败只记录通用错误，按原批次释放预占。进程中断时，已领取任务等待 5 分钟后再次请求即可释放，未领取的任务 1 小时后在后续业务写入中清理。图像不写入状态表，存储返回的 HTTPS 地址可直接用于下载。外部调用若已发生，失败释放本地积分无法撤销服务商费用。
+创作台的 POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。先在事务内持久化领取标记，再发起网络请求。OpenAI、Gemini 已领取的任务不会二次外发。失败只记录通用错误，按原批次释放预占。进程中断时，已领取任务等待 5 分钟后再次请求即可释放，未领取的任务 1 小时后在后续业务写入中清理。图像不写入状态表，存储返回的 HTTPS 地址可直接用于下载。外部调用若已发生，失败释放本地积分无法撤销服务商费用。
 
 | 服务 | 设置 |
 | --- | --- |
@@ -61,6 +61,13 @@ POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。�
 ## Replicate 异步媒体
 
 设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写接受 `input.prompt` 且只需该必填参数的具体模型版本哈希。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
+
+对话页只展示服务端允许的具体模型。`OPENAI_CHAT_MODELS`、`GEMINI_CHAT_MODELS` 可分别列出最多 16 个逗号分隔的模型 ID；未设置时使用各自的单模型配置。OpenRouter 使用 OpenAI 兼容入口和路由商的实际模型 ID。沙盒只列出 `sandbox:local`，不外连。
+
+1. 先用带稳定 `Idempotency-Key` 的 `actions/ai.chat` 提交 `{prompt, model, id?}`。获得回执前丢线，可在核对期限内复用原键和相同输入取回同一个任务；不创建第二轮。积分此时只是预占。
+2. 用本人的浏览器会话和同源 POST `/api/ai/stream`，正文 `{taskId}`。接口先持久化领取，再向所选模型发起一次请求；每个 `snapshot` SSE 事件包含已保存的本轮全文（非增量拼接）和状态。续传使用同一任务；`Last-Event-ID` 可跳过已见快照。原始 HTML 和回答内图片不渲染，已确认的正文支持 Markdown。
+3. 供应商明确完整结束且正文落库，才把预占记为消耗。取消观察不代表取消生成；如服务仍在运行可重新打开接着读。进程异常退出且无法确认上游结果时不重新派发；已领取任务超过 5 分钟，在维护或下次读取时释放。输出超过限制、截断、供应商不完整结束均不作为完成交付；本地释放不能撤销供应商已经产生的费用。被停用的账户／会话不能重新读取结果。
+4. 先运行本地模拟供应商专项 `node --import tsx --test src/platform/chat-stream.test.ts`。发行仓库构建两个目标后，还可分别运行 `node tests/chat-runtimes.mjs node` 和 `node tests/chat-runtimes.mjs d1`。它们不调用真实模型；部署前仍需单独确认模型可用、实际账单与输出上限。
 
 POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 表示尚未交付。作品库可查看服务商进度、文件下载、存储确认或具体重试原因。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。常驻 Node 服务每 15 秒、Workers Cron 每分钟扫描到期任务，每批最多顺序处理 4 个。Node 服务在进程启动时初始化任务定时器。服务进程休眠、未启动或未启用 Cron 时不会后台处理，超时后按既有规则释放预占。
 

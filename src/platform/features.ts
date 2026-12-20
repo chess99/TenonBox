@@ -64,6 +64,7 @@ export function publicProviders(domain: DomainState, env: Settings) {
     stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
     // @end
     // @module ai
+    chatModels: enabled('ai') ? (sandbox(env) ? ['sandbox:local'] : services.chatModels) : [],
     imageProviders: enabled('ai') ? services.imageProviders : [],
     replicate: enabled('ai') ? services.replicate : [],
     models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,

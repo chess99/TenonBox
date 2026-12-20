@@ -170,11 +170,13 @@ function checkProject(dir,framework,name,features){
       assert.equal(Object.hasOwn(manifest.files,file),included,file)
     }
     for(const dep of spec.npmDeps){
-      assert.equal(Object.hasOwn(pkg.dependencies,dep),features.includes(key))
-      assert.equal(Object.hasOwn(lock.packages,'node_modules/'+dep),features.includes(key))
+      const required=features.some(feature=>modules[feature].npmDeps.includes(dep))
+      assert.equal(Object.hasOwn(pkg.dependencies,dep),required)
+      assert.equal(Object.hasOwn(lock.packages[''].dependencies,dep),required)
+      if(required)assert.ok(Object.hasOwn(lock.packages,'node_modules/'+dep))
     }
   }
-  assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content'))
+  assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content') || features.includes('ai'))
   const files=distribution(framework,features)
   assert.equal(manifest.format,3)
   assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())

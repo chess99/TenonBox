@@ -5,12 +5,12 @@ import { operation, str } from "./operation.ts"
 import { render } from "./render.ts"
 
 function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"],
-                prompt: string, style = "alpine:3:4", conversationId?: string) {
+                prompt: string, style = "alpine:3:4", conversationId?: string, chatModel?: string) {
   const { sandbox, now, user, providers } = ctx
   check(sandbox || providers?.replicate?.includes(kind) || (kind === "image" && (providers?.images || providers?.imageProviders?.length)) ||
     (kind === "text" && providers?.models.length), "生成服务尚未配置", 503)
   const task: Task = { ...owned(user.id, now), kind, prompt, style, conversationId,
-    status: "pending", cost: costs[kind], holds: [] }
+    ...(chatModel && { chatModel }), status: "pending", cost: costs[kind], holds: [] }
   reserve(s, task, now)
   s.tasks.unshift(task)
   log(s, user.id, now, `已提交任务，预占 ${task.cost} 点`)
@@ -65,10 +65,11 @@ export const generation = [
   operation("user", "ai.create", "提交生成任务并预占积分",
     { kind: str(10, Object.keys(costs)), prompt: str(2000) }, { style: str(80) },
     (s, ctx, a) => submit(s, ctx, a.kind as Task["kind"], a.prompt, a.style)),
-  operation("user", "ai.chat", "新建或继续对话", { prompt: str(4000) }, { id: str() }, (s, ctx, a) => {
+  operation("user", "ai.chat", "新建或继续对话", { prompt: str(4000) }, { id: str(), model: str(140) }, (s, ctx, a) => {
+    if (a.model) check(ctx.sandbox ? a.model === "sandbox:local" : ctx.providers?.chatModels?.includes(a.model), "对话模型未启用", 400)
     if (a.id) conversation(s, ctx.user.id, a.id)
     const id = a.id ?? crypto.randomUUID()
-    return { ...submit(s, ctx, "text", a.prompt, "chat", id), id }
+    return { ...submit(s, ctx, "text", a.prompt, "chat", id, a.model), id }
   }),
   operation("user", "ai.deleteChat", "删除本人对话记录", { id: str() }, {}, (s, ctx, { id }) => {
     const removed = new Set(conversation(s, ctx.user.id, id))

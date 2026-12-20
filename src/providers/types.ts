@@ -9,7 +9,7 @@ export type Target = (
 export type Mutate = <T>(fn: (state: DomainState, ctx: Context) => T, target: Target) => Promise<T>
 export type ProviderEnv = Partial<Record<
   "APP_URL" | "FAL_KEY" | "KIE_API_KEY" | "OPENAI_API_KEY" | "OPENAI_MODEL" | "OPENAI_IMAGE_MODEL" | "OPENAI_BASE_URL" |
-  "GEMINI_API_KEY" | "GEMINI_MODEL" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_AUTO_RENEW" |
+  "OPENAI_CHAT_MODELS" | "GEMINI_CHAT_MODELS" | "GEMINI_API_KEY" | "GEMINI_MODEL" | "STRIPE_SECRET_KEY" | "STRIPE_WEBHOOK_SECRET" | "STRIPE_AUTO_RENEW" |
   "CREEM_API_KEY" | "CREEM_WEBHOOK_SECRET" | "PAYPAL_CLIENT_ID" | "PAYPAL_CLIENT_SECRET" |
   "PAYPAL_WEBHOOK_ID" | "PAYMENT_TEST_MODE" | "IMAGE_PUT_URL" | "IMAGE_WRITE_TOKEN" |
   "IMAGE_PUBLIC_URL" | "CREEM_PRODUCTS" | "S3_ENDPOINT" | "S3_REGION" | "S3_BUCKET" |
@@ -36,6 +36,13 @@ function prices(raw?: string) {
 // @end
 
 // @module ai
+// 公开字段只含明确的模型 ID；客户端不得指定服务地址、密钥或价格。
+export function chatModels(env: ProviderEnv): string[] {
+  const list = (provider: string, raw: string | undefined, fallback: string) =>
+    [...new Set((raw ?? fallback).split(",").map(id => id.trim()).filter(id => /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}$/.test(id)))].slice(0,16).map(id => provider + ":" + id)
+  return [...(env.OPENAI_API_KEY ? list("openai",env.OPENAI_CHAT_MODELS,env.OPENAI_MODEL ?? "gpt-4.1-mini") : []),
+    ...(env.GEMINI_API_KEY ? list("gemini",env.GEMINI_CHAT_MODELS,env.GEMINI_MODEL ?? "gemini-2.5-flash") : [])]
+}
 export function isOpenRouter(env: ProviderEnv) {
   return !!env.OPENAI_BASE_URL && URL.canParse(env.OPENAI_BASE_URL) &&
     new URL(env.OPENAI_BASE_URL).hostname === "openrouter.ai"
@@ -81,5 +88,7 @@ export function providers(env: ProviderEnv) {
   if (storage && env.FAL_KEY) imageProviders.push("fal")
   if (storage && env.KIE_API_KEY) imageProviders.push("kie")
   // @end
-  return { payments, models, images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
+  return { payments, models,
+    chatModels: chatModels(env), // @only ai
+    images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

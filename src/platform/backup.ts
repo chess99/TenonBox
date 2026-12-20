@@ -155,6 +155,9 @@ function inspect(archive: Archive) {
     data.orders = data.orders.map(row => plain(row) ? { stripe_refund_json: null, ...row } : row)
   // @end
   // @module ai
+  if (Array.isArray(data.tasks) && !data.schema_migrations?.some(m => m.id === '0030_chat_stream'))
+    data.tasks = data.tasks.map(row => plain(row) && !Object.hasOwn(row, 'chat_model') && !Object.hasOwn(row, 'chat_draft')
+      ? { ...row, chat_model: null, chat_draft: null } : row)
   // 旧版快照的两列均不存在；部分缺列属于损坏，不做推测。
   if (Array.isArray(data.tasks) && !data.schema_migrations?.some(m => m.id === '0007_ai_progress'))
     data.tasks = data.tasks.map(row => plain(row) && !Object.hasOwn(row, 'progress') && !Object.hasOwn(row, 'next_poll_at')

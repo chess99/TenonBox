@@ -6,6 +6,7 @@ import { Busy, Copy, Modal, Retry, date, useHistoryPage, useRemote, useUi, type 
 import { Button, buttonVariants } from '../components/ui/button'
 import { Textarea } from '../components/ui/input'
 import { Alert, Badge } from '../components/ui/feedback'
+import { StreamTurn, Answer } from './StreamTurn'
 import { Finish, ProviderSelect } from './Creator'
 
 type Thread = { id: string; title: string; total: number; turns: Task[] }
@@ -13,7 +14,7 @@ type Thread = { id: string; title: string; total: number; turns: Task[] }
 export function Chat() {
   const {
     state: { data, user, sandbox, providers },
-    run,
+    run, refresh,
     t,
     busy,
     login,
@@ -35,7 +36,24 @@ export function Chat() {
     markDraftReady(true)
   }, [])
   const [preferred, model] = useState('')
-  const provider = providers?.models.includes(preferred) ? preferred : providers?.models[0]
+  const choices = providers?.chatModels ?? []
+  const provider = choices.includes(preferred) ? preferred : choices[0]
+  type Intent = { key:string; created:number; body:{id?:string; prompt:string; model:string} }
+  const [uncertain, setUncertain] = useState<Intent>(), [notice, setNotice] = useState('')
+  const intentKey = user && 'tenon-chat-send:' + user.id
+  const inFlight = useRef(false)
+  useEffect(() => {
+    setUncertain(undefined); setNotice('')
+    if (!intentKey) return
+    const raw = sessionStorage.getItem(intentKey)
+    if (!raw) return
+    try {
+      const item = JSON.parse(raw) as Intent
+      if (typeof item.body?.prompt !== 'string' || typeof item.key !== 'string') throw Error()
+      if (Date.now()-item.created >= 23*3600_000) {sessionStorage.removeItem(intentKey); setNotice(t('上次发送的核对期限已过。请先查看历史；没有自动重发。','Recovery window expired. Check history first; nothing was resent.'));return}
+      setUncertain(item)
+    } catch {sessionStorage.removeItem(intentKey)}
+  },[intentKey])
   const [remove, confirm] = useState(false)
   const [historyOpen, showHistory] = useState(false)
   const messageInput = useRef<HTMLTextAreaElement>(null)
@@ -43,7 +61,7 @@ export function Chat() {
   const feed = useRef<HTMLDivElement>(null)
   const pending = (user && id && !active) || active?.turns.at(-1)?.status === 'pending'
   const anchor = useRef<number | null>(null)
-  const enabled = sandbox || provider
+  const enabled = !!provider
   const low = user && data.balance < data.costs.text
   const choose = (next: string) => {
     sessionStorage.setItem('chat-id', next)
@@ -80,18 +98,36 @@ export function Chat() {
       login('/chat')
       return
     }
-    submit(true)
-    let taskId: string | undefined
-    await run('ai.chat', { id: active?.id, prompt: prompt.trim() }, (r) => {
-      history.first()
-      choose(r.id!)
-      taskId = r.taskId
-    })
-    if (taskId) {
-      if (sandbox) await run('ai.finish', { taskId, success: true }, () => {})
-      else await run('ai/run', { taskId, provider }, () => {})
+    if (uncertain || !provider || !intentKey || inFlight.current) return
+    const intent: Intent = {key:crypto.randomUUID(),created:Date.now(),body:{id:active?.id,prompt:prompt.trim(),model:provider}}
+    sessionStorage.setItem(intentKey, JSON.stringify(intent)) // 丢失预占回执也沿用原幂等键。
+    await reserve(intent)
+  }
+  async function reserve(intent: Intent) {
+    if (!intentKey || inFlight.current) return
+    if (Date.now()-intent.created >= 23*3600_000) {
+      sessionStorage.removeItem(intentKey);setUncertain(undefined)
+      setNotice(t('请先查看历史记录；不会自动重发。','Check history before sending; nothing was resent.'))
+      return
     }
-    submit(false)
+    inFlight.current = true;submit(true);setNotice('')
+    try {
+      const response = await fetch('/api/actions/ai.chat', {method:'POST',credentials:'same-origin',headers:{
+        'content-type':'application/json','idempotency-key':intent.key},body:JSON.stringify(intent.body)})
+      const reply = await response.json()
+      if (!response.ok) {
+        if (response.status >= 500 || response.status === 429) throw Error()
+        setNotice(reply.error || t('消息未受理','Message not accepted'))
+        sessionStorage.removeItem(intentKey);setUncertain(undefined);return
+      }
+      if (typeof reply.id !== 'string' || typeof reply.taskId !== 'string') throw Error()
+      choose(reply.id);history.first()
+      sessionStorage.removeItem(intentKey);setUncertain(undefined);await refresh()
+    } catch {
+      // 成功提交也可能丢失响应。用户可以用同一份输入和键取原结果，不能自动再创建一轮。
+      if (sessionStorage.getItem(intentKey)) setUncertain(intent)
+      else setNotice(t('刷新未完成，可从历史重新打开本轮。','Refresh incomplete. Reopen this turn from history.'))
+    } finally {inFlight.current = false;submit(false)}
   }
   const examples = [
     [Lightbulb, t('构思一组旅行海报标题', 'Brainstorm a set of travel poster titles')],
@@ -158,14 +194,14 @@ export function Chat() {
               <div key={turn.id} className="mx-auto flex w-full max-w-[760px] shrink-0 flex-col items-start gap-4 py-5">
                 <div data-slot="user-message" className="max-w-[86%] self-end rounded-2xl rounded-br-sm border border-border bg-muted px-4 py-2.5 leading-relaxed whitespace-pre-wrap">{turn.prompt}</div>
                 {turn.status === 'pending' ? (
-                  sending ? <Busy /> : <Finish task={turn} />
+                  turn.chatModel ? <StreamTurn id={turn.id}/> : sending ? <Busy /> : <Finish task={turn} />
                 ) : turn.output ? (
                   <article aria-label={t('AI 回复', 'AI reply')} className="min-w-0">
-                    <div className="leading-relaxed whitespace-pre-wrap">{turn.output}</div>
+                    <Answer text={turn.output}/>
                     <div className="mt-2 flex items-center gap-2">
                       <Copy value={turn.output} />
                       <small className="text-xs text-muted-foreground">
-                        {date(turn.createdAt)} · {turn.cost} {t('积分', turn.cost === 1 ? 'credit' : 'credits')}
+                        {turn.chatModel && <>{turn.chatModel} · </>}{date(turn.createdAt)} · {turn.cost} {t('积分', turn.cost === 1 ? 'credit' : 'credits')}
                       </small>
                     </div>
                   </article>
@@ -189,6 +225,9 @@ export function Chat() {
         </div>
         <form aria-label={t('发送消息', 'Compose message')} className="mx-auto grid w-full max-w-[760px] shrink-0 gap-2 rounded-card border border-input bg-card p-3 shadow-paper focus-within:border-ring"
           onSubmit={e => { e.preventDefault(); void send() }}>
+          {uncertain && <Alert tone="danger">{t('上次发送未收到确认。可用原请求取回结果，不会重复预占。','The last send was not confirmed. Recover it without reserving credits again.')}
+            <Button type="button" variant="outline" disabled={sending} onClick={()=>void reserve(uncertain)}>{t('核对上次发送','Recover last send')}</Button></Alert>}
+          {notice && <p role="status">{notice}</p>}
           <label className="sr-only" htmlFor="chat-message">{t('消息', 'Message')}</label>
           <Textarea id="chat-message" ref={messageInput} value={prompt} rows={2} maxLength={2000}
             className="min-h-0! resize-none! border-0 px-1 py-1.5 focus-visible:outline-none"
@@ -203,7 +242,7 @@ export function Chat() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
               {sandbox ? <Badge>{t('本地演示 · 沙盒', 'Local sandbox')}</Badge> :
-                providers.models.length ? <ProviderSelect providers={providers.models} value={provider} onChange={model} /> :
+                choices.length ? <ProviderSelect providers={choices} value={provider} onChange={model} /> :
                   <small className="text-muted-foreground">{t('服务暂未开放', 'Unavailable')}</small>}
               <small className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Coins aria-hidden="true" className="size-3.5" />{data.costs.text} {t('积分', data.costs.text === 1 ? 'credit' : 'credits')}
@@ -213,7 +252,7 @@ export function Chat() {
               <Link className={buttonVariants({ variant:'outline', size:'sm' })} to="/pricing">{t('充值', 'Get credits')}</Link>
             ) : (
               <Button type="submit" size="icon" className="rounded-full" title={t('发送', 'Send')}
-                disabled={!draftReady || busy || pending || sending || !enabled || !prompt.trim()}>
+                disabled={!draftReady || busy || pending || sending || !!uncertain || !enabled || !prompt.trim()}>
                 {sending ? <Busy /> : <ArrowUp aria-hidden="true" />}
               </Button>
             )}

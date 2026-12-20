@@ -19,6 +19,7 @@ export type User = {
 }
 export type Task = {
   id: string
+  chatModel?: string
   kind: 'image' | 'text' | 'music' | 'video'
   provider?: string
   prompt: string
@@ -104,6 +105,7 @@ export type State = {
     payments: string[]
     stripeAuto: boolean
     replicate?: string[]
+    chatModels?: string[]
     models: string[]
     imageProviders?: string[]
     images: boolean

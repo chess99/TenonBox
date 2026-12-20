@@ -82,6 +82,11 @@ export const migrations: MigrationSpec[] = [
   // @end
   {id:'0020_signup_origins', name:'注册来源分类',reversible:false,
     check:{table:'signup_origins',column:'referrer'},sql:[]},
+  // @module ai
+  { id: '0030_chat_stream', name: '对话模型与流式检查点', reversible: false,
+    check: { table: 'tasks', column: 'chat_draft' },
+    sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
+  // @end
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

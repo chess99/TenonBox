@@ -173,15 +173,15 @@ async function checkModules() {
   const pg = await import('../src/platform/db/schema.pg.ts')
   const pkg = JSON.parse(read('package.json'))
   const lock = JSON.parse(read('package-lock.json')).packages
-  for (const [key, spec] of Object.entries(modules)) for (const dep of spec.npmDeps) {
-    const present = selected.includes(key)
+  for (const dep of new Set(Object.values(modules).flatMap(spec => spec.npmDeps))) {
+    const present = selected.some(key => modules[key].npmDeps.includes(dep))
     if (Object.hasOwn(pkg.dependencies, dep) !== present ||
-        Object.hasOwn(lock[''].dependencies, dep) !== present || !!lock['node_modules/' + dep] !== present)
+        Object.hasOwn(lock[''].dependencies, dep) !== present || (present && !lock['node_modules/' + dep]))
       fail('package.json', 1, '专属依赖与模块不符 ' + dep)
   }
   const manifest = 'src/contracts/modules.ts'
   const issue = (key, reason) => fail(manifest, lineOf(manifest, key), reason + ' ' + key)
-  const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map(), npmDeps: new Map() }
+  const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map() }
   for (const [key, spec] of Object.entries({ core, ...modules })) {
     if (key !== 'core' && !selected.includes(key)) continue
     for (const [field, map] of Object.entries(owners)) {

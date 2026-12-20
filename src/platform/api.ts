@@ -5,6 +5,7 @@ import type { Task } from '../domain/model.ts'
 import { article, search } from './db/search.ts' // @only content
 import { showcase as searchShowcase } from './db/search.ts' // @only showcase
 import { access } from './db/repo.ts'
+import { chatStream } from './chat-stream.ts' // @only ai
 import { read, write, reconcile } from './db/select.ts'
 import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
@@ -39,7 +40,7 @@ export function isolated(store: RelationalDb, env: Settings): RelationalDb {
   } }
 }
 
-async function handle(store: RelationalDb, env: Settings, req: Request, address: string, files:FileStores): Promise<Response> {
+async function handle(store: RelationalDb, env: Settings, req: Request, address: string, files:FileStores, defer?: (job: Promise<void>) => void): Promise<Response> {
   const deployment = env
   const url = new URL(req.url)
   const path = url.pathname
@@ -263,6 +264,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   let input: unknown
   try { input = JSON.parse(body) } catch { throw new HttpError(400, '请求体无法解析') }
   check(object(input), '请提交 JSON 对象')
+  if (enabled('ai') && path === '/api/ai/stream') return chatStream(store, env, req, input.taskId, defer) // @only ai
   if (path === '/api/admin/site-presentation') {
     check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
     return Response.json(await siteEditor(store, req, input))
@@ -286,7 +288,7 @@ export function createApi(db: RelationalDb, env: Settings, options: { files?: Fi
   )
   return async (req: Request, address = 'local') => {
     let response: Response
-    try { response = await handle(store, env, req, address, files) }
+    try { response = await handle(store, env, req, address, files, defer) }
     catch (error) {
       const known = error instanceof HttpError || (error instanceof Error && 'status' in error &&
         typeof error.status === 'number' && error.status >= 400 && error.status < 500)

@@ -187,7 +187,7 @@ export const tasks = sqliteTable('tasks', {
   ...owned(), kind: text('kind', { enum: ['image', 'text', 'music', 'video'] }).notNull(),
   style: text('style').notNull(), prompt: text('prompt').notNull(), cost: integer('cost').notNull(),
   status: text('status', { enum: ['pending', 'succeeded', 'failed'] }).notNull(),
-  output: text('output'), error: text('error'), conversationId: text('conversation_id'),
+  chatModel: text('chat_model'), chatDraft: text('chat_draft'), output: text('output'), error: text('error'), conversationId: text('conversation_id'),
   provider: text('provider'), predictionId: text('prediction_id'), createdAt: created(),
   dispatchedAt: time('dispatched_at'), pollingAt: time('polling_at'), progress: text('progress'), nextPollAt: time('next_poll_at'), finishedAt: time('finished_at'),
 }, t => [index('tasks_workspace_created').on(t.workspaceId, t.createdAt), index('tasks_status_created').on(t.status, t.createdAt),

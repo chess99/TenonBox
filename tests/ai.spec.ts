@@ -245,7 +245,7 @@ test('创作台与对话的生成服务可用方向键选择，无外部请求',
   await page.goto('/zh/')
   const state = await page.evaluate(async () => (await fetch('/api/state')).json())
   state.sandbox = false
-  state.providers = {...state.providers, models:['alpha','beta'], imageProviders:['alpha','beta']}
+  state.providers = {...state.providers, models:['alpha','beta'], chatModels:['openai:alpha','openai:beta'], imageProviders:['alpha','beta']}
   await page.route('**/api/state*', route => route.fulfill({json: state}))
   const external:string[]=[]
   await page.route(url => url.origin !== baseURL && ['http:', 'https:'].includes(url.protocol), route => {
@@ -287,4 +287,30 @@ test('直达页面先恢复本标签页的草稿，再接受第一行输入', as
     await box.fill(saved + '。')
     await expect(box).toHaveValue(saved + '。')
   }
+})
+
+test('预占回执丢失后刷新并核对同一轮，已确认回复支持 Markdown 且不加载远程图片',async ({page,baseURL})=>{
+  await historySandbox(page,baseURL)
+  const external:string[]=[], keys:string[]=[]
+  await page.route(url=>url.origin!==baseURL && ['http:','https:'].includes(url.protocol),route=>{external.push(route.request().url());return route.abort()})
+  let first=true
+  await page.route('**/api/actions/ai.chat',async route=>{
+    keys.push(route.request().headers()['idempotency-key'])
+    if(!first)return route.continue()
+    first=false
+    const accepted=await route.fetch();expect(accepted.ok()).toBe(true)
+    await route.abort()
+  })
+  await page.goto('/chat')
+  const initial=(await (await page.request.get('/api/state')).json()).data
+  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Use **bold** ![figure](https://media.example.invalid/chart.png)')
+  await page.getByTitle('Send',{exact:true}).click()
+  await expect(page.getByRole('button',{name:'Recover last send'})).toBeVisible()
+  await page.reload();await page.getByRole('button',{name:'Recover last send'}).click()
+  const answer=page.getByRole('article',{name:'AI reply'})
+  await expect(answer.locator('strong').first()).toHaveText('bold')
+  await expect(answer.locator('img')).toHaveCount(0)
+  expect(keys.length).toBe(2);expect(new Set(keys).size).toBe(1)
+  const final=(await (await page.request.get('/api/state')).json()).data
+  expect(final.balance).toBe(initial.balance-1);expect(final.reserved).toBe(0);expect(external).toEqual([])
 })

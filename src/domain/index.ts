@@ -88,6 +88,7 @@ const actions = [
   operation("user", "ai.finish", "沙盒完成或取消本人任务", { taskId, success: bool }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const task = requireItem(mine(s.tasks, ctx.user.id).find(t => t.id === a.taskId))
+    check(!task.chatModel, "请从对话流恢复本轮", 409)
     if (task.conversationId && a.success) task.output = sandboxChat(s, task)
     settle(s, task, ctx.now, a.success)
     return taskResult(task)

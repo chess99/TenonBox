@@ -1,0 +1,107 @@
+// Run after building the chosen Nitro target. No external network, account, or real model.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { resolve,join,dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const target=process.argv[2]
+assert(['node','d1'].includes(target),'node tests/chat-runtimes.mjs node|d1')
+const site='https://chat.example.invalid', provider='https://model.example.invalid/v1/chat/completions'
+await mkdir('.data',{recursive:true})
+const dir=await mkdtemp(resolve('.data','stream-'+target+'-')), bindings={APP_URL:site,OPENAI_API_KEY:'fixture-only',OPENAI_BASE_URL:'https://model.example.invalid/v1',OPENAI_CHAT_MODELS:'small,large',TENON_SANDBOX:'false'}
+const e=new TextEncoder(), packet=value=>e.encode('data: '+(typeof value==='string'?value:JSON.stringify(value))+'\n\n')
+const delta=text=>({choices:[{index:0,delta:{content:text},finish_reason:null}]})
+let posts=0, release, mf, child, closed, cookie='', actual, unexpected=[]
+async function fixture(req) {
+  if(req.method!=='POST'||req.url!==provider) {unexpected.push(req.method+' '+req.url);return new Response(null,{status:404})}
+  const body=await req.json()
+  assert.equal(body.stream,true);assert.equal(body.model,'large');assert.equal(req.headers.get('authorization'),'Bearer fixture-only')
+  posts++
+  const wait=new Promise(r=>{release=r})
+  return new Response(new ReadableStream({async start(c){c.enqueue(packet(delta('第一段')));await wait
+    try{c.enqueue(packet(delta('**第二段**')));c.enqueue(packet({choices:[{finish_reason:'stop',delta:{}}]}));c.enqueue(packet('[DONE]'));c.close()}catch{}
+  }}),{headers:{'content-type':'text/event-stream'}})
+}
+async function listen(server){server.listen(0,'127.0.0.1');await once(server,'listening');return 'http://127.0.0.1:'+server.address().port}
+const upstream=createServer(async(req,res)=>{
+  try {const pieces=[];for await(const p of req)pieces.push(p)
+    const source=await fixture(new Request(provider,{method:req.method,headers:req.headers,body:Buffer.concat(pieces)}))
+    res.writeHead(source.status,Object.fromEntries(source.headers));for await(const chunk of source.body)res.write(chunk);res.end()
+  }catch{res.destroy()}
+})
+const local=await listen(upstream)
+async function open(){
+  if(target==='d1'){
+    const server=resolve('.output-worker/server'),cfg=JSON.parse(await readFile(join(server,'wrangler.json'),'utf8'))
+    const modules=await Promise.all([cfg.main,...(await readdir(server,{recursive:true})).filter(n=>n!==cfg.main&&n.endsWith('.mjs'))].map(async file=>({type:'ESModule',path:join(server,file),contents:await readFile(join(server,file),'utf8')})))
+    const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
+    mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,compatibilityDate:cfg.compatibility_date,compatibilityFlags:cfg.compatibility_flags,bindings,
+      cf:false,host:'127.0.0.1',d1Databases:{DB:'fixture-chat'},resourcePersistencePath:dir,outboundService:fixture}))
+    await mf.ready
+    return
+  }
+  const sock=createServer();actual=await listen(sock);await new Promise(r=>sock.close(r))
+  const port=new URL(actual).port,f=Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','tmpdir','userprofile','localappdata','home'].includes(k.toLowerCase()))
+  const guard='const old=globalThis.fetch;globalThis.fetch=(url,opts)=>{if(String(url)==='+JSON.stringify(provider)+')return old('+JSON.stringify(local)+',opts);throw Error("Unexpected external address")};'
+  child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(guard),resolve('.output/server/index.mjs')],{
+    env:{...Object.fromEntries(f),...bindings,TENON_DATA_DIR:dir,HOST:'127.0.0.1',NITRO_HOST:'127.0.0.1',PORT:port,NITRO_PORT:port,NODE_ENV:'production'},windowsHide:true,stdio:['ignore','pipe','pipe']})
+  closed=once(child,'close')
+  let log='';for(const s of [child.stdout,child.stderr])s.on('data',b=>{log=(log+b).slice(-3000)})
+  for(let i=0;i<120;i++){assert.equal(child.exitCode,null,log);try{if((await call('state')).ok)return}catch{}await delay(200)}
+  throw Error('Node startup failed '+log)
+}
+async function stop(){
+  if(child){child.kill();await closed;child=undefined}
+  if(mf){await mf.dispose();mf=undefined}
+}
+async function call(path,data,extra={}){
+  const options={method:data?'POST':'GET',headers:{origin:site,cookie,'content-type':'application/json','idempotency-key':randomUUID(),...extra},body:data&&JSON.stringify(data)}
+  const res=target==='node'?await fetch(actual+'/api/'+path,options):await mf.dispatchFetch(site+'/api/'+path,options)
+  if(res.headers.has('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0]
+  return res
+}
+async function json(path,data,extra){const r=await call(path,data,extra);const result=await r.json();assert.equal(r.status,200,JSON.stringify(result));return result}
+async function watch(taskId){const r=await call('ai/stream',{taskId});assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/event-stream/);return r}
+async function firstPartial(id){
+  const reader=(await watch(id)).body.getReader();let wire=''
+  while(!wire.includes('第一段')){const part=await reader.read();assert(!part.done,'partial snapshot missing');wire+=new TextDecoder().decode(part.value)}
+  await reader.cancel()
+}
+async function age(id){
+  // Skip a real five-minute wait only after actually terminating/reopening the process.
+  if(target==='node'){const db=new DatabaseSync(join(dir,'tenon.sqlite'));try{assert.equal(db.prepare('UPDATE tasks SET dispatched_at=? WHERE id=? AND status=\'pending\' AND chat_draft IS NOT NULL').run(Date.now()-400000,id).changes,1)}finally{db.close()}}
+  else {const db=await mf.getD1Database('DB');assert.equal((await db.prepare("UPDATE tasks SET dispatched_at=? WHERE id=? AND status='pending'").bind(Date.now()-400000,id).run()).meta.changes,1)}
+}
+try{
+  await open();await json('auth/register',{email:'reader@example.invalid',name:'Reader',password:randomUUID()})
+  const initial=await json('state');assert.deepEqual(initial.providers.chatModels,['openai:small','openai:large'])
+  const send=(prompt,extra)=>json('actions/ai.chat',{model:'openai:large',prompt},extra)
+  const key={'idempotency-key':randomUUID()},one=await send('hello',key)
+  assert.deepEqual(await send('hello',key),one)
+  await firstPartial(one.taskId)
+  const reading=(await watch(one.taskId)).text()
+  release();assert.match(await reading,/"status":"succeeded"/);assert.equal(posts,1)
+  await stop();await open()
+  assert.match(await (await watch(one.taskId)).text(),/第二段/);assert.equal(posts,1)
+  if(target==='node'){
+    const lost=await send('interrupt process')
+    await firstPartial(lost.taskId);assert.equal(posts,2)
+    await stop();release();await open();await age(lost.taskId)
+    assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,2)
+  }else{
+    // Deterministic persisted claim from an interrupted worker (no upstream request for this fixture).
+    const lost=await send('interrupted isolate'),db=await mf.getD1Database('DB')
+    await db.prepare("UPDATE tasks SET dispatched_at=?,chat_draft='partial',progress='streaming' WHERE id=?").bind(Date.now(),lost.taskId).run()
+    await stop();await open();await age(lost.taskId)
+    assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,1)
+  }
+  const end=(await json('state')).data;assert.equal(end.reserved,0);assert.equal(end.balance,initial.data.balance-1)
+  assert.deepEqual(unexpected,[])
+  console.log(target+': durable reserve, visible partial, client reconnect, same final after restart, interrupted claim releases once; mock upstream POST count '+posts)
+} finally {release?.();await stop();upstream.closeAllConnections();await new Promise(r=>upstream.close(r));await rm(dir,{recursive:true,force:true})}
