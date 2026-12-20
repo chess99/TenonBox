@@ -9,6 +9,7 @@ import { pageStyle, titleStyle } from '../components/blocks/document-page'
 const AppDialog = lazy(() => import('../components/blocks/app-dialog'))
 
 export type User = {
+  avatarId?: string
   id: string
   email: string
   name: string

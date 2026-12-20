@@ -249,6 +249,8 @@ function inspect(archive: Archive) {
             ensure(Number.isSafeInteger(row.credit_days) && Number(row.credit_days)>=1 && Number(row.credit_days)<=3650, invalid)
         }
         // @end
+        if(table==='users' && plain(row) && !data.schema_migrations.some(m=>m.id==='0090_avatar'))
+          for(const field of ['avatar_id','avatar_size','avatar_digest'])if(!Object.hasOwn(row,field))row[field]=null
         if (table === 'signup_origins' && plain(row)) {
           const {id,created_at,...origin}=row
           ensure(validOrigin(origin), invalid)

@@ -1,3 +1,4 @@
+import { configuredFiles } from './media-s3.ts'
 import { resumeTasks } from './jobs.ts'
 import { channels, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
@@ -53,5 +54,5 @@ export async function runtime(request: Request) {
   const env = cf?.env
   if (!cf || !env) throw new Error('缺少 Workers 运行环境')
   const store = await database(env)
-  return { store, settings: env, handle: createApi(store, env, { defer: cf.context ? task => cf.context!.waitUntil(deferInScope(task)) : undefined, files: {blog:bucket(env.JOURNAL_FILES,store.mode+'/journal'),tickets:bucket(env.TICKET_FILES,store.mode+'/tickets')} }), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
+  return { store, settings: env, handle: createApi(store, env, { defer: cf.context ? task => cf.context!.waitUntil(deferInScope(task)) : undefined, files: configuredFiles(env,store.mode,{blog:bucket(env.JOURNAL_FILES,store.mode+'/journal'),tickets:bucket(env.TICKET_FILES,store.mode+'/tickets'),avatars:bucket(env.TICKET_FILES,store.mode+'/avatars')}) }), address: request.headers.get('CF-Connecting-IP') || 'unknown' }
 }

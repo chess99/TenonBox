@@ -114,7 +114,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
           >
             {user ? (
               <>
-                <b className="grid size-8 place-items-center rounded-full bg-foreground font-semibold text-card">{Array.from(user.name)[0].toUpperCase()}</b>
+                {user.avatarId?<img className="size-8 rounded-full object-cover" alt="" src={'/api/account/avatar/'+user.avatarId}/>:<b className="grid size-8 place-items-center rounded-full bg-foreground font-semibold text-card">{Array.from(user.name)[0].toUpperCase()}</b>}
                 <ChevronDown className="max-[600px]:hidden"/>
               </>
             ) : (

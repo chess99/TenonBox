@@ -1,5 +1,6 @@
 import type { TimelineContext } from '../contracts/timeline.ts'
 export type User = {
+  avatarId?: string
   id: string
   email: string
   name: string

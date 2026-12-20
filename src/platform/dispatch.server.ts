@@ -7,8 +7,8 @@ export async function dispatch(request: Request) {
   const url = new URL(request.url)
   const origin = requestOrigin(settings, url)
   const isImageUpload = request.method === 'POST' &&
-    request.headers.get('content-type')?.split(';')[0] === 'image/png' &&
-    /^\/api\/(?:editorial\/[\w-]{1,80}\/images|tickets\/[\w-]{1,80}\/attachments)$/.test(url.pathname)
+    ['image/png','image/webp','image/jpeg'].includes(request.headers.get('content-type')?.split(';')[0] ?? '') &&
+    /^\/api\/(?:account\/avatar|editorial\/[\w-]{1,80}\/images|tickets\/[\w-]{1,80}\/attachments)$/.test(url.pathname)
   const maxBytes = isImageUpload ? imageLimit : 256 * 1024
   let body: ArrayBuffer | undefined
   if (request.body) {

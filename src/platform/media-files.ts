@@ -11,9 +11,9 @@ export interface ObjectStore {
   put(id: string, bytes: Bytes): Promise<void>
   get(id: string): Promise<ArrayBuffer | null>
 }
-export type FileStores = { blog?: ObjectStore; tickets?: ObjectStore }
+export type FileStores = { blog?: ObjectStore; tickets?: ObjectStore; avatars?: ObjectStore }
 export const uid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-export const imageLimit = 2 * 1024 * 1024
+export const imageLimit = 8 * 1024 * 1024
 export const digest = async (bytes: Bytes) => hex(await crypto.subtle.digest('SHA-256', bytes))
 // Better Auth may read its own store while resolving a browser request. Resolve it outside
 // the application transaction; then recheck the same session and permissions inside each write.
@@ -62,8 +62,11 @@ const crcTable=Array.from({length:256},(_,v)=>{for(let i=0;i<8;i++)v=(v&1?0xedb8
 // Decode bounded scanlines, reject malformed chunks/animation, and discard ancillary metadata.
 // Only 8-bit, noninterlaced grayscale/RGB/GA/RGBA PNGs; never store the original byte stream.
 export async function png(req:Request):Promise<Bytes> {
-  check(req.headers.get('content-type')?.split(';')[0]==='image/png','只接受 PNG 图片',415)
-  const bytes=await bounded(req,imageLimit), bad='PNG 格式无效，需使用 8 位、非交错的灰度或 RGB 图片'
+  const type=req.headers.get('content-type')?.split(';')[0]??''
+  check(['image/png','image/jpeg','image/webp'].includes(type),'Unsupported image format',415)
+  const bytes=await bounded(req,imageLimit)
+  if(type!=='image/png')return (await import('./image-normalize.ts')).normalizeImage(type,bytes,imageLimit)
+  const bad='PNG 格式无效，需使用 8 位、非交错的灰度或 RGB 图片'
   const sig=[137,80,78,71,13,10,26,10]
   check(sig.every((v,i)=>bytes[i]===v),bad,415)
   const view=new DataView(bytes.buffer), clean=[bytes.subarray(0,8)], data:Bytes[]=[]
@@ -109,7 +112,7 @@ export async function imageResponse(store:ObjectStore|undefined,id:string,row:Fi
   check(store,'私有文件存储未配置',503)
   const file=await store.get(id)
   check(file && file.byteLength===Number(row.size) && await digest(new Uint8Array(file))===row.digest,'文件未恢复或不可用',503)
-  return new Response(file,{headers:{'content-type':'image/png','cache-control':'private, no-store',
+  return new Response(file,{headers:{'content-type':'image/png','x-content-type-options':'nosniff','cache-control':'private, no-store',
     vary:'Cookie, Authorization','content-security-policy':"default-src 'none'; sandbox",
     ...(attachment && {'content-disposition':'attachment; filename="screenshot-'+id+'.png"'})}})
 }

@@ -1,7 +1,8 @@
+import { ImageUploader } from './ImageUploader'
 import { useRef, useState, type ComponentType } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FilePenLine, Plus } from 'lucide-react'
-import { ChoiceField, SearchField, fieldLabel, fileStyle } from '../components/blocks/editorial-fields'
+import { ChoiceField, SearchField, fieldLabel } from '../components/blocks/editorial-fields'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/feedback'
 import { Input, Textarea } from '../components/ui/input'
@@ -121,14 +122,9 @@ function Form({initial, Preview, changed, close, canArchive}: EditorProps & {ini
       <section className="grid min-w-0 gap-3 rounded-control border border-border p-4">
         <h3 className="font-bold">{t('文章图片', 'Article images')}</h3>
         {!persisted ? <p className="text-sm text-muted-foreground">{t('先保存草稿，即可添加封面和正文插图。', 'Save a draft to add a cover and inline illustrations.')}</p> :
-          <><label className={fieldLabel}>{t('上传 PNG 图片（最大 2 MiB）', 'Upload PNG (up to 2 MiB)')}<Input type="file" className={fileStyle} accept="image/png" onChange={e => {
-            const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
-            void job(async () => {
-              const res = await fetch('/api/editorial/' + id + '/images', {method:'POST', headers:{'Content-Type':f.type || 'application/octet-stream'}, body:f})
-              const data = await res.json(); if (!res.ok) throw Error(data.error)
-              setImages(a => [data, ...a]); note(t('图片已加入本文章，可插入正文或设为封面。', 'Image ready. Insert it in the body or use it as the cover.'))
-            })
-          }}/></label>
+          <><ImageUploader label={t('上传文章图片','Upload article image')} url={'/api/editorial/'+id+'/images'} onUpload={data=>{
+            setImages(a=>[data,...a]);note(t('图片已加入本文章，可插入正文或设为封面。','Image ready. Insert it in the body or use it as the cover.'))
+          }}/>
           {images.map((v,i) => <div key={v.id} className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
             <img src={imgUrl(v.id)} alt={t('图片', 'Image') + ' ' + (i + 1)} width="56" height="56" className="size-14 rounded-md bg-muted object-contain"/>
             <Button size="sm" variant="outline" onClick={() => useImage(v.id,false)}>{t('插入正文', 'Insert into body')}</Button>

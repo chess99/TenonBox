@@ -77,7 +77,7 @@ test('工单中的截图通过私有下载通道提供',async({page,baseURL})=>{
   await page.goto('/zh/support')
   await page.locator('summary').filter({hasText:'截图工单'}).click()
   await page.getByRole('button',{name:'私密附件'}).click()
-  await page.getByLabel('添加 PNG 截图',{exact:false}).setInputFiles({name:'issue.png',mimeType:'image/png',
+  await page.getByLabel('添加截图',{exact:false}).setInputFiles({name:'issue.png',mimeType:'image/png',
     buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64')})
   const link=page.getByRole('link',{name:/下载截图/})
   await expect(link).toBeVisible()

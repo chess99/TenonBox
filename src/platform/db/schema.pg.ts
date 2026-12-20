@@ -36,6 +36,7 @@ export const credentials = pgTable('credentials', {
 
 export const users = pgTable('users', {
   id: id(), email: text('email').notNull(), name: text('name').notNull(),
+  avatarId:text('avatar_id'),avatarSize:integer('avatar_size'),avatarDigest:text('avatar_digest'),
   role: text('role', { enum: ['admin', 'user'] }).notNull(), verified: flag('verified'),
   disabledAt: time('disabled_at'), createdAt: created(),
 }, t => [uniqueIndex('users_email').on(t.email), index('users_created').on(t.createdAt, t.id),

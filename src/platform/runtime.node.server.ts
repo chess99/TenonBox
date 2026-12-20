@@ -1,3 +1,4 @@
+import { configuredFiles } from './media-s3.ts'
 import { startTaskTimer } from './jobs.ts'
 import { maintain } from './db/select.ts'
 import { createApi, isolated, type Settings } from './api.ts'
@@ -26,7 +27,7 @@ async function start() {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))
     }, 15000).unref()
   }
-  return { store, handle: createApi(store, settings, { defer: task => { void task }, files: localFiles(process.env.TENON_DATA_DIR || '.data',store.mode) }) }
+  return { store, handle: createApi(store, settings, { defer: task => { void task }, files: configuredFiles(settings,store.mode,localFiles(process.env.TENON_DATA_DIR || '.data',store.mode)) }) }
 }
 export function instance() {
   return cache.tenonboxRuntime ??= start().catch(error => { delete cache.tenonboxRuntime; throw error })

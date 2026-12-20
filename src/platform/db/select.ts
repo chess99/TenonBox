@@ -70,7 +70,7 @@ export class Selection {
   }
 
   async users(tail: SQL, password = false) {
-    const fields = sql`id, email, name, verified, role, created_at, disabled_at${password ? sql`, (SELECT password FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS password_hash, (SELECT id FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS credential_id` : sql``}`
+    const fields = sql`id, email, name, avatar_id, verified, role, created_at, disabled_at${password ? sql`, (SELECT password FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS password_hash, (SELECT id FROM identity_accounts ia WHERE ia.user_id=users.id AND provider_id='credential') AS credential_id` : sql``}`
     const rows = await this.owned<Account>('users', tail, fields)
     const seen = new Set(this.s.users.map(u => u.id))
     for (const { passwordHash, credentialId, disabledAt, ...user } of rows) {

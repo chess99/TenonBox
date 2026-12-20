@@ -1,3 +1,4 @@
+import { AvatarEditor } from './AvatarEditor'
 import { lazy, useState } from 'react'
 import { enabled } from '../product'
 import { Link, useLocation } from '@tanstack/react-router'
@@ -193,6 +194,7 @@ export function Account() {
             <h2 className={heading}>{t('个人资料', 'Profile')}</h2>
             <p className="break-all text-muted-foreground">{u.email}</p>
           </div>
+          <AvatarEditor />
           {u.verified ? (
             <Badge tone="success" className="gap-1">
               <Check aria-hidden="true" className="size-4" />

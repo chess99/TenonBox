@@ -115,6 +115,8 @@ export const migrations: MigrationSpec[] = [
     id: '0081_identity_controls', name: '邀请与短期登录凭据', reversible: false,
     check: { table: 'identity_challenges', column: 'nonce_hash' }, sql: [],
   },
+  { id:'0090_avatar', name:'账户头像', reversible:false,check:{table:'users',column:'avatar_id'},
+    sql:['ALTER TABLE users ADD COLUMN avatar_id TEXT','ALTER TABLE users ADD COLUMN avatar_size INTEGER','ALTER TABLE users ADD COLUMN avatar_digest TEXT'] },
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

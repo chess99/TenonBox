@@ -29,6 +29,7 @@ import { adminInvitations, policy as registrationPolicy, enabledOneTap } from '.
 import { openapi } from './protocol.ts'
 import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
+import { avatar } from './avatar.ts'
 import type { FileStores } from './media-files.ts'
 import { editorial } from './editorial.ts' // @only content
 import { ticketFiles } from './ticket-files.ts' // @only support
@@ -53,10 +54,11 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
   await reconcile(store, personalRequest)
   const origin = requestOrigin(env, url)
-  if (req.method === 'POST' && /^\/api\/(editorial(?:\/|$)|tickets\/)/.test(path)) {
+  if (req.method === 'POST' && /^\/api\/(account\/avatar$|editorial(?:\/|$)|tickets\/)/.test(path)) {
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
     await throttle(store,'file-route:'+address,180)
   }
+  if(path==='/api/account/avatar'||path.startsWith('/api/account/avatar/'))return avatar(store,req,files)
   if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
   if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
