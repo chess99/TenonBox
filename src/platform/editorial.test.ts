@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { enabled } from '../product.ts'
 import { createApi } from './api.ts'
 import { backup, restore, verify } from './backup.ts'
-import { fixture, origin, other } from './fixtures.ts'
+import { fixture, identityTestConfig, origin, other } from './fixtures.ts'
 import { sqliteStore } from './local.ts'
 import { localFiles } from './media-files.node.ts'
 
 const img=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64'))
-const env={TENON_SANDBOX:'true'}
+const env={...identityTestConfig,TENON_SANDBOX:'true'}
 test('editorial projections, ticket isolation, metadata and separate object restore',{skip:!enabled('content'),timeout:15_000}, async t=>{
   const temp=await mkdtemp(join(tmpdir(),'tenon-media-'))
   const f=await fixture(env), second=await sqliteStore(':memory:')
@@ -80,6 +80,7 @@ test('editorial projections, ticket isolation, metadata and separate object rest
   assert.equal((await call(asset)).status,503)
   await cp(join(temp,'source/private-media'),join(temp,'target/private-media'),{recursive:true})
   assert.deepEqual(new Uint8Array(await (await call(asset)).arrayBuffer()),img)
+  assert.equal((await call(p,as)).status,401)
   // Restore deliberately invalidates sessions. Sign in to the restored database.
   const sign=await call('/api/auth/login','',{email:'owner@example.org',password:'Unique-Password-For-Tests'})
   assert.equal(sign.status,200);const restored=sign.headers.get('set-cookie')!.split(';')[0]
