@@ -399,10 +399,16 @@ export class Selection {
       case 'billing.refund': return this.settlement(sql`id=${text(input.orderId)}`)
       // @end
       // @module showcase
-      case 'submission.review':
-        d.submissions = await this.owned('submissions', sql`WHERE id=${item}`)
-        if (d.submissions[0] && input.approve === false) await this.settlement(sql`id=${d.submissions[0].orderId}`)
+      case 'submission.mine': case 'submission.resubmit': case 'submission.withdraw':
+      case 'submission.review': case 'submission.unpublish': {
+        const ownerOnly = !['submission.review', 'submission.unpublish'].includes(name)
+        d.submissions = await this.owned('submissions', ownerOnly
+          ? sql`WHERE id=${item} AND user_id=${id} AND workspace_id=${await this.space(id)}` : sql`WHERE id=${item}`)
+        const entry = d.submissions[0]
+        if (entry && name !== 'submission.mine') d.orders = await repo.list('orders',
+          sql`WHERE id=${entry.orderId} AND user_id=${entry.userId} AND workspace_id=${await this.space(entry.userId)}`)
         break
+      }
       // @end
       // @module billing
       case 'trial.invite': case 'trial.accept': case 'trial.revoke': {

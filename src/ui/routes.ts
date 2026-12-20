@@ -1,9 +1,10 @@
-import { enabled, product, type Feature } from '../product'
+import { enabled, landingCopy, product, type Feature } from '../product'
 import { useEffect } from 'react'
 import type { ArticleData, State } from './common'
 
 const sections: Record<string, Feature> = {
   '/': 'ai', // @only ai
+  '/create': 'ai', // @only ai
   '/chat': 'ai', // @only ai
   '/studio': 'ai', // @only ai
   '/billing': 'billing', // @only billing
@@ -36,6 +37,7 @@ export const restricted = [
 
 export function interactivePath(path: string) {
   return visible(path) && (auth.includes(path) || restricted.includes(path) ||
+    path === '/create' || // @only ai
     path === '/chat' || // @only ai
     path === '/api-explorer' || // @only agents
     false)
@@ -46,6 +48,7 @@ const publicTitles: Record<string, [string, string]> = {
   '/blog': ['博客', 'Blog'], // @only content
   '/showcase': ['发现', 'Explore'], // @only showcase
   '/pricing': ['定价', 'Pricing'], // @only billing
+  '/welcome': landingCopy().title,
   '/docs':
     product.preset === 'api'
       ? ['API 控制台', 'API console']
@@ -69,7 +72,7 @@ export function useMetadata(state: State | undefined, path: string, en: boolean,
     const canonical = new URL(path === '/' || path === product.home ? '/' : path, location.origin).href
     const description =
       article?.body.slice(0, 150) ||
-      (path === '/'
+      (path === '/welcome' ? landingCopy().summary[Number(en)] : path === '/'
         ? en
           ? 'Make posters, write copy and create music and video.'
           : '在线制作海报、文案、音乐和视频，管理并下载创意作品。'

@@ -98,10 +98,23 @@ test('历史关系库升级保留权限组和待审记录，补齐更新时间�
     INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
       VALUES ('p','a','w','ticket.respond','{}','pending',33)`)
   // @end
+  // @module showcase
+  db.exec(`ALTER TABLE submissions DROP COLUMN cover;
+    ALTER TABLE submissions DROP COLUMN review_note;
+    ALTER TABLE submissions DROP COLUMN review_version;
+    INSERT INTO orders(id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,created_at)
+      VALUES ('old-order','w','u','submission',500,'USD',0,'once','paid',11);
+    INSERT INTO submissions(id,workspace_id,user_id,order_id,title,body,url,status,created_at)
+      VALUES ('old-listing','w','u','old-order','旧作品','旧简介','https://example.org/','approved',12)`)
+  // @end
   for (let i = 0; i < 2; i++) {
     const upgraded = await openSQLite(db, 'sandbox')
     await migrationHistory(upgraded)
     assert.equal((await upgraded.orm.query.workspaces.findFirst())?.version, i)
+    // @module showcase
+    const oldListing = db.prepare("SELECT status,order_id,review_version,review_note,cover FROM submissions WHERE id='old-listing'").get()
+    assert.deepEqual({ ...oldListing }, { status: 'approved', order_id: 'old-order', review_version: null, review_note: null, cover: null })
+    // @end
     db.exec('UPDATE workspaces SET version=version+1')
     assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
     // @module agents
@@ -193,6 +206,9 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
     await DB.batch([
       DB.prepare('DROP TABLE schema_migrations'),
+      DB.prepare('ALTER TABLE submissions DROP COLUMN review_version'), // @only showcase
+      DB.prepare('ALTER TABLE submissions DROP COLUMN review_note'), // @only showcase
+      DB.prepare('ALTER TABLE submissions DROP COLUMN cover'), // @only showcase
       DB.prepare('ALTER TABLE roles DROP COLUMN updated_at'),
       DB.prepare("INSERT INTO roles VALUES ('r','客服','[]',2,22)"),
       DB.prepare('ALTER TABLE tasks DROP COLUMN next_poll_at'), // @only ai
@@ -315,6 +331,8 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
         ALTER TABLE roles DROP COLUMN updated_at;
         INSERT INTO roles VALUES ('r','客服','[]',2,22)`)
       await pool.query('ALTER TABLE tasks DROP COLUMN next_poll_at, DROP COLUMN progress') // @only ai
+
+      await pool.query('ALTER TABLE submissions DROP COLUMN cover, DROP COLUMN review_note, DROP COLUMN review_version') // @only showcase
       await pool.query('ALTER TABLE approvals DROP COLUMN user_id') // @only agents
       // @module billing
       await pool.query(`DROP TABLE redeem_campaign_claims;

@@ -216,7 +216,8 @@ export const ticketMessages = sqliteTable('ticket_messages', {
 export const submissions = sqliteTable('submissions', {
   ...owned(), orderId: text('order_id').notNull().references(() => orders.id), title: text('title').notNull(),
   body: text('body').notNull(), url: text('url').notNull(),
-  status: text('status', { enum: ['unpaid', 'pending', 'approved', 'rejected'] }).notNull(), createdAt: created(),
+  cover: text('cover'), reviewNote: text('review_note'), reviewVersion: integer('review_version'),
+  status: text('status', { enum: ['unpaid', 'pending', 'approved', 'rejected', 'correction', 'withdrawn'] }).notNull(), createdAt: created(),
 }, t => [uniqueIndex('submissions_order').on(t.orderId), index('submissions_workspace_created').on(t.workspaceId, t.createdAt)])
 // @end
 

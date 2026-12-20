@@ -240,7 +240,10 @@ header {
   letter-spacing: -1px;
   white-space: nowrap;
 }
+.brand { min-width: 0; }
+.brand-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
 .brand img {
+  flex-shrink: 0;
   width: 33px;
 }
 [data-theme='dark'] .brand img,

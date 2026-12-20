@@ -14,6 +14,7 @@ import { auth, profile, restricted, useMetadata, visible } from './routes'
 import { Busy, Context, request, useRemote, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { Footer } from './Integrations'
 import { Content } from './Content'
+import { Launch } from './Launch'
 import './base.css'
 import './editor.css' // @only ai
 
@@ -54,7 +55,7 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
     }
   }, [])
   const links = [
-    ['/', t('创作台', 'Create')], // @only ai
+    [product.home === '/' ? '/' : '/create', t('创作台', 'Create')], // @only ai
     ['/chat', t('对话', 'Chat')], // @only ai
     ['/showcase', t('发现', 'Explore')], // @only showcase
     ['/pricing', t('定价', 'Pricing')], // @only billing
@@ -78,7 +79,7 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
     <header>
       <Link className="brand" to="/">
         <img src="/tenon.svg" alt="" />
-        {product.brand}
+        <b className="brand-word">{product.brand}</b>
         {!en && product.brandZh && <span>{product.brandZh}</span>}
       </Link>
       <nav>{links}</nav>
@@ -192,6 +193,7 @@ function Header({ language, theme, toggle }: { language: () => void; theme: stri
 
 export function HomePage() {
   if (!visible(product.home)) return <Content missing />
+  if (product.home === '/welcome') return <Launch />
   if (product.home === '/') return <Creator /> // @only ai
   if (product.home === '/pricing') return <Pricing /> // @only billing
   return <Content />
@@ -200,6 +202,8 @@ export function HomePage() {
 export function Pages() {
   const { state, path } = useUi()
   if (!visible(path)) return <Content missing />
+  if (path === '/welcome') return <Launch />
+  if (path === '/create') return <Creator /> // @only ai
   if (path === product.home) return <HomePage />
   if (auth.includes(path) || (!state.user && restricted.includes(path))) return <Auth />
   // @module ai

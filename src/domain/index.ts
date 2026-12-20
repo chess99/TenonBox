@@ -13,6 +13,7 @@ import { bool, int, operation, sandbox, str, webUrl } from "./operation.ts"
 import { adminView, workspace } from "./view.ts"
 import { publicOrder } from "./view.ts" // @only billing
 import { community } from "./community.ts"
+import { publishing } from "./showcase.ts" // @only showcase
 import { posts } from "./posts.ts" // @only content
 import { support } from "./support.ts" // @only support
 
@@ -129,29 +130,7 @@ const actions = [
   }),
   // @end
 
-  // @module showcase
-  operation("user", "submission.create", "创建付费展示订单", { title: str(150), url: str(2048), body: str(4000) }, {},
-    (s, { user, now, providers }, a) => {
-      const order: Order = { ...owned(user.id, now), amount: settings(s).submissionPrice, currency: "USD",
-        cnyPrice: providers?.cnyPrices?.submission, planId: "submission", credits: 0, interval: "once", status: "pending" }
-      const entry = { ...owned(user.id, now), ...a, url: webUrl(a.url), orderId: order.id, status: "unpaid" as const }
-      s.orders.unshift(order)
-      s.submissions.unshift(entry)
-      log(s, user.id, now, "创建展示申请")
-      s.events.push({ eventType: "submission.create", userId: user.id, aggregateId: entry.id, occurredAt: now })
-      return { id: entry.id, orderId: order.id }
-    }, sensitive),
-  operation("admin", "submission.review", "通过展示申请或沙盒退款", { id, approve }, {}, (s, ctx, a) => {
-    const entry = requireItem(s.submissions.find(e => e.id === a.id))
-    check(entry.status === "pending", "该申请不在待审状态", 409)
-    if (!a.approve) {
-      sandbox(ctx)
-      return refund(s, requireItem(s.orders.find(o => o.id === entry.orderId)), ctx.now)
-    }
-    entry.status = "approved"
-    log(s, entry.userId, ctx.now, "展示申请已通过并发布", "审核完成")
-  }),
-  // @end
+  ...publishing, // @only showcase
 ]
 
 export const operations = actions.map(a => a.meta)

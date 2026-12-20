@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { write } from './db/select.ts'
 import { fixture, origin, other } from './fixtures.ts'
+import { sqliteStore } from './local.ts'
+import { backup, verify, restore, snapshot } from './backup.ts'
 import { publicPageData } from './seo.ts'
 
 test('51 份长投稿按页公开，首屏只带本人投稿摘要', { skip: !enabled('showcase') }, async t => {
@@ -70,4 +72,71 @@ test('51 份长投稿按页公开，首屏只带本人投稿摘要', { skip: !en
   assert.equal(explore.state.data.submissionPrice, 820)
   assert.deepEqual(explore.state.data.plans, [])
   assert.deepEqual(explore.state.data.showcase, [])
+})
+
+test('投稿管理仅限作者和管理员，公开投影排除修改意见；并发决策只生效一次', { skip: !enabled('showcase') }, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const admin = await register(), author = await register(other)
+  const reader = await register({ ...other, email: 'another@example.org' })
+  const call = (name: string, args: object, headers: Record<string, string> = {}) => execute('actions/' + name, args, headers)
+  const fields = { title: '新刊', url: 'https://example.org/', body: '作品索引', cover: 'weave' }
+  const { id, orderId } = await (await call('submission.create', fields, author.headers)).json()
+  assert.equal((await call('billing.pay', { orderId }, author.headers)).status, 200)
+  for (const headers of [{}, reader.headers, { authorization: 'Bearer unknown' }]) {
+    assert((await call('submission.mine', { id }, headers)).status >= 400)
+    assert((await call('submission.review', { id, approve: true }, headers)).status >= 400)
+  }
+  // @module agents
+  if (enabled('agents')) {
+    const key = await (await call('agent.create', { name: '作者查询', scopes: ['submission.mine'] }, author.headers)).json()
+    const headers = { authorization: 'Bearer ' + key.token }
+    assert.equal((await call('submission.mine', { id }, headers)).status, 200)
+    assert.equal((await call('submission.review', { id, approve: true }, headers)).status, 403)
+  }
+  // @end
+  assert.equal((await call('submission.review', { id, approve: false, reason: '仅作者可见的修改说明' }, admin.headers)).status, 200)
+  assert.deepEqual(await (await execute('showcase')).json(), { total: 0, items: [] })
+  const rev = { ...fields, id, revision: 1, title: '新刊修订版' }
+  assert.equal((await call('submission.resubmit', rev, reader.headers)).status, 404)
+  const concurrent = await Promise.all([call('submission.resubmit', rev, author.headers), call('submission.resubmit', rev, author.headers)])
+  assert.deepEqual(concurrent.map(r => r.status).sort(), [200, 409])
+  assert.equal((await call('submission.review', { id, approve: true, revision: 0 }, admin.headers)).status, 409)
+  assert.equal((await call('submission.review', { id, approve: true, revision: 2 }, admin.headers)).status, 200)
+  const item = (await (await execute('showcase')).json()).items[0]
+  assert.deepEqual(Object.keys(item).sort(), ['body', 'cover', 'createdAt', 'id', 'title', 'url'])
+  assert.equal(item.cover, 'weave')
+  assert.equal((await call('submission.withdraw', { id, revision: 3 }, author.headers)).status, 200)
+  assert.deepEqual(await (await execute('showcase')).json(), { total: 0, items: [] })
+  const data = (await (await execute('state', undefined, author.headers)).json()).data
+  assert.equal(data.orders.length, 1)
+  assert.equal(data.orders[0].status, 'paid')
+  assert.equal(data.submissions[0].status, 'withdrawn')
+})
+
+test('恢复旧投稿快照：保留订单与公开状态，缺省三列保留为空值', { skip: !enabled('showcase') }, async t => {
+  const { db, register, execute } = await fixture()
+  const target = await sqliteStore(':memory:')
+  t.after(async () => { await db.close(); await target.close() })
+  const admin = await register(), author = await register(other)
+  const submit = async (op: string, data: object, headers: Record<string,string>) => {
+    const res = await execute('actions/' + op, data, headers)
+    assert.equal(res.status, 200)
+    return res.json()
+  }
+  const { orderId, id } = await submit('submission.create', { title: '旧项目', url: 'https://example.org/', body: '旧简介' }, author.headers)
+  await submit('billing.pay', { orderId }, author.headers)
+  await submit('submission.review', { id, approve: true }, admin.headers)
+  const password = 'local-fixture-archive-only'
+  const archive = verify(await backup(db, password), password)
+  // 旧表可随已移除的模块保存在 retained 中。
+  const [row] = archive.tables.submissions
+  for (const col of ['review_note', 'review_version', 'cover']) delete row[col]
+  archive.tables.schema_migrations = archive.tables.schema_migrations.filter(r => !String(r.id).startsWith('0009'))
+  archive.retained = { submissions: [row] }
+  delete archive.tables.submissions
+  await restore(target, archive, true)
+  const saved = (await snapshot(target)).submissions[0]
+  assert.deepEqual([saved.id, saved.status, saved.order_id, saved.cover, saved.review_note, saved.review_version],
+    [id, 'approved', orderId, null, null, null])
 })

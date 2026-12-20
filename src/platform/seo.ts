@@ -1,5 +1,5 @@
 import { access } from './db/repo.ts'
-import { enabled, product } from '../product.ts'
+import { enabled, landingCopy, product } from '../product.ts'
 import { article as findPost, search } from './db/search.ts' // @only content
 import { showcase as searchShowcase } from './db/search.ts' // @only showcase
 import { read, reconcile } from './db/select.ts'
@@ -12,7 +12,7 @@ import type { RelationalDb } from './storage.ts'
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 const titles = new Map([
-  ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
+  ['/welcome', '首页'], ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
   ['/help', '帮助中心'], ['/cases', '使用案例'],
   ['/', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
   ['/docs', product.preset === 'minimal' ? '账户中心' : product.preset === 'api' ? 'API' : '使用文档'],
@@ -21,7 +21,7 @@ const titles = new Map([
 type Post = Omit<DomainState['posts'][number], 'userId'>
 type Summary = Omit<Post, 'body'> & { excerpt: string }
 type PostsPage = { total: number; items: Summary[]; categories: string[] }
-type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'createdAt'>
+type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
 type Article = Post & { related: Summary[] }
 
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
@@ -39,12 +39,12 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings) {
     return undefined
   }
   const article = await findArticle()
-  const title = article?.title || titles.get(route)
+  const title = article?.title || (route === '/welcome' ? landingCopy().title[0] : titles.get(route))
   const publicPage = !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [product.brand, product.brandZh].filter(Boolean).join(' ')
   const heading = publicPage ? title + ' · ' + brand : brand
-  const description = article?.body.slice(0, 150) || (route === '/' && enabled('ai')
+  const description = article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[0] : route === '/' && enabled('ai')
     ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : brand + (title ? ' ' + title : ''))
   const origin = env.APP_URL ? new URL(env.APP_URL).origin : url.origin
   const canonical = origin + (route === product.home ? '/' : route)

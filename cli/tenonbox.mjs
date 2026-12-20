@@ -16,6 +16,26 @@ const presets = {
   studio: ['/', Object.keys(modules)],
   content: ['/blog', ['content', 'showcase', 'billing']],
   api: ['/docs', ['billing', 'agents', 'support']],
+  launch: ['/welcome', ['billing', 'support']],
+  directory: ['/welcome', ['showcase', 'billing', 'content']],
+}
+// 只在首次创建时生成品牌素材；后续升级保留用户改过的图标、分享图与 HTML。
+function applyBrand(data, config) {
+  const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&apos;')
+  const brand = escape([config.brand, config.brandZh].filter(Boolean).join(' '))
+  const initial = escape(Array.from(config.brand.trim())[0])
+  const ink = config.preset === 'directory' ? '#30335c' : '#203a39', paper = '#fff1d7'
+  data.set('public/tenon.svg', Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="1" y="1" width="58" height="58" rx="12" fill="' + ink +
+    '"/><text x="30" y="41" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="34" fill="' + paper + '">' + initial + '</text></svg>'))
+  data.set('public/social.svg', Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="' + ink +
+    '"/><g fill="none" stroke-width="40"><circle cx="930" cy="570" r="238" stroke="#dfae97"/><circle cx="1100" cy="570" r="238" stroke="#96b6ae"/></g>' +
+    '<text x="68" y="230" font-family="sans-serif" font-weight="700" font-size="' + Math.min(86, Math.floor(900 / Math.max(9, Array.from(config.brand).length))) +
+    '" fill="' + paper + '">' + escape(config.brand) + '</text></svg>'))
+  data.set('index.html', Buffer.from(data.get('index.html').toString().replace(/<title>[^<]*<\/title>/, () => '<title>' + brand + '</title>')
+    .replace(/<meta name="description"[^>]*>/, () => '<meta name="description" content="' + brand + '" />')))
 }
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
@@ -85,6 +105,12 @@ function validate(config) {
   if (!config || !Array.isArray(config.features) || !Object.hasOwn(presets, config.preset) ||
     config.features.some(k => !presets.studio[1].includes(k))) fail('产品预设或模块无效')
   if (!config.brand || typeof config.brand !== 'string' || typeof config.brandZh !== 'string') fail('请填写产品品牌')
+  if (config.launchCopy !== undefined && (!config.launchCopy || !['title', 'summary'].every(k => {
+    const value = config.launchCopy[k]
+    return Array.isArray(value) && value.length === 2 && value.every(v => typeof v === 'string' && v.trim() && v.length <= 300)
+  }))) fail('首页标题和简介均需提供中文、英文两项，每项最多 300 字符')
+  if (config.blocks !== undefined && (!Array.isArray(config.blocks) || config.blocks.some(k => !['story', 'workflow', 'faq'].includes(k)) ||
+    new Set(config.blocks).size !== config.blocks.length)) fail('首页区块需从 story、workflow、faq 中选择且不能重复')
   validateModules(config.features)
 }
 
@@ -217,7 +243,7 @@ function run(argv) {
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]
     if (['--json', '--dry-run', '--production'].includes(key)) opts[key] = true
-    else if (['--source', '--dir', '--preset', '--framework', '--with', '--without', '--database'].includes(key)) {
+    else if (['--source', '--dir', '--preset', '--framework', '--with', '--without', '--database', '--brand', '--brand-zh', '--blocks'].includes(key)) {
       const value = argv[++i]
       if (!value || value.startsWith('--')) fail('参数缺少值 ' + key)
       opts[key] = value
@@ -229,7 +255,7 @@ function run(argv) {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
     commands: ['doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--dry-run]',
       'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--framework vite|next|start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--json', '--dry-run'],
+    options: ['--dir <目标项目>', '--framework vite|next|start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
@@ -242,7 +268,7 @@ function run(argv) {
   const toggle = ['enable', 'disable'].includes(command)
   const change = toggle || ['add', 'remove'].includes(command)
   if (!change && !['create', 'check', 'update', 'inspect', 'upgrade'].includes(command)) fail('未知命令 ' + command)
-  if (!create && ['--preset', '--with', '--without', '--database'].some(k => opts[k])) fail('预设、模块和数据库选项仅适用于 create')
+  if (!create && ['--preset', '--with', '--without', '--database', '--brand', '--brand-zh', '--blocks'].some(k => opts[k])) fail('预设、模块和数据库选项仅适用于 create')
   if (change && (!values.length || opts['--framework'])) fail('请指定功能名称，模块变更不切换框架')
   if (!create && !change && values.length) fail('请使用 --dir 和 --source 指定路径')
   if (create && stat(root) && readdirSync(root).length) fail('请使用空目录')
@@ -268,6 +294,19 @@ function run(argv) {
   const [home, features] = presets[preset]
   const config = create || recover
     ? { brand: 'TenonBox', brandZh: '榫盒', preset, home, features: create ? features : installed } : JSON.parse(previous)
+  if (create) {
+    if (opts['--blocks'] && !['launch', 'directory'].includes(preset)) fail('首页区块适用于 launch 或 directory 预设')
+    if (opts['--brand']) {
+      config.brand = opts['--brand'].trim()
+      config.brandZh = ''
+    }
+    if (opts['--brand-zh']) config.brandZh = opts['--brand-zh'].trim()
+    if (config.brand.length > 60 || config.brandZh.length > 60 || /[\u0000-\u001f]/.test(config.brand + config.brandZh)) fail('品牌名称最多 60 个字符，且不得包含控制字符')
+    if (preset === 'launch' || preset === 'directory') {
+      config.blocks = opts['--blocks'] ? opts['--blocks'].split(',').map(s => s.trim()) :
+        preset === 'directory' ? ['workflow', 'story', 'faq'] : ['story', 'workflow', 'faq']
+    }
+  }
   validate(config)
   if (command === 'inspect') return inspectProject(root, { ...old, framework, database, modules: installed }, config,
     new Set(distribution(framework, installed)))
@@ -304,6 +343,7 @@ function run(argv) {
   if (!local && source === root) fail('请通过 --source 指定包含所需模块的可信发行源')
   const data = local ? new Map(targetFiles.map(name => [name, read(root, name)])) : sourceFiles(source, framework, selected)
   if (local && (incomplete || !old.modules)) fail('移除前请先使用 update --source <发行源> 更新旧版或修复项目')
+  if (create && (opts['--brand'] || opts['--brand-zh'])) applyBrand(data, config)
   data.set(localConfig, json(config))
   const version = local ? old.version : JSON.parse(data.get('package.json')).version
   const files = {}

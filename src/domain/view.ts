@@ -49,8 +49,8 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     })(),
     // @end
     // @module showcase
-    showcase: s.submissions.filter(e => e.status === "approved").map(({ id, title, body, url, createdAt }) =>
-      ({ id, title, body, url, createdAt })),
+    showcase: s.submissions.filter(e => e.status === "approved").map(({ id, title, body, url, cover, createdAt }) =>
+      ({ id, title, body, url, cover, createdAt })),
     // @end
     // @module billing
     ...totals, ledger: page("ledger", ledger),

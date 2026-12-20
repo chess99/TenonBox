@@ -157,7 +157,10 @@ export type DomainState = {
     title: string
     body: string
     url: string
-    status: "unpaid" | "pending" | "approved" | "rejected"
+    cover?: string
+    reviewNote?: string
+    reviewVersion?: number
+    status: "unpaid" | "pending" | "approved" | "rejected" | "correction" | "withdrawn"
   })[]
   ownSubmissions?: DomainState["submissions"]
   partners?: (Owned & { status: "pending" | "approved" | "rejected"; reason: string; reviewerId?: string; reviewedAt?: number; note?: string })[]

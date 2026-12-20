@@ -4,6 +4,8 @@
 
 | 预设 | 首页 | 功能 |
 | --- | --- | --- |
+| launch | /welcome | 会员服务首页，billing、support |
+| directory | /welcome | 项目目录首页，showcase、billing、content |
 | minimal | /docs | 账户与基础页面 |
 | saas | /pricing | billing、affiliate、support、agents |
 | studio | / | 全部模块 |
@@ -11,6 +13,15 @@
 | api | /docs | billing、agents、support |
 
 `ai`、`showcase`、`affiliate` 依赖 `billing`。关闭模块不会删除已有数据或清理已签发的授权。生产切换前应先结清订单和待处理事项，并按需撤销令牌。升级时保留本地的 `src/product.json`，不会重置品牌或功能。
+
+## 创建品牌首页
+
+```sh
+node cli/tenonbox.mjs create ./my-site --preset launch --brand "Field Notes" --brand-zh "野外手记" --blocks story,workflow,faq
+node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier" --blocks workflow,faq
+```
+
+创建时指定品牌还会生成首字图标、带品牌名的分享图和静态 HTML 标题；这些素材归项目所有，升级时保留。新版预设首页均保留主标题与注册按钮，`blocks` 控制其下方区块的顺序及取舍：story（说明）、workflow（使用流程）、faq（常见问题）。生成后可在 `src/product.json` 改顺序或置空；旧配置没有该字段时采用默认排列。关闭展示模块后不再显示投稿和目录的承诺；关闭支付后不再链接定价。要自定义首页主文案，在同一文件添加 `"launchCopy":{"title":["中文标题","English title"],"summary":["中文简介","English description"]}`；此配置也用于分享摘要。自主编辑的介绍需与实际启用的模块一致。切换中英文及明暗主题可预览两套布局。已有预设的默认首页不变。
 
 ## 模块边界
 

@@ -169,8 +169,11 @@ function SubmissionOrder({ orderId, userId, contentStatus, close }: {
   )
 }
 
-function SubmissionReviewRow({ submission: s, actions }: { submission: Submission; actions: ReactNode }) {
-  const { t, state: { sandbox, admin, permissions = [] } } = useUi()
+function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
+  const { t, run, busy, state: { admin, permissions = [] } } = useUi()
+  const [decision, decide] = useState<'correct' | 'hide'>()
+  const [note, writeNote] = useState('')
+  const revision = s.reviewVersion ?? 0
   const [open, setOpen] = useState(false)
   const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
   return (
@@ -189,12 +192,31 @@ function SubmissionReviewRow({ submission: s, actions }: { submission: Submissio
               </button>
             : <small>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
         </div>
-        {!sandbox && s.status === 'pending' && <p>{t(
-          '正式模式不能在这里拒绝投稿或办理退款。如需核实退款，请由有权限的人员到支付渠道商户后台查询；以渠道记录为准。',
-          'Rejection and refunds are unavailable here in live mode. If refund verification is needed, an authorized operator should check the payment provider’s merchant dashboard; rely on the provider’s record.',
-        )}</p>}
+        {s.reviewNote && <p>{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
+        {s.cover && s.cover !== 'none' && <div className={'listing-cover ' + s.cover} aria-label={t('投稿封面', 'Listing cover')} />}
       </div>
-      {actions}
+      <div className="group">
+        {s.status === 'pending' && <>
+          <button className="dark" disabled={busy} onClick={() => confirm(t('通过后会公开项目。继续吗？', 'Publish this listing?')) &&
+            run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</button>
+          <button onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</button>
+        </>}
+        {s.status === 'approved' && <button onClick={() => { writeNote(''); decide('hide') }}>{t('下架', 'Unpublish')}</button>}
+      </div>
+      {decision && <Modal title={decision === 'hide' ? t('下架投稿', 'Unpublish listing') : t('退回修改', 'Request changes')} close={() => decide(undefined)}>
+        <form className="stack" onSubmit={e => {
+          e.preventDefault()
+          run(decision === 'hide' ? 'submission.unpublish' : 'submission.review', {
+            id: s.id, revision, reason: note, ...(decision === 'correct' && { approve: false }),
+          }, () => decide(undefined))
+        }}>
+          <label>{t('给作者的说明', 'Feedback for the author')}
+            <textarea value={note} onChange={e => writeNote(e.target.value)} required maxLength={500} />
+          </label>
+          <p>{t('此操作不会退款。作者可按意见修改，沿用原订单再次送审。', 'This does not issue a refund. The author can revise and resubmit using the same order.')}</p>
+          <button className="dark" disabled={busy || !note.trim()}>{t('确认并通知作者', 'Confirm and notify author')}</button>
+        </form>
+      </Modal>}
       {open && canReadOrder && <SubmissionOrder key={s.orderId + ':' + s.userId}
         orderId={s.orderId} userId={s.userId} contentStatus={s.status} close={() => setOpen(false)} />}
     </div>
@@ -204,13 +226,11 @@ function SubmissionReviewRow({ submission: s, actions }: { submission: Submissio
 
 function Operations({ section, initial }: { section: string; initial?: string }) {
   const {
-    state: { sandbox, admin },
+    state: { admin },
     run,
     t,
   } = useUi()
   function decisions(name: string, id: string) {
-    let canReject = true
-    if (name === 'submission.review') canReject = sandbox // @only showcase
     return (
       <div className="group">
         <button
@@ -224,11 +244,9 @@ function Operations({ section, initial }: { section: string; initial?: string })
             t('通过', 'Approve')
           }
         </button>
-        {canReject && (
-          <button onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
+        <button onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
             {t('拒绝', 'Reject')}
           </button>
-        )}
       </div>
     )
   }
@@ -260,12 +278,11 @@ function Operations({ section, initial }: { section: string; initial?: string })
           operation="submission.list"
           initial={initial}
           placeholder={t('搜索投稿名称、网址或邮箱', 'Search projects, URLs or emails')}
-          labels={['unpaid', 'pending', 'approved', 'rejected']}
+          labels={['unpaid', 'pending', 'correction', 'approved', 'withdrawn', 'rejected']}
           render={(page) => (
             <div className="list">
               {page.map((s) => (
-                <SubmissionReviewRow key={s.id} submission={s}
-                  actions={s.status === 'pending' && decisions('submission.review', s.id)} />
+                <SubmissionReviewRow key={s.id} submission={s} />
               ))}
             </div>
           )}

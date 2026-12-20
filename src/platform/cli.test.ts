@@ -5,8 +5,8 @@ import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSyn
 import { DatabaseSync } from 'node:sqlite'
 import { dirname, join, matchesGlob, resolve, sep } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { operations } from '../domain/index.ts'
 import { migrations } from './db/migrations.ts'
+import { operations } from '../domain/index.ts'
 import { queries } from '../domain/queries.ts'
 import { generatedFiles, starterFiles } from '../contracts/ownership.ts'
 
@@ -319,7 +319,7 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
     return JSON.parse(proc.stdout)
   }
   assert.deepEqual(db('status').installedTables, {})
-  const ids = (await import('./db/migrations.ts')).migrations.map(m => m.id)
+  const ids = migrations.map(m => m.id)
   assert.equal(db('migrate', '--dry-run').pendingMigrations.length, ids.length)
   assert(!existsSync(file))
   assert.equal(db('migrate').appliedNow.length, ids.length)
@@ -633,4 +633,26 @@ test('升级旧布局只清理未定制的受管文件，冲突时整批暂停',
   for (const name of paths) assert.ok(!existsSync(join(root, name)))
   assert.deepEqual(update('--dry-run').plan.remove, [])
   assert.equal(checkArch(root).status, 0)
+})
+
+test('品牌首页预设仅选已登记区块，无效输入不会创建项目', t => {
+  const root = temporaryRoot(t)
+  for (const preset of ['launch', 'directory']) {
+    const target = join(root, preset)
+    assert(run('create', target, '--preset', preset, '--brand', 'Field Notes', '--brand-zh', '野外手记', '--blocks', 'faq,workflow').ok)
+    const config = JSON.parse(readFileSync(join(target, 'src/product.json'), 'utf8'))
+    assert.equal(config.home, '/welcome')
+    assert.equal(config.brand, 'Field Notes')
+    assert.equal(config.brandZh, '野外手记')
+    assert.match(readFileSync(join(target, 'public/social.svg'), 'utf8'), />Field Notes<\/text>/)
+    assert.match(readFileSync(join(target, 'index.html'), 'utf8'), /<title>Field Notes 野外手记<\/title>/)
+    assert.deepEqual(config.blocks, ['faq', 'workflow'])
+    assert.equal(config.features.includes('showcase'), preset === 'directory')
+    assert(run('upgrade', 'verify', '--dir', target).ok)
+  }
+  for (const value of ['faq,faq', 'wrong']) {
+    const target = join(root, 'invalid')
+    assert.equal(run('create', target, '--preset', 'launch', '--blocks', value).ok, false)
+    assert(!existsSync(target))
+  }
 })

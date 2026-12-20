@@ -39,7 +39,7 @@ export const queries = [
   operation("admin", "admin.activity", "查询全站业务时间线", {}, filters, (_s, _ctx, a) => a, read),
   operation("user", "post.list", "查询已发布的文章摘要", {}, { ...page, category: str(40) }, (_s, _ctx, a) => a, read), // @only content
   operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read), // @only billing
-  query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected"]), // @only showcase
+  query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected", "correction", "withdrawn"]), // @only showcase
   // @module affiliate
   operation("admin", "affiliate.applications", "查询渠道申请、状态和审核意见", {}, { ...page, status: str(10, ["pending","approved","rejected"]) },
     (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),

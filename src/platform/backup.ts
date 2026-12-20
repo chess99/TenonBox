@@ -158,6 +158,21 @@ function inspect(archive: Archive) {
           if (!Object.hasOwn(row, 'version')) row.version = 0
           ensure(Number.isSafeInteger(row.version) && Number(row.version) >= 0, invalid)
         }
+        // 旧投稿行（也可能来自重装模块的 retained 数据）三列全无。部分缺失的新行仍须拒绝。
+        // @module showcase
+        if (table === 'submissions' && plain(row) && !data.schema_migrations.some(m => String(m.id).startsWith('0009')) &&
+          ['unpaid', 'pending', 'approved', 'rejected'].includes(String(row.status)) &&
+          ['cover', 'review_note', 'review_version'].every(k => !Object.hasOwn(row, k))) {
+          row.cover = null; row.review_note = null; row.review_version = null
+        }
+        if (table === 'submissions' && plain(row)) {
+          ensure(row.cover === null || ['none', 'weave', 'hills', 'orbit'].includes(String(row.cover)), invalid)
+          ensure(row.review_version === null || Number.isSafeInteger(row.review_version) && Number(row.review_version) >= 0, invalid)
+          ensure(row.review_note === null || typeof row.review_note === 'string' && row.review_note.length <= 500, invalid)
+          const destination = URL.canParse(String(row.url)) ? new URL(String(row.url)) : undefined
+          ensure(destination?.protocol === 'https:' && !destination.username && !destination.password, invalid)
+        }
+        // @end
         ensure(plain(row) && Object.keys(row).length === fields.length, invalid)
         for (const c of fields) {
           const value = row[c.name]

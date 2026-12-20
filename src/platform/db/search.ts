@@ -12,7 +12,7 @@ export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(u
 const likePattern = (query: string) => '%' + query.toLowerCase().replace(/[!%_]/g, '!$&') + '%'
 
 // @module showcase
-type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'createdAt'>
+type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
 export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Filter) {
   const where = sql`WHERE status='approved'`
   if (query) {
@@ -21,7 +21,7 @@ export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Fi
   }
   const [count] = await repo.rows(sql`SELECT COUNT(*) AS n FROM submissions ${where}`)
   const items = await repo.list<ShowcaseItem>('submissions',
-    sql`${where} ORDER BY created_at DESC, id DESC LIMIT ${limit} OFFSET ${offset}`, sql`id,title,url,body,created_at`)
+    sql`${where} ORDER BY created_at DESC, id DESC LIMIT ${limit} OFFSET ${offset}`, sql`id,title,url,body,cover,created_at`)
   return { total: Number(count.n), items }
 }
 // @end
@@ -149,7 +149,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     // @end
     'post.list': ['posts', summary, ['slug', 'title', 'body', 'category']], // @only content
     // @module showcase
-    'submission.list': ['submissions', sql`id,user_id,order_id,title,body,url,status,created_at`,
+    'submission.list': ['submissions', sql`id,user_id,order_id,title,body,url,status,review_note,review_version,cover,created_at`,
       ['id', 'user_id', 'title', 'url', 'body']],
     // @end
     // @module affiliate

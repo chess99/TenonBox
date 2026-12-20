@@ -191,16 +191,16 @@ test('TenonBox • 本机独立验收', async t => {
     await agent.do('workspace.read',{},reject)
     assert(!JSON.stringify(await admin.state()).includes(token))
   })
-  await t.test('付费收录拒稿自动退款，公开列表不留草稿',async () => {
+  await t.test('退回投稿保留已付订单，公开列表不留草稿',async () => {
     const entry=await buyer.do('submission.create',{title:'本地练习',body:'独立验收用的作品',url:'https://example.org/'})
     await buyer.do('billing.pay',{orderId:entry.orderId})
     const page=await admin.do('submission.list',{status:'pending',query:'本地练习'})
     assert.equal(page.items[0].id,entry.id)
     assert.equal((await admin.state()).data.admin.overview.submissions,1)
-    await admin.do('submission.review',{id:entry.id,approve:false})
+    await admin.do('submission.review',{id:entry.id,approve:false,reason:'补上项目简介'})
     const data=await read()
-    assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'refunded')
-    assert.equal(data.submissions.find(o=>o.id===entry.id).status,'rejected')
+    assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'paid')
+    assert.equal(data.submissions.find(o=>o.id===entry.id).status,'correction')
     assert.equal((await visitor.state()).data.showcase.length,0)
     assert.deepEqual(await visitor.request('showcase'),{total:0,items:[]})
     const project={title:'公开练习',body:'已通过的作品',url:'https://example.org/approved'}

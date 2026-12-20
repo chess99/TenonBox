@@ -30,7 +30,7 @@ export const modules: Record<string, ModuleSpec> = {
       'ai.create', 'ai.chat', 'ai.deleteChat', 'ai.finish', 'system.finish', 'ai.tasks',
       'my.tasks', 'my.conversations', 'my.conversation',
     ],
-    routes: ['/', '/chat', '/studio'],
+    routes: ['/', '/create', '/chat', '/studio'],
     files: [
       'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
@@ -80,10 +80,10 @@ export const modules: Record<string, ModuleSpec> = {
   showcase: {
     deps: ['billing'],
     tables: ['submissions'],
-    operations: ['submission.create', 'submission.review', 'submission.list', 'my.submissions'],
+    operations: ['submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
     files: [
-      'src/domain/showcase.test.ts', 'src/platform/showcase.test.ts',
+      'src/domain/showcase.test.ts', 'src/platform/showcase.test.ts', 'tests/showcase.spec.ts',
       'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'adapters/start/src/routes/showcase.tsx',
     ],
     npmDeps: [],

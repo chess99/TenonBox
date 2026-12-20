@@ -316,3 +316,8 @@
     padding: 10px;
   }
 }
+
+.listing-cover { height: 110px; border-radius: 5px; }
+.listing-cover.weave { background: repeating-linear-gradient(38deg,#385155 0 12px,#b6c9b1 12px 20px,#e3c196 20px 25px); }
+.listing-cover.hills { background: radial-gradient(ellipse at 15% 160%,#47675c 0 63%,transparent 64%),radial-gradient(ellipse at 85% 124%,#9eb09a 0 63%,transparent 64%),#eedbbb; }
+.listing-cover.orbit { background: repeating-radial-gradient(circle at 12% 120%,#3a4667 0 26px,#e3bdb0 27px 30px,#515e82 31px 52px); }

@@ -34,7 +34,7 @@
 
 ## 公开项目
 
-启用展示模块后，`GET /api/showcase?query=版画&limit=12&offset=0` 返回 `{total,items}`。查询只读，无需登录或审批。筛选范围仅含已通过的投稿，按创建时间、编号倒序排列。每项仅含 `id、title、url、body、createdAt`。
+启用展示模块后，`GET /api/showcase?query=版画&limit=12&offset=0` 返回 `{total,items}`。查询只读，无需登录或审批。筛选范围仅含已通过的投稿，按创建时间、编号倒序排列。每项包含 `id、title、url、body、createdAt`，选择过内置封面的项目另有 `cover`。
 
 `query` 去除首尾空白后最长 254 字符，按字面子串匹配名称或简介，留空表示不限。`limit` 默认为 12，允许 1 至 50 的整数。`offset` 默认为 0，须为非负整数。`total` 为匹配总数，跳过全部结果后 `items` 为空数组。
 
@@ -109,3 +109,13 @@ console.log(result.balance)
 ### 站点运行概况
 
 `POST /api/actions/site.health`，输入 `{}`，为管理员或获得此项委托的账号只读返回本站队列计数。启用 Agent 时，同名 MCP 工具复用相同权限，令牌必须具备 `site.health`，其持有人当前仍有权限。无幂等键、审批或外部探测，不返回用户、订单、任务内容、外部编号或凭据。来源站点由连接地址决定；不接受跨站点查询参数。告警的检查范围和调用示例见 [CLI](cli.md)。
+
+## 投稿状态与权限
+
+公开目录只展示已通过的项目。可选的 `cover` 是站内设计的封面编号（none / hills / weave / orbit），不加载外部图片、不接受文件或 HTML。只有项目链接接受 HTTPS 网址。读者不会收到修改意见、订单号、邮箱、作者编号。历史无封面项目继续显示文字。
+
+- 作者：`submission.create {title,url,body,cover?}` 建立一份未付投稿和一笔订单；确认支付后进入 pending。`submission.mine {id}` 只读本人完整记录；列表仍按页。
+- 管理员：`submission.review {id,revision,approve,reason?}`。只处理已付且待审的项目；通过即公开（approved）。退回必须说明原因（correction）。旧调用未提供 revision 时仅能处理版本为 0 的首稿；旧版仅传 approve:false 不会退款。
+- 作者：`submission.resubmit {id,revision,title,url,body,cover?}` 仅接受本人 correction / withdrawn 的项目，保留原订单、再次待审。变更后的版本未通过之前始终不公开。
+- 作者 `submission.withdraw {id,revision}` 或管理员 `submission.unpublish {id,revision,reason}` 可将已公开项目下架（withdrawn）。以上写操作都不触发退款。资金确认退款后，履约处理将项目置为 rejected，不得重新送审。
+- 版本由 `reviewVersion` 读取，未设置按 0；每次编辑决策、送审或下架均递增。陈旧页面收到 409 后需重新读取当前稿件。普通用户不能审核他人；管理操作不因有订单读取权限而开放。令牌仍需操作范围，所有投稿写入需本人或有权限管理员审批。
