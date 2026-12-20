@@ -16,7 +16,7 @@
 | agents | 令牌、审批和 MCP 权限 | `agents.spec.ts` 令牌翻页、筛选与撤销 |
 | showcase、affiliate | 投稿审核、佣金、提现、邀请码补齐及跨模块通知 | 在相关模块启用时检查移动页面 |
 
-模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs` 和 `tests/presets.mjs`，生成项目不分发这四个文件。
+模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs` 和 `tests/upgrade-history.mjs`，生成项目不分发这些发行验收文件。
 
 ## 发行仓库发布前检查
 
@@ -26,6 +26,7 @@
 npm run check:arch
 npm run build
 npm test
+node --import tsx tests/upgrade-history.mjs
 node tests/matrix.mjs sqlite d1
 npm run test:e2e
 node tests/presets.mjs
@@ -78,6 +79,8 @@ Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、Ope
 `src/platform/cli.test.ts` 交叉检查三种框架与 `sqlite`、`pg`、`d1` 生成的九份工作流，核对适配器路径、PostgreSQL 服务和 Wrangler 打包步骤。另测旧测试文件迁移、依赖冲突、只读预演、本地修改保护和升级冲突。文章场景在真实库写入历史行，依次停用、启用、离线移除、恢复模块，重新初始化后检查原记录。
 
 ### 升级与迁移回归
+
+`node --import tsx tests/upgrade-history.mjs` 从本仓库的固定提交 `e1e8b13` 导出旧代码，在空白 SQLite 文件及本地 D1 中实际注册、购买、兑换和发布，再用当前代码打开同一数据库。核对历史会话、订单、账本、佣金和已用/未用兑换码，最后二次初始化确认迁移没有重放。运行需要 Git、tar 和包含该提交的本地历史，无需数据库 URL；不切换工作树、不启动公网服务，也不读取线上数据。D1 在本地绑定运行；完整 Workers HTTP 入口由数据库矩阵单独覆盖。
 
 - `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划。双方修改同一受管文件时整批停止。初始文件和自建文件保持原样。应用后用 `upgrade verify` 检查完整性，旧清单转为格式 2 后不应含初始文件指纹。
 - `src/platform/cli.test.ts` 比较旧库执行 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 前后的文件字节，再执行两次 `npm run db -- migrate` 核对首次登记和重复执行结果。
