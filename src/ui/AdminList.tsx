@@ -58,7 +58,7 @@ type Table<T> = (Local<T> | Remote) & {
 export function AdminList<T>(props: Table<T>) {
   const { t, state } = useUi()
   const operation = 'operation' in props ? props.operation : undefined
-  const location = useLocation({ select:l=>({path:l.pathname,query:l.searchStr,hash:l.hash}) })
+  const location = useLocation({ select:l=>({path:l.pathname,query:l.searchStr}) })
   const router = useRouter()
   const admin = location.path.replace(/^\/zh(?=\/)/,'').replace(/\/$/,'')==='/admin' && !!operation
   const url = new URLSearchParams(location.query)
@@ -78,13 +78,13 @@ export function AdminList<T>(props: Table<T>) {
       if(next.page!==undefined) turn(next.page)
       return
     }
-    const current = new URLSearchParams(router.state.location.searchStr)
+    // Router pathname is the rewritten internal path and can omit the locale prefix.
+    const current = new URL(window.location.href)
     for(const [part,value] of Object.entries(next)){
-      if(value || (part==='status' && props.initial)) current.set(field(part),String(value))
-      else current.delete(field(part))
+      if(value || (part==='status' && props.initial)) current.searchParams.set(field(part),String(value))
+      else current.searchParams.delete(field(part))
     }
-    const query=current.toString()
-    router.history.replace(location.path+(query?'?'+query:'')+(location.hash?'#'+location.hash:''))
+    router.history.replace(current.pathname+current.search+current.hash)
   }
   const [remote, set] = useState<Page<T>>(),
     [error, fail] = useState(''),
