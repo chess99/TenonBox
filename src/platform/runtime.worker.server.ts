@@ -1,6 +1,6 @@
 import { configuredFiles } from './media-s3.ts'
 import { resumeTasks } from './jobs.ts'
-import { channels, flush } from './outbox.ts'
+import { canFlush, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 
 import type { ObjectStore } from './media-files.ts'
@@ -40,7 +40,7 @@ export async function scheduled(env: Bindings) {
     const db = isolated(await database(env), env)
     if (db.mode !== (env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')) throw new Error('数据库环境不匹配')
     await maintain(db)
-    await Promise.allSettled([resumeTasks(db, env), channels(env).length ? flush(db, env) : Promise.resolve()]).then(results => {
+    await Promise.allSettled([resumeTasks(db, env), canFlush(env) ? flush(db, env) : Promise.resolve()]).then(results => {
       const failed = results.find(r => r.status === 'rejected')
       if (failed) throw failed.reason
     })

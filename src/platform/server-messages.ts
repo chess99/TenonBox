@@ -131,6 +131,7 @@ export const english: Record<string, string> = {
   "角色无效": "Invalid role.",
   "请先验证用户邮箱": "Verify the user's email first.",
   "停用状态无效": "Invalid account status.",
+  "配置格式无效": "The configuration value or endpoint is invalid.",
   "此服务暂不可测试": "This service cannot be tested yet.",
   "配置不完整": "Configuration is incomplete.",
   "连接失败，请检查网络、密钥和只读权限": "Connection failed. Check the network, credentials and read access.",

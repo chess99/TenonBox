@@ -22,7 +22,7 @@ import { recordPublicEvent, saveChoices } from './acquisition.ts'
 import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
-import { requestSettings, settingsEnabled, settingsSummary, changeSetting } from './settings.ts'
+import { requestSettings, settingsEnabled, settingsSummary, changeSetting, probeSettingDraft } from './settings.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
 import { installLookup, social } from './identity/bridge.ts'
@@ -41,6 +41,12 @@ export function isolated(store: RelationalDb, env: Settings): RelationalDb {
   return { ...store, policy: sandbox(env) ? undefined : {
     channels: channels(env), adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase(),
   } }
+}
+
+// Select the actual destinations from this request's resolved settings; never queue
+// secret URLs in jobs. Scheduled retries independently reload the latest credentials.
+function destinations(db:RelationalDb,env:Settings):RelationalDb {
+  return db.policy ? {...db,policy:{...db.policy,channels:channels(env)}} : db
 }
 
 async function handle(store: RelationalDb, env: Settings, req: Request, address: string, files:FileStores, defer?: (job: Promise<void>) => void): Promise<Response> {
@@ -70,7 +76,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if(start || callback) {
       await throttle(store,'oauth:'+address,30)
       const effective=await requestSettings(store,deployment)
-      return social(store,effective,req,(start || callback)![1] as 'google'|'github',!!callback)
+      return social(destinations(store,effective),effective,req,(start || callback)![1] as 'google'|'github',!!callback)
     }
     if (path === '/api/admin/invitations') return Response.json(await adminInvitations(store,req,'list'))
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
@@ -256,6 +262,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       env = { ...deployment, RESEND_API_KEY: undefined }
     }
   }
+  store=destinations(store,env)
   // @module billing
   let modelRequest = false
   modelRequest = path === '/api/ai/run' // @only ai
@@ -295,6 +302,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
     return Response.json(await siteEditor(store, req, input))
   }
+  if (path === '/api/admin/settings/test') return Response.json(await probeSettingDraft(store,deployment,req,input))
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
     check(!agent, '身份接口不接受令牌', 403)
@@ -308,6 +316,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
 
 export function createApi(db: RelationalDb, env: Settings, options: { files?: FileStores; defer?: (task: Promise<void>) => void } = {}) {
   const { files = {}, defer } = options
+  env={...env,fileReadChecks:Object.fromEntries(Object.entries(files).filter(([,storage])=>!!storage).map(([key,storage])=>
+    [key,async()=>{ await storage.get(crypto.randomUUID()) }]))}
   const store = isolated(db, env)
   if (store.policy && defer) store.policy.afterCommit = ids => defer(
     flush(store, env, ids).catch(() => { console.error('通知投递等待定时重试') }),

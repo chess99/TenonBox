@@ -1,4 +1,6 @@
 import { configuredOrigin } from '../contracts/site-origin.ts'
+import { testService } from './admin.ts'
+import { botEndpoint } from './service-probes.ts'
 import { read, write } from './db/select.ts'
 import { enabled } from '../product.ts'
 import type { User } from '../domain/index.ts'
@@ -9,7 +11,7 @@ import {
 } from './model.ts'
 import { HttpError, type RelationalDb } from './storage.ts'
 
-// 只接受固定服务凭据。地址、账户身份、签名密钥、回调来源和数据库配置由部署环境控制。
+// Allowlisted service settings only. Bot URLs have fixed vendor hosts; arbitrary endpoints and deployment identity are immutable.
 const fields = [
   // @module billing
   ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
@@ -32,6 +34,12 @@ const fields = [
   ['GITHUB_CLIENT_ID', 'GitHub OAuth', 'Client ID', 'identity'],
   ['GITHUB_CLIENT_SECRET', 'GitHub OAuth', 'Client secret', 'identity'],
   ['GOOGLE_ONE_TAP', 'Google One Tap', 'Enabled (true/false)', 'identity'],
+  ['FEISHU_WEBHOOK_URL','Feishu','Bot webhook','notify'],
+  ['FEISHU_SIGNING_SECRET','Feishu','Bot signing secret','notify'],
+  ['FEISHU_LOCALE','Feishu','Bot language (en/zh)','notify'],
+  ['LARK_WEBHOOK_URL','Lark','Bot webhook','notify'],
+  ['LARK_SIGNING_SECRET','Lark','Bot signing secret','notify'],
+  ['LARK_LOCALE','Lark','Bot language (en/zh)','notify'],
   ['RESEND_API_KEY', 'Resend', 'API 密钥', 'email'],
 ] as const
 type Field = typeof fields[number][0]
@@ -43,7 +51,7 @@ export function settingsEnabled(env: Settings) {
 }
 function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
-    (module === 'email' || module === 'identity' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
+    (module === 'notify' || module === 'email' || module === 'identity' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
 }
 function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
   return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&
@@ -115,6 +123,41 @@ export async function requestSettings(store: RelationalDb, deployment: Settings,
   return resolved
 }
 
+function validFieldValue(id:Field,value:unknown):value is string {
+  if(typeof value!=='string') return false
+  if(id==='GOOGLE_ONE_TAP') return ['true','false'].includes(value)
+  if(id==='LARK_LOCALE' || id==='FEISHU_LOCALE') return ['en','zh','en-US','zh-CN'].includes(value)
+  if(id==='LARK_WEBHOOK_URL' || id==='FEISHU_WEBHOOK_URL') return botEndpoint(id==='LARK_WEBHOOK_URL'?'lark':'feishu',value)
+  return /^[!-~]{8,2048}$/.test(value)
+}
+// Inspect only one unsaved owner-entered field. No value, receipt, audit payload or
+// capability is persisted. A webhook signing secret cannot be verified by testing a different API key.
+export async function probeSettingDraft(store:RelationalDb,env:Settings,req:Request,input:Input) {
+  check(settingsEnabled(env) && !req.headers.has('authorization') && new URL(req.url).protocol==='https:','未开放凭据管理',403)
+  check(Object.keys(input).every(k=>['id','value','password'].includes(k)),'请求字段无效')
+  const session=await sessionDigest(req)
+  const state=await read(store,q=>q.identity({session},true),{workspaces:[]})
+  const owner=sessionUser(state,session)
+  check(isOwner(state,env,owner),'需要站点所有者登录',403)
+  const id=active(env).find(([key])=>key===input.id)?.[0]
+  check(id && env[id]===undefined,'此项不可在后台修改',403)
+  check(validFieldValue(id,input.value),'配置格式无效')
+  await throttle(store,'settings:'+owner.id,15,600000)
+  await verifyPassword(input.password,state.passwords[owner.id])
+  const effective={...await requestSettings(store,env),[id]:input.value}
+  const checks:Partial<Record<Field,string>>={
+    RESEND_API_KEY:'email',
+    STRIPE_SECRET_KEY:'stripe',CREEM_API_KEY:'creem', // @only billing
+    OPENAI_API_KEY:'openai',GEMINI_API_KEY:'gemini',REPLICATE_API_TOKEN:'replicate',KIE_API_KEY:'kie', // @only ai
+  }
+  const service=checks[id]
+  if(!service || (service==='email' && (effective.EMAIL_PROVIDER==='cloudflare' || (!effective.EMAIL_PROVIDER && effective.EMAIL))))
+    return {ok:true,evidence:'configuration'}
+  // Authenticate the draft API key directly, even on initial setup before the
+  // separate webhook/sender fields are populated. No external address is user-entered.
+  return testService(effective,service,true)
+}
+
 export async function changeSetting(store: RelationalDb, env: Settings, req: Request, input: Input) {
   check(settingsEnabled(env) && !req.headers.has('authorization') && new URL(req.url).protocol === 'https:',
     '未开放凭据管理', 403)
@@ -131,7 +174,7 @@ export async function changeSetting(store: RelationalDb, env: Settings, req: Req
   const names = ['id', 'password', remove ? 'remove' : 'value']
   check(Object.keys(input).every(k => names.includes(k)), '请求字段无效')
   const value = remove ? null : input.value
-  check(remove || (typeof value === 'string' && (id === 'GOOGLE_ONE_TAP' ? ['true','false'].includes(value) : /^[!-~]{8,2048}$/.test(value))), id==='GOOGLE_ONE_TAP'?'One Tap 开关仅接受 true 或 false':'凭据应为 8 至 2048 个可见 ASCII 字符')
+  if(!remove) check(validFieldValue(id,value),'配置格式无效')
   const token = req.headers.get('idempotency-key')
   check(token && /^[!-~]{1,128}$/.test(token), '缺少有效的幂等键')
   await throttle(store, 'settings:' + owner.id, 15, 600000)

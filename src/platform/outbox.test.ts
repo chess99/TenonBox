@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sql } from 'drizzle-orm'
 import { fixture, person, read } from './fixtures.ts'
-import { flush } from './outbox.ts'
+import { createHmac } from 'node:crypto'
+import { botEndpoint } from './service-probes.ts'
+import { botAuth, flush } from './outbox.ts'
 import { notificationMessage, safeFacts } from './notification-text.ts'
 import { write } from './db/select.ts'
 import type { Delivery } from './model.ts'
@@ -124,4 +126,19 @@ test('lost acknowledgement / expired claimant can redeliver with same event ID b
   assert.equal(receipts.length,2); assert.equal(receipts[0],receipts[1])
   const delivered=(await read(store)).deliveries[0]
   assert.equal(delivered.id,job.id); assert.equal(delivered.status,'sent'); assert.equal(delivered.attempts,1)
+})
+
+test('Lark and Feishu use independent regional bot addresses and fresh protocol signatures', async () => {
+  const now=1712345678000, token='synthetic-signing-secret'
+  const signed=await botAuth(token,now)
+  assert.deepEqual(signed,{timestamp:'1712345678',sign:createHmac('sha256','1712345678\n'+token).update('').digest('base64')})
+  assert.notEqual((await botAuth(token,now+1000)).sign,signed.sign)
+  assert.deepEqual(await botAuth(undefined,now),{})
+  for(const [channel,host] of [['lark','open.larksuite.com'],['feishu','open.feishu.cn']] as const) {
+    const path='/open-apis/bot/v2/hook/test-key'
+    assert(botEndpoint(channel,'https://'+host+path))
+    for(const url of ['https://'+host+'.invalid'+path,'https://'+host+'@invalid.test'+path,
+      'https://'+host+path+'?key=other','http://'+host+path,'https://'+host+path+'/../else'])
+      assert(!botEndpoint(channel,url))
+  }
 })

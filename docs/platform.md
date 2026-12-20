@@ -47,7 +47,8 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 | 渠道 | 配置 |
 | --- | --- |
 | 签名 Webhook | NOTIFY_WEBHOOK_URL 为可信 HTTPS 地址，NOTIFY_SECRET 使用高熵随机密钥 |
-| 飞书 | FEISHU_WEBHOOK_URL 为自定义机器人的完整地址 |
+| 飞书 | FEISHU_WEBHOOK_URL 为 open.feishu.cn 群机器人地址；开启签名校验时设置 FEISHU_SIGNING_SECRET |
+| 国际版 Lark | LARK_WEBHOOK_URL 为 open.larksuite.com 群机器人地址；开启签名校验时设置 LARK_SIGNING_SECRET |
 | 企业微信 | WECOM_WEBHOOK_URL 为群机器人完整地址 |
 | Telegram | TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID |
 
@@ -55,7 +56,11 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 
 Webhook 正文仍为 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version:1}`。workspaceId 是实体所有者的个人工作区，aggregateId 是实体编号，occurredAt 是事件发生时的 Unix 毫秒。升级前空载荷任务继续使用 `{id,operation,createdAt}`。签名正文不含金额、账号详情或工单内容。
 
-群机器人按事件显示订单金额、币种、后台编号、支付渠道或回复人角色等可用信息；不会转发姓名、邮箱、聊天正文、提现账户、审批输入或凭据。只有配置了有效 HTTPS APP_URL 才显示固定的本站后台入口，打开后仍需相应权限。语言默认英文，用 NOTIFY_LOCALE 设置默认语言，或用 FEISHU_LOCALE、WECOM_LOCALE、TELEGRAM_LOCALE 分别覆盖。支持 en/en-US、zh/zh-CN；无效覆盖值回退到默认语言。已有投递不会补采历史金额或个人信息。
+群机器人按事件显示订单金额、币种、后台编号、支付渠道或回复人角色等可用信息；不会转发姓名、邮箱、聊天正文、提现账户、审批输入或凭据。只有配置了有效 HTTPS APP_URL 才显示固定的本站后台入口，打开后仍需相应权限。语言默认英文，用 NOTIFY_LOCALE 设置默认语言，或用 LARK_LOCALE、FEISHU_LOCALE、WECOM_LOCALE、TELEGRAM_LOCALE 分别覆盖。支持 en/en-US、zh/zh-CN；无效覆盖值回退到默认语言。已有投递不会补采历史金额或个人信息。
+
+启用后台凭据管理时，站点所有者可用密码热配 Lark、飞书各自的地址、签名密钥和语言；部署环境指定的值始终只读。签名按[自定义机器人协议](https://open.larksuite.com/document/uAjLw4CM/ukTMukTMukTM/bot-v3/use-custom-bots-in-a-group)使用投递时的 Unix 秒数，重试时重新生成；国际版与飞书不共用密钥。
+
+后台的「检查服务」区分只读 API 响应与本地配置检查：Stripe、Creem、OpenAI、Gemini、Replicate、Kie 和 Resend 使用渠道固定 HTTPS 地址，不跟随重定向。私有工单、公开内容及头像存储通过当前适配器读取不存在的随机对象；Telegram 仅查询机器人身份（不验证群组写权限）。AI 产物存储、OAuth、其他支付和通知渠道仅核对配置，不会试扣款、生成作品、发送群消息或写入桶。账户密钥草稿可单独检查，不自动保存，不会把新密钥写入日志。只读成功不能证明写权限或实际送达。
 
 接收方用 NOTIFY_SECRET 对 `X-Tenon-Timestamp + "." + 原始请求体` 计算 HMAC-SHA256，取小写十六进制，前缀 `sha256=`，与 X-Tenon-Signature 恒时比较。时间戳单位为秒，建议拒绝超过五分钟的请求，并按 eventId 去重，旧格式使用 id。
 

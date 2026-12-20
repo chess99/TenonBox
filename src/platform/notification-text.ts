@@ -42,7 +42,7 @@ function panel(origin: string | undefined, zh: boolean, section: string) {
 }
 
 export function notificationMessage(job: Delivery, env: Settings) {
-  const dest = job.channel === 'wecom' ? env.WECOM_LOCALE : job.channel === 'feishu' ? env.FEISHU_LOCALE : env.TELEGRAM_LOCALE
+  const dest = job.channel === 'wecom' ? env.WECOM_LOCALE : job.channel === 'lark' ? env.LARK_LOCALE : job.channel === 'feishu' ? env.FEISHU_LOCALE : env.TELEGRAM_LOCALE
   const zh = (language(dest) ?? language(env.NOTIFY_LOCALE) ?? 'en') === 'zh'
   const event = job.payload?.version === 1 ? job.payload : undefined
   const template = Object.hasOwn(templates, job.operation) ? templates[job.operation as keyof typeof templates] :
@@ -72,7 +72,7 @@ const html = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt
 
 export function notificationPayload(job: Delivery, env: Settings) {
   const { title, lines, locale, link } = notificationMessage(job, env)
-  if (job.channel === 'feishu') {
+  if (job.channel === 'feishu' || job.channel === 'lark') {
     const content = lines.map(text => [{ tag: 'text', text }] as { tag: 'text' | 'a'; text: string; href?: string }[])
     if (link) content.push([{ tag: 'a', text: link.text, href: link.url }])
     return { msg_type: 'post', content: { post: { [locale]: { title, content } } } }

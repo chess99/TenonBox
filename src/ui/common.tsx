@@ -183,6 +183,7 @@ export type State = {
   }
 }
 export type Result = {
+  evidence?: 'configuration'
   id?: string
   qr?: string
   pending?: boolean

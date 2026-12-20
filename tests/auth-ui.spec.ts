@@ -192,6 +192,12 @@ test('管理员可显式开启 Google 一键登录，不回显身份服务设置
       },
     },
   }))
+  let checkedDraft = false
+  await page.route('**/api/admin/settings/test', async route=>{
+    expect(route.request().postDataJSON()).toEqual({id:'GOOGLE_ONE_TAP',password:'Operator-current-local-test',value:'true'})
+    checkedDraft=true
+    await route.fulfill({json:{ok:true,evidence:'configuration'}})
+  })
   await page.route('**/api/admin/settings', async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       id: 'GOOGLE_ONE_TAP',
@@ -209,6 +215,9 @@ test('管理员可显式开启 Google 一键登录，不回显身份服务设置
   await dialog.getByRole('combobox', { name: 'Google One Tap' }).click()
   await page.getByRole('option', { name: 'On', exact: true }).click()
   await dialog.getByLabel('Account password', { exact: true }).fill('Operator-current-local-test')
+  await dialog.getByRole('button',{name:'Test draft without saving'}).click()
+  await expect(dialog.getByRole('status').filter({hasText:'Draft format checked locally.'})).toBeVisible()
+  expect(checkedDraft).toBe(true); expect(updated).toBe(false)
   await dialog.getByRole('button', { name: 'Verify and save' }).click()
   await expect(page.getByText('Setting updated', { exact: true })).toBeVisible()
   expect(updated).toBe(true)

@@ -1,6 +1,7 @@
+import { botEndpoint } from './service-probes.ts'
 import { accountMail, sendMail, mailTemplate } from './account-mail.ts'
 import { readPresentation } from './site-presentation.ts'
-import { requestSettings } from './settings.ts'
+import { requestSettings, settingsEnabled } from './settings.ts'
 import { notificationPayload } from './notification-text.ts'
 import { access } from './db/repo.ts'
 import { write } from './db/select.ts'
@@ -12,6 +13,7 @@ export function channels(env: Settings) {
   const active: string[] = []
   if (sandbox(env)) return active
   if (env.NOTIFY_WEBHOOK_URL && env.NOTIFY_SECRET) active.push('webhook')
+  if (env.LARK_WEBHOOK_URL) active.push('lark')
   if (env.FEISHU_WEBHOOK_URL) active.push('feishu')
   if (env.WECOM_WEBHOOK_URL) active.push('wecom')
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) active.push('telegram')
@@ -19,6 +21,16 @@ export function channels(env: Settings) {
   return active
 }
 
+// Lark/Feishu custom bot protocol: HMAC-SHA256 of the empty message;
+// the UTF-8 key is the current Unix second, a newline, and the signing secret.
+export async function botAuth(secret:string | undefined,now=Date.now()) {
+  if(!secret) return {}
+  const timestamp=String(Math.floor(now/1000))
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(timestamp+'\n'+secret),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',key,new Uint8Array(0)))
+  return {timestamp,sign:btoa(String.fromCharCode(...bytes))}
+}
+export function canFlush(env:Settings) {return channels(env).length>0 || settingsEnabled(env)}
 async function send(store:RelationalDb, job: Delivery, env: Settings) {
   if(job.channel==='ticket-email') {
     // Only committed operator replies; recheck the ticket, workspace and verified owner at delivery.
@@ -31,7 +43,7 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
       WHERE t.id=${event.aggregateId} AND t.workspace_id=${event.workspaceId}
         AND u.id<>${event.facts?.actorId ?? ''} AND u.verified=${true} AND u.disabled_at IS NULL`),{workspaces:[]})
     if(!user) return 'Ticket recipient is unavailable'
-    const mail=accountMail(await requestSettings(store,env))
+    const mail=accountMail(env)
     if(mail.mode!=='configured') return 'Email transport is not configured'
     const lang=user.value_json==='"zh"'?'zh':'en'
     const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/support':'/support',mail.origin))
@@ -57,10 +69,11 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
     const mac = await crypto.subtle.sign('HMAC', key, encode.encode(timestamp + '.' + body))
     headers.set('X-Tenon-Timestamp', timestamp)
     headers.set('X-Tenon-Signature', 'sha256=' + hex(mac))
-  } else if (channel === 'feishu') {
-    endpoint = env.FEISHU_WEBHOOK_URL!
-    if (!endpoint.startsWith('https://open.feishu.cn/open-apis/bot/v2/hook/')) return '飞书地址无效'
-    body = JSON.stringify(notificationPayload(job, env))
+  } else if (channel === 'feishu' || channel==='lark') {
+    endpoint = (channel==='lark' ? env.LARK_WEBHOOK_URL : env.FEISHU_WEBHOOK_URL)!
+    if(!botEndpoint(channel,endpoint)) return 'Invalid bot endpoint'
+    const auth=await botAuth(channel==='lark'?env.LARK_SIGNING_SECRET:env.FEISHU_SIGNING_SECRET)
+    body = JSON.stringify({...notificationPayload(job,env),...auth})
   } else if (channel === 'wecom') {
     endpoint = env.WECOM_WEBHOOK_URL!
     if (!endpoint.startsWith('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?')) return '企微地址无效'
@@ -77,13 +90,15 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
   }
   const value: unknown = await result.json()
   if (object(value) && (channel === 'telegram' ? value.ok === true :
-    channel === 'feishu' ? value.code === 0 || value.StatusCode === 0 : value.errcode === 0)) return
+    (channel === 'feishu' || channel==='lark') ? value.code === 0 || value.StatusCode === 0 : value.errcode === 0)) return
   return '通知渠道拒绝请求'
 }
 
 export async function flush(store: RelationalDb, env: Settings, committed?: string[]) {
-  const active = channels(env)
-  if (!active.length || committed?.length === 0) return
+  if(committed?.length===0) return
+  env=await requestSettings(store,env)
+  const active=channels(env)
+  if(!active.length) return
   const targeted = committed ? sql`AND id IN (${sql.join(committed.map(id => sql`${id}`), sql`, `)})` : sql``
   const lease = crypto.randomUUID()
   const jobs = await write(store, async q => {

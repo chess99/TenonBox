@@ -19,7 +19,7 @@
 1. 用部署环境配置 HTTPS 的 APP_URL、ADMIN_EMAIL 和发信服务。先完成所有者邮箱验证，并确认账户已设置密码。仅通过 OAuth 登录的账户可先使用邮件重置流程设置密码。
 2. 生成独立的 32 字节随机密钥，以 64 个十六进制字符保存为 TENON_SETTINGS_KEY。请使用安全的密钥生成和托管工具。不要复用数据库密码、备份口令或任何服务商令牌，也不要将它写进源码、公开配置、前端变量或日志。所有运行实例应使用同一密钥。
 3. 在运行环境设置 TENON_SETTINGS_ENABLED=true，确保 TENON_SANDBOX 未开启。Node 及框架适配器使用服务进程环境，Workers 使用后台变量和 Secrets。部署后由站点所有者登录管理后台的凭据设置页。
-4. 每次只保存一个字段。凭据值需为 8–2048 个可见 ASCII 字符，不能包含空格或换行；`GOOGLE_ONE_TAP` 只接受小写 `true` 或 `false`。已存在于部署环境的同名变量始终优先且锁定，包括显式设置为空的变量。若需改用数据库保存，先评估停机影响，备妥原凭据，再从所有实例移除对应环境变量。
+4. 每次只保存一个字段。凭据值需为 8–2048 个可见 ASCII 字符，不能包含空格或换行；群机器人 URL 只接受各区域固定主机和路径，语言只接受 en/en-US/zh/zh-CN；`GOOGLE_ONE_TAP` 只接受小写 `true` 或 `false`。已存在于部署环境的同名变量始终优先且锁定，包括显式设置为空的变量。若需改用数据库保存，先评估停机影响，备妥原凭据，再从所有实例移除对应环境变量。
 
 ## 支持范围
 
@@ -35,12 +35,14 @@
 | Google、GitHub OAuth | GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、GITHUB_CLIENT_ID、GITHUB_CLIENT_SECRET |
 | Google One Tap | GOOGLE_ONE_TAP |
 | Resend | RESEND_API_KEY |
+| 飞书、Lark | FEISHU_WEBHOOK_URL / LARK_WEBHOOK_URL，对应区域的 *_SIGNING_SECRET、*_LOCALE |
 
-页面按产品启用的功能筛选字段。部署指定了 OPENAI_BASE_URL 时，OpenAI 凭据不在后台开放，已加密的数据库值也不会发往该地址。不接受自定义身份提供商或回调目标。Google/GitHub 登录需成对配置 ID 和密钥，回调由可信站点原点固定为 /api/identity/callback/google 或 /api/identity/callback/github。仅当正式 HTTPS 站点配置了 Google 且显式启用 One Tap 时才向前台提供 Google 客户端 ID，客户端密钥从不回显。数据库、认证签名主密钥、站点所有者、邀请注册策略、发信地址、支付测试开关、人民币收款配置、服务地址和存储桶仍由部署环境管理。详见 [认证与恢复](identity.md)。商品映射、模型版本、结果存储等前置条件详见 [服务商配置](providers.md)。
+页面按产品启用的功能筛选字段。部署指定了 OPENAI_BASE_URL 时，OpenAI 凭据不在后台开放，已加密的数据库值也不会发往该地址。不接受自定义身份提供商或回调目标。Google/GitHub 登录需成对配置 ID 和密钥，回调由可信站点原点固定为 /api/identity/callback/google 或 /api/identity/callback/github。仅当正式 HTTPS 站点配置了 Google 且显式启用 One Tap 时才向前台提供 Google 客户端 ID，客户端密钥从不回显。数据库、认证签名主密钥、站点所有者、邀请注册策略、发信地址、支付测试开关、人民币收款配置、除白名单群机器人以外的服务地址和存储桶仍由部署环境管理。详见 [认证与恢复](identity.md)。商品映射、模型版本、结果存储等前置条件详见 [服务商配置](providers.md)。
 
 ## 安全与恢复
 
 - POST /api/admin/settings 只接受 HTTPS 同源浏览器会话、application/json 和 Idempotency-Key。设置请求字段为 id、value、password，删除请求字段为 id、remove=true、password。成功只返回 `{"ok":true}`。重试同一修改复用原幂等键。10 分钟固定窗口内最多尝试 15 次。
+- POST /api/admin/settings/test 使用同一所有者验证和密码限流，接收单个未保存的 id/value/password。检查可用的只读端点；不能安全联网检查的字段仅验证格式。返回结果不包含输入值，不写入凭据或业务审计。UI 的「验证并保存」是独立操作。
 - 数据库使用带独立随机 96 位 nonce 的 AES-256-GCM，字段标识参与认证。HKDF-SHA256 分别派生加密密钥和幂等认证密钥。幂等记录保存带密钥的摘要，审计只记录操作者、字段名、操作和时间。后台返回配置来源及是否已配置，不提供明文查看或下载。仍需禁止上游网关、APM 或调试工具记录请求体。
 - 启用后，服务端在相关请求开始时读取凭据快照。更改提交后对后续请求生效，不会影响已经发出的请求。多个字段属于不同的事务，切换支付账户或回调密钥前请安排维护窗口，避免不匹配的配置处理未结订单。
 - 开启时若主密钥格式错误或密文认证失败，相关请求返回 503，不会回退使用陈旧配置。请暂停流量并恢复正确的主密钥和数据库快照。紧急情况下可禁用开关并使用部署环境凭据，数据库中的加密字段仍会保留。移除环境变量后旧数据库值可能重新生效。

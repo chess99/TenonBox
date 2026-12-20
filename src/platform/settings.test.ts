@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { snapshot } from './backup.ts'
 import { sql } from 'drizzle-orm'
 import { read as select, write } from './db/select.ts'
@@ -202,4 +203,79 @@ test('上线自查核对数据库地址，检查人民币支付、Replicate，�
   assert(doctor({ ALIPAY_APP_ID: '', WECHAT_APP_ID: 'demo', WECHAT_MCH_ID: 'demo',
     WECHAT_PRIVATE_KEY: password, WECHAT_CERT_SERIAL: '123', WECHAT_PUBLIC_KEY_ID: 'demo',
     WECHAT_PUBLIC_KEY: password, WECHAT_API_V3_KEY: 'x'.repeat(32) }).ok)
+})
+
+test('owner draft probes use fixed read-only targets, never persist, and never send bot messages',async t=>{
+  const {db,client,env}=await fixture()
+  t.after(()=>db.close?.())
+  const token=crypto.randomUUID()
+  const calls:string[]=[]
+  t.mock.method(globalThis,'fetch',async (url:string,init:RequestInit)=>{
+    assert.equal(init.method,'GET');assert.equal(init.redirect,'error')
+    calls.push(url)
+    assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+token)
+    return new Response(null,{status:200})
+  })
+  const probe=(payload:Record<string,unknown>,who='owner')=>client().send('admin/settings/test',who,{password,...payload})
+  assert.equal((await probe({id:'RESEND_API_KEY',value:token},'operator')).status,403)
+  assert.equal((await probe({id:'RESEND_API_KEY',value:token,password:'not-the-password'})).status,401)
+  assert.equal((await probe({id:'RESEND_API_KEY',value:token,url:'https://other.invalid'})).status,400)
+  assert.equal((await client({...env,RESEND_API_KEY:token}).send('admin/settings/test','owner',{id:'RESEND_API_KEY',value:token,password})).status,403)
+  assert.deepEqual(await (await probe({id:'RESEND_API_KEY',value:token})).json(),{ok:true})
+  assert.deepEqual(await (await probe({id:'LARK_SIGNING_SECRET',value:token})).json(),{ok:true,evidence:'configuration'})
+  const url='https://open.larksuite.com/open-apis/bot/v2/hook/example'
+  assert.equal((await probe({id:'FEISHU_WEBHOOK_URL',value:url})).status,400)
+  assert.equal((await probe({id:'LARK_WEBHOOK_URL',value:url+'?token=oops'})).status,400)
+  assert.deepEqual(await (await probe({id:'LARK_WEBHOOK_URL',value:url})).json(),{ok:true,evidence:'configuration'})
+  assert.deepEqual(calls,['https://api.resend.com/domains'])
+  assert.equal((await requestSettings(db,env)).RESEND_API_KEY,undefined)
+  assert(!(await read(db)).credentials)
+  assert(!JSON.stringify(await read(db)).includes(token))
+})
+
+test('encrypted regional bots enqueue from fresh settings and sign only their own recipients',async t=>{
+  const {db,client,env}=await fixture()
+  t.after(()=>db.close?.())
+  const {set,send}=client()
+  const configs={LARK_WEBHOOK_URL:'https://open.larksuite.com/open-apis/bot/v2/hook/lark-fixture',
+    FEISHU_WEBHOOK_URL:'https://open.feishu.cn/open-apis/bot/v2/hook/cn-fixture',
+    LARK_SIGNING_SECRET:crypto.randomUUID(),FEISHU_SIGNING_SECRET:crypto.randomUUID(),LARK_LOCALE:'en',FEISHU_LOCALE:'zh'}
+  for(const [id,value] of Object.entries(configs)) assert.equal((await set({id,value})).status,200,id)
+  const op=await send('auth/register','visitor',{email:'new-'+crypto.randomUUID()+'@example.org',name:'new account',password})
+  assert.equal(op.status,200,await op.clone().text())
+  const {flush}=await import('./outbox.ts')
+  const calls:string[]=[]
+  t.mock.method(globalThis,'fetch',async (url:string,init:RequestInit)=>{
+    const lark=url===configs.LARK_WEBHOOK_URL
+    assert(lark || url===configs.FEISHU_WEBHOOK_URL)
+    const body=JSON.parse(String(init.body))
+    assert.equal(init.redirect,'error')
+    assert.equal(body.sign,createHmac('sha256',body.timestamp+'\n'+(lark?configs.LARK_SIGNING_SECRET:configs.FEISHU_SIGNING_SECRET)).update('').digest('base64'))
+    assert(body.content.post[lark?'en_us':'zh_cn'])
+    calls.push(url)
+    return Response.json({code:0})
+  })
+  await flush(db,env)
+  assert.deepEqual(calls.sort(),[configs.LARK_WEBHOOK_URL,configs.FEISHU_WEBHOOK_URL].sort())
+})
+
+test('service checks distinguish read-only provider proofs from local config without delivering or writing',{skip:!enabled('ai') || !enabled('billing') || !enabled('support')},async t=>{
+  const {testService}=await import('./admin.ts')
+  const seen:string[]=[]
+  t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
+    seen.push(url); assert.equal(init.method,'GET'); assert.equal(init.redirect,'error')
+    return Response.json(url.includes('telegram.org') ? {ok:true}: {code:200})
+  })
+  const env={APP_URL:origin,REPLICATE_API_TOKEN:'example-token',KIE_API_KEY:'example-key',
+    CREEM_PRODUCTS:'{"spark":"abc"}',CREEM_WEBHOOK_SECRET:'secret-value',CREEM_API_KEY:'example-creem',PAYMENT_TEST_MODE:'true',
+    TELEGRAM_BOT_TOKEN:'1234:synthetic',TELEGRAM_CHAT_ID:'-456', LARK_WEBHOOK_URL:'https://open.larksuite.com/open-apis/bot/v2/hook/fixture'}
+  for(const id of ['replicate','kie','creem','telegram']) assert.deepEqual(await testService(env,id),{ok:true})
+  assert.deepEqual(seen,['https://api.replicate.com/v1/account','https://api.kie.ai/api/v1/chat/credit',
+    'https://test-api.creem.io/v1/products/search?page_number=1&page_size=1','https://api.telegram.org/bot1234:synthetic/getMe'])
+  assert.deepEqual(await testService(env,'lark'),{ok:true,evidence:'configuration'})
+  await assert.rejects(testService({...env,LARK_WEBHOOK_URL:'https://invalid.test'},'lark'))
+  let reads=0
+  assert.deepEqual(await testService({...env,fileReadChecks:{tickets:async()=>{reads++}}},'files.tickets'),{ok:true})
+  await assert.rejects(testService({...env,fileReadChecks:{tickets:async()=>{throw Error('redacted')}}},'files.tickets'),/连接失败/)
+  assert.equal(reads,1);assert.equal(seen.length,4)
 })

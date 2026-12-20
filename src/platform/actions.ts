@@ -205,7 +205,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   const digest = await sha(token)
   // @end
   if (name === 'service.test') {
-    check(actor.user.role === 'admin', '需要管理员权限', 403)
+    check(actor.user.role === 'admin' && actor.user.verified, '需要管理员权限', 403)
     return testService(env, input.id)
   }
   const previous = state.passwords[actor.user.id]

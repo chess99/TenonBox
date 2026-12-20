@@ -109,6 +109,14 @@ export function SiteSettings() {
             method="post"
             onSubmit={(e) => {
               const { password, value } = values(e)
+              const draft=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='test'
+              if (draft) {
+                void run('admin/settings/test',{id:field.id,password,value:oneTapSetting?oneTap:value},result=>{
+                  notify(result.evidence==='configuration' ? t('草稿格式有效，未联系渠道，也未保存。','Draft format checked locally. No provider contacted or setting saved.')
+                    : t('草稿密钥的只读请求成功，未保存。','Read-only request using the draft key succeeded. Nothing was saved.'))
+                })
+                return
+              }
               e.currentTarget.reset()
               void run(
                 'admin/settings',
@@ -128,7 +136,7 @@ export function SiteSettings() {
                 <Input
                   type={clientId ? 'text' : 'password'}
                   name="value"
-                  minLength={8}
+                  minLength={field.id.endsWith('_LOCALE') ? 2 : 8}
                   maxLength={2048}
                   autoComplete="off"
                   spellCheck={false}
@@ -142,6 +150,7 @@ export function SiteSettings() {
               <Input type="password" name="password" autoComplete="off" required disabled={busy} />
             </label>
             <Send>{remove ? t('确认删除', 'Confirm removal') : t('验证并保存', 'Verify and save')}</Send>
+            {!remove && <AdminButton type="submit" value="test" disabled={busy} variant="secondary">{t('测试草稿（不保存）','Test draft without saving')}</AdminButton>}
           </form>
         </AdminDialog>
       )}

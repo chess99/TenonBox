@@ -59,6 +59,8 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert(!('email' in cases.items[0]))
     assert.equal((await (await request('ticket.list', { query: person.email })).json()).total, 0)
     assert.equal((await request('ticket.respond', { ...ticket, body: '已回复' })).status, 200)
+    assert.equal((await (await request('ticket.list',{status:'replied'})).json()).total,1)
+    assert.equal((await (await request('ticket.list',{status:'open'})).json()).total,0)
     assert.equal((await request('ticket.resolve', ticket)).status, 403)
     const post = { title: '文章', slug: 'intro', body: '正文' }
     assert.equal((await request('post.publish', post)).status, 403)
@@ -67,6 +69,9 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert.equal((await request('ticket.list')).status, 403)
     assert.equal((await request('ticket.resolve', ticket)).status, 200)
     assert.equal((await request('ticket.resolve', ticket)).status, 409)
+    assert.equal((await request('ticket.reopen',ticket)).status,404)
+    assert.equal((await request('ticket.reopenAny',ticket)).status,403)
+    assert.equal((await execute('actions/ticket.reopen',ticket,owner.headers)).status,200)
     const article = await (await request('post.publish', post)).json()
     assert.ok(article.id)
     assert.equal((await request('post.remove', article)).status, 403)

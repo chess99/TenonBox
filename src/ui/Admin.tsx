@@ -73,7 +73,7 @@ function Overview({ choose }: { choose: Choose }) {
       : []),
   ] as const
   const queue = [
-    ...(enabled('support') ? [[t('等待客服', 'Awaiting support'), overview.tickets, 'tickets', 'open'] as const] : []),
+    ...(enabled('support') ? [[t('等待客服的工单', 'Tickets awaiting support'), overview.tickets, 'tickets', 'open'] as const] : []),
     ...(enabled('agents') ? [[t('待审批请求', 'Pending approvals'), overview.approvals, 'approvals', 'pending'] as const] : []),
     ...(enabled('showcase') ? [[t('待审投稿', 'Submissions'), overview.submissions, 'submissions', 'pending'] as const] : []),
     ...(enabled('affiliate') ? [[t('待处理提现', 'Payouts'), overview.withdrawals, 'affiliate', 'pending'] as const] : []),
@@ -256,7 +256,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
   const ask = useConfirmation()
   const {
     state: { admin },
-    run,
+    run, notify,
     t,
   } = useUi()
   function decisions(name: string, id: string) {
@@ -453,8 +453,8 @@ function Operations({ section, initial }: { section: string; initial?: string })
                       : t('账户邮件不可用或仅本地预览', 'Account email unavailable or local preview only')
                     : s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
                   {s.testable && (
-                    <AdminButton disabled={!s.configured} onClick={() => run('service.test', { id: s.id })}>
-                      {t('测试连接', 'Test connection')}
+                    <AdminButton disabled={!s.configured} onClick={() => run('service.test', {id:s.id},result=>notify(result.evidence==='configuration' ? t('本地配置校验通过，未联系外部服务。','Configuration checked locally. No provider contacted.') : t('只读服务接口响应成功，未执行写入。','Read-only check succeeded. Nothing was changed.')))}>
+                      {t('检查服务', 'Check service')}
                     </AdminButton>
                   )}
                 </div>

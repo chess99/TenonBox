@@ -1,3 +1,5 @@
+import { botEndpoint, secureURL } from './service-probes.ts'
+import { hasStorage, hasBucket } from '../providers/storage.ts' // @only ai
 import { accountMail } from './account-mail.ts'
 import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
@@ -31,42 +33,85 @@ export function updateUser(s: SelectedRecords, env: Settings, actor: User, input
   s.domain.timeline.unshift({ id: crypto.randomUUID(), userId: user.id, body, context: { kind: input.disabled === true ? 'account.disabled' : input.disabled === false ? 'account.enabled' : 'account.roleChanged' }, createdAt: Date.now() })
 }
 export function services(env: Settings) {
-  const { payments, models, images } = providers(env)
-  function status(id: string, name: string, configured: unknown, testable = false) {
+  const { payments, models } = providers(env)
+  function status(id: string, name: string, configured: unknown, testable=true) {
     return { id, name, configured: !!configured, testable: !!configured && testable && !sandbox(env) }
   }
   return [
     status('webhook', 'Webhook', env.NOTIFY_WEBHOOK_URL && env.NOTIFY_SECRET),
-    status('wecom', '企业微信', env.WECOM_WEBHOOK_URL),
-    status('feishu', '飞书', env.FEISHU_WEBHOOK_URL),
+    status('wecom', 'WeCom', env.WECOM_WEBHOOK_URL),
+    status('feishu', 'Feishu', env.FEISHU_WEBHOOK_URL),
+    status('lark', 'Lark', env.LARK_WEBHOOK_URL),
     status('telegram', 'Telegram', env.TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN),
-    status('email', accountMail(env).provider === 'cloudflare' ? 'Cloudflare Email' : 'Resend', accountMail(env).mode === 'configured', accountMail(env).provider === 'resend'),
+    status('email', accountMail(env).provider === 'cloudflare' ? 'Cloudflare Email' : 'Resend', accountMail(env).mode === 'configured'),
     status('google', 'Google OAuth', oauthNames(env).includes('google')),
     status('github', 'GitHub OAuth', oauthNames(env).includes('github')),
-    status('stripe', 'Stripe', payments.includes('stripe'), true), // @only billing
+    status('stripe', 'Stripe', payments.includes('stripe')), // @only billing
     status('paypal', 'PayPal', payments.includes('paypal')), // @only billing
     status('creem', 'Creem', payments.includes('creem')), // @only billing
+    status('alipay', 'Alipay', payments.includes('alipay')), // @only billing
+    status('wechat', 'WeChat Pay', payments.includes('wechat')), // @only billing
     status('openai', 'OpenAI', models.includes('openai'), !env.OPENAI_BASE_URL), // @only ai
-    status('gemini', 'Gemini', models.includes('gemini'), true), // @only ai
-    status('images', 'Image Storage', images), // @only ai
+    status('gemini', 'Gemini', models.includes('gemini')), // @only ai
+    status('replicate','Replicate',env.REPLICATE_API_TOKEN), // @only ai
+    status('fal','fal',env.FAL_KEY), // @only ai
+    status('kie','Kie',env.KIE_API_KEY), // @only ai
+    status('images','AI result storage',hasStorage(env)), // @only ai
+    status('files.blog','Public content storage',env.fileReadChecks?.blog), // @only content
+    status('files.tickets','Private support storage',env.fileReadChecks?.tickets), // @only support
+    status('files.avatars','Avatar storage',env.fileReadChecks?.avatars),
   ]
 }
 
-export async function testService(env: Settings, id: unknown) {
-  check(services(env).some(v => v.id === id && v.testable), '此服务暂不可测试')
+export async function testService(env: Settings, id: unknown, singleDraft=false) {
+  check(!sandbox(env) && (singleDraft || services(env).some(v => v.id===id && v.testable)), '此服务暂不可测试')
+  if(id==='files.blog'||id==='files.tickets'||id==='files.avatars'){
+    const read=env.fileReadChecks?.[id.slice(6) as 'blog'|'tickets'|'avatars']
+    check(read,'配置不完整')
+    const ok=await read().then(()=>true,()=>false)
+    check(ok,'连接失败，请检查网络、密钥和只读权限',502)
+    return {ok:true}
+  }
+  if(id==='telegram'){
+    check(/^\d+:[A-Za-z0-9_-]+$/.test(env.TELEGRAM_BOT_TOKEN!) && /^(-?\d+|@[a-zA-Z0-9_]+)$/.test(env.TELEGRAM_CHAT_ID!),'配置格式无效')
+    const resp=await fetch('https://api.telegram.org/bot'+env.TELEGRAM_BOT_TOKEN+'/getMe',{
+      method:'GET',redirect:'error',signal:AbortSignal.timeout(8000)}).catch(()=>null)
+    const accepted=resp?.ok && (await resp.json().catch(()=>null))?.ok===true
+    if(!resp?.bodyUsed) await resp?.body?.cancel()
+    check(accepted,'连接失败，请检查网络、密钥和只读权限',502)
+    return {ok:true}
+  }
   const endpoints = [
-    ['email', 'https://api.resend.com/domains', env.RESEND_API_KEY?.trim()],
-    ['stripe', 'https://api.stripe.com/v1/balance', env.STRIPE_SECRET_KEY], // @only billing
-    ['openai', 'https://api.openai.com/v1/models', env.OPENAI_API_KEY], // @only ai
-    ['gemini', 'https://generativelanguage.googleapis.com/v1beta/models', env.GEMINI_API_KEY], // @only ai
+    ['email','https://api.resend.com/domains',(singleDraft || accountMail(env).provider==='resend')?env.RESEND_API_KEY?.trim():undefined],
+    ['stripe','https://api.stripe.com/v1/balance',env.STRIPE_SECRET_KEY], // @only billing
+    ['creem',(env.PAYMENT_TEST_MODE==='true'?'https://test-api.creem.io':'https://api.creem.io')+'/v1/products/search?page_number=1&page_size=1',env.CREEM_API_KEY], // @only billing
+    ['openai','https://api.openai.com/v1/models',env.OPENAI_API_KEY], // @only ai
+    ['gemini','https://generativelanguage.googleapis.com/v1beta/models',env.GEMINI_API_KEY], // @only ai
+    ['replicate','https://api.replicate.com/v1/account',env.REPLICATE_API_TOKEN], // @only ai
+    ['kie','https://api.kie.ai/api/v1/chat/credit',env.KIE_API_KEY], // @only ai
   ]
-  const [, url, key] = endpoints.find(([name]) => name === id)!
-  check(url && key, '配置不完整')
-  const result = await fetch(url, {
-    redirect: 'error', signal: AbortSignal.timeout(8000),
-    headers: id === 'gemini' ? { 'x-goog-api-key': key } : { authorization: 'Bearer ' + key },
-  }).catch(() => null)
-  await result?.body?.cancel()
-  check(result?.ok, '连接失败，请检查网络、密钥和只读权限', 502)
-  return { ok: true }
+  const remote=endpoints.find(([name,,key])=>name===id && key)
+  if(remote) {
+    const [,url,key]=remote
+    const headers:Record<string,string>=id==='gemini'?{'x-goog-api-key':key!}:id==='creem'?{'x-api-key':key!}:{authorization:'Bearer '+key}
+    const result=await fetch(url!,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(8000)}).catch(()=>null)
+    const accepted=result?.ok && (id!=='kie' || (await result.json().catch(()=>null))?.code===200)
+    if(!result?.bodyUsed) await result?.body?.cancel()
+    check(accepted,'连接失败，请检查网络、密钥和只读权限',502)
+    return {ok:true}
+  }
+  // These adapters cannot be tested end-to-end without writing an object, charging,
+  // initiating login, or delivering a message. Never present configuration as a receipt.
+  let valid=true
+  if(id==='feishu'||id==='lark') valid=botEndpoint(id,id==='feishu'?env.FEISHU_WEBHOOK_URL:env.LARK_WEBHOOK_URL)
+  if(id==='wecom') valid=!!env.WECOM_WEBHOOK_URL?.match(/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[a-zA-Z0-9_-]+$/)
+  if(id==='webhook') valid=secureURL(env.NOTIFY_WEBHOOK_URL) && (env.NOTIFY_SECRET?.length??0)>=8
+  if(id==='google'||id==='github') valid=secureURL(env.BETTER_AUTH_URL ?? env.APP_URL,true)
+  // @module ai
+  if(id==='images') valid=hasBucket(env) ? secureURL(env.S3_ENDPOINT,true) && secureURL(env.S3_PUBLIC_URL) &&
+    /^[a-z0-9][a-z0-9.-]+$/.test(env.S3_BUCKET!) && /^[a-z0-9-]+$/.test(env.S3_REGION!)
+    : secureURL(env.IMAGE_PUT_URL) && secureURL(env.IMAGE_PUBLIC_URL)
+  // @end
+  check(valid,'配置格式无效')
+  return {ok:true,evidence:'configuration' as const}
 }
