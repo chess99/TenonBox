@@ -1,9 +1,15 @@
 import { useState } from 'react'
-import { ArrowUpRight, Plus, Search } from 'lucide-react'
+import { ArrowUpRight, Plus } from 'lucide-react'
 import {
-  Busy, Empty, Layout, Modal, Pager, Retry, Send, Status, money,
+  Busy, Empty, Modal, Pager, Retry, Send, Status, money,
   useHistoryPage, useRemote, useUi, values, type Submission, type ShowcasePage,
 } from './common'
+
+import { DocumentPage, paperStyle } from '../components/blocks/document-page'
+import { SearchField, ChoiceField, fieldLabel } from '../components/blocks/editorial-fields'
+import { ListingCover } from '../components/blocks/listing-cover'
+import { Button } from '../components/ui/button'
+import { Input, Textarea } from '../components/ui/input'
 
 export function Showcase() {
   const {
@@ -32,47 +38,38 @@ export function Showcase() {
   const usd = sandbox || providers.payments.some((p) => !domestic(p))
   const price = [usd && money(data.submissionPrice), cny && money(cny, 'CNY')].filter(Boolean).join(' / ')
   return (
-    <Layout
+    <DocumentPage
       title={t('发现', 'Explore')}
       action={
-        <button className="dark" onClick={() => (user ? set(true) : login())}>
+        <Button variant="secondary" onClick={() => (user ? set(true) : login())}>
           <Plus />
           {t('提交项目', 'Submit a project')}
-        </button>
+        </Button>
       }
     >
-      <p>{price ? t('投稿审核费：', 'Listing review fee: ') + price + t('。退回修改和重新送审不重复收费。', '. No new fee for revisions or resubmission.') :
+      <p className="leading-relaxed text-muted-foreground">{price ? t('投稿审核费：', 'Listing review fee: ') + price + t('。退回修改和重新送审不重复收费。', '. No new fee for revisions or resubmission.') :
         t('在线投稿支付暂未开放。已收录的项目可正常浏览。', 'Listing payments are currently unavailable. You can still browse published projects.')}</p>
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          aria-label={t('搜索项目', 'Search projects')}
-          placeholder={t('搜索项目名称或简介', 'Search by project name or description')}
-          maxLength={254}
-          value={query}
-          onChange={(e) => { search(e.target.value); turn(0) }}
-        />
-      </label>
+      <SearchField label={t('搜索项目', 'Search projects')} placeholder={t('搜索项目名称或简介', 'Search by project name or description')}
+        maxLength={254} value={query} onChange={e => { search(e.target.value); turn(0) }}/>
       {result.error ? <Retry {...result} /> : !result.value ? <Empty><Busy /></Empty> : result.value.items.length ? (
-        <div className="columns">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {result.value.items.map((s) => (
-            <article key={s.id} className="stack card">
-              {['weave', 'hills', 'orbit'].includes(s.cover || '') && <div className={'listing-cover ' + s.cover} aria-hidden="true" />}
-              <a target="_blank" rel="noopener noreferrer nofollow" href={s.url}>
-                <h2>
-                  {s.title} <ArrowUpRight />
+            <article key={s.id} className={paperStyle + ' grid content-start gap-3'}>
+              <ListingCover cover={s.cover}/>
+              <a className="group w-fit" target="_blank" rel="noopener noreferrer nofollow" href={s.url}>
+                <h2 className="text-xl font-bold tracking-tight group-hover:text-accent-foreground">
+                  {s.title} <ArrowUpRight aria-hidden="true" className="inline size-4 text-accent-foreground"/>
                 </h2>
               </a>
-              <p>{s.body}</p>
+              <p className="leading-relaxed text-muted-foreground">{s.body}</p>
             </article>
           ))}
         </div>
       ) : query.trim() ? (
         <Empty>
-          <button onClick={() => { search(''); turn(0) }}>
+          <Button variant="outline" onClick={() => { search(''); turn(0) }}>
             {t('没有匹配的项目，清除搜索', 'No matches. Clear search')}
-          </button>
+          </Button>
         </Empty>
       ) : (
         <Empty>{t('还没有公开项目，欢迎提交第一份作品。', 'Be the first to share a project.')}</Empty>
@@ -81,17 +78,17 @@ export function Showcase() {
         more={(page + 1) * size < (result.value?.total ?? 0)} />
       {data.submissions.length > 0 && (
         <>
-          <h2>{t('我的提交', 'My submissions')}</h2>
+          <h2 className="text-xl font-bold">{t('我的提交', 'My submissions')}</h2>
           {submissions.items.map((s) => (
-            <div className="card stack" key={s.id}>
-              <b>{s.title}</b>
+            <div className={paperStyle + ' grid justify-items-start gap-3'} key={s.id}>
+              <h3 className="text-base font-semibold">{s.title}</h3>
               <Status value={s.status} />
-              {s.reviewNote && <p>{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
-              {['correction', 'withdrawn'].includes(s.status) && <button onClick={() => { edit(s.id); set(true) }}>
-                {t('修改并送审', 'Revise and resubmit')}</button>}
-              {s.status === 'approved' && <button onClick={() => confirm(t('下架后读者将看不到此项目。原订单保留。', 'Remove this listing from public view? The order is unchanged.')) &&
-                run('submission.withdraw', { id: s.id, revision: s.reviewVersion ?? 0 })}>{t('下架项目', 'Take down listing')}</button>}
-              {s.status === 'unpaid' && <button onClick={() => pay(s.orderId)}>{t('继续支付', 'Pay')}</button>}
+              {s.reviewNote && <p className="rounded-control border-s-2 border-mark bg-accent p-3">{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
+              {['correction', 'withdrawn'].includes(s.status) && <Button variant="outline" onClick={() => { edit(s.id); set(true) }}>
+                {t('修改并送审', 'Revise and resubmit')}</Button>}
+              {s.status === 'approved' && <Button variant="outline" onClick={() => confirm(t('下架后读者将看不到此项目。原订单保留。', 'Remove this listing from public view? The order is unchanged.')) &&
+                run('submission.withdraw', { id: s.id, revision: s.reviewVersion ?? 0 })}>{t('下架项目', 'Take down listing')}</Button>}
+              {s.status === 'unpaid' && <Button variant="outline" onClick={() => pay(s.orderId)}>{t('继续支付', 'Pay')}</Button>}
             </div>
           ))}
           {submissions.pager}
@@ -100,7 +97,7 @@ export function Showcase() {
       {open && (
         <Modal title={editing ? t('修改投稿', 'Revise listing') : t('提交项目', 'Submit project')} close={close}>
           {editing && !current ? detail.error ? <Retry {...detail} /> : <Busy /> : <form key={editing || 'new'}
-            className="stack"
+            data-ui="modern" className="grid min-w-0 gap-4"
             onSubmit={(e) =>
               run(editing ? 'submission.resubmit' : 'submission.create', { ...values(e), ...(current && { id: current.id, revision: current.reviewVersion ?? 0 }) }, (r) => {
                 close()
@@ -109,27 +106,23 @@ export function Showcase() {
               })
             }
           >
-            <label>
+            <label className={fieldLabel}>
               {t('项目名称', 'Project name')}
-              <input name="title" defaultValue={current?.title} required maxLength={150} />
+              <Input name="title" defaultValue={current?.title} required maxLength={150} />
             </label>
-            <label>
+            <label className={fieldLabel}>
               {t('网址', 'URL')}
-              <input name="url" defaultValue={current?.url} type="url" required placeholder="https://" />
+              <Input name="url" defaultValue={current?.url} type="url" required placeholder="https://" />
             </label>
-            <label>
+            <label className={fieldLabel}>
               {t('简介', 'Description')}
-              <textarea name="body" defaultValue={current?.body} required maxLength={4000} />
+              <Textarea name="body" defaultValue={current?.body} required maxLength={4000} />
             </label>
-            <label>{t('项目封面', 'Listing cover')}
-              <select name="cover" defaultValue={current?.cover || 'none'}>
-                <option value="none">{t('无封面', 'No cover')}</option>
-                <option value="weave">{t('经纬', 'Weave')}</option><option value="hills">{t('远山', 'Hills')}</option>
-                <option value="orbit">{t('轨道', 'Orbit')}</option>
-              </select>
-            </label>
-            {current?.reviewNote && <p>{t('编辑意见', 'Editor feedback')}: {current.reviewNote}</p>}
-            <p>
+            <ChoiceField label={t('项目封面', 'Listing cover')} name="cover" defaultValue={current?.cover || 'none'}
+              choices={[{value:'none', label:t('无封面', 'No cover')}, {value:'weave', label:t('经纬', 'Weave')},
+                {value:'hills', label:t('远山', 'Hills')}, {value:'orbit', label:t('轨道', 'Orbit')}]}/>
+            {current?.reviewNote && <p className="rounded-control border-s-2 border-mark bg-accent p-3">{t('编辑意见', 'Editor feedback')}: {current.reviewNote}</p>}
+            <p className="text-sm leading-relaxed text-muted-foreground">
               {editing ? t('沿用原订单，无需再次付款。通过审核后才会公开。', 'Your existing order covers this revision. It stays private until approved.') : t(
                 '付款后进入审核，审核通过后公开展示。',
                 'Projects are reviewed after payment and listed upon approval.',
@@ -143,6 +136,6 @@ export function Showcase() {
           </form>}
         </Modal>
       )}
-    </Layout>
+    </DocumentPage>
   )
 }
