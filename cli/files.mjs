@@ -14,7 +14,7 @@ const files = {
   'src/styles': 'globals.css',
   'src/lib': 'utils.ts',
   'src/components/ui': 'button.tsx dialog.tsx feedback.tsx input.tsx select.tsx table.tsx tabs.tsx',
-  'src/components/blocks': 'legacy-modal.tsx navigation.tsx launch-print.tsx document-page.tsx',
+  'src/components/blocks': 'listing-cover.tsx admin-controls.tsx legacy-modal.tsx navigation.tsx launch-print.tsx document-page.tsx',
   'src/routes': '__root.tsx index.tsx docs.tsx help.tsx changelog.tsx terms.tsx privacy.tsx $.tsx blog.index.tsx blog.$slug.tsx cases.tsx pricing.tsx showcase.tsx api.$.ts sitemap[.]xml.ts robots[.]txt.ts llms[.]txt.ts',
   'src/contracts': 'modules.ts ownership.ts site-presentation.ts',
   'src/domain': 'affiliate.ts art.ts catalog.ts trial.ts commerce.ts community.ts posts.ts support.ts credits.ts fixtures.ts fulfillment.ts fulfillment.modules.ts showcase.ts subscription.ts generation.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts showcase.test.ts affiliate.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
@@ -22,7 +22,7 @@ const files = {
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts period-report.ts affiliate-lines.ts migrations.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts stripe-refunds.ts paypal.ts subscriptions.ts storage.ts types.ts fixtures.ts models.test.ts payments.test.ts',
   'src/ui': 'EditorialDesk.tsx TicketFiles.tsx Launch.tsx PeriodReport.tsx PartnerOps.tsx presentation.css PresentationSettings.tsx SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx StripeRefund.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css main.tsx routes.ts',
-  tests: 'worker-editorial.mjs site-presentation.spec.ts launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs acquisition-gate.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs outbox-runtimes.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
+  tests: 'admin-ui.spec.ts worker-editorial.mjs site-presentation.spec.ts launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs acquisition-gate.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs outbox-runtimes.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
 }
 const paths = directories => Object.entries(directories).flatMap(([dir, names]) =>
   names.split(' ').map(name => dir ? dir + '/' + name : name))

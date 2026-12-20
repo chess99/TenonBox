@@ -1,3 +1,5 @@
+import { Input, Textarea } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
 import { useState } from 'react'
 import type { SiteEditor, SitePresentation } from '../contracts/site-presentation'
 import { Busy, request, useRemote, useUi } from './common'
@@ -7,9 +9,9 @@ const endpoint = 'admin/site-presentation'
 export function PresentationSettings() {
   const { t } = useUi()
   const { value, error, reload } = useRemote<SiteEditor>(endpoint)
-  if (error) return <section className="card stack" role="alert">
-    <p>{t('无法读取站点设置。请检查管理员权限，或重试。', 'Could not load site settings. Check your administrator access or try again.')}</p>
-    <button onClick={reload}>{t('重新载入', 'Reload settings')}</button>
+  if (error) return <section className={ui.section} role="alert">
+    <p className="leading-relaxed text-muted-foreground">{t('无法读取站点设置。请检查管理员权限，或重试。', 'Could not load site settings. Check your administrator access or try again.')}</p>
+    <AdminButton onClick={reload}>{t('重新载入', 'Reload settings')}</AdminButton>
   </section>
   if (!value) return <Busy />
   return <Editor key={value.revision} initial={value} reload={reload} />
@@ -27,7 +29,7 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
     edit(s => ({ ...s, [key]: value }))
     report('')
   }
-  return <form className="presentation-form stack" onSubmit={async e => {
+  return <form data-ui="modern" className="grid w-full max-w-[52rem] min-w-0 gap-5" onSubmit={async e => {
     e.preventDefault()
     if (saving || !dirty || stale) return
     pending(true)
@@ -46,47 +48,44 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
         : t('未能确认保存结果。请重新载入后核对。', 'Could not confirm the save. Reload to check the current settings.'))
     } finally { pending(false) }
   }}>
-    <fieldset className="card stack" disabled={saving}>
-      <legend>{t('品牌与外观', 'Brand and appearance')}</legend>
-      <label>{t('站点名称', 'Site name')}<input name="brand" required maxLength={64} value={draft.brand} onChange={e => change('brand', e.target.value)} /></label>
-      <label>{t('中文别名（可选）', 'Chinese alias (optional)')}<input name="brandZh" maxLength={64} value={draft.brandZh} onChange={e => change('brandZh', e.target.value)} /></label>
-      <label>{t('访客初始主题', 'Initial visitor theme')}<select name="defaultTheme" value={draft.defaultTheme}
-        onChange={e => change('defaultTheme', e.target.value as SitePresentation['defaultTheme'])}>
-        <option value="light">{t('浅色', 'Light')}</option><option value="dark">{t('深色', 'Dark')}</option>
-      </select></label>
-      <small>{t('访客自己选过的主题优先。', 'A visitor’s saved theme takes precedence.')}</small>
-      <label>{t('搜索引擎的默认语言版本', 'Default language for search engines')}<select name="discoveryLocale" value={draft.discoveryLocale}
-        onChange={e => change('discoveryLocale', e.target.value as SitePresentation['discoveryLocale'])}>
-        <option value="en">English</option><option value="zh-CN">简体中文</option>
-      </select></label>
-      <small>{t('仅更改搜索引擎的备用语言链接。中英文地址保持不变。', 'Changes the fallback language link for search engines. English and Chinese URLs stay the same.')}</small>
+    <fieldset className={ui.section} disabled={saving}>
+      <legend className="px-2 text-lg font-semibold">{t('品牌与外观', 'Brand and appearance')}</legend>
+      <label className={ui.label}>{t('站点名称', 'Site name')}<Input name="brand" required maxLength={64} value={draft.brand} onChange={e => change('brand', e.target.value)} /></label>
+      <label className={ui.label}>{t('中文别名（可选）', 'Chinese alias (optional)')}<Input name="brandZh" maxLength={64} value={draft.brandZh} onChange={e => change('brandZh', e.target.value)} /></label>
+      <AdminSelect label={t('访客初始主题','Initial visitor theme')} name="defaultTheme" disabled={saving} value={draft.defaultTheme}
+        options={[{value:'light',label:t('浅色','Light')},{value:'dark',label:t('深色','Dark')}]}
+        onChange={value => change('defaultTheme', value as SitePresentation['defaultTheme'])}/>
+      <small className={ui.note}>{t('访客自己选过的主题优先。', 'A visitor’s saved theme takes precedence.')}</small>
+      <AdminSelect label={t('搜索引擎的默认语言版本','Default language for search engines')} name="discoveryLocale" disabled={saving} value={draft.discoveryLocale}
+        options={[{value:'en',label:'English'},{value:'zh-CN',label:'简体中文'}]}
+        onChange={value => change('discoveryLocale', value as SitePresentation['discoveryLocale'])}/>
+      <small className={ui.note}>{t('仅更改搜索引擎的备用语言链接。中英文地址保持不变。', 'Changes the fallback language link for search engines. English and Chinese URLs stay the same.')}</small>
     </fieldset>
-    <fieldset className="card stack" disabled={saving}>
-      <legend>{t('站点公告', 'Site notice')}</legend>
-      <label>{t('公告状态', 'Notice visibility')}<select name="noticeLive" value={String(draft.noticeLive)} onChange={e => change('noticeLive', e.target.value === 'true')}>
-        <option value="false">{t('不公开', 'Private')}</option><option value="true">{t('公开', 'Public')}</option>
-      </select></label>
-      <label>{t('中文公告', 'Chinese notice')}<textarea name="noticeZh" required={draft.noticeLive} maxLength={180} rows={2} value={draft.noticeZh} onChange={e => change('noticeZh', e.target.value)} /></label>
-      <label>{t('英文公告', 'English notice')}<textarea name="noticeEn" required={draft.noticeLive} maxLength={180} rows={2} value={draft.noticeEn} onChange={e => change('noticeEn', e.target.value)} /></label>
-      <small>{draft.noticeLive ? t('保存后，两种语言的公告都会公开显示。', 'Saving publishes both versions of the notice.')
+    <fieldset className={ui.section} disabled={saving}>
+      <legend className="px-2 text-lg font-semibold">{t('站点公告', 'Site notice')}</legend>
+      <AdminSelect label={t('公告状态','Notice visibility')} name="noticeLive" disabled={saving} value={String(draft.noticeLive)}
+        options={[{value:'false',label:t('不公开','Private')},{value:'true',label:t('公开','Public')}]}
+        onChange={value => change('noticeLive',value === 'true')}/>
+      <label className={ui.label}>{t('中文公告', 'Chinese notice')}<Textarea name="noticeZh" required={draft.noticeLive} maxLength={180} rows={2} value={draft.noticeZh} onChange={e => change('noticeZh', e.target.value)} /></label>
+      <label className={ui.label}>{t('英文公告', 'English notice')}<Textarea name="noticeEn" required={draft.noticeLive} maxLength={180} rows={2} value={draft.noticeEn} onChange={e => change('noticeEn', e.target.value)} /></label>
+      <small className={ui.note}>{draft.noticeLive ? t('保存后，两种语言的公告都会公开显示。', 'Saving publishes both versions of the notice.')
         : t('保存后不向访客显示。只有已验证的站点管理员可读取公告草稿。', 'Hidden from visitors after saving. Only verified site administrators can read the notice draft.')}</small>
     </fieldset>
-    <fieldset className="card stack" disabled={saving}>
-      <legend>{t('后台列表', 'Admin lists')}</legend>
-      <label>{t('默认每页条数', 'Default rows per page')}<select name="listPageSize" value={draft.listPageSize}
-        onChange={e => change('listPageSize', Number(e.target.value) as SitePresentation['listPageSize'])}>
-        {[10, 20, 40].map(size => <option key={size}>{size}</option>)}
-      </select></label>
+    <fieldset className={ui.section} disabled={saving}>
+      <legend className="px-2 text-lg font-semibold">{t('后台列表', 'Admin lists')}</legend>
+      <AdminSelect label={t('默认每页条数','Default rows per page')} name="listPageSize" disabled={saving} value={String(draft.listPageSize)}
+        options={[10,20,40].map(size => ({value:String(size),label:String(size)}))}
+        onChange={value => change('listPageSize',Number(value) as SitePresentation['listPageSize'])}/>
     </fieldset>
-    <small>{t('已保存版本', 'Saved revision')}: {saved.revision}</small>
-    {stale && <div className="card stack" role="alert">
-      <p>{t('其他管理员已保存新版本。你的编辑未覆盖对方的设置。请复制要保留的文字，再载入最新版本。', 'Another administrator saved a newer revision. Your edits did not overwrite it. Copy any text you want to keep before reloading.')}</p>
-      <button type="button" onClick={reload}>{t('载入最新版本', 'Load latest revision')}</button>
+    <small className={ui.note}>{t('已保存版本', 'Saved revision')}: {saved.revision}</small>
+    {stale && <div className={ui.section} role="alert">
+      <p className="leading-relaxed text-muted-foreground">{t('其他管理员已保存新版本。你的编辑未覆盖对方的设置。请复制要保留的文字，再载入最新版本。', 'Another administrator saved a newer revision. Your edits did not overwrite it. Copy any text you want to keep before reloading.')}</p>
+      <AdminButton type="button" onClick={reload}>{t('载入最新版本', 'Load latest revision')}</AdminButton>
     </div>}
-    <div className="group">
-      <button type="submit" className="dark" disabled={saving || !dirty || stale}>{t('保存站点设置', 'Save site settings')}</button>
-      <button type="button" disabled={saving || stale} onClick={() => { edit(saved.defaults); report(t('已填入项目默认值，保存后才会生效。', 'Project defaults are in the form. Save to apply them.')) }}>
-        {t('填入项目默认值', 'Use project defaults')}</button>
+    <div className={ui.group}>
+      <AdminButton type="submit" variant="secondary" disabled={saving || !dirty || stale}>{t('保存站点设置', 'Save site settings')}</AdminButton>
+      <AdminButton type="button" disabled={saving || stale} onClick={() => { edit(saved.defaults); report(t('已填入项目默认值，保存后才会生效。', 'Project defaults are in the form. Save to apply them.')) }}>
+        {t('填入项目默认值', 'Use project defaults')}</AdminButton>
     </div>
     {status && <p role="status">{status}</p>}
   </form>

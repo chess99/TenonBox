@@ -1,3 +1,5 @@
+import { Textarea } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
@@ -40,9 +42,9 @@ import { History, People, UserDetails } from './AdminPeople'
 import { useLocalOrder } from './AdminPeople' // @only showcase
 import { Records } from './AdminPeople' // @only billing
 import { Posts } from './Journal' // @only content
-import { Modal, Status, money, stamp, useUi } from './common'
+import { Status, money, stamp, useUi } from './common'
 import type { Agent, Approval, Audit, Delivery, Submission, Ticket, Timeline, Withdrawal } from './common'
-import './admin.css'
+import { ListingCover } from '../components/blocks/listing-cover' // @only showcase
 
 type MenuItem = [string, string, LucideIcon, Feature?]
 type Choose = (id: string, status?: string) => void
@@ -75,53 +77,53 @@ function Overview({ choose }: { choose: Choose }) {
   const scale = Math.max(1, ...days.map((d) => Math.max(d.accounts, d.orders)))
   return (
     <>
-      <div className="summary-stats">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,155px),1fr))] gap-3 max-[680px]:grid-cols-2">
         {metrics.map(([title, n, Icon, id]) => (
-          <button onClick={() => choose(id)} key={id}>
-            <small>
-              <Icon />
+          <AdminButton className="min-w-0 flex-col items-start gap-2 rounded-card px-5 py-4 text-left whitespace-normal hover:border-mark" onClick={() => choose(id)} key={id}>
+            <small className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Icon className="text-accent-foreground"/>
               {title}
             </small>
-            <strong>{n}</strong>
-          </button>
+            <strong className="text-[31px] leading-tight font-bold tracking-tight tabular-nums">{n}</strong>
+          </AdminButton>
         ))}
       </div>
-      <div className="admin-split">
-        <article className="card stack">
-          <div className="row">
-            <h2>{t('近七日', 'Last 7 days')}</h2>
-            <div className="group legend">
-              <small>{t('注册', 'Signups')}</small>
-              {enabled('billing') && <small>{t('订单', 'Orders')}</small>}
+      <div className="grid min-w-0 gap-4 min-[921px]:grid-cols-[minmax(0,1.75fr)_minmax(220px,1fr)]">
+        <article className={ui.section}>
+          <div className={ui.row}>
+            <h2 className="text-[17px] font-bold tracking-tight">{t('近七日', 'Last 7 days')}</h2>
+            <div className="flex items-center gap-3 [&_small]:inline-flex [&_small]:items-center [&_small]:gap-1.5 [&_small]:before:size-2 [&_small]:before:rounded-sm [&_small]:before:bg-mark [&_small+small]:before:bg-[#67968c]">
+              <small className={ui.note}>{t('注册', 'Signups')}</small>
+              {enabled('billing') && <small className={ui.note}>{t('订单', 'Orders')}</small>}
             </div>
           </div>
-          <div className="trend">
+          <div className="mt-5 flex min-w-0 items-end justify-around gap-1.5">
             {days.map((day) => (
-              <div key={day.date}>
-                <div className="bars">
-                  <i style={{ height: (day.accounts / scale) * 100 + '%' }}>
-                    <span>{day.accounts}</span>
+              <div key={day.date} className="min-w-0 flex-1 text-center">
+                <div className="mb-2 flex h-28 items-end justify-center gap-1 border-b border-border">
+                  <i className="relative w-[32%] max-w-4 rounded-t-sm bg-mark" style={{ height: (day.accounts / scale) * 100 + '%' }}>
+                    <span className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 text-[11px] text-muted-foreground not-italic">{day.accounts}</span>
                   </i>
                   {enabled('billing') && (
-                    <i style={{ height: (day.orders / scale) * 100 + '%' }}>
-                      <span>{day.orders}</span>
+                    <i className="relative w-[32%] max-w-4 rounded-t-sm bg-[#67968c]" style={{ height: (day.orders / scale) * 100 + '%' }}>
+                      <span className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 text-[11px] text-muted-foreground not-italic">{day.orders}</span>
                     </i>
                   )}
                 </div>
-                <small>{day.date}</small>
+                <small className="text-[11px] text-muted-foreground">{day.date}</small>
               </div>
             ))}
           </div>
         </article>
-        <article className="card">
-          <h2>{t('待处理', 'Needs attention')}</h2>
-          <div className="queue">
+        <article className={ui.panel}>
+          <h2 className="text-[17px] font-bold tracking-tight">{t('待处理', 'Needs attention')}</h2>
+          <div className="mt-3 grid divide-y divide-border">
             {queue.map(([label, count, id, status]) => (
-              <button key={id} onClick={() => choose(id, status)}>
+              <AdminButton variant="ghost" className="justify-start rounded-none px-0 py-2 font-normal text-foreground" key={id} onClick={() => choose(id, status)}>
                 {label}
-                <b className={count ? 'accent' : ''}>{count}</b>
+                <b className={count ? 'ml-auto text-accent-foreground' : 'ml-auto'}>{count}</b>
                 <ArrowRight />
-              </button>
+              </AdminButton>
             ))}
           </div>
         </article>
@@ -129,8 +131,8 @@ function Overview({ choose }: { choose: Choose }) {
       {/* @module billing */}
       {enabled('billing') && <PeriodReport />}
       {/* @end */}
-      <article className="card stack">
-        <h2>{t('最近动态', 'Activity')}</h2>
+      <article className={ui.section}>
+        <h2 className="text-[17px] font-bold tracking-tight">{t('最近动态', 'Activity')}</h2>
         <AdminList<Timeline>
           operation="admin.activity"
           placeholder={t('搜索动态', 'Search activity')}
@@ -151,11 +153,11 @@ function SubmissionOrder({ orderId, userId, contentStatus, close }: {
   const { result, refresh } = useLocalOrder(orderId, userId)
   const record = typeof result === 'object' && result.order.planId === 'submission' ? result : undefined
   return (
-    <Modal title={t('投稿订单', 'Submission order')} close={close}>
-      <p>{t('内容状态（审核列表）', 'Content status (review list)')}: <Status value={contentStatus} /></p>
-      <p>{t('这里只读取本站订单。本站状态不能确认支付渠道是否已完成退款。',
+    <AdminDialog title={t('投稿订单', 'Submission order')} close={close}>
+      <p className="leading-relaxed text-muted-foreground">{t('内容状态（审核列表）', 'Content status (review list)')}: <Status value={contentStatus} /></p>
+      <p className="leading-relaxed text-muted-foreground">{t('这里只读取本站订单。本站状态不能确认支付渠道是否已完成退款。',
         'This only reads the site’s order record. Local status cannot confirm that the payment provider completed a refund.')}</p>
-      <div className="row">
+      <div className={ui.row}>
         <span role="status">
           {t('本地订单状态', 'Local order status')}: {record
             ? <Status value={record.order.status} />
@@ -163,10 +165,10 @@ function SubmissionOrder({ orderId, userId, contentStatus, close }: {
               : result ? t('未知（无法查看此订单）', 'Unknown (order unavailable)')
                 : t('正在读取…', 'Reading…')}
         </span>
-        <button disabled={!result} onClick={refresh}>{t('刷新本地记录', 'Refresh local record')}</button>
+        <AdminButton disabled={!result} onClick={refresh}>{t('刷新本地记录', 'Refresh local record')}</AdminButton>
       </div>
-      {record && <small>{t('本地记录读取时间', 'Local record checked')}: {stamp(record.at)}</small>}
-    </Modal>
+      {record && <small className={ui.note}>{t('本地记录读取时间', 'Local record checked')}: {stamp(record.at)}</small>}
+    </AdminDialog>
   )
 }
 
@@ -178,46 +180,46 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
   const [open, setOpen] = useState(false)
   const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
   return (
-    <div className="row">
+    <div className={ui.row}>
       <div>
-        <a className="accent" href={s.url} target="_blank" rel="noreferrer">
+        <a className="text-accent-foreground hover:underline" href={s.url} target="_blank" rel="noreferrer">
           {s.title} <ArrowUpRight />
         </a>{' '}
         <span>{t('内容状态', 'Content status')}: <Status value={s.status} /></span>
-        <p>{s.body}</p>
-        <small>{s.email ?? s.userId}</small>
+        <p className="leading-relaxed text-muted-foreground">{s.body}</p>
+        <small className={ui.note}>{s.email ?? s.userId}</small>
         <div>
           {canReadOrder
-            ? <button className="plain accent" onClick={() => setOpen(true)}>
+            ? <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => setOpen(true)}>
                 {t('查看本地订单状态', 'Check local order status')}
-              </button>
-            : <small>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
+              </AdminButton>
+            : <small className={ui.note}>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
         </div>
-        {s.reviewNote && <p>{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
-        {s.cover && s.cover !== 'none' && <div className={'listing-cover ' + s.cover} aria-label={t('投稿封面', 'Listing cover')} />}
+        {s.reviewNote && <p className="leading-relaxed text-muted-foreground">{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
+        {s.cover && s.cover !== 'none' && <ListingCover cover={s.cover} label={t('投稿封面', 'Listing cover')} />}
       </div>
-      <div className="group">
+      <div className={ui.group}>
         {s.status === 'pending' && <>
-          <button className="dark" disabled={busy} onClick={() => confirm(t('通过后会公开项目。继续吗？', 'Publish this listing?')) &&
-            run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</button>
-          <button onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</button>
+          <AdminButton variant="secondary" disabled={busy} onClick={() => confirm(t('通过后会公开项目。继续吗？', 'Publish this listing?')) &&
+            run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</AdminButton>
+          <AdminButton onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</AdminButton>
         </>}
-        {s.status === 'approved' && <button onClick={() => { writeNote(''); decide('hide') }}>{t('下架', 'Unpublish')}</button>}
+        {s.status === 'approved' && <AdminButton onClick={() => { writeNote(''); decide('hide') }}>{t('下架', 'Unpublish')}</AdminButton>}
       </div>
-      {decision && <Modal title={decision === 'hide' ? t('下架投稿', 'Unpublish listing') : t('退回修改', 'Request changes')} close={() => decide(undefined)}>
-        <form className="stack" onSubmit={e => {
+      {decision && <AdminDialog title={decision === 'hide' ? t('下架投稿', 'Unpublish listing') : t('退回修改', 'Request changes')} close={() => decide(undefined)}>
+        <form className={ui.stack} onSubmit={e => {
           e.preventDefault()
           run(decision === 'hide' ? 'submission.unpublish' : 'submission.review', {
             id: s.id, revision, reason: note, ...(decision === 'correct' && { approve: false }),
           }, () => decide(undefined))
         }}>
-          <label>{t('给作者的说明', 'Feedback for the author')}
-            <textarea value={note} onChange={e => writeNote(e.target.value)} required maxLength={500} />
+          <label className={ui.label}>{t('给作者的说明', 'Feedback for the author')}
+            <Textarea value={note} onChange={e => writeNote(e.target.value)} required maxLength={500} />
           </label>
-          <p>{t('此操作不会退款。作者可按意见修改，沿用原订单再次送审。', 'This does not issue a refund. The author can revise and resubmit using the same order.')}</p>
-          <button className="dark" disabled={busy || !note.trim()}>{t('确认并通知作者', 'Confirm and notify author')}</button>
+          <p className="leading-relaxed text-muted-foreground">{t('此操作不会退款。作者可按意见修改，沿用原订单再次送审。', 'This does not issue a refund. The author can revise and resubmit using the same order.')}</p>
+          <AdminButton type="submit" variant="secondary" disabled={busy || !note.trim()}>{t('确认并通知作者', 'Confirm and notify author')}</AdminButton>
         </form>
-      </Modal>}
+      </AdminDialog>}
       {open && canReadOrder && <SubmissionOrder key={s.orderId + ':' + s.userId}
         orderId={s.orderId} userId={s.userId} contentStatus={s.status} close={() => setOpen(false)} />}
     </div>
@@ -233,9 +235,9 @@ function Operations({ section, initial }: { section: string; initial?: string })
   } = useUi()
   function decisions(name: string, id: string) {
     return (
-      <div className="group">
-        <button
-          className="dark"
+      <div className={ui.group}>
+        <AdminButton
+          variant="secondary"
           onClick={() =>
             confirm(t('确认通过并执行？', 'Approve and execute?')) && run(name, { id, approve: true })
           }
@@ -244,10 +246,10 @@ function Operations({ section, initial }: { section: string; initial?: string })
             name === 'affiliate.decide' ? t('确认已打款', 'Mark paid') : // @only affiliate
             t('通过', 'Approve')
           }
-        </button>
-        <button onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
+        </AdminButton>
+        <AdminButton onClick={() => confirm(t('确认拒绝？', 'Reject request?')) && run(name, { id, approve: false })}>
             {t('拒绝', 'Reject')}
-          </button>
+          </AdminButton>
       </div>
     )
   }
@@ -261,7 +263,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
           placeholder={t('搜索工单号、邮箱、主题或消息', 'Search ticket ID, email, subject or message')}
           labels={['open', 'closed']}
           render={(page) => (
-            <div className="ticket-list">
+            <div className="grid min-w-0 divide-y divide-border">
               <Tickets tickets={page} admin />
             </div>
           )}
@@ -281,7 +283,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
           placeholder={t('搜索投稿名称、网址或邮箱', 'Search projects, URLs or emails')}
           labels={['unpaid', 'pending', 'correction', 'approved', 'withdrawn', 'rejected']}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((s) => (
                 <SubmissionReviewRow key={s.id} submission={s} />
               ))}
@@ -298,19 +300,19 @@ function Operations({ section, initial }: { section: string; initial?: string })
           <Commission />
           <CommissionLines />
           <PayoutExport />
-          <h2>{t('提现申请', 'Payout requests')}</h2>
+          <h2 className="text-[17px] font-bold tracking-tight">{t('提现申请', 'Payout requests')}</h2>
           <AdminList<Withdrawal>
             operation="affiliate.withdrawals"
             initial={initial}
             labels={['pending', 'paid', 'rejected']}
             placeholder={t('搜索收款账户或邮箱', 'Search payout account or email')}
             render={(page) => (
-              <div className="list">
+              <div className={ui.list}>
                 {page.map((w) => (
-                  <div className="row" key={w.id}>
+                  <div className={ui.row} key={w.id}>
                     <div>
                       {money(w.amount)} · {w.account} <Status value={w.status} />
-                      <small>
+                      <small className={ui.note}>
                         {w.email ?? w.userId} · {stamp(w.createdAt)}
                       </small>
                     </div>
@@ -332,17 +334,17 @@ function Operations({ section, initial }: { section: string; initial?: string })
           labels={['pending', 'approved', 'rejected']}
           placeholder={t('搜索操作、令牌或申请编号', 'Search operation, key or ID')}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((a) => (
-                <div className="row" key={a.id}>
+                <div className={ui.row} key={a.id}>
                   <div>
                     <b>{a.operation}</b> <Status value={a.status} />
-                    <small>
+                    <small className={ui.note}>
                       {a.agentName ?? a.agentId} · {stamp(a.createdAt)}
                     </small>
                     <code>{JSON.stringify(a.input)}</code>
                     {a.quote && (
-                      <p>
+                      <p className="leading-relaxed text-muted-foreground">
                         {t('报价', 'Quote')} · {JSON.stringify(a.quote)}
                       </p>
                     )}
@@ -361,23 +363,23 @@ function Operations({ section, initial }: { section: string; initial?: string })
           labels={['active', 'expired', 'revoked']}
           placeholder={t('搜索令牌名称、编号或邮箱', 'Search keys, IDs or email')}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((a) => (
-                <div className="row" key={a.id}>
+                <div className={ui.row} key={a.id}>
                   <div>
                     <b>{a.name}</b> · {a.email ?? a.userId}
-                    <small>{a.scopes.join(' · ')}</small>
+                    <small className={ui.note}>{a.scopes.join(' · ')}</small>
                   </div>
                   {a.revokedAt || a.expiresAt <= Date.now() ? (
-                    <small>{a.revokedAt ? t('已撤销', 'Revoked') : t('已过期', 'Expired')}</small>
+                    <small className={ui.note}>{a.revokedAt ? t('已撤销', 'Revoked') : t('已过期', 'Expired')}</small>
                   ) : (
-                    <button
+                    <AdminButton
                       onClick={() =>
                         confirm(t('确定撤销令牌？', 'Revoke key?')) && run('agent.revoke', { id: a.id })
                       }
                     >
                       {t('撤销', 'Revoke')}
-                    </button>
+                    </AdminButton>
                   )}
                 </div>
               ))}
@@ -392,16 +394,16 @@ function Operations({ section, initial }: { section: string; initial?: string })
           operation="audit.list"
           placeholder={t('按操作、账户或令牌筛选', 'Filter by operation, user or agent')}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((a) => (
-                <div className="row" key={a.id}>
+                <div className={ui.row} key={a.id}>
                   <div>
                     {a.operation}
-                    <small>
+                    <small className={ui.note}>
                       {a.email ?? a.userId} · {a.agentId || 'Web'}
                     </small>
                   </div>
-                  <small>{stamp(a.createdAt)}</small>
+                  <small className={ui.note}>{stamp(a.createdAt)}</small>
                 </div>
               ))}
             </div>
@@ -415,9 +417,9 @@ function Operations({ section, initial }: { section: string; initial?: string })
           search={(s) => s.name}
           placeholder={t('搜索服务', 'Find a service')}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((s) => (
-                <div key={s.id} className="row">
+                <div key={s.id} className={ui.row}>
                   <b>{s.name}</b>
                   <span>{s.id === 'email'
                     ? s.configured
@@ -425,9 +427,9 @@ function Operations({ section, initial }: { section: string; initial?: string })
                       : t('账户邮件不可用或仅本地预览', 'Account email unavailable or local preview only')
                     : s.configured ? t('已配置', 'Configured') : t('未配置', 'Not configured')}</span>
                   {s.testable && (
-                    <button disabled={!s.configured} onClick={() => run('service.test', { id: s.id })}>
+                    <AdminButton disabled={!s.configured} onClick={() => run('service.test', { id: s.id })}>
                       {t('测试连接', 'Test connection')}
-                    </button>
+                    </AdminButton>
                   )}
                 </div>
               ))}
@@ -443,28 +445,28 @@ function Operations({ section, initial }: { section: string; initial?: string })
           labels={['failed', 'pending', 'sent']}
           placeholder={t('搜索渠道、操作或编号', 'Search channel, operation or ID')}
           render={(page) => (
-            <div className="list">
+            <div className={ui.list}>
               {page.map((item) => (
-                <div key={item.id} className="row">
+                <div key={item.id} className={ui.row}>
                   <div>
                     <b>
                       {item.channel} · {item.operation}
                     </b>{' '}
                     <Status value={item.status} />
-                    <small>
+                    <small className={ui.note}>
                       {stamp(item.createdAt)} · {t('尝试次数', 'Attempts')} {item.attempts}
                     </small>
-                    {item.lastError && <p>{item.lastError}</p>}
+                    {item.lastError && <p className="leading-relaxed text-muted-foreground">{item.lastError}</p>}
                     {item.status !== 'sent' && item.nextAt > 0 && (
-                      <small>
+                      <small className={ui.note}>
                         {t('自动重试', 'Retry scheduled')} · {stamp(item.nextAt)}
                       </small>
                     )}
                   </div>
                   {item.status === 'failed' && (
-                    <button onClick={() => run('delivery.retry', { id: item.id })}>
+                    <AdminButton onClick={() => run('delivery.retry', { id: item.id })}>
                       {t('重新投递', 'Retry delivery')}
-                    </button>
+                    </AdminButton>
                   )}
                 </div>
               ))}
@@ -546,17 +548,17 @@ export function Admin() {
     window.scrollTo(0, 0)
   }
   const nav = (
-    <nav className="admin-nav">
+    <nav data-ui="modern" aria-label={t('管理导航','Admin navigation')} className="grid gap-5">
       {groups.map(
         ([name, items]) =>
           items.some(allowed) && (
-            <section key={name}>
-              <small>{name}</small>
+            <section key={name} className="grid gap-1">
+              <small className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{name}</small>
               {items.filter(allowed).map(([key, label, Icon]) => (
-                <button key={key} aria-pressed={key === id} onClick={() => choose(key)}>
+                <AdminButton variant="ghost" className="w-full justify-start gap-3 px-3 py-2 text-left text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground" key={key} aria-pressed={key === id} onClick={() => choose(key)}>
                   <Icon />
                   {label}
-                </button>
+                </AdminButton>
               ))}
             </section>
           ),
@@ -615,23 +617,23 @@ export function Admin() {
       body = admin ? <Operations section={id} initial={initial} /> : null
   }
   return (
-    <div className="admin-shell">
-      <aside>{nav}</aside>
-      <main className="admin-panel">
-        <div className="row admin-title">
-          <div className="group">
-            <button className="open-nav" title={t('打开管理导航', 'Open admin menu')} onClick={() => show(true)}>
+    <div data-ui="modern" className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-[218px_minmax(0,1fr)] max-[1060px]:grid-cols-[182px_minmax(0,1fr)] max-[870px]:grid-cols-[minmax(0,1fr)]">
+      <aside className="border-r border-border bg-card max-[870px]:hidden"><div className="sticky top-0 max-h-dvh overflow-auto px-4 py-6">{nav}</div></aside>
+      <main className="mx-auto w-full max-w-[1320px] min-w-0 px-[clamp(24px,4vw,60px)] pt-8 pb-16 max-[680px]:px-3 max-[680px]:pt-5">
+        <div className="mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className={ui.group}>
+            <AdminButton variant="outline" size="icon" className="min-[871px]:hidden" title={t('打开管理导航', 'Open admin menu')} onClick={() => show(true)}>
               <PanelLeft />
-            </button>
+            </AdminButton>
             <div>
-              <small>
+              <small className={ui.note}>
                 {t('管理后台', 'Admin')}
                 {sandbox && ' · ' + t('沙盒', 'Sandbox')}
               </small>
-              <h1>{title}</h1>
+              <h1 className="text-[27px] leading-tight font-bold tracking-tight">{title}</h1>
             </div>
           </div>
-          <button
+          <AdminButton
             disabled={loading}
             onClick={async () => {
               spin(true)
@@ -639,18 +641,18 @@ export function Admin() {
               spin(false)
             }}
           >
-            <RefreshCw className={loading ? 'spin' : ''} />
+            <RefreshCw className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />
             {t('刷新', 'Refresh')}
-          </button>
+          </AdminButton>
         </div>
-        <div className="stack" key={id + (initial ?? '')}>
+        <div className={ui.stack} key={id + (initial ?? '')}>
           {body}
         </div>
       </main>
       {menu && (
-        <Modal title={t('管理后台', 'Admin')} close={() => show(false)}>
+        <AdminDialog title={t('管理后台', 'Admin')} close={() => show(false)}>
           {nav}
-        </Modal>
+        </AdminDialog>
       )}
     </div>
   )

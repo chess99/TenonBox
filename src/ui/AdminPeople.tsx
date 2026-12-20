@@ -1,3 +1,6 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
+import { Input } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useEffect, useState } from 'react'
 import { Gift, Coins } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
@@ -8,7 +11,6 @@ import { enabled } from '../product'
 import {
   Busy,
   Copy,
-  Modal,
   Send,
   Status,
   date,
@@ -31,18 +33,17 @@ type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.re
 
 export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
   return (
-    <div className="activity">
+    <div data-ui="modern" className="grid gap-4 p-4">
       {events.map((item) => (
-        <div key={item.id}>
-          <i />
+        <div key={item.id} className="group flex gap-3"><i aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-border group-first:bg-mark"/>
           <div>
             {item.body}
-            <small>
+            <small className={ui.note}>
               {inspect && (
                 <>
-                  <button className="plain accent" onClick={() => inspect(item.userId)}>
+                  <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => inspect(item.userId)}>
                     {item.userName ?? item.userId}
-                  </button>{' '}
+                  </AdminButton>{' '}
                   ·{' '}
                 </>
               )}
@@ -76,26 +77,26 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
   return (
     <>
       {admin && !userId && (
-        <div className="account-filter group break">
-          <button aria-label={t('筛选用户', 'Filter by user')} onClick={() => choose(true)}>
+        <div className={ui.group}>
+          <AdminButton aria-label={t('筛选用户', 'Filter by user')} onClick={() => choose(true)}>
             {selected ? selected.name + ' · ' + selected.email : t('所有用户', 'All users')}
-          </button>
-          {selected && <button onClick={() => select(undefined)}>{t('清除筛选', 'Clear filter')}</button>}
+          </AdminButton>
+          {selected && <AdminButton onClick={() => select(undefined)}>{t('清除筛选', 'Clear filter')}</AdminButton>}
           {choosing && (
-            <Modal title={t('筛选用户', 'Filter by user')} close={() => choose(false)}>
+            <AdminDialog title={t('筛选用户', 'Filter by user')} close={() => choose(false)}>
               <AdminList<User>
                 operation="admin.accounts"
                 pageSize={6}
                 placeholder={t('查找昵称、邮箱或编号', 'Search name, email or ID')}
                 render={(items) => (
-                  <div className="list">
+                  <div className={ui.list}>
                     {items.map((u) => (
-                      <div key={u.id} className="row">
+                      <div key={u.id} className={ui.row}>
                         <div>
                           <b>{u.name}</b>
-                          <small>{u.email}</small>
+                          <small className={ui.note}>{u.email}</small>
                         </div>
-                        <button
+                        <AdminButton
                           aria-label={t('选择', 'Select') + ' ' + u.name}
                           onClick={() => {
                             select(u)
@@ -103,13 +104,13 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                           }}
                         >
                           {t('选择', 'Select')}
-                        </button>
+                        </AdminButton>
                       </div>
                     ))}
                   </div>
                 )}
               />
-            </Modal>
+            </AdminDialog>
           )}
         </div>
       )}
@@ -143,17 +144,17 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
                 : row.finishedAt
               return [
                 <div>
-                  <button className="plain accent" onClick={() => open({ scope, row })}>
+                  <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => open({ scope, row })}>
                     {order ? row.planId : row.kind}
-                  </button>
-                  <small>
+                  </AdminButton>
+                  <small className={ui.note}>
                     {row.id.slice(0, 8)} · {order ? row.paymentProvider || '—' : row.provider || '—'}
                   </small>
                 </div>,
                 <span title={row.userId}>{row.userName || row.userId}</span>,
                 order ? money(row.amount, row.currency) : row.cost,
                 <Status value={row.status} />,
-                <small>{stamp(at ?? row.createdAt)}</small>,
+                <small className={ui.note}>{stamp(at ?? row.createdAt)}</small>,
               ]
             })}
           />
@@ -213,48 +214,48 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
   const current = typeof result === 'object' ? result : undefined
   const detail = refreshable ? current?.order : initial
   return (
-    <Modal
+    <AdminDialog
       title={transactions ? t('订单详情', 'Order details') : t('任务详情', 'Task details')}
       close={close}
     >
       {refreshable && (
         <>
-          <p>{t('仅查看本站记录。刷新不访问支付服务商，也不确认渠道的收款或退款结果。',
+          <p className="leading-relaxed text-muted-foreground">{t('仅查看本站记录。刷新不访问支付服务商，也不确认渠道的收款或退款结果。',
             'This is the site\'s local record. Refresh does not contact the payment provider or confirm payment or refund there.')}</p>
-          <div className="row">
+          <div className={ui.row}>
             <span role="status">{current
               ? t('本地记录读取时间', 'Local record checked') + ': ' + stamp(current.at)
               : result === 'unavailable' ? t('订单不存在或无权查看。', 'This order is unavailable.')
                 : result === 'error' ? t('本地记录读取失败，请重试。', 'Could not read the local record. Try again.')
                   : t('正在读取本地记录…', 'Reading the local record…')}</span>
-            <button disabled={!result} onClick={refresh}>
+            <AdminButton disabled={!result} onClick={refresh}>
               {t('刷新本地记录', 'Refresh local record')}
-            </button>
+            </AdminButton>
           </div>
         </>
       )}
       {detail && (
         <>
-          <div className="row">
+          <div className={ui.row}>
             <code>{detail.id}</code>
             <Copy value={detail.id} />
           </div>
-          <div className="row">
+          <div className={ui.row}>
             {detail.userName ?? detail.userId}
             <span>{refreshable && <>{t('本地状态', 'Local status')}: </>}<Status value={detail.status} /></span>
           </div>
-          <div className="row">
+          <div className={ui.row}>
             {t('创建时间', 'Created')}
             <span>{stamp(detail.createdAt)}</span>
           </div>
           {'planId' in detail ? (
             <>
-              <div className="row">
+              <div className={ui.row}>
                 {detail.planId}
                 <b>{money(detail.amount, detail.currency)}</b>
               </div>
               {admin && (
-                <div className="row">
+                <div className={ui.row}>
                   {detail.planName ?? detail.planId}
                   <span>
                     {detail.credits} {t('积分', 'credits')}
@@ -262,20 +263,20 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
                 </div>
               )}
               {detail.paymentProvider && (
-                <div className="row">
+                <div className={ui.row}>
                   {t('支付渠道', 'Provider')}
                   <b>{detail.paymentProvider}</b>
                 </div>
               )}
-              {refreshable && <p>{providerCheck(detail.paymentProvider, t)}</p>}
+              {refreshable && <p className="leading-relaxed text-muted-foreground">{providerCheck(detail.paymentProvider, t)}</p>}
               {detail.paidAt && (
-                <div className="row">
+                <div className={ui.row}>
                   {refreshable ? t('本地入账时间', 'Recorded payment time') : t('支付时间', 'Paid')}
                   <span>{stamp(detail.paidAt)}</span>
                 </div>
               )}
               {detail.refundedAt && (
-                <div className="row">
+                <div className={ui.row}>
                   {refreshable ? t('本地退款时间', 'Recorded refund time') : t('退款时间', 'Refunded')}
                   <span>{stamp(detail.refundedAt)}</span>
                 </div>
@@ -283,26 +284,26 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
               {refreshable && admin && !sandbox && detail.paymentProvider === 'stripe' && detail.status !== 'pending' &&
                 <StripeRefund key={detail.id} order={detail} refresh={refresh} />}
               {admin && sandbox && detail.status === 'paid' && (
-                <button
+                <AdminButton
                   onClick={() =>
                     confirm(t('确认全额退款？', 'Refund entire order?')) &&
                     run('billing.refund', { orderId: detail.id }, close)
                   }
                 >
                   {t('退款', 'Refund')}
-                </button>
+                </AdminButton>
               )}
             </>
           ) : (
             <>
-              <div className="row">
+              <div className={ui.row}>
                 {detail.kind} · {detail.provider || '—'}
                 <span>
                   {detail.cost} {t('积分', 'credits')}
                 </span>
               </div>
               {detail.finishedAt && (
-                <div className="row">
+                <div className={ui.row}>
                   {t('完成时间', 'Finished')}
                   <span>{stamp(detail.finishedAt)}</span>
                 </div>
@@ -311,7 +312,7 @@ function RecordDetail({ initial, transactions, refreshable, userId, close }: {
           )}
         </>
       )}
-    </Modal>
+    </AdminDialog>
   )
 }
 
@@ -357,11 +358,11 @@ export function UserDetails({ id, close }: { id: string; close: () => void }) {
     return () => controller.abort()
   }, [id, state, retry])
   if (!target || error) return (
-    <Modal title={t('用户详情', 'User details')} close={close}>
+    <AdminDialog title={t('用户详情', 'User details')} close={close}>
       {error ? (
-        <button onClick={() => repeat(retry + 1)}>{t('加载失败，重试', 'Failed to load. Retry')}</button>
+        <AdminButton onClick={() => repeat(retry + 1)}>{t('加载失败，重试', 'Failed to load. Retry')}</AdminButton>
       ) : <Busy />}
-    </Modal>
+    </AdminDialog>
   )
   return <AccountPanel target={target} close={close} />
 }
@@ -384,32 +385,32 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
     select('history')
   }
   return (
-    <Modal wide close={close} title={target.name}>
-      <div className="row">
+    <AdminDialog wide close={close} title={target.name}>
+      <div className={ui.row}>
         <div>
           {target.email}
-          <small>{target.id}</small>
+          <small className={ui.note}>{target.id}</small>
         </div>
         <Copy value={target.id} />
       </div>
-      <div className="group break">
+      <div className={ui.group}>
         {/* @module billing */}
         {enabled('billing') && (
           <>
-            <button className="dark" onClick={() => select('credits')}>
+            <AdminButton variant="secondary" onClick={() => select('credits')}>
               <Coins />
               {t('发放积分', 'Grant credits')}
-            </button>
-            <button onClick={() => select('member')}>
+            </AdminButton>
+            <AdminButton onClick={() => select('member')}>
               <Gift />
               {t('赠送会员', 'Gift membership')}
-            </button>
+            </AdminButton>
           </>
         )}
         {/* @end */}
         {target.id !== user?.id && (
           <>
-            <button
+            <AdminButton
               onClick={() =>
                 confirm(
                   t(
@@ -420,8 +421,8 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
               }
             >
               {target.role === 'admin' ? t('取消管理员', 'Remove admin') : t('设为管理员', 'Make admin')}
-            </button>
-            <button
+            </AdminButton>
+            <AdminButton
               onClick={() =>
                 confirm(
                   t(
@@ -432,29 +433,28 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
               }
             >
               {target.disabledAt ? t('启用', 'Enable') : t('禁用', 'Disable')}
-            </button>
+            </AdminButton>
           </>
         )}
       </div>
-      <nav className="tabs">
-        {tabs.map(([id, label]) => (
-          <button key={id} className={id === tab ? 'chosen' : ''} onClick={() => select(id)}>
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === 'history' && (
-        <AdminList<Event>
-          operation="admin.timeline"
-          userId={target.id}
-          pageSize={5}
-          render={(items) => <History events={items} />}
-        />
-      )}
+      <Tabs value={tabs.some(([id]) => id === tab) ? tab : null} onValueChange={value => { if (typeof value === 'string') select(value) }}>
+        <TabsList aria-label={t('账户详情','Account details')}>
+          {tabs.map(([id,label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
+        </TabsList>
+        <TabsContent value="history">{tab === 'history' && <AdminList<Event>
+          operation="admin.timeline" userId={target.id} pageSize={5} render={items => <History events={items}/>}/>}</TabsContent>
+        {/* @module billing */}
+        <TabsContent value="rights">{tab === 'rights' && <Rights userId={target.id}/>}</TabsContent>
+        <TabsContent value="orders">{tab === 'orders' && <Records operation="billing.orders" userId={target.id}/>}</TabsContent>
+        {/* @module ai */}
+        <TabsContent value="tasks">{tab === 'tasks' && <Records operation="ai.tasks" userId={target.id}/>}</TabsContent>
+        {/* @end */}
+        {/* @end */}
+      </Tabs>
       {/* @module billing */}
-      {tab === 'rights' ? <Rights userId={target.id} /> : tab === 'credits' ? (
+      {tab === 'credits' ? (
         <form
-          className="stack"
+          className={ui.stack}
           onSubmit={(e) => {
             const { amount, days, reason } = values(e)
             void run(
@@ -464,23 +464,23 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
             )
           }}
         >
-          <label>
+          <label className={ui.label}>
             {t('积分', 'Credits')}
-            <input name="amount" type="number" min="1" max="1000000" required />
+            <Input name="amount" type="number" min="1" max="1000000" required />
           </label>
-          <label>
+          <label className={ui.label}>
             {t('有效期（天）', 'Valid for (days)')}
-            <input name="days" type="number" min="1" max="3650" />
+            <Input name="days" type="number" min="1" max="3650" />
           </label>
-          <label>
+          <label className={ui.label}>
             {t('原因', 'Reason')}
-            <input name="reason" maxLength={200} />
+            <Input name="reason" maxLength={200} />
           </label>
           <Send>{t('确认发放', 'Confirm grant')}</Send>
         </form>
       ) : tab === 'member' ? (
         <form
-          className="stack"
+          className={ui.stack}
           onSubmit={(e) => {
             const { planId, memberDays } = values(e)
             if (
@@ -494,11 +494,9 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           <MemberFields />
           <Send>{t('确认赠送', 'Confirm gift')}</Send>
         </form>
-      ) : (
-        tab !== 'history' && <Records operation={tab === 'tasks' ? 'ai.tasks' : 'billing.orders'} userId={target.id} />
-      )}
+      ) : null}
       {/* @end */}
-    </Modal>
+    </AdminDialog>
   )
 }
 export function People() {
@@ -521,10 +519,10 @@ export function People() {
             ]}
             rows={page.map((u) => [
               <div>
-                <button className="plain" onClick={() => select(u.id)}>
+                <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-1 text-left" onClick={() => select(u.id)}>
                   {u.name}
-                </button>
-                <small>{u.maskedEmail}</small>
+                </AdminButton>
+                <small className={ui.note}>{u.maskedEmail}</small>
               </div>,
               u.role === 'admin' ? t('管理员', 'Admin') : t('用户', 'User'),
               <Status
@@ -537,7 +535,7 @@ export function People() {
                 }
               />,
               date(u.createdAt),
-              <button onClick={() => select(u.id)}>{t('查看详情', 'Details')}</button>,
+              <AdminButton onClick={() => select(u.id)}>{t('查看详情', 'Details')}</AdminButton>,
             ])}
           />
         )}

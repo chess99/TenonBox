@@ -1,3 +1,6 @@
+import { Table as DataTable,TableHeader,TableBody,TableRow,TableHead,TableCell } from '../components/ui/table'
+import { Input } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { Busy, Empty, statusNames, useUi } from './common'
@@ -115,13 +118,13 @@ export function AdminList<T>(props: Table<T>) {
     if (total !== undefined && page > last) turn(last)
   }, [page, last, total])
   return (
-    <section className="records">
+    <section data-ui="modern" className="records min-w-0 rounded-card border border-border bg-card [&>.list]:px-4 [&>.list]:py-1">
       {(props.placeholder || props.labels) && (
-        <div className="filters">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border p-4 max-[680px]:grid">
           {props.placeholder && (
-            <label className="search">
-              <Search />
-              <input
+            <label className="relative flex min-w-0 flex-1 items-center">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 size-4 text-muted-foreground"/>
+              <Input className="pl-9"
                 type="search"
                 aria-label={props.placeholder}
                 placeholder={props.placeholder}
@@ -135,29 +138,17 @@ export function AdminList<T>(props: Table<T>) {
             </label>
           )}
           {props.labels && (
-            <select
-              value={status}
-              onChange={(e) => {
-                filter(e.target.value)
-                turn(0)
-              }}
-              aria-label={t('筛选状态', 'Filter status')}
-            >
-              <option value="">{t('全部状态', 'All statuses')}</option>
-              {props.labels.map((v) => (
-                <option key={v} value={v}>
-                  {t(statusNames[v] ?? v, v)}
-                </option>
-              ))}
-            </select>
+            <AdminSelect hideLabel label={t('筛选状态', 'Filter status')} value={status}
+              options={[{value:'',label:t('全部状态','All statuses')}, ...props.labels.map(v => ({value:v,label:t(statusNames[v] ?? v,v)}))]}
+              onChange={next => { filter(next); turn(0) }}/>
           )}
         </div>
       )}
       {error ? (
         <Empty>
-          <div className="stack">
+          <div className={ui.stack}>
             {error}
-            <button onClick={() => repeat(retry + 1)}>{t('重试', 'Retry')}</button>
+            <AdminButton onClick={() => repeat(retry + 1)}>{t('重试', 'Retry')}</AdminButton>
           </div>
         </Empty>
       ) : !items ? (
@@ -169,7 +160,7 @@ export function AdminList<T>(props: Table<T>) {
       ) : (
         <Empty>
           {q || status ? (
-            <button
+            <AdminButton
               onClick={() => {
                 filter('')
                 search('')
@@ -177,31 +168,31 @@ export function AdminList<T>(props: Table<T>) {
               }}
             >
               {t('暂无匹配记录，清除筛选', 'No matches. Clear filters')}
-            </button>
+            </AdminButton>
           ) : undefined}
         </Empty>
       )}
       {total !== undefined && (
-        <div className="pager">
-          <small>{t('共 ' + total + ' 条', total + ' records')}</small>
-          <div className="group">
-            <button
-              className="icon"
+        <div className="pager flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2 text-sm">
+          <small className={ui.note}>{t('共 ' + total + ' 条', total + ' records')}</small>
+          <div className={ui.group}>
+            <AdminButton
+              variant="ghost" size="icon"
               title={t('上一页', 'Previous page')}
               disabled={!page}
               onClick={() => turn(page - 1)}
             >
               <ChevronLeft />
-            </button>
+            </AdminButton>
             {page + 1} / {last + 1}
-            <button
-              className="icon"
+            <AdminButton
+              variant="ghost" size="icon"
               title={t('下一页', 'Next page')}
               disabled={page >= last}
               onClick={() => turn(page + 1)}
             >
               <ChevronRight />
-            </button>
+            </AdminButton>
           </div>
         </div>
       )}
@@ -210,27 +201,18 @@ export function AdminList<T>(props: Table<T>) {
 }
 export function Table({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
   return (
-    <div className="admin-table">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th key={c}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((items, i) => (
-            <tr key={i}>
-              {items.map((v, k) => (
-                <td key={k} data-label={columns[k]}>
-                  {v}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable className="max-[680px]:block">
+      <TableHeader className="max-[680px]:sr-only"><TableRow>
+        {columns.map(column => <TableHead key={column}>{column}</TableHead>)}
+      </TableRow></TableHeader>
+      <TableBody className="max-[680px]:block">
+        {rows.map((items, i) => <TableRow key={i} className="hover:bg-muted/50 max-[680px]:grid max-[680px]:gap-1 max-[680px]:px-4 max-[680px]:py-3">
+          {items.map((value, k) => <TableCell key={k} className="max-[680px]:grid max-[680px]:grid-cols-[minmax(62px,25%)_minmax(0,1fr)] max-[680px]:items-start max-[680px]:gap-2 max-[680px]:px-0 max-[680px]:py-1">
+            <span aria-hidden="true" className="text-xs text-muted-foreground min-[681px]:hidden">{columns[k]}</span>
+            <div className="min-w-0">{value}</div>
+          </TableCell>)}
+        </TableRow>)}
+      </TableBody>
+    </DataTable>
   )
 }

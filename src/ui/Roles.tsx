@@ -1,9 +1,11 @@
+import { Input, Textarea } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useState } from 'react'
 import { Plus, ShieldCheck, Users } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { History } from './AdminPeople'
 import { Tickets } from './Support' // @only support
-import { Copy, Modal, Send, Status, date, useUi, values, type Ticket, type User, type State } from './common'
+import { Copy, Send, Status, date, useUi, values, type Ticket, type User, type State } from './common'
 
 export type Role = {
   id: string
@@ -67,9 +69,9 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
     [t('内容管理', 'Content'), ['post']],
   ] as const
   return (
-    <Modal wide close={close} title={role ? t('编辑权限组', 'Edit role') : t('新建权限组', 'Create role')}>
+    <AdminDialog wide close={close} title={role ? t('编辑权限组', 'Edit role') : t('新建权限组', 'Create role')}>
       <form
-        className="stack"
+        className={ui.stack}
         onSubmit={(e) => {
           const { name } = values(e)
           const removing = role?.scopes.some((s) => !scopes.includes(s))
@@ -89,19 +91,19 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
           })
         }}
       >
-        <label>
+        <label className={ui.label}>
           {t('权限组名称', 'Role name')}
-          <input name="name" autoComplete="off" required maxLength={60} defaultValue={role?.name} />
+          <Input name="name" autoComplete="off" required maxLength={60} defaultValue={role?.name} />
         </label>
         {groups.map(([label, prefixes]) => {
           const group = admin!.roleScopes?.filter((s) => prefixes.some((p) => s.name.startsWith(p + '.'))) ?? []
           return group.length ? (
-            <fieldset key={label} className="role-options">
-              <legend>{label}</legend>
+            <fieldset key={label} className="grid min-w-0 gap-2 rounded-control border border-border p-4">
+              <legend className="px-1 text-sm font-semibold">{label}</legend>
               {group.map((s) => (
-                <label key={s.name} title={s.description}>
+                <label className="flex cursor-pointer items-start gap-2.5" key={s.name} title={s.description}>
                   <input
-                    type="checkbox"
+                    type="checkbox" className="size-4 shrink-0 accent-primary"
                     name="scope"
                     value={s.name}
                     checked={scopes.includes(s.name)}
@@ -111,7 +113,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
                   />
                   <span>
                     {names[s.name] ? t(...names[s.name]) : s.description}
-                    <small>{s.name}</small>
+                    <small className={ui.note}>{s.name}</small>
                   </span>
                 </label>
               ))}
@@ -120,7 +122,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
         })}
         {/* @module support */}
         {!scopes.includes('ticket.list') && scopes.some((scope) => scope.startsWith('ticket.')) && (
-          <small>
+          <small className={ui.note}>
             {t(
               '未授予查看工单权限，成员需输入工单编号才能处理。',
               'Without ticket read access, members need a ticket ID to act.',
@@ -132,7 +134,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
           {t('保存权限组', 'Save role')} · {scopes.length}
         </Send>
       </form>
-    </Modal>
+    </AdminDialog>
   )
 }
 
@@ -145,8 +147,8 @@ function Members({ role, close }: { role: Role; close: () => void }) {
     notify,
   } = useUi()
   return (
-    <Modal wide close={close} title={role.name + ' · ' + t('成员', 'Members')}>
-      <small>
+    <AdminDialog wide close={close} title={role.name + ' · ' + t('成员', 'Members')}>
+      <small className={ui.note}>
         {t(
           '成员权限由已加入的权限组合并。移除成员后，其他组授予的相同权限仍然保留。',
           'Members keep permissions granted by their other roles.',
@@ -158,7 +160,7 @@ function Members({ role, close }: { role: Role; close: () => void }) {
         pageSize={6}
         placeholder={t('查找昵称、邮箱或编号', 'Search name, email or ID')}
         render={(items) => (
-          <div className="list">
+          <div className={ui.list}>
             {items.map((u) => {
               const member = Boolean(u.member)
               const reason = u.disabledAt
@@ -167,17 +169,17 @@ function Members({ role, close }: { role: Role; close: () => void }) {
                   ? t('未验证', 'Unverified')
                   : ''
               return (
-                <div key={u.id} className="row">
+                <div key={u.id} className={ui.row}>
                   <div>
                     <b>{u.name}</b>
-                    <small>{u.email}</small>
+                    <small className={ui.note}>{u.email}</small>
                   </div>
                   {!member && reason ? (
-                    <small>{reason}</small>
+                    <small className={ui.note}>{reason}</small>
                   ) : (
-                    <button
+                    <AdminButton
                       disabled={busy}
-                      className={member ? '' : 'dark'}
+                      variant={member ? 'outline' : 'secondary'}
                       onClick={() => {
                         const action = member ? t('移除权限', 'Remove access') : t('授予权限', 'Grant access')
                         if (!confirm(action + ' · ' + role.name + ' · ' + u.email + '?')) return
@@ -189,7 +191,7 @@ function Members({ role, close }: { role: Role; close: () => void }) {
                       }}
                     >
                       {member ? t('移除成员', 'Remove member') : t('添加成员', 'Add member')}
-                    </button>
+                    </AdminButton>
                   )}
                 </div>
               )
@@ -197,7 +199,7 @@ function Members({ role, close }: { role: Role; close: () => void }) {
           </div>
         )}
       />
-    </Modal>
+    </AdminDialog>
   )
 }
 
@@ -213,35 +215,35 @@ export function Roles() {
     role = roles.find((r) => r.id === roster)
   return (
     <>
-      <div className="row">
-        <p>{t('给普通账户分配具体操作权限。', 'Delegate specific operations to standard accounts.')}</p>
-        <button className="primary" onClick={() => edit('')}>
+      <div className={ui.row}>
+        <p className="leading-relaxed text-muted-foreground">{t('给普通账户分配具体操作权限。', 'Delegate specific operations to standard accounts.')}</p>
+        <AdminButton variant="default" onClick={() => edit('')}>
           <Plus />
           {t('新建权限组', 'Create role')}
-        </button>
+        </AdminButton>
       </div>
       <AdminList<Role>
         operation="admin.roles"
         placeholder={t('搜索权限组或操作', 'Find a role or operation')}
         render={(page) => (
-          <div className="list">
+          <div className={ui.list}>
             {page.map((r) => (
-              <div className="row" key={r.id}>
+              <div className={ui.row} key={r.id}>
                 <div>
                   <b>
                     <ShieldCheck /> {r.name}
                   </b>
-                  <small>
+                  <small className={ui.note}>
                     {r.scopes.length} {t('项权限', 'permissions')} · {date(r.updatedAt)}
                   </small>
                 </div>
-                <div className="group break">
-                  <button onClick={() => members(r.id)}>
+                <div className={ui.group}>
+                  <AdminButton onClick={() => members(r.id)}>
                     <Users />
                     {t('成员', 'Members')} · {r.memberCount}
-                  </button>
-                  <button onClick={() => edit(r.id)}>{t('编辑', 'Edit')}</button>
-                  <button
+                  </AdminButton>
+                  <AdminButton onClick={() => edit(r.id)}>{t('编辑', 'Edit')}</AdminButton>
+                  <AdminButton
                     onClick={() =>
                       confirm(
                         t('确定撤销此权限组和所有成员的关联授权？', 'Revoke this role and all associated access?'),
@@ -249,7 +251,7 @@ export function Roles() {
                     }
                   >
                     {t('撤销', 'Revoke')}
-                  </button>
+                  </AdminButton>
                 </div>
               </div>
             ))}
@@ -277,27 +279,27 @@ export function TeamTickets() {
   if (!list)
     return (
       <form
-        className="card stack"
+        className={ui.section}
         onSubmit={(e) => {
           const { id, body } = values(e)
           if (canReply) void run('ticket.respond', { id, body })
           else if (canClose && confirm(t('确认关闭工单？', 'Close ticket?'))) void run('ticket.resolve', { id })
         }}
       >
-        <label>
+        <label className={ui.label}>
           {t('工单编号', 'Ticket ID')}
-          <input name="id" required />
+          <Input name="id" required />
         </label>
         {canReply && (
-          <label>
+          <label className={ui.label}>
             {t('回复内容', 'Reply')}
-            <textarea name="body" required maxLength={4000} />
+            <Textarea name="body" required maxLength={4000} />
           </label>
         )}
-        <div className="group">
+        <div className={ui.group}>
           <Send>{canReply ? t('回复', 'Reply') : t('关闭工单', 'Close ticket')}</Send>
           {canReply && canClose && (
-            <button
+            <AdminButton
               type="button"
               onClick={(e) => {
                 const id = new FormData(e.currentTarget.form!).get('id')
@@ -305,7 +307,7 @@ export function TeamTickets() {
               }}
             >
               {t('关闭工单', 'Close ticket')}
-            </button>
+            </AdminButton>
           )}
         </div>
       </form>
@@ -316,7 +318,7 @@ export function TeamTickets() {
       labels={['open', 'closed']}
       placeholder={t('搜索工单编号或主题', 'Search ticket IDs or subjects')}
       render={(page) => (
-        <div className="ticket-list">
+        <div className="grid divide-y divide-border">
           <Tickets tickets={page} admin delegated />
         </div>
       )}
@@ -349,15 +351,15 @@ export function TeamUsers() {
             rows={items.map((u) => [
               <div>
                 {u.name}
-                <small>{u.maskedEmail}</small>
+                <small className={ui.note}>{u.maskedEmail}</small>
               </div>,
               u.role,
               date(u.createdAt),
               <Status value={u.verified ? 'verified' : 'unverified'} />,
-              <div className="group">
+              <div className={ui.group}>
                 <Copy value={u.id} />
                 {permissions.includes('admin.timeline') && (
-                  <button onClick={() => select(u.id)}>{t('时间线', 'Timeline')}</button>
+                  <AdminButton onClick={() => select(u.id)}>{t('时间线', 'Timeline')}</AdminButton>
                 )}
               </div>,
             ])}
@@ -365,9 +367,9 @@ export function TeamUsers() {
         )}
       />
       {id && (
-        <Modal wide close={() => select('')} title={t('用户时间线', 'User timeline')}>
+        <AdminDialog wide close={() => select('')} title={t('用户时间线', 'User timeline')}>
           <TeamHistory selected={id} />
-        </Modal>
+        </AdminDialog>
       )}
     </>
   )
@@ -378,8 +380,8 @@ export function TeamHistory({ selected }: { selected?: string }) {
   return (
     <>
       {!selected && (
-        <form className="group" onSubmit={(e) => select(values(e).id.trim())}>
-          <input name="id" required placeholder={t('用户编号', 'User ID')} />
+        <form className={ui.group} onSubmit={(e) => select(values(e).id.trim())}>
+          <Input name="id" required placeholder={t('用户编号', 'User ID')} />
           <Send variant="dark">{t('查询', 'Search')}</Send>
         </form>
       )}

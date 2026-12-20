@@ -1,7 +1,10 @@
+import { Badge } from '../components/ui/feedback'
+import { Input } from '../components/ui/input'
+import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { useState } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
-import { Modal, Send, useUi, values } from './common'
+import { Send, useUi, values } from './common'
 
 export type SiteField = {
   id: string
@@ -37,7 +40,7 @@ export function SiteSettings() {
   }
   return (
     <>
-      <p>
+      <p className="leading-relaxed text-muted-foreground">
         {t(
           '环境变量由部署环境管理。修改其他配置需要重新验证账户密码。',
           'Environment variables are managed by your deployment. Changing other settings requires your account password.',
@@ -54,20 +57,20 @@ export function SiteSettings() {
               f.service,
               <div>
                 <b>{f.label}</b>
-                <small>{f.id}</small>
+                <small className={ui.note}>{f.id}</small>
               </div>,
-              <span className={f.configured ? 'badge active' : 'badge'}>{sources[f.source]}</span>,
+              <Badge tone={f.configured ? 'success' : 'neutral'}>{sources[f.source]}</Badge>,
               f.source === 'environment' ? (
-                <small>
+                <small className={ui.note}>
                   <LockKeyhole /> {t('只读', 'Read only')}
                 </small>
               ) : (
-                <div className="group">
-                  <button onClick={() => open(f.id)}>
+                <div className={ui.group}>
+                  <AdminButton onClick={() => open(f.id)}>
                     {f.configured ? t('替换', 'Replace') : t('设置', 'Set')}
-                  </button>
+                  </AdminButton>
                   {f.source === 'database' && (
-                    <button onClick={() => open(f.id, true)}>{t('删除', 'Remove')}</button>
+                    <AdminButton onClick={() => open(f.id, true)}>{t('删除', 'Remove')}</AdminButton>
                   )}
                 </div>
               ),
@@ -76,15 +79,15 @@ export function SiteSettings() {
         )}
       />
       {field && (
-        <Modal title={remove ? t('删除配置', 'Remove setting') : t('更新配置', 'Update setting')} close={close}>
+        <AdminDialog title={remove ? t('删除配置', 'Remove setting') : t('更新配置', 'Update setting')} close={close}>
           <div>
-            <h2>{field.label}</h2>
-            <small>
+            <h2 className="text-[17px] font-bold tracking-tight">{field.label}</h2>
+            <small className={ui.note}>
               {field.service} · {field.id}
             </small>
           </div>
           {remove && (
-            <p>
+            <p className="leading-relaxed text-muted-foreground">
               {t(
                 '删除后，依赖此配置的服务可能停止工作。',
                 'Removing this setting may interrupt dependent services.',
@@ -92,7 +95,7 @@ export function SiteSettings() {
             </p>
           )}
           <form
-            className="stack"
+            className={ui.stack}
             autoComplete="off"
             onSubmit={(e) => {
               const { password, value } = values(e)
@@ -108,9 +111,9 @@ export function SiteSettings() {
             }}
           >
             {!remove && (
-              <label>
+              <label className={ui.label}>
                 {t('新值', 'New value')}
-                <input
+                <Input
                   type="password"
                   name="value"
                   minLength={8}
@@ -122,13 +125,13 @@ export function SiteSettings() {
                 />
               </label>
             )}
-            <label>
+            <label className={ui.label}>
               {t('账户密码', 'Account password')}
-              <input type="password" name="password" autoComplete="off" required disabled={busy} />
+              <Input type="password" name="password" autoComplete="off" required disabled={busy} />
             </label>
             <Send>{remove ? t('确认删除', 'Confirm removal') : t('验证并保存', 'Verify and save')}</Send>
           </form>
-        </Modal>
+        </AdminDialog>
       )}
     </>
   )
