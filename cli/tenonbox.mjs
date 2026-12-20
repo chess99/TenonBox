@@ -140,7 +140,10 @@ function doctor(root, production) {
   check('产品功能依赖', true)
   if (production) {
     check('关闭本地沙盒', env.TENON_SANDBOX !== 'true')
-    check('HTTPS 公开地址 APP_URL', URL.canParse(env.APP_URL) && new URL(env.APP_URL).protocol === 'https:')
+    const origin = URL.canParse(env.APP_URL) ? new URL(env.APP_URL) : undefined
+    check('HTTPS 公开地址 APP_URL', origin?.protocol === 'https:' && !origin.username && !origin.password)
+    check('身份签名密钥 BETTER_AUTH_SECRET', (env.BETTER_AUTH_SECRET?.length ?? 0) >= 32,
+      '仅检查长度；使用专用高熵密钥，不回显或读取部署平台里的值')
     check('管理员邮箱 ADMIN_EMAIL', /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(env.ADMIN_EMAIL ?? ''))
     const managed = env.TENON_SETTINGS_ENABLED === 'true'
     check('凭据管理开关', [undefined, 'true', 'false'].includes(env.TENON_SETTINGS_ENABLED))

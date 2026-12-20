@@ -148,7 +148,7 @@ test('邀请台只在签发时显示明文，改密先核对重复值并传管�
   expect(calls).toBe(0)
   await confirm.fill('Replacement-password-test')
   await submit.click()
-  await expect(page.getByText('Password changed.', { exact: false })).toBeVisible()
+  await expect(dialog.getByRole('status').filter({hasText:'Password changed.'})).toBeVisible()
   expect(calls).toBe(1)
 })
 

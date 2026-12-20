@@ -139,7 +139,7 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
     await tx.insert(sqlite.users).values(user)
     await tx.insert(sqlite.workspaces).values({ id: 'w', name: '个人', kind: 'personal', ownerUserId: 'u', createdAt: 1 })
   })
-  assert.deepEqual(await runtime.orm.select().from(sqlite.users).get(), { ...user, passwordHash: null, disabledAt: null })
+  assert.deepEqual(await runtime.orm.select().from(sqlite.users).get(), { ...user, disabledAt: null })
   assert.equal((await runtime.orm.query.workspaces.findFirst())?.version, 0)
   assert.equal(await runtime.orm.select().from(sqlite.users).where(eq(sqlite.users.id, 'absent')).get(), undefined)
   assert.throws(() => db.exec("INSERT INTO users (id,email,name,role,verified,created_at) VALUES ('v','u@example.invalid','乙','user',0,1)"), /users.email/)
