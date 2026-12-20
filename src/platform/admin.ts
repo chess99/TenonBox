@@ -28,7 +28,7 @@ export function updateUser(s: SelectedRecords, env: Settings, actor: User, input
   for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()
   const body = input.disabled === true ? '账户已停用' : input.disabled === false ? '账户已恢复' :
     user.role === 'admin' ? '已授权管理员' : '已移除管理员权限'
-  s.domain.timeline.unshift({ id: crypto.randomUUID(), userId: user.id, body, createdAt: Date.now() })
+  s.domain.timeline.unshift({ id: crypto.randomUUID(), userId: user.id, body, context: { kind: input.disabled === true ? 'account.disabled' : input.disabled === false ? 'account.enabled' : 'account.roleChanged' }, createdAt: Date.now() })
 }
 export function services(env: Settings) {
   const { payments, models, images } = providers(env)

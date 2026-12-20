@@ -34,6 +34,7 @@ import { SiteSettings } from './SiteSettings'
 import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
 import { TeamTickets } from './Roles' // @only support
 import { AdminList } from './AdminList'
+import { BusinessInsights } from './BusinessInsights' // @only billing
 import { PeriodReport } from './PeriodReport' // @only billing
 import { PartnerReview, MarkPayout, PayoutExport, CommissionLines } from './PartnerOps' // @only affiliate
 import { Catalog, Codes } from './AdminCommerce' // @only billing
@@ -508,6 +509,9 @@ export function Admin() {
         ['orders', t('订单', 'Orders'), ClipboardList, 'billing'], // @only billing
         ['payments', t('支付记录', 'Payments'), Receipt, 'billing'], // @only billing
         ['refunds', t('退款记录', 'Refunds'), CircleDollarSign, 'billing'], // @only billing
+        ['subscriptions', t('订阅台账', 'Subscriptions'), ClipboardList, 'billing'], // @only billing
+        ['credits', t('积分流水', 'Credit ledger'), Wallet, 'billing'], // @only billing
+        ['cohorts', t('注册同期群', 'Signup cohorts'), LayoutDashboard, 'billing'], // @only billing
         ['codes', t('兑换码', 'Codes'), Gift, 'billing'], // @only billing
         ['affiliate', t('佣金与提现', 'Referrals'), Wallet, 'affiliate'], // @only affiliate
       ],
@@ -605,6 +609,11 @@ export function Admin() {
     case 'payments':
     case 'refunds':
       body = <Records operation={('billing.' + id) as 'billing.orders' | 'billing.refunds' | 'billing.payments'} />
+      break
+    case 'subscriptions':
+    case 'credits':
+    case 'cohorts':
+      body = <BusinessInsights key={id} section={id} />
       break
     case 'codes':
       body = <Codes />

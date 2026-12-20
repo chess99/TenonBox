@@ -10,13 +10,13 @@ export const submission: Fulfillment = {
     const entry = s.submissions.find(e => e.orderId === order.id)
     if (!entry) return
     entry.status = "pending"
-    log(s, order.userId, now, "展示申请已提交审核", "支付成功")
+    log(s, order.userId, now, { kind: 'submission.queued', resourceId: entry.id }, "展示申请已提交审核", "支付成功")
   },
   refunded(s, order, now) {
     const entry = s.submissions.find(e => e.orderId === order.id)
     if (!entry) return
     entry.status = "rejected"
-    log(s, order.userId, now, "展示申请已退回并退款", "退款完成")
+    log(s, order.userId, now, { kind: 'submission.refunded', resourceId: entry.id }, "展示申请已退回并退款", "退款完成")
   },
 }
 
@@ -36,7 +36,7 @@ function takeDown(s: DomainState, entry: Entry, now: number, expected: number, n
   entry.status = "withdrawn"
   entry.reviewNote = note
   entry.reviewVersion = expected + 1
-  log(s, entry.userId, now, "项目已下架；原订单保留，可修改后重新送审", "已下架")
+  log(s, entry.userId, now, { kind: 'submission.unpublished', resourceId: entry.id }, "项目已下架；原订单保留，可修改后重新送审", "已下架")
 }
 
 export const publishing = [
@@ -47,7 +47,7 @@ export const publishing = [
       const entry = { ...owned(user.id, now), ...a, url: webUrl(a.url), orderId: order.id, status: "unpaid" as const }
       s.orders.unshift(order)
       s.submissions.unshift(entry)
-      log(s, user.id, now, "创建展示申请")
+      log(s, user.id, now, { kind: 'submission.created', resourceId: entry.id }, "创建展示申请")
       s.events.push({ eventType: "submission.create", userId: user.id, aggregateId: entry.id, occurredAt: now,
         facts: { actorId: user.id, orderId: order.id } })
       return { id: entry.id, orderId: order.id }
@@ -62,7 +62,7 @@ export const publishing = [
     entry.status = a.approve ? "approved" : "correction"
     entry.reviewVersion = (entry.reviewVersion ?? 0) + 1
     entry.reviewNote = a.approve ? undefined : a.reason
-    log(s, entry.userId, ctx.now, a.approve ? "展示申请已通过并发布" : "请在「我的提交」查看意见并修改，重新送审无需付款", "审核完成")
+    log(s, entry.userId, ctx.now, { kind: a.approve ? 'submission.approved' : 'submission.changesRequested', resourceId: entry.id }, a.approve ? "展示申请已通过并发布" : "请在「我的提交」查看意见并修改，重新送审无需付款", "审核完成")
   }),
   operation("user", "submission.resubmit", "修改本人已退回或下架的投稿并重新送审", { id, revision, ...fields }, { cover }, (s, { user, now }, a) => {
     const entry = requireItem(s.submissions.find(e => e.id === a.id && e.userId === user.id))
@@ -70,7 +70,7 @@ export const publishing = [
     check(entry.status === "correction" || entry.status === "withdrawn", "当前状态不能重新送审", 409)
     Object.assign(entry, { title: a.title, url: webUrl(a.url), body: a.body, cover: a.cover ?? entry.cover,
       status: "pending", reviewVersion: a.revision + 1, reviewNote: undefined })
-    log(s, user.id, now, "修改稿已提交审核，沿用原订单", "等待审核")
+    log(s, user.id, now, { kind: 'submission.resubmitted', resourceId: entry.id }, "修改稿已提交审核，沿用原订单", "等待审核")
   }, { approval: true }),
   operation("user", "submission.withdraw", "下架本人已公开投稿，不退款", { id, revision }, {}, (s, { user, now }, a) =>
     takeDown(s, requireItem(s.submissions.find(e => e.id === a.id && e.userId === user.id)), now, a.revision), { approval: true }),

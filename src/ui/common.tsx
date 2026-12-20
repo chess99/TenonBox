@@ -58,7 +58,7 @@ export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: 
 export type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
 export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion?: number }
 export type Withdrawal = Entry & { account: string; amount: number; transferReference?: string }
-export type Timeline = Entry & { body: string }
+export type Timeline = Entry & { body: string; context?: { kind:string; resourceId?:string } }
 export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
 export type Summary = Post & { excerpt: string }
 export type PostsPage = { items: Summary[]; categories: string[]; total: number }
@@ -218,6 +218,8 @@ const locale = () => typeof document === 'undefined' ? 'zh-CN' : document.docume
 export const date = (time: number) => new Date(time).toLocaleDateString(locale())
 export const stamp = (time: number) => new Date(time).toLocaleString(locale())
 export const statusNames: Record<string, string> = {
+  ending: '已取消续费，本期有效',
+  grant: '发放', reserve: '预占', consume: '结算', release: '解冻', expire: '到期', refund: '退款扣回', revoke: '撤销',
   verified: '已验证',
   disabled: '已停用',
   revoked: '已撤销',

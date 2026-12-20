@@ -28,7 +28,7 @@ export const partnerOperations = [
     check(p.userId !== user.id, "请另一位管理员审核本人申请", 403)
     check(a.approve || a.note, "请说明退回原因")
     Object.assign(p, {status: a.approve ? "approved" : "rejected", reviewedAt: now, reviewerId: user.id, note: a.note})
-    log(s, p.userId, now, a.approve ? "渠道推广申请已通过" : "渠道推广申请已退回", "推广申请")
+    log(s, p.userId, now, { kind: a.approve ? 'partner.approved' : 'partner.rejected', resourceId: p.id }, a.approve ? "渠道推广申请已通过" : "渠道推广申请已退回", "推广申请")
     return { id: p.id, status: p.status }
   }),
   operation("user", "affiliate.channel", "为本人创建渠道链接", {label: str(60)}, {}, (s, {user, now}, a) => {
@@ -103,7 +103,7 @@ export const commission: Fulfillment = {
     if (ordinal <= limit && amount) {
       order.commission = { userId: inviter, amount, availableAt: now + rules.freezeDays * day, basisPoints: rules.basisPoints,
         channelId: s.sources?.find(v => v.userId === userId)?.channelId }
-      log(s, inviter, now, rules.freezeDays ? `推广佣金将在 ${rules.freezeDays} 天后解冻` :
+      log(s, inviter, now, { kind: 'commission.accrued' }, rules.freezeDays ? `推广佣金将在 ${rules.freezeDays} 天后解冻` :
         "受邀用户已付款，推广佣金已到账", "推广奖励")
     }
   },
@@ -117,8 +117,8 @@ export const commission: Fulfillment = {
       if (w.status !== "pending") continue
       w.status = "rejected"
       available += w.amount
-      log(s, userId, now, "退款后佣金不足，提现申请已撤销", "提现状态变更")
+      log(s, userId, now, { kind: 'withdrawal.canceled', resourceId: w.id }, "退款后佣金不足，提现申请已撤销", "提现状态变更")
     }
-    log(s, userId, now, "受邀用户订单已退款，相关佣金已撤回", "佣金调整")
+    log(s, userId, now, { kind: 'commission.reversed' }, "受邀用户订单已退款，相关佣金已撤回", "佣金调整")
   },
 }

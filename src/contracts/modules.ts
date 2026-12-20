@@ -48,13 +48,13 @@ export const modules: Record<string, ModuleSpec> = {
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
       'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
-      'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
+      'billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
       'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState',
     ],
     routes: ['/billing', '/pricing'],
     files: [
-      'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/stripe-refunds.test.ts', 'src/platform/merchant-refunds.test.ts', 'src/platform/concurrency.test.ts',
+      'src/ui/BusinessInsights.tsx', 'src/platform/db/business-insights.ts', 'src/platform/business-insights.test.ts', 'tests/business-insights.spec.ts', 'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/stripe-refunds.test.ts', 'src/platform/merchant-refunds.test.ts', 'src/platform/concurrency.test.ts',
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts', 'tests/stripe-refund.spec.ts',
       'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
       'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',

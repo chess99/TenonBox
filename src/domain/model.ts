@@ -1,3 +1,4 @@
+import type { TimelineContext } from '../contracts/timeline.ts'
 export type User = {
   id: string
   email: string
@@ -197,7 +198,7 @@ export type DomainState = {
     planId?: string; planName?: string; memberDays?: number; campaignId?: string
   }[]
   withdrawals: (Owned & { amount: number; account: string; status: "pending" | "paid" | "rejected" })[]
-  timeline: (Owned & { body: string })[]
+  timeline: (Owned & { body: string; context?: TimelineContext })[]
   outbox: (Owned & { title: string; body: string; read: boolean })[]
 }
 
@@ -221,7 +222,7 @@ export function mine<T extends { userId: string }>(items: T[], userId: string) {
 export function owned(userId: string, createdAt: number): Owned {
   return { id: crypto.randomUUID(), userId, createdAt }
 }
-export function log(s: DomainState, userId: string, now: number, body: string, title?: string) {
-  s.timeline.unshift({ ...owned(userId, now), body })
+export function log(s: DomainState, userId: string, now: number, context: TimelineContext, body: string, title?: string) {
+  s.timeline.unshift({ ...owned(userId, now), body, context })
   if (title) s.outbox.unshift({ ...owned(userId, now), title, body, read: false })
 }

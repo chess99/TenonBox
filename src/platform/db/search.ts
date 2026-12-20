@@ -144,7 +144,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     ${provider} AS payment_provider ${adminSession ? sql`,plan_name,credits` : sql``}`,
     ['id', 'user_id', 'plan_id', 'status', 'currency']]
   // @end
-  const timeline: Definition = ['timeline_events', sql`id,user_id,body,created_at`, ['id', 'body']]
+  const timeline: Definition = ['timeline_events', sql`id,user_id,body,context_json,created_at`, ['id', 'body']]
   const definitions: Record<string, Definition> = {
     'admin.users': ['users', sql`id,name,${mask} AS masked_email,role,verified,created_at`, ['id', 'name']],
     'admin.accounts': ['users', sql`id,name,email,${mask} AS masked_email,role,verified,disabled_at,created_at ${member}`,
@@ -219,6 +219,10 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   if (query) {
     const pattern = likePattern(query)
     const matches = match.map(k => sql`lower(${sql.identifier(k)}) LIKE ${pattern} ESCAPE '!'`)
+    if (table === 'timeline_events') {
+      matches.push(sql`lower(${repo.json('context_json', 'kind')}) LIKE ${pattern} ESCAPE '!'`)
+      if(adminSession) matches.push(sql`${repo.json('context_json','resourceId')}=${query}`)
+    }
     if (name === 'admin.users') matches.push(sql`lower(email)=${query.toLowerCase()}`)
     if (name === 'redeem.campaignClaims') matches.push(sql`lower(${suffix}) LIKE ${pattern} ESCAPE '!'`) // @only billing
     if (table === 'orders') matches.push(sql`lower(${provider}) LIKE ${pattern} ESCAPE '!'`) // @only billing
@@ -253,6 +257,10 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   }
   // @end
   const items = rows.map(decode)
+  if (table==='timeline_events' && !adminSession) for (const row of items) {
+    // Delegated timeline reads may inspect the event class, not discover other-resource identifiers.
+    if (row.context) row.context = {kind:(row.context as {kind:string}).kind}
+  }
   if (table === 'tickets') await ticketMessages(repo, items) // @only support
   return { total, items }
 }

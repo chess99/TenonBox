@@ -39,7 +39,7 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
   }
   checkQuote(row, expected)
   s.orders.unshift(row)
-  log(s, userId, now, `创建 ${plan.name} 订单`)
+  log(s, userId, now, { kind: 'order.created', resourceId: row.id }, `创建 ${plan.name} 订单`)
   return row
 }
 
@@ -51,6 +51,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   order.status = "paid"
   order.reference = reference
   fulfill("paid", s, order, now)
+  if (!order.credits) log(s, order.userId, now, { kind: 'order.paid', resourceId: order.id }, "订单已支付")
   s.events.push({ eventType: "order.paid", userId: order.userId, aggregateId: order.id, occurredAt: now,
     facts: { amount: order.amount, currency: order.currency ?? "USD", provider: order.checkout?.provider, actorId: order.userId, actorRole: 'customer' } })
   return {}
@@ -62,6 +63,7 @@ export function refund(s: DomainState, order: Order, now: number) {
   order.status = "refunded"
   order.refundedAt = now
   fulfill("refunded", s, order, now)
+  if (!order.credits) log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id }, "订单已退款")
   s.events.push({ eventType: "order.refunded", userId: order.userId, aggregateId: order.id, occurredAt: now,
     facts: { amount: order.amount, currency: order.currency ?? "USD", provider: order.checkout?.provider, actorId: order.userId, actorRole: 'customer' } })
   return {}
@@ -155,6 +157,6 @@ export function stopAutomatic(s: DomainState, stripeId: string, now: number) {
   check(sub, "首期支付尚未确认", 409)
   if (sub.canceledAt === undefined) {
     sub.canceledAt = now
-    log(s, sub.userId, now, "Stripe 自动续费已关闭，本期权益保留至到期日", "已停止续费")
+    log(s, sub.userId, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, "Stripe 自动续费已关闭，本期权益保留至到期日", "已停止续费")
   }
 }

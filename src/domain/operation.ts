@@ -18,7 +18,7 @@ export const bool = { type: "boolean" as const }
 // 仅允许明确列出的管理操作被委托。新增管理功能默认保持超级管理员专用。
 export const delegable = new Set([
   "admin.users", "admin.timeline", "site.health",
-  "billing.orders", "billing.payments", "billing.refunds", // @only billing
+  "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger", // @only billing
   "ai.tasks", // @only ai
   "ticket.list", "ticket.respond", "ticket.resolve", // @only support
   "post.publish", "post.remove", // @only content
@@ -30,6 +30,7 @@ export type Operation = {
   role: Role
   write: boolean
   approval?: boolean
+  browserOnly?: boolean
   schema: Record<string, unknown>
 }
 
@@ -54,16 +55,18 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
   role: R, name: string, description: string, required: P, optional: O,
   handle: (s: DomainState, ctx: R extends "system" ? Context : Context & { user: User },
            args: Values<P> & Partial<Values<O>>) => unknown,
-  options: { approval?: boolean; read?: boolean } = {},
+  options: { approval?: boolean; read?: boolean; browserOnly?: boolean } = {},
 ) {
   const properties = { ...required, ...optional }
   const meta: Operation = {
+    ...(options.browserOnly && { browserOnly: true }),
     role, name, description, write: !options.read, approval: options.approval ?? (role === "admin" && !options.read),
     schema: { type: "object", properties, required: Object.keys(required), additionalProperties: false },
   }
   return {
     meta,
     run(s: DomainState, ctx: Context, input: Record<string, unknown>) {
+      if (meta.browserOnly) check(!ctx.machine, "需要已授权的网页会话", 403)
       if (role !== "system") {
         check(ctx.user, "请先登录", 401)
         check(role !== "admin" || ctx.user.role === "admin" ||

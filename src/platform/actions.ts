@@ -5,6 +5,7 @@ import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
 import { conversationPage } from './db/search.ts' // @only ai
+import { businessRegister, signupCohorts } from './db/business-insights.ts' // @only billing
 import { periodReport, type ReportInput } from './db/period-report.ts' // @only billing
 import { affiliateLines, payoutExport } from './db/affiliate-lines.ts' // @only affiliate
 import { historyPage, search } from './db/search.ts'
@@ -25,7 +26,7 @@ export function permitted(s: SelectedRecords, user: User, agent?: Agent) {
   const granted = permissions(s, user, agent)
   return operations.filter(o => available(o.name) && o.role !== 'system' &&
     (o.role === 'user' || user.role === 'admin' || granted.includes(o.name)) &&
-    (!agent || agent.scopes.includes(o.name)))
+    (!agent || (!o.browserOnly && agent.scopes.includes(o.name))))
 }
 
 function actionContext(s: SelectedRecords, env: Settings, user: User, agent?: Agent) {
@@ -149,6 +150,10 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       result = await affiliateLines(repo, raw as Filter, q.now)
     // @end
     // @module billing
+    } else if (name === 'billing.subscriptions' || name === 'billing.creditLedger') {
+      result = await businessRegister(repo, name, raw as Filter, q.now)
+    } else if (name === 'billing.signupCohorts') {
+      result = await signupCohorts(repo, raw as ReportInput & { days:number }, q.now)
     } else if (name === 'billing.periodReport') {
       result = await periodReport(repo, raw as ReportInput)
     // @end
@@ -267,7 +272,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       const days = input.expiresInDays ?? 90
       check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365, '有效期应为 1 至 365 天')
       const scopes = input.scopes
-      const allowed = permitted(s, user)
+      const allowed = permitted(s, user).filter(o => !o.browserOnly)
       check(Array.isArray(scopes) && scopes.length && scopes.length <= allowed.length &&
         scopes.every(scope => allowed.some(v => v.name === scope)), '请选择有效的操作权限')
       const id = crypto.randomUUID()

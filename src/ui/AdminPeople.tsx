@@ -37,6 +37,10 @@ export function History({ events, inspect }: { events: Event[]; inspect?: (id: s
       {events.map((item) => (
         <div key={item.id} className="group flex gap-3"><i aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-border group-first:bg-mark"/>
           <div>
+            {item.context && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <code className="rounded bg-muted px-1.5 py-0.5">{item.context.kind}</code>
+              {item.context.resourceId && <code>{item.context.resourceId}</code>}
+            </div>}
             {item.body}
             <small className={ui.note}>
               {inspect && (
@@ -442,7 +446,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           {tabs.map(([id,label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="history">{tab === 'history' && <AdminList<Event>
-          operation="admin.timeline" userId={target.id} pageSize={5} render={items => <History events={items}/>}/>}</TabsContent>
+          operation="admin.timeline" placeholder={t('搜索事件类型、对象编号或正文','Search event, object ID or text')} userId={target.id} pageSize={5} render={items => <History events={items}/>}/>}</TabsContent>
         {/* @module billing */}
         <TabsContent value="rights">{tab === 'rights' && <Rights userId={target.id}/>}</TabsContent>
         <TabsContent value="orders">{tab === 'orders' && <Records operation="billing.orders" userId={target.id}/>}</TabsContent>

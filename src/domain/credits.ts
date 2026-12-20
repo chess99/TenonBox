@@ -110,7 +110,7 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
   const { userId, cost } = task
   if (success) {
     record(s, userId, now, "consume", 0, `生成完成，已扣除预占的 ${cost} 点`, task.id)
-    log(s, userId, now, "生成任务已完成", "作品已就绪")
+    log(s, userId, now, { kind: 'task.succeeded', resourceId: task.id }, "生成任务已完成", "作品已就绪")
   } else {
     task.error = error ?? "生成失败"
     const reason = returned === cost ? "任务失败，预占已释放" : [
@@ -119,7 +119,7 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
     ].join("，")
     record(s, userId, now, "release", returned, reason, task.id)
     offset(s, userId, now)
-    log(s, userId, now, reason, "任务未完成")
+    log(s, userId, now, { kind: 'task.failed', resourceId: task.id }, reason, "任务未完成")
   }
 }
 // @end
@@ -145,7 +145,7 @@ export const credits: Fulfillment = {
   paid(s, order, now) {
     if (!order.credits) return
     grant(s, order.userId, now, order.credits, "订单到账", order.periodEnd, order.id)
-    log(s, order.userId, now, `订单已支付，到账 ${order.credits} 点`, "支付成功")
+    log(s, order.userId, now, { kind: 'order.paid', resourceId: order.id }, `订单已支付，到账 ${order.credits} 点`, "支付成功")
   },
   refunded(s, order, now) {
     if (!order.credits) return
@@ -157,6 +157,6 @@ export const credits: Fulfillment = {
         batch.refunded = true
       }
     } else reclaim(s, order.id, now)
-    log(s, order.userId, now, "订单已退款，相关积分已扣回", "退款完成")
+    log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id }, "订单已退款，相关积分已扣回", "退款完成")
   },
 }

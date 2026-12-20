@@ -44,7 +44,7 @@ function give(s: DomainState, userId: string, now: number, planId: string, name:
   s.memberships ??= []
   s.memberships.unshift(row)
   grant(s, userId, now, credits, source === "gift" ? "管理员赠送会员" : "会员码兑换", expiresAt)
-  log(s, userId, now, `获得 ${name} 会员 ${days} 天和 ${credits} 点积分`, "会员权益到账")
+  log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, `获得 ${name} 会员 ${days} 天和 ${credits} 点积分`, "会员权益到账")
   return { id: row.id, expiresAt }
 }
 
@@ -76,14 +76,14 @@ export const catalogActions = [
     const next = { ...a, interval: a.interval as Plan["interval"] }
     if (previous) Object.assign(previous, next)
     else s.catalog.push(next)
-    log(s, user.id, now, `已更新商品 ${a.id}`)
+    log(s, user.id, now, { kind: 'plan.updated', resourceId: a.id }, `已更新商品 ${a.id}`)
     return { id: a.id }
   }),
   operation("admin", "billing.settings", "调整注册赠送和展示申请价格", {
     signupCredits: int(1_000_000, 0), signupDays: int(3650), submissionPrice: int(100_000_000),
   }, {}, (s, { user, now }, a) => {
     s.settings = a
-    log(s, user.id, now, "已调整注册赠送和展示申请价格")
+    log(s, user.id, now, { kind: 'settings.billing' }, "已调整注册赠送和展示申请价格")
   }),
   // @module affiliate
   operation("admin", "affiliate.configure", "设置推广分佣与提现规则", {
@@ -91,7 +91,7 @@ export const catalogActions = [
     freezeDays: int(365, 0), minimum: int(10_000_000),
   }, {}, (s, { user, now }, a) => {
     s.policy = { ...a, mode: a.mode as Policy["mode"] }
-    log(s, user.id, now, "已调整推广分佣与提现规则")
+    log(s, user.id, now, { kind: 'settings.commission' }, "已调整推广分佣与提现规则")
   }),
   // @end
   operation("admin", "billing.gift", "赠送限时会员及方案积分", {
@@ -146,7 +146,7 @@ export const catalogActions = [
       give(s, user.id, now, row.planId, row.planName, row.amount, row.memberDays, "code")
     } else {
       grant(s, user.id, now, row.amount, "兑换码充值")
-      log(s, user.id, now, `成功兑换 ${row.amount} 点积分`, "兑换成功")
+      log(s, user.id, now, { kind: 'credits.redeemed' }, `成功兑换 ${row.amount} 点积分`, "兑换成功")
     }
     row.usedBy.push(user.id)
     if (row.usedCount !== undefined) row.usedCount++

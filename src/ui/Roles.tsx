@@ -23,6 +23,8 @@ const sectionScopes: Record<string, string[]> = {
   timeline: ['admin.timeline'],
   tasks: ['ai.tasks'], // @only ai
   // @module billing
+  subscriptions: ['billing.subscriptions'],
+  credits: ['billing.creditLedger'],
   orders: ['billing.orders'],
   payments: ['billing.payments'],
   refunds: ['billing.refunds'],
@@ -39,6 +41,8 @@ const names: Record<string, [string, string]> = {
   'admin.timeline': ['查看用户时间线', 'View user history'],
   'ai.tasks': ['查询生成任务', 'View generation tasks'], // @only ai
   // @module billing
+  'billing.subscriptions': ['查看订阅台账（仅网页）', 'Read subscription register (web only)'],
+  'billing.creditLedger': ['查看积分流水（仅网页）', 'Read credit ledger (web only)'],
   'billing.orders': ['查询订单', 'View orders'],
   'billing.payments': ['查询支付记录', 'View payments'],
   'billing.refunds': ['查询退款记录', 'View refunds'],
@@ -389,6 +393,7 @@ export function TeamHistory({ selected }: { selected?: string }) {
         <AdminList<State['data']['timeline'][number]>
           key={id}
           operation="admin.timeline"
+          placeholder={t('搜索事件类型或正文','Search event type or text')}
           userId={id}
           render={(items) => <History events={items} />}
         />

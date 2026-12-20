@@ -6,11 +6,11 @@ import { useId, useState } from 'react'
 import { money, useRemote, useUi } from './common'
 import { Table } from './AdminList'
 
-export function usePeriod() {
+export function usePeriod(endDaysAgo = 1) {
   const { t } = useUi()
   const asDate = (n: number) => new Date(n + 8 * 3600_000).toISOString().slice(0, 10)
-  const [start, setStart] = useState(() => asDate(Date.now() - 7 * 86400_000)),
-    [end, setEnd] = useState(() => asDate(Date.now() - 86400_000))
+  const [start, setStart] = useState(() => asDate(Date.now() - (endDaysAgo + 6) * 86400_000)),
+    [end, setEnd] = useState(() => asDate(Date.now() - endDaysAgo * 86400_000))
   const [zone, setZone] = useState('Asia/Shanghai')
   const zoneLabel = useId()
   const zones = [

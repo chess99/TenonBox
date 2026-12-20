@@ -68,7 +68,7 @@ const actions = [
     check(!sub.stripeId && !sub.providerBinding, "请通过原支付渠道停止自动续费", 409)
     check(sub.expiresAt > now && sub.canceledAt === undefined, "订阅未生效", 409)
     sub.canceledAt = now
-    log(s, user.id, now, "订阅将在本期结束时终止", "已取消续费")
+    log(s, user.id, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, "订阅将在本期结束时终止", "已取消续费")
   }, sensitive),
   operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
     const sub = subscription(s, user.id, now)
@@ -115,7 +115,7 @@ const actions = [
       s.withdrawals.unshift(w)
       s.events.push({ eventType: "affiliate.withdraw", userId: user.id, aggregateId: w.id, occurredAt: now,
         facts: { actorId: user.id, amount: w.amount, currency: "USD" } })
-      log(s, user.id, now, "提现申请已提交", "等待审核")
+      log(s, user.id, now, { kind: 'withdrawal.requested', resourceId: w.id }, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),
   operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, { reference: str(120) }, (s, { now, user, machine, sandbox }, a) => {
@@ -128,7 +128,7 @@ const actions = [
       allocatePayment(s, w, user.id, now, a.reference)
     }
     w.status = a.approve ? "paid" : "rejected"
-    log(s, w.userId, now, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
+    log(s, w.userId, now, { kind: a.approve ? 'withdrawal.paid' : 'withdrawal.rejected', resourceId: w.id }, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
   }),
   // @end
 

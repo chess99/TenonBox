@@ -11,13 +11,13 @@ export const posts = [
       const owner = a.id ? requireItem(s.posts.find(p => p.id === a.id)) : owned(user.id, now)
       const post = { ...owner, title: a.title, body: a.body, slug, category: a.category || undefined, updatedAt: now }
       s.posts = [post, ...s.posts.filter(p => p.id !== post.id)]
-      log(s, user.id, now, `发布文章《${a.title}》`)
+      log(s, user.id, now, { kind: 'article.published', resourceId: post.id }, `发布文章《${a.title}》`)
       return { id: post.id, ...(post.category && { category: post.category }) }
     }),
   operation("admin", "post.remove", "移除文章", { id }, {}, (s, { user, now }, a) => {
     const post = requireItem(s.posts.find(p => p.id === a.id))
     s.posts = s.posts.filter(p => p !== post)
-    log(s, user.id, now, `移除文章《${post.title}》`)
+    log(s, user.id, now, { kind: 'article.removed', resourceId: post.id }, `移除文章《${post.title}》`)
   }),
   operation("user", "post.get", "读取已发布文章正文", { slug: str(120) }, {}, (s, _ctx, a) => {
     const { userId, ...post } = requireItem(s.posts.find(p => p.slug === a.slug))

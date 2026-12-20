@@ -1,3 +1,4 @@
+import { validTimelineContext } from '../contracts/timeline.ts'
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
@@ -196,6 +197,14 @@ function inspect(archive: Archive) {
           ensure(destination?.protocol === 'https:' && !destination.username && !destination.password, invalid)
         }
         // @end
+        if (table === 'timeline_events' && plain(row)) {
+          if (!Object.hasOwn(row,'context_json') && !data.schema_migrations.some(m=>m.id==='0050_timeline_context')) row.context_json=null
+          if (row.context_json!==null) {
+            let context:unknown
+            try {context=JSON.parse(String(row.context_json))} catch {throw Error(invalid)}
+            ensure(validTimelineContext(context),invalid)
+          }
+        }
         if (table === 'signup_origins' && plain(row)) {
           const {id,created_at,...origin}=row
           ensure(validOrigin(origin), invalid)

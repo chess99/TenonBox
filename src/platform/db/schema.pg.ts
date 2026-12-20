@@ -179,7 +179,7 @@ export const creditLedger = pgTable('credit_ledger', {
   ...owned(), type: text('type', { enum: ['grant', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke'] }).notNull(),
   amount: integer('amount').notNull(), reason: text('reason').notNull(), sourceId: text('source_id').notNull(),
   createdAt: created(),
-}, t => [index('ledger_workspace_created').on(t.workspaceId, t.createdAt)])
+}, t => [index('ledger_workspace_created').on(t.workspaceId, t.createdAt), index('ledger_type_user_created').on(t.type,t.userId,t.createdAt)])
 // @end
 
 // @module ai
@@ -311,7 +311,7 @@ export const affiliateAllocations = pgTable('affiliate_allocations', {
 // @end
 
 export const timelineEvents = pgTable('timeline_events', {
-  ...owned(), body: text('body').notNull(), createdAt: created(),
+  ...owned(), body: text('body').notNull(), contextJson: text('context_json'), createdAt: created(),
 }, t => [index('timeline_user_created').on(t.userId, t.createdAt)])
 
 export const inboxMessages = pgTable('inbox_messages', {

@@ -21,7 +21,8 @@ export function Keys() {
   useEffect(() => {
     if (page && agents && !agents.length) turn(page - 1)
   }, [agents, page])
-  const operations = useRemote<{ name: string; approval?: boolean }[]>('operations', undefined, state.user?.id)
+  const operations = useRemote<{ name: string; approval?: boolean; browserOnly?: boolean }[]>('operations', undefined, state.user?.id)
+  const scopes = operations.value?.filter(op=>!op.browserOnly)
   const [token, reveal] = useState('')
   const [revoking, selectKey] = useState<Agent>()
   const formRef = useRef<HTMLFormElement>(null)
@@ -59,10 +60,10 @@ export function Keys() {
         <fieldset className="min-w-0">
           <legend className="mb-1 font-semibold">{t('授权范围', 'Permissions')}</legend>
           <p className="mb-3 text-sm text-muted-foreground">{t('选择授权范围。带 * 的操作需要人工审批。', 'Select scopes. An asterisk indicates manual approval.')}</p>
-          {operations.error ? <Retry {...operations} /> : !operations.value ? <Busy />
-            : !operations.value.length ? <Alert>{t('当前账户没有可用操作。', 'No operations available for this account.')}</Alert>
+          {operations.error ? <Retry {...operations} /> : !scopes ? <Busy />
+            : !scopes.length ? <Alert>{t('当前账户没有可用操作。', 'No operations available for this account.')}</Alert>
             : <div className="grid max-h-72 gap-1 overflow-y-auto overscroll-contain rounded-control border border-border p-2 sm:grid-cols-2 lg:grid-cols-3">
-              {operations.value.map(op => (
+              {scopes.map(op => (
                 <label key={op.name} className="flex min-h-10 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted focus-within:bg-muted">
                   <input type="checkbox" value={op.name} name="scope" className="size-4 shrink-0 accent-primary" />
                   <span className="font-mono">{op.name}{op.approval ? ' *' : ''}</span>
@@ -70,7 +71,7 @@ export function Keys() {
               ))}
             </div>}
         </fieldset>
-        <div><Send disabled={!operations.value?.length}>{t('创建令牌', 'Create key')}</Send></div>
+        <div><Send disabled={!scopes?.length}>{t('创建令牌', 'Create key')}</Send></div>
       </form>
 
       <section className={paperStyle + ' grid gap-4'}>

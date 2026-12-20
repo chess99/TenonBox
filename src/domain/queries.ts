@@ -82,6 +82,14 @@ export const queries = [
       check(!ctx.machine, "需要管理员网页会话", 403)
       return a
     }, read),
+  ...([
+    ['billing.subscriptions', '全站已登记的订阅', ['active','ending','expired']],
+    ['billing.creditLedger', '全站积分流水和已生效的到期', ['grant','reserve','consume','release','expire','refund','revoke']],
+  ] as const).map(([name, title, statuses]) => operation("admin", name, title, {},
+    { ...filters, status: str(16, [...statuses]) }, (_s,_ctx,a) => a, { ...read, browserOnly: true })),
+  operation("admin", "billing.signupCohorts", "按注册日比较完整观察窗内的账户转化",
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]), days: int(90) }, {},
+    (_s,_ctx,a) => a, { ...read, browserOnly: true }),
   query("billing.payments", "查询支付记录，包括后续退回的付款", ["paid", "refunded"]),
   query("billing.refunds", "查询全额退款记录", ["refunded"]),
   // @end

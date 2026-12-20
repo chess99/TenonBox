@@ -24,6 +24,7 @@ GET /api/state 返回 permissions，列出当前账号可使用的运营操作�
 | admin.users | 查询用户编号、昵称、脱敏邮箱、角色、验证状态与创建时间 |
 | admin.timeline | 按指定用户编号查询业务时间线 |
 | billing.orders、billing.payments、billing.refunds | 分别查询订单、已支付记录和退款，不包含支付凭证 |
+| billing.subscriptions、billing.creditLedger | 分别只读订阅和积分台账，仅限网页会话；不包括同期群报表或任意调整操作 |
 | ai.tasks | 查看生成状态与计费点数，不含提示词或结果 |
 | ticket.list | 按用户、状态、编号或主题查询工单，含消息正文 |
 | ticket.respond、ticket.resolve | 分别回复或关闭指定工单 |

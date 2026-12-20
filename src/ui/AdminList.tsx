@@ -30,6 +30,8 @@ type Remote = {
     // @module billing
     | 'my.rights'
     | 'billing.rights'
+    | 'billing.creditLedger'
+    | 'billing.subscriptions'
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'

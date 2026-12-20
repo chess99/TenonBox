@@ -87,6 +87,8 @@ export const migrations: MigrationSpec[] = [
     check: { table: 'tasks', column: 'chat_draft' },
     sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
   // @end
+  {id:'0050_timeline_context',name:'业务时间线事件类型与本地对象编号',reversible:false,
+    check:{table:'timeline_events',column:'context_json'},sql:['ALTER TABLE timeline_events ADD COLUMN context_json TEXT']},
   // @module billing
   { id:'0060_subscription_binding', name:'渠道订阅绑定',reversible:false,
     check:{table:'subscriptions',column:'provider_binding_json'},sql:['ALTER TABLE subscriptions ADD COLUMN provider_binding_json TEXT'] },

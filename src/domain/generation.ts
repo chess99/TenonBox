@@ -13,7 +13,7 @@ function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"
     ...(chatModel && { chatModel }), status: "pending", cost: costs[kind], holds: [] }
   reserve(s, task, now)
   s.tasks.unshift(task)
-  log(s, user.id, now, `已提交任务，预占 ${task.cost} 点`)
+  log(s, user.id, now, { kind: 'task.submitted', resourceId: task.id }, `已提交任务，预占 ${task.cost} 点`)
   return { taskId: task.id }
 }
 
@@ -74,6 +74,6 @@ export const generation = [
   operation("user", "ai.deleteChat", "删除本人对话记录", { id: str() }, {}, (s, ctx, { id }) => {
     const removed = new Set(conversation(s, ctx.user.id, id))
     s.tasks = s.tasks.filter(t => !removed.has(t))
-    log(s, ctx.user.id, ctx.now, "已删除对话")
+    log(s, ctx.user.id, ctx.now, { kind: 'conversation.deleted' }, "已删除对话")
   }, { approval: true }),
 ]

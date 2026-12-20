@@ -280,7 +280,7 @@ function Inbox() {
         <h2 className={heading}>{t('操作记录', 'Activity')}</h2>
         <ul className="divide-y divide-border">
           {timeline.items.map(event => <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0" key={event.id}>
-            <span>{event.body}</span>
+            <span>{event.body}{event.context && <code className="block text-xs text-muted-foreground">{event.context.kind}{event.context.resourceId ? ' · '+event.context.resourceId : ''}</code>}</span>
             <time dateTime={new Date(event.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(event.createdAt)}</time>
           </li>)}
         </ul>

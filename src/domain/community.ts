@@ -30,17 +30,17 @@ export const community = [
     const { signupCredits, signupDays } = settings(s)
     if (enabled("billing") && signupCredits) {
       grant(s, user.id, now, signupCredits, "注册赠送", now + signupDays * day)
-      return log(s, user.id, now, `已收到 ${signupCredits} 点新用户积分，有效期 ${signupDays} 天`, "欢迎加入")
+      return log(s, user.id, now, { kind: 'account.signup' }, `已收到 ${signupCredits} 点新用户积分，有效期 ${signupDays} 天`, "欢迎加入")
     }
     // @end
-    log(s, user.id, now, "已完成注册")
+    log(s, user.id, now, { kind: 'account.signup' }, "已完成注册")
   }),
   // @module billing
   operation("admin", "credits.grant", "为指定用户发放积分", { userId: id, amount },
     { reason: str(200), days: int(3650) }, (s, { now, users }, a) => {
       const user = requireItem(users.find(u => u.id === a.userId))
       grant(s, user.id, now, a.amount, a.reason ?? "管理员发放", a.days ? now + a.days * day : undefined)
-      log(s, user.id, now, `管理员发放了 ${a.amount} 点积分`, "积分到账")
+      log(s, user.id, now, { kind: 'credits.granted' }, `管理员发放了 ${a.amount} 点积分`, "积分到账")
     }),
   // @end
   operation("user", "notification.read", "全部通知标为已读", {}, {}, (s, { user }) => {
