@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
-import { choices, edgeCountry, intake, landing } from './acquisition.ts'
+import { choices, edgeCountry, intake, landing, recordPublicEvent } from './acquisition.ts'
 import { backup, snapshot, verify, restore } from './backup.ts'
 import { fixture, other, origin, person } from './fixtures.ts'
 import { enabled } from '../product.ts'
@@ -9,20 +9,20 @@ import { enabled } from '../product.ts'
 const request=(path:string, cookie='', add:Record<string,string>={})=>new Request(origin+path,{headers:{cookie,...add}})
 const join=(h:Headers)=>h.getSetCookie().map(v=>v.split(';')[0]).join('; ')
 
-test('30-day first touch, off by default, expiry, tampered proof, account/owner disable, privacy and archive compatibility', {skip:!enabled('affiliate')}, async t=>{
+test('30-day first touch, on by default with opt-out, expiry, tampered proof, account/owner disable, privacy and archive compatibility', {skip:!enabled('affiliate')}, async t=>{
   const {db,register,execute}=await fixture()
   t.after(()=>db.close())
   const partner=await register(), otherPartner=await register(other)
   const code=async(headers:Record<string,string>)=>(await (await execute('state',undefined,headers)).json()).data.referralCode
   const a=await code(partner.headers), b=await code(otherPartner.headers)
   const privateValue='raw-sensitive@example.invalid'
-  const url='/zh/docs?ref='+a+'&utm_source=github&utm_medium=email&utm_campaign='+encodeURIComponent(privateValue)+'&extra=sensitive'
+  const url='/zh/docs?ref='+a+'&utm_source=github&utm_medium=email&utm_campaign='+encodeURIComponent(privateValue)+'&utm_term=brand&utm_content=hero&extra=sensitive'
   const when=Date.now(), page=request(url,'',{referer:'https://github.com/private/'+privateValue,'cf-ipcountry':'JP'})
   for (const headers of [{'sec-fetch-dest':'iframe'},{'sec-purpose':'prefetch'}] as Record<string,string>[])
     assert.equal(await landing(request(url,'',headers),async()=>{throw Error('Speculation must not touch storage')},when),undefined)
   const plain=await landing(page,async()=>db,when)
   assert.equal(plain!.redirect!.headers.get('location'),'/zh/docs')
-  assert.deepEqual(plain!.headers.getSetCookie().map(v=>v.split('=')[0]),['tenon_invite'])
+  assert.deepEqual(plain!.headers.getSetCookie().map(v=>v.split('=')[0]),['tenon_invite','tenon_origin'])
   assert.match(plain!.headers.get('set-cookie')!, /HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/)
   assert.deepEqual((await intake(db,request('/',join(plain!.headers)),undefined,when)).ref,a)
   assert(!await landing(request('/reset?token=t&ref='+a),async()=>db))
@@ -32,7 +32,7 @@ test('30-day first touch, off by default, expiry, tampered proof, account/owner 
   const measured=await landing(consented,async()=>db,when)
   let both=join(measured!.headers)+'; '+opts
   const unpack=async(cookie:string,n=when)=>intake(db,request('/register',cookie),undefined,n)
-  assert.deepEqual((await unpack(both)).origin,{source:'github',medium:'email',campaign:'other',referrer:'community',country:'unknown'})
+  assert.deepEqual((await unpack(both)).origin,{source:'github',medium:'email',campaign:'other',term:'brand',content:'hero',referrer:'community',country:'unknown'})
   assert.equal((await intake(db,request('/register',both,{'sec-gpc':'1'}),undefined,when)).origin,undefined)
   assert.equal(edgeCountry(Object.assign(request('/'),{cf:{country:'CN'}})),'unknown')
   assert.equal(edgeCountry(Object.assign(request('/'),{runtime:{cloudflare:{env:{}}},cf:{country:'GB'}})),'GB')
@@ -43,6 +43,9 @@ test('30-day first touch, off by default, expiry, tampered proof, account/owner 
   assert.equal((await unpack(both.replace(opts,'tenon_choices=00'))).ref,undefined)
   assert.equal((await unpack(both.replace(opts,'tenon_choices=00'))).origin,undefined)
   assert.equal(choices(request('/',both)).measure,true)
+  assert.equal(choices(request('/')).measure,true)
+  assert.equal(choices(request('/','tenon_choices=00')).measure,false)
+  assert.equal(choices(request('/','',{'sec-gpc':'1'})).measure,false)
   assert.equal((await landing(request('/?ref='+b,both),async()=>db,when))!.headers.getSetCookie().length,0)
   const buyer={...person,email:'new-conversion@example.invalid'}
   const [x,y]=await Promise.all([execute('auth/register',buyer,{cookie:both}),execute('auth/register',buyer,{cookie:both})])
@@ -72,4 +75,25 @@ test('30-day first touch, off by default, expiry, tampered proof, account/owner 
   old.tables.schema_migrations=old.tables.schema_migrations.filter(v=>v.id!=='0020_signup_origins')
   await restore(historical,old,true)
   assert.equal((await snapshot(historical)).signup_origins.length,0)
+})
+
+test('public counters keep only fixed daily buckets and respect opt-out and GPC', async t=>{
+  const {db}=await fixture()
+  t.after(()=>db.close())
+  const now=Date.UTC(2026,8,1)
+  const emit=(payload:object,headers:Record<string,string>={},at=now)=>
+    recordPublicEvent(db,new Request(origin+'/api/events',{method:'POST',
+      headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(payload)}),origin,at)
+  await assert.rejects(emit({event:'public_docs',page:'private'}),{status:400})
+  await assert.rejects(emit({event:'public_docs'},{origin:'https://other.invalid'}),{status:403})
+  await assert.rejects(emit({event:'public_docs',value:'x'.repeat(150)}),{status:413})
+  for(const headers of [{cookie:'tenon_choices=00'},{'sec-gpc':'1'}] as Record<string,string>[])
+    assert.equal((await emit({event:'public_docs'},headers)).status,204)
+  const rows=async()=> (await snapshot(db)).app_config.filter(row=>String(row.key).startsWith('acquisition:daily:'))
+  assert.deepEqual(await rows(),[])
+  await Promise.all([emit({event:'public_docs'}),emit({event:'public_docs'})])
+  const [entry]=await rows()
+  assert.equal(entry.value_json,'2')
+  await emit({event:'public_docs'}, {}, now+35*86400000)
+  assert.deepEqual((await rows()).map(row=>row.value_json),['1'])
 })

@@ -45,7 +45,8 @@ export const users = pgTable('users', {
 // A consented conversion is at most one immutable snapshot per account; no click/session log.
 export const signupOrigins = pgTable('signup_origins', {
   id:id().references(()=>users.id), source:text('source').notNull(), medium:text('medium').notNull(),
-  campaign:text('campaign').notNull(), referrer:text('referrer').notNull(), country:text('country').notNull(), createdAt:created(),
+  campaign:text('campaign').notNull(), term:text('term').notNull(),
+  content:text('content').notNull(), referrer:text('referrer').notNull(), country:text('country').notNull(), createdAt:created(),
 },t=>[index('signup_origin_created').on(t.createdAt)])
 
 const user = () => text('user_id').notNull().references(() => users.id)
@@ -173,7 +174,7 @@ export const creditBatches = pgTable('credit_batches', {
 ])
 
 export const creditLedger = pgTable('credit_ledger', {
-  ...owned(), type: text('type', { enum: ['grant', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke'] }).notNull(),
+  ...owned(), type: text('type', { enum: ['grant', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke', 'deduct'] }).notNull(),
   amount: integer('amount').notNull(), reason: text('reason').notNull(), sourceId: text('source_id').notNull(),
   createdAt: created(),
 }, t => [index('ledger_workspace_created').on(t.workspaceId, t.createdAt), index('ledger_type_user_created').on(t.type,t.userId,t.createdAt)])

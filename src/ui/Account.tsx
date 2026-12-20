@@ -301,7 +301,7 @@ function AccountOverview() {
 }
 
 function Inbox() {
-  const { run, t, busy } = useUi()
+  const { run, t, busy, en } = useUi()
   const notes = useHistoryPage('notifications', t('通知', 'Inbox'))
   const timeline = useHistoryPage('timeline', t('操作记录', 'Activity'))
   return (
@@ -327,7 +327,18 @@ function Inbox() {
         <h2 className={heading}>{t('操作记录', 'Activity')}</h2>
         <ul className="divide-y divide-border">
           {timeline.items.map(event => <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0" key={event.id}>
-            <span>{event.body}{event.context && <code className="block text-xs text-muted-foreground">{event.context.kind}{event.context.resourceId ? ' · '+event.context.resourceId : ''}</code>}</span>
+            <span>
+              <span className={event.context?.kind.endsWith('.failed') || event.context?.kind.endsWith('.refunded') ? 'text-red-700 dark:text-red-300' :
+                event.context?.kind.endsWith('.paid') || event.context?.kind.endsWith('.succeeded') ? 'text-emerald-700 dark:text-emerald-300' : ''}>{event.body}</span>
+              {event.context && <code className="block text-xs text-muted-foreground">{event.context.kind}</code>}
+              {/* @module billing */}
+              {event.context?.kind.startsWith('order.') && event.context.resourceId && <a className="block text-sm underline" href={(en?'':'/zh')+'/billing?order='+encodeURIComponent(event.context.resourceId)}>{t('查看订单','View order')}</a>}
+              {event.context?.kind.startsWith('credits.') && <a className="block text-sm underline" href={(en?'':'/zh')+'/billing#credit-history'}>{t('查看积分','View credits')}</a>}
+              {/* @end */}
+              {/* @module support */}
+              {event.context?.kind.startsWith('ticket.') && event.context.resourceId && <a className="block text-sm underline" href={(en?'':'/zh')+'/support?ticket='+encodeURIComponent(event.context.resourceId)}>{t('查看工单','View ticket')}</a>}
+              {/* @end */}
+            </span>
             <time dateTime={new Date(event.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(event.createdAt)}</time>
           </li>)}
         </ul>

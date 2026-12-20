@@ -447,7 +447,7 @@ export class Selection {
         if (name !== 'trial.invite') await this.wallet(target, { batch: item })
         break
       }
-      case 'credits.grant': case 'billing.gift':
+      case 'credits.grant': case 'credits.deduct': case 'billing.gift':
         if (!(await this.users(sql`WHERE id=${user}`)).length) break
         if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
         return this.wallet(user)

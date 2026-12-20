@@ -68,6 +68,22 @@ export function grant(s: DomainState, userId: string, now: number, amount: numbe
   offset(s, userId, now)
 }
 
+export function deduct(s: DomainState, userId: string, now: number, amount: number, reason: string) {
+  expire(s, now)
+  check(wallet(s, userId, now).balance >= amount, "可用积分不足", 409)
+  let remaining = amount
+  for (const lot of available(s, userId)) {
+    const take = Math.min(remaining, lot.remaining)
+    lot.remaining -= take
+    remaining -= take
+    if (!remaining) break
+  }
+  check(remaining === 0, "可用积分不足", 409)
+  const id = crypto.randomUUID()
+  record(s, userId, now, 'deduct', -amount, reason, id)
+  return id
+}
+
 // @module ai
 export function reserve(s: DomainState, task: Task, now: number) {
   const { userId, cost } = task

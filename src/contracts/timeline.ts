@@ -10,6 +10,7 @@ export const timelineKinds = [
   'commission.reversed',
   'conversation.deleted',
   'credits.granted',
+  'credits.deducted',
   'credits.redeemed',
   'redemption.enabled',
   'redemption.disabled',

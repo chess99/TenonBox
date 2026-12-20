@@ -116,7 +116,7 @@ export function taskTimedOut(task: Task, now: number) {
 
 type Entry = Owned & {
   amount: number
-  type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund" | "revoke"
+  type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund" | "revoke" | "deduct"
   reason: string
   sourceId: string
 }

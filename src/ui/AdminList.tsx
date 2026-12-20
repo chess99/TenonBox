@@ -1,4 +1,5 @@
 import { siteFetch } from './common'
+import { useLocation, useRouter } from '@tanstack/react-router'
 import { Table as DataTable,TableHeader,TableBody,TableRow,TableHead,TableCell } from '../components/ui/table'
 import { Input } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
@@ -56,14 +57,39 @@ type Table<T> = (Local<T> | Remote) & {
 // 列表只允许调用只读操作。切换查询时取消前一次请求，避免旧页面覆盖新筛选。
 export function AdminList<T>(props: Table<T>) {
   const { t, state } = useUi()
-  const [q, search] = useState(''),
-    [status, filter] = useState(props.initial ?? ''),
-    [page, turn] = useState(0)
+  const operation = 'operation' in props ? props.operation : undefined
+  const location = useLocation({ select:l=>({path:l.pathname,query:l.searchStr,hash:l.hash}) })
+  const router = useRouter()
+  const admin = location.path.replace(/^\/zh(?=\/)/,'').replace(/\/$/,'')==='/admin' && !!operation
+  const url = new URLSearchParams(location.query)
+  const field = (part:string)=>operation+'.'+part
+  const [localQuery, search] = useState(''),
+    [localStatus, filter] = useState(props.initial ?? ''),
+    [localPage, turn] = useState(0)
+  const q=admin ? (url.get(field('q')) ?? '').slice(0,254) : localQuery
+  const rawStatus=admin ? (url.get(field('status')) ?? props.initial ?? '') : localStatus
+  const status=props.labels?.includes(rawStatus) ? rawStatus : ''
+  const n=Number(url.get(field('page')))
+  const page=admin ? (Number.isSafeInteger(n) && n>0 ? Math.min(n,10000) : 0) : localPage
+  function update(next:{q?:string;status?:string;page?:number}){
+    if(!admin){
+      if(next.q!==undefined) search(next.q)
+      if(next.status!==undefined) filter(next.status)
+      if(next.page!==undefined) turn(next.page)
+      return
+    }
+    const current = new URLSearchParams(router.state.location.searchStr)
+    for(const [part,value] of Object.entries(next)){
+      if(value || (part==='status' && props.initial)) current.set(field(part),String(value))
+      else current.delete(field(part))
+    }
+    const query=current.toString()
+    router.history.replace(location.path+(query?'?'+query:'')+(location.hash?'#'+location.hash:''))
+  }
   const [remote, set] = useState<Page<T>>(),
     [error, fail] = useState(''),
     [retry, repeat] = useState(0)
   const size = props.pageSize ?? state.admin?.listPageSize ?? 10
-  const operation = 'operation' in props ? props.operation : undefined
   const userId = 'operation' in props ? props.userId : undefined
   const onCategories = 'operation' in props ? props.onCategories : undefined
   const campaignId = 'operation' in props ? props.campaignId : undefined
@@ -122,7 +148,7 @@ export function AdminList<T>(props: Table<T>) {
   const total = filtered?.length ?? remote?.total
   const last = Math.max(0, Math.ceil((total ?? 0) / size) - 1)
   useEffect(() => {
-    if (total !== undefined && page > last) turn(last)
+    if (total !== undefined && page > last) update({page:last})
   }, [page, last, total])
   return (
     <section className="records min-w-0 rounded-card border border-border bg-card [&>.list]:px-4 [&>.list]:py-1">
@@ -138,8 +164,7 @@ export function AdminList<T>(props: Table<T>) {
                 maxLength={254}
                 value={q}
                 onChange={(e) => {
-                  search(e.target.value)
-                  turn(0)
+                  update({q:e.target.value,page:0})
                 }}
               />
             </label>
@@ -147,7 +172,7 @@ export function AdminList<T>(props: Table<T>) {
           {props.labels && (
             <AdminSelect hideLabel label={t('筛选状态', 'Filter status')} value={status}
               options={[{value:'',label:t('全部状态','All statuses')}, ...props.labels.map(v => ({value:v,label:t(statusNames[v] ?? v,v)}))]}
-              onChange={next => { filter(next); turn(0) }}/>
+              onChange={next => { update({status:next,page:0}) }}/>
           )}
         </div>
       )}
@@ -169,9 +194,7 @@ export function AdminList<T>(props: Table<T>) {
           {q || status ? (
             <AdminButton
               onClick={() => {
-                filter('')
-                search('')
-                turn(0)
+                update({status:'',q:'',page:0})
               }}
             >
               {t('暂无匹配记录，清除筛选', 'No matches. Clear filters')}
@@ -187,7 +210,7 @@ export function AdminList<T>(props: Table<T>) {
               variant="ghost" size="icon"
               title={t('上一页', 'Previous page')}
               disabled={!page}
-              onClick={() => turn(page - 1)}
+              onClick={() => update({page:page-1})}
             >
               <ChevronLeft />
             </AdminButton>
@@ -196,7 +219,7 @@ export function AdminList<T>(props: Table<T>) {
               variant="ghost" size="icon"
               title={t('下一页', 'Next page')}
               disabled={page >= last}
-              onClick={() => turn(page + 1)}
+              onClick={() => update({page:page+1})}
             >
               <ChevronRight />
             </AdminButton>

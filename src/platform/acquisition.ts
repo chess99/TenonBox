@@ -10,16 +10,19 @@ export const tagValues = {
   source: ['google','bing','github','newsletter','partner','social','community','wechat','direct'],
   medium: ['organic','email','social','cpc','paid','referral','affiliate','display'],
   campaign: ['launch','beta','newsletter','community','partner'],
+  // Free-form URL arguments may contain personal data. Store only approved labels.
+  term: ['brand','product','comparison','guide','ai','docs'],
+  content: ['hero','footer','cta','banner','video','article','link','ad'],
 }
 const labels = ['unknown','direct','search','social','community','other']
 const names = { ref:'tenon_invite', origin:'tenon_origin', prefs:'tenon_choices' } as const
 const ttl = 30 * day, seconds = ttl / 1000
-export type Origin = { source:string; medium:string; campaign:string; referrer:string; country:string }
+export type Origin = { source:string; medium:string; campaign:string; term:string; content:string; referrer:string; country:string }
 export type Intake = { ref?:string; refUntil?:number; origin?:Origin; originUntil?:number }
 export const refCode = (v:unknown) => typeof v === 'string' && /^(?:[0-9a-f]{16}|CH-[0-9a-f]{32})$/i.test(v) ? v.toUpperCase() : undefined
 export function choices(req:Request) {
   const value = cookieValue(req,names.prefs)
-  return { measure: (value === '10' || value === '11') && req.headers.get('sec-gpc') !== '1',
+  return { measure: (value === undefined || value === '' || value === '10' || value === '11') && req.headers.get('sec-gpc') !== '1',
     referral: value !== '00' && value !== '10' }
 }
 
@@ -69,7 +72,7 @@ function referrer(req:Request, site:URL) {
 export function validOrigin(value:unknown): value is Origin {
   if (!value || typeof value!=='object') return false
   const o=value as Origin
-  return Object.keys(o).length === 5 && (Object.keys(tagValues) as (keyof typeof tagValues)[]).every(k =>
+  return Object.keys(o).length === 7 && (Object.keys(tagValues) as (keyof typeof tagValues)[]).every(k =>
     ['unknown','other',...tagValues[k]].includes(o[k])) && labels.includes(o.referrer) &&
     typeof o.country==='string' && (o.country==='unknown' || /^[A-Z]{2}$/.test(o.country))
 }
@@ -121,9 +124,12 @@ export async function intake(db:RelationalDb, req:Request, explicit?:unknown, no
   const key=rc || oc ? await signingKey(db,false) : null
   const r=await unpack(key,names.ref,rc,now), o=await unpack(key,names.origin,oc,now)
   const fromCookie=refCode(r?.value)
+  // Normalize only previously signed v1 cookies. Fresh input and archives still use strict checks.
+  const attribution = o?.value && typeof o.value === 'object' && Object.keys(o.value).length === 5
+    ? {term:'unknown',content:'unknown',...o.value} : o?.value
   const ref=enabled('affiliate') && referral ? fromCookie ?? refCode(explicit) : undefined
   return {ref,refUntil:fromCookie ? r!.until : undefined,
-    origin:validOrigin(o?.value) ? o.value : undefined, originUntil:o?.until}
+    origin:validOrigin(attribution) ? attribution : undefined, originUntil:o?.until}
 }
 export function clearIntake(req:Request,headers:Headers) {
   for (const name of [names.ref,names.origin]) if (cookieValue(req,name)) headers.append('set-cookie',cookie(req,name,'',0))
@@ -143,7 +149,7 @@ export async function landing(req:Request, db:()=>Promise<RelationalDb>, now=Dat
   if (cookieValue(req,'better-auth.session_token') || cookieValue(req,'__Secure-better-auth.session_token')) return finish()
   const ref=enabled('affiliate') && options.referral ? refCode(url.searchParams.get('ref')) : undefined
   const source=options.measure ? referrer(req,url) : 'internal'
-  const measure=options.measure && route!=='/privacy' && (source!=='internal' || tagged) && !cookieValue(req,names.origin)
+  const measure=options.measure && route!=='/privacy' && ((source!=='internal' && source!=='direct') || [...url.searchParams.keys()].some(k=>k.startsWith('utm_'))) && !cookieValue(req,names.origin)
   if (!ref && !measure) return finish()
   const store=await db()
   const first=await intake(store,req,undefined,now)
@@ -154,14 +160,15 @@ export async function landing(req:Request, db:()=>Promise<RelationalDb>, now=Dat
   if(fresh) headers.append('set-cookie',cookie(req,names.ref,await signed(key,names.ref,fresh,now+ttl),seconds))
   if(measure) {
     const info:Origin={source:bucket(url.searchParams.get('utm_source'),tagValues.source),medium:bucket(url.searchParams.get('utm_medium'),tagValues.medium),
-      campaign:bucket(url.searchParams.get('utm_campaign'),tagValues.campaign),referrer:source==='internal'?'unknown':source,country:edgeCountry(req)}
+      campaign:bucket(url.searchParams.get('utm_campaign'),tagValues.campaign),
+      term:bucket(url.searchParams.get('utm_term'),tagValues.term),content:bucket(url.searchParams.get('utm_content'),tagValues.content),referrer:source==='internal'?'unknown':source,country:edgeCountry(req)}
     headers.append('set-cookie',cookie(req,names.origin,await signed(key,names.origin,info,now+ttl),seconds))
   }
   return finish()
 }
 
 export async function originSummary(repo:Repo, from:number, until:number) {
-  const dims = ['source','medium','campaign','referrer','country'] as const
+  const dims = ['source','medium','campaign','term','content','referrer','country'] as const
   const bounds=sql`created_at >= ${from} AND created_at < ${until}`
   const [row]=await repo.rows(sql`SELECT COUNT(*) AS n FROM signup_origins WHERE ${bounds}`)
   const grouped:Record<string,{label:string;count:number}[]>={}
@@ -171,4 +178,41 @@ export async function originSummary(repo:Repo, from:number, until:number) {
       GROUP BY ${col} ORDER BY COUNT(*) DESC,${col} ASC LIMIT 10`)).map(r=>({label:String(r.label),count:Number(r.n)}))
   }
   return {measured:Number(row.n),groups:grouped}
+}
+
+// First-party aggregate only: fixed event vocabulary and 35 rolling date slots.
+// Never store URL, IP, user/session ID, raw event body, referrer, or a unique visitor ID here.
+const publicEvents = ['public_home','public_pricing','public_docs','public_blog','public_showcase']
+export async function recordPublicEvent(db:RelationalDb, req:Request, origin:string, now=Date.now()) {
+  const result=()=>new Response(null,{status:204,headers:{'cache-control':'no-store'}})
+  check(req.method==='POST','Method not allowed',405)
+  check(req.headers.get('origin')===origin && !req.headers.has('authorization'),'Cross-site request rejected',403)
+  if(!choices(req).measure) return result()
+  check(req.headers.get('content-type')?.split(';')[0]==='application/json','Expected JSON',415)
+  const reader=req.body?.getReader()
+  check(reader,'Missing event')
+  let body='', size=0
+  const decoder=new TextDecoder()
+  try {
+    for(;;) {
+      const {done,value}=await reader.read()
+      if(done) break
+      size+=value.byteLength
+      if(size>128){await reader.cancel();check(false,'Event too large',413)}
+      body+=decoder.decode(value,{stream:true})
+    }
+    body+=decoder.decode()
+  } finally { reader.releaseLock() }
+  let input:unknown
+  try{ input=JSON.parse(body) }catch{ check(false,'Invalid event') }
+  check(input && typeof input==='object' && Object.keys(input).length===1 &&
+    'event' in input && typeof input.event==='string' && publicEvents.includes(input.event),'Unknown event')
+  const date=Math.floor(now/day)*day
+  const key='acquisition:daily:'+input.event+':'+(date/day%35)
+  await db.atomic([{query:sql`INSERT INTO app_config(key,value_json,updated_at) VALUES(${key},'1',${date})
+    ON CONFLICT(key) DO UPDATE SET value_json=CASE WHEN app_config.updated_at < excluded.updated_at THEN '1'
+      WHEN app_config.updated_at=excluded.updated_at AND CAST(app_config.value_json AS INTEGER)<1000000
+      THEN CAST(CAST(app_config.value_json AS INTEGER)+1 AS TEXT) ELSE app_config.value_json END,
+      updated_at=CASE WHEN app_config.updated_at < excluded.updated_at THEN excluded.updated_at ELSE app_config.updated_at END`,expected:1}])
+  return result()
 }

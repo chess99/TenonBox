@@ -43,16 +43,21 @@ export async function businessRegister(repo: Repo, name: string, filter: Filter,
   }
 }
 
-export async function signupCohorts(repo: Repo, input: ReportInput & { days: number }, now: number) {
+export async function signupCohorts(repo: Repo, input: ReportInput & { days: number; source?: string; country?: string }, now: number) {
   const { from, until, span, offset } = reportBounds(input)
-  check(span <= 93 * day && [7, 30, 90].includes(input.days), '注册期间最长 93 天；观察窗为 7、30 或 90 天')
+  check(span <= 93 * day && [1, 7, 30, 90].includes(input.days), '注册期间最长 93 天；请选择有效观察窗')
+  check(input.source === undefined || /^[a-z]{1,32}$/.test(input.source), '无效来源')
+  check(input.country === undefined || /^(?:[A-Z]{2}|unknown)$/.test(input.country), '无效国家')
+  const source = input.source ? sql`AND COALESCE(origin.source,'unknown')=${input.source}` : sql``
+  const country = input.country ? sql`AND COALESCE(origin.country,'unknown')=${input.country}` : sql``
   const horizon = input.days * day
   // Every mature account receives the exact same elapsed observation time from its own signup.
   // A recurring paid order is a subset of paid accounts; credit use is an independent outcome.
   const rows = await repo.rows(sql`WITH cohort AS (
-    SELECT id,created_at,created_at+${horizon} AS cutoff,
-      CAST((created_at+${offset}) / ${day} AS BIGINT) AS bucket
-    FROM users WHERE created_at>=${from} AND created_at<${until} AND created_at<=${now}
+    SELECT u.id,u.created_at,u.created_at+${horizon} AS cutoff,
+      CAST((u.created_at+${offset}) / ${day} AS BIGINT) AS bucket
+    FROM users u LEFT JOIN signup_origins origin ON origin.id=u.id
+    WHERE u.created_at>=${from} AND u.created_at<${until} AND u.created_at<=${now} ${source} ${country}
   ), mature AS (SELECT * FROM cohort WHERE cutoff<=${now}),
   orders_in_window AS (
     SELECT c.id,1 AS checkout,

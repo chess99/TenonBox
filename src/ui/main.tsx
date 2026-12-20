@@ -66,6 +66,18 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   const path = useLocation({ select: l => l.pathname === '/' ? product.home : l.pathname.replace(/\/$/, '') })
   const alternateHref = useLocation({ select: l => localized(unprefixed(l.pathname), initialChinese === false) + l.searchStr + (l.hash ? '#' + l.hash : '') })
   const navigate = useNavigate()
+  const reportPath = useLocation({ select:l=>unprefixed(l.pathname) })
+  const lastMetric = useRef('')
+  useEffect(() => {
+    if(lastMetric.current===reportPath || (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl === true) return
+    lastMetric.current=reportPath
+    const event = ({ '/':'public_home','/welcome':'public_home','/pricing':'public_pricing',
+      '/docs':'public_docs','/blog':'public_blog','/showcase':'public_showcase' } as Record<string,string>)[reportPath]
+    if(!event) return
+    void fetch('/api/events',{method:'POST',credentials:'same-origin',keepalive:true,
+      headers:{'content-type':'application/json'},body:JSON.stringify({event})}).catch(()=>{})
+  },[reportPath])
+
   const [state, set] = useState(initialState),
     [busy, lock] = useState(false),
     [error, fail] = useState('')

@@ -42,6 +42,7 @@ const label: Record<string, string> = {
   expire: '到期',
   refund: '退款扣回',
   revoke: '撤销',
+  deduct: '扣除',
   active: '有效',
   ending: '已取消续费，本期有效',
   expired: '已到期',
@@ -50,9 +51,11 @@ function Cohorts() {
   const { t, state } = useUi(),
     { fields, input, valid } = usePeriod(8)
   const [days, change] = useState(7)
+  const [source, setSource] = useState(''), [country, setCountry] = useState('')
+  const validCountry = !country || /^[A-Z]{2}$/.test(country)
   const { value, error, reload } = useRemote<{ asOf: number; cohorts: Cohort[] }>(
-    valid ? 'actions/billing.signupCohorts' : '',
-    { ...input, days },
+    valid && validCountry ? 'actions/billing.signupCohorts' : '',
+    { ...input, days, ...(source&&{source}), ...(country&&{country}) },
     state,
   )
   const ratio = (n: number, d: number) => (d ? n + ' (' + Math.round((1000 * n) / d) / 10 + '%)' : '—')
@@ -69,9 +72,17 @@ function Cohorts() {
         label={t('注册后观察天数', 'Days after signup')}
         value={String(days)}
         onChange={(v) => change(Number(v))}
-        options={[7, 30, 90].map((n) => ({ value: String(n), label: n + t(' 天', ' days') }))}
+        options={[1,7,30].map((n) => ({ value:String(n), label:n===1 ? t('24 小时','24 hours') : n+t(' 天',' days') }))}
       />
-      {!valid ? (
+      <AdminSelect label={t('来源','Source')} value={source || 'all'} onChange={x=>setSource(x==='all'?'':x)}
+        options={['all','google','bing','github','newsletter','partner','social','community','wechat','direct','other','unknown'].map(value=>({
+          value,label:value==='all' ? t('所有来源','All sources') : value,
+        }))}/>
+      <label className="grid gap-1 text-sm">{t('国家（ISO 两位代码）','Country (two-letter ISO code)')}
+        <input className="rounded-control border border-border bg-card px-3 py-2" value={country}
+          onChange={e=>setCountry(e.target.value.toUpperCase())} maxLength={2} placeholder={t('全部国家','All countries')}/>
+      </label>
+      {!validCountry ? <Alert tone="danger">{t('请输入两位国家代码。','Enter a two-letter country code.')}</Alert> : !valid ? (
         <Alert tone="danger">{t('请选择有效的注册日期范围。', 'Choose a valid signup date range.')}</Alert>
       ) : error ? (
         <Alert tone="danger">

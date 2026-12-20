@@ -261,6 +261,9 @@ function inspect(archive: Archive) {
               (Number(row.used_count) === 0) === (row.used_at === null), invalid)
         }
         if (table === 'signup_origins' && plain(row)) {
+          for (const [field,migration] of [['term','0032a_utm_term'],['content','0032b_utm_content']]) {
+            if (!Object.hasOwn(row,field) && !data.schema_migrations.some(m=>m.id===migration)) row[field]='unknown'
+          }
           const {id,created_at,...origin}=row
           ensure(validOrigin(origin), invalid)
         }

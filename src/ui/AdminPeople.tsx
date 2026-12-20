@@ -34,14 +34,29 @@ type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.re
 // @end
 
 export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
+  const { t, en, state } = useUi()
+  const admin = Boolean(state.admin)
+  const path = en ? '/admin' : '/zh/admin'
   return (
     <div className="grid gap-4 p-4">
       {events.map((item) => (
-        <div key={item.id} className="group flex gap-3"><i aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-border group-first:bg-mark"/>
+        <div key={item.id} className="group flex gap-3"><i aria-hidden="true" className={'mt-1.5 size-2 shrink-0 rounded-full '+(
+          /failed|refunded|rejected|revoked/.test(item.context?.kind??'') ? 'bg-red-500' :
+            /paid|succeeded|approved|granted/.test(item.context?.kind??'') ? 'bg-emerald-500' : 'bg-mark')}/>
           <div>
             {item.context && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <code className="rounded bg-muted px-1.5 py-0.5">{item.context.kind}</code>
               {item.context.resourceId && <code>{item.context.resourceId}</code>}
+              {/* @module billing */}
+              {admin && item.context.kind.startsWith('order.') && item.context.resourceId &&
+                <a className="underline" href={path+'?section=orders&billing.orders.q='+encodeURIComponent(item.context.resourceId)}>{t('查看订单','View order')}</a>}
+              {admin && item.context.kind.startsWith('credits.') && item.userId &&
+                <a className="underline" href={path+'?section=credits&billing.creditLedger.q='+encodeURIComponent(item.userId)}>{t('查看积分','View credits')}</a>}
+              {/* @end */}
+              {/* @module support */}
+              {admin && item.context.kind.startsWith('ticket.') && item.context.resourceId &&
+                <a className="underline" href={path+'?section=tickets&ticket.list.q='+encodeURIComponent(item.context.resourceId)}>{t('查看工单','View ticket')}</a>}
+              {/* @end */}
             </div>}
             {item.body}
             <small className={ui.note}>
@@ -462,6 +477,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
       </Tabs>
       {/* @module billing */}
       {tab === 'credits' ? (
+        <div className={ui.stack}>
         <form
           className={ui.stack}
           onSubmit={(e) => {
@@ -487,6 +503,19 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           </label>
           <Send>{t('确认发放', 'Confirm grant')}</Send>
         </form>
+        <details className="rounded-control border border-border p-3">
+          <summary className="cursor-pointer text-sm font-semibold">{t('扣除可用积分','Deduct available credits')}</summary>
+          <form className={ui.stack+' pt-3'} onSubmit={e=>{
+            const { amount, reason }=values(e)
+            void run('credits.deduct',{userId:target.id,amount:+amount,reason},done)
+          }}>
+            <p className={ui.note}>{t('只扣可用余额，不影响在途预占，不产生负余额。','Uses available credits only. Pending reservations and other grants are not canceled.')}</p>
+            <label className={ui.label}>{t('扣除积分','Credits to deduct')}<Input name="amount" type="number" min="1" max="1000000" required/></label>
+            <label className={ui.label}>{t('扣除原因','Reason for deduction')}<Input name="reason" maxLength={200} required /></label>
+            <Send>{t('确认扣除','Confirm deduction')}</Send>
+          </form>
+        </details>
+        </div>
       ) : tab === 'member' ? (
         <form
           className={ui.stack}

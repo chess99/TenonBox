@@ -331,6 +331,7 @@ export async function historyRows<K extends HistoryKey>(repo: Repo, key: K, sour
 
 export async function historyPage(repo: Repo, key: HistoryKey, workspace: string, now: number, filter: Filter) {
   const source = historySource(key, workspace, now)
+  if (key === 'tickets' && filter.id) source.append(sql` AND id=${filter.id}`) // @only support
   const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${source}`)
   const rows = await historyRows(repo, key, source, filter.limit ?? historySize, filter.offset)
   let items: unknown[] = rows

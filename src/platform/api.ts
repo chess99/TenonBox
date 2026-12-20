@@ -18,7 +18,7 @@ import { provider } from '../providers/index.ts' // @only billing
 import { action, identify, permitted } from './actions.ts'
 import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
-import { saveChoices } from './acquisition.ts'
+import { recordPublicEvent, saveChoices } from './acquisition.ts'
 import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
@@ -64,6 +64,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
   if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
+  if (path === '/api/events') return recordPublicEvent(store,req,origin)
   if (req.method === 'GET') {
     const start=/^\/api\/auth\/oauth\/(google|github)$/.exec(path), callback=/^\/api\/identity\/callback\/(google|github)$/.exec(path)
     if(start || callback) {

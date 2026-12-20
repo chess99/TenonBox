@@ -325,3 +325,23 @@ test("已撤销的将来会员段不会使权益重新生效；兑换积分到�
   assert.equal(state().balance, 300)
   assert.equal(run(admin, "redeem.revoke", { code: small.code, userId: a.id }).recovered, 0)
 })
+
+test("admin deduction leaves reserved tasks untouched and cannot create debt", {
+  skip: !enabled("billing") || !enabled("ai"),
+}, () => {
+  const { run, records, order, generate, state } = setup()
+  const paid = order()
+  run(a,'billing.pay',paid)
+  const held = generate()
+  const input={userId:a.id,amount:30,reason:'fixture'}
+  assert.throws(()=>run(a,'credits.deduct',input))
+  const res=run(admin,'credits.deduct',input)
+  assert.equal(state().balance,66)
+  assert.equal(state().reserved,4)
+  assert.equal(records().ledger.find(e=>e.sourceId===res.id)?.amount,-30)
+  const first = records().batches[0]
+  assert.equal(first.spent,0)
+  assert.throws(()=>run(admin,'credits.deduct',{...input,amount:67}))
+  run(a,'ai.finish',{taskId:held.taskId,success:false})
+  assert.equal(state().balance,70)
+})

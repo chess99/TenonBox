@@ -1,3 +1,4 @@
+import { useLocation } from '@tanstack/react-router'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useEffect, useState } from 'react'
@@ -203,6 +204,10 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
 }
 
 export function Billing() {
+  const orderParam = useLocation({select:l=>new URLSearchParams(l.searchStr).get('order')})
+  const focusedOrder = orderParam && /^[a-zA-Z0-9_-]{1,128}$/.test(orderParam) ? orderParam : ''
+  const focused = useRemote<Order>(focusedOrder ? 'actions/billing.order' : '',{orderId:focusedOrder})
+
   const {
     state: {
       data: { plans, membership, subscription: s, balance, reserved },
@@ -334,6 +339,11 @@ export function Billing() {
           <code className="break-all text-xs">{returned}</code>
           <ReturnedPayment key={returned} id={returned} initialCheck />
         </section>}
+        {focusedOrder && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
+          <h2 className="font-semibold">{t('订单详情','Order details')}</h2>
+          {focused.value ? <div><code>{focused.value.id}</code> · <Status value={focused.value.status}/></div> : <p>{focused.error ?
+            t('无法查看该订单。','That order is not available.') : t('正在读取…','Reading…')}</p>}
+        </section>}
         <Rights />
         {membership && (
           <article className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
@@ -403,7 +413,7 @@ export function Billing() {
               )}
         </ul>
         {orderPager}
-        <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('积分明细', 'Credit history')}</h2>
+        <h2 id="credit-history" className="scroll-mt-20 text-xl leading-tight font-semibold tracking-tight">{t('积分明细', 'Credit history')}</h2>
         <ul
           aria-label={t('积分明细', 'Credit history')}
           className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"

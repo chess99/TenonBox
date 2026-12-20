@@ -1,6 +1,6 @@
 // @module billing
 import { settings } from "./catalog.ts"
-import { grant } from "./credits.ts"
+import { deduct, grant } from "./credits.ts"
 // @end
 import { check, day, log, mine, owned, requireItem } from "./model.ts"
 import { enabled } from "../product.ts"
@@ -41,6 +41,13 @@ export const community = [
       const user = requireItem(users.find(u => u.id === a.userId))
       grant(s, user.id, now, a.amount, a.reason ?? "管理员发放", a.days ? now + a.days * day : undefined)
       log(s, user.id, now, { kind: 'credits.granted' }, `管理员发放了 ${a.amount} 点积分`, "积分到账")
+    }),
+  operation("admin", "credits.deduct", "扣除指定用户的可用积分，不影响预占", { userId:id, amount, reason:str(200) }, {},
+    (s, { now,users }, a) => {
+      const user=requireItem(users.find(u=>u.id===a.userId))
+      const id=deduct(s,user.id,now,a.amount,a.reason)
+      log(s,user.id,now,{ kind:'credits.deducted',resourceId:id }, "管理员已扣除可用积分", "积分调整")
+      return { id, amount:a.amount }
     }),
   // @end
   operation("user", "notification.read", "全部通知标为已读", {}, {}, (s, { user }) => {

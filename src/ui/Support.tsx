@@ -1,8 +1,9 @@
+import { useLocation } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
 import { paperStyle } from '../components/blocks/document-page'
 import { Button } from '../components/ui/button'
 import { Input, Textarea } from '../components/ui/input'
-import { useHistoryPage, Empty, Layout, Send, Status, stamp, useUi, values, type Ticket } from './common'
+import { useHistoryPage, useRemote, Empty, Layout, Send, Status, stamp, useUi, values, type Ticket } from './common'
 
 import { TicketFiles } from './TicketFiles'
 
@@ -11,9 +12,14 @@ const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal [&_texta
 export function Support() {
   const { t } = useUi()
   const tickets = useHistoryPage('tickets', t('我的工单', 'My tickets'))
+  const param = useLocation({select:l=>new URLSearchParams(l.searchStr).get('ticket')})
+  const focused = param && /^[a-zA-Z0-9_-]{1,128}$/.test(param) ? param : undefined
+  const record = useRemote<{items:Ticket[]}>(focused ? 'actions/my.tickets' : '',{id:focused,limit:1})
+  const current = record.value?.items[0]
+  const items = current ? [current,...tickets.items.filter(v=>v.id!==current.id)] : tickets.items
   return (
     <Layout title={t('支持工单', 'Support')}>
-      <Tickets tickets={tickets.items} onOpen={tickets.first} />
+      <Tickets tickets={items} onOpen={tickets.first} focused={focused} />
       {!tickets.items.length && !tickets.loading && <Empty>{t('还没有提交过工单。', 'No support tickets yet.')}</Empty>}
       {tickets.pager}
     </Layout>
@@ -25,11 +31,13 @@ export function Tickets({
   onOpen,
   admin = false,
   delegated = false,
+  focused,
 }: {
   tickets: Ticket[]
   onOpen?: () => void
   admin?: boolean
   delegated?: boolean
+  focused?: string
 }) {
   const { state, run, t, notify, busy } = useUi()
   const canReply = !delegated || state.permissions?.includes('ticket.respond')
@@ -77,7 +85,7 @@ export function Tickets({
       )}
       {!admin && <h2 className="mt-2 text-lg font-bold tracking-tight">{t('我的工单', 'My tickets')}</h2>}
       {tickets.map(({ subject, status, messages, id, userId, email }) => (
-        <details className="group/ticket min-w-0 rounded-card border border-border bg-card" key={id}>
+        <details className="group/ticket min-w-0 rounded-card border border-border bg-card" key={id} ref={node=>{if(node && focused===id && !node.dataset.focused){node.open=true;node.dataset.focused="true"}}}>
           <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-card p-4 text-left hover:bg-muted sm:px-6 [&::-webkit-details-marker]:hidden">
             <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open/ticket:rotate-180 motion-reduce:transition-none" />
             <span className="min-w-0 flex-1 font-semibold">{subject}</span>
