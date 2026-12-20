@@ -290,7 +290,11 @@ test('直达页面先恢复本标签页的草稿，再接受第一行输入', as
 })
 
 test('预占回执丢失后刷新并核对同一轮，已确认回复支持 Markdown 且不加载远程图片',async ({page,baseURL})=>{
-  await historySandbox(page,baseURL)
+  // route.fetch() goes to Nitro, so the session must originate in that same test database.
+  const signup = await page.request.post('/api/auth/register', { headers: { origin: baseURL! },
+    data: { email: 'chat-recovery-' + randomUUID() + '@example.invalid', name: 'Reader', password: randomUUID() } })
+  expect(signup.ok(), 'register through the running sandbox').toBe(true)
+  expect((await (await page.request.get('/api/state')).json()).user).toBeTruthy()
   const external:string[]=[], keys:string[]=[]
   await page.route(url=>url.origin!==baseURL && ['http:','https:'].includes(url.protocol),route=>{external.push(route.request().url());return route.abort()})
   let first=true
@@ -298,7 +302,8 @@ test('预占回执丢失后刷新并核对同一轮，已确认回复支持 Mark
     keys.push(route.request().headers()['idempotency-key'])
     if(!first)return route.continue()
     first=false
-    const accepted=await route.fetch();expect(accepted.ok()).toBe(true)
+    const accepted=await route.fetch()
+    expect(accepted.ok(), 'server accepted the turn before recovery; HTTP ' + accepted.status()).toBe(true)
     await route.abort()
   })
   await page.goto('/chat')
