@@ -212,10 +212,16 @@ async function checkModules() {
   const platform = new Set(allModules.flatMap(key => modules[key].platformActions ?? []))
   const registered = []
   function inspectAction(node) {
-    if (ts.isIfStatement(node) && ts.isBinaryExpression(node.expression)) {
-      const { left, operatorToken, right } = node.expression
-      if (operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && left.getText(actions) === 'name' &&
+    if (ts.isIfStatement(node)) {
+      const names = condition => {
+        if (ts.isParenthesizedExpression(condition)) return names(condition.expression)
+        if (!ts.isBinaryExpression(condition)) return
+        const {left, operatorToken, right} = condition
+        if (operatorToken.kind === ts.SyntaxKind.BarBarToken) { names(left); names(right); return }
+        if (operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && left.getText(actions) === 'name' &&
           ts.isStringLiteral(right) && platform.has(right.text)) registered.push(right.text)
+      }
+      names(node.expression)
     }
     ts.forEachChild(node, inspectAction)
   }
