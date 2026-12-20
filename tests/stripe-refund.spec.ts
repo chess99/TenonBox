@@ -11,7 +11,7 @@ test.skip(!enabled('billing'), 'requires billing')
 for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' + (mobile ? 'mobile Chinese dark' : 'desktop English light'), async ({ page,baseURL }) => {
   // 真正的浏览器按钮 → 已登录的生产模式 createApi → 临时 SQLite。只有 Stripe 网络边界返回合成数据。
   const origin = 'https://refund.invalid'
-  const env = { APP_URL: origin, STRIPE_SECRET_KEY:'fixture-only', STRIPE_WEBHOOK_SECRET:'local-hook', PAYMENT_TEST_MODE:'true' }
+  const env = { BETTER_AUTH_SECRET:randomUUID()+randomUUID(), APP_URL: origin, STRIPE_SECRET_KEY:'fixture-only', STRIPE_WEBHOOK_SECRET:'local-hook', PAYMENT_TEST_MODE:'true' }
   const db = await sqliteStore(':memory:', 'production')
   const api = createApi(db,env)
   const post = (path:string,data:object,headers:Record<string,string>={}) => api(new Request(origin+'/api/'+path,
@@ -57,11 +57,10 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
       const req=route.request(), url=new URL(req.url()), body=req.postDataBuffer()
       const headers=await req.allHeaders()
       if (headers.origin===baseURL) headers.origin=origin
+      headers.cookie=cookie // Production cookie stays in the in-process HTTPS fixture.
       const r=await api(new Request(origin+url.pathname+url.search,{method:req.method(),headers,body:body&&Uint8Array.from(body)}))
       await route.fulfill({status:r.status,headers:Object.fromEntries(r.headers),body:Buffer.from(await r.arrayBuffer())})
     })
-    const [name,value]=cookie.split('=')
-    await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
     await page.addInitScript(mobile=>{
       localStorage.setItem('theme', mobile ? 'dark' : 'light')
     },mobile)
