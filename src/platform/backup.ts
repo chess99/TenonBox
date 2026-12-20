@@ -74,6 +74,9 @@ function normalize(table: string, rows: Row[]) {
     const value = row[c.name]
     if (c.dataType === 'boolean' && (value === 0 || value === 1)) row[c.name] = Boolean(value)
     if (c.dataType === 'date' && value instanceof Date) row[c.name] = value.getTime()
+    // node-postgres via Drizzle may expose a PostgreSQL timestamptz as an offset-qualified string.
+    if (c.dataType === 'date' && typeof value === 'string' && /(?:Z|[+-]\d\d(?::?\d\d)?)$/i.test(value))
+      row[c.name] = Date.parse(value)
     if (c.dataType === 'number' && typeof value === 'string' && /^-?\d+$/.test(value)) row[c.name] = Number(value)
   }
   return rows
