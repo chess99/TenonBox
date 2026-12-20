@@ -33,7 +33,7 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 
 每个生成项目可执行 `npm run check:arch` 查看实际表数、操作和模块路由数。`npm ci` 按该项目裁剪后的根锁文件安装。
 
-18 张核心表覆盖注册来源、账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面。
+核心表覆盖注册来源、业务账户、Better Auth 身份与会话、注册邀请、工作区、角色、配置、审计、幂等、通知和迁移记录。纯内容站额外包含文章、草稿修订和插图的元数据；需要工单可再加 `--with support`。内容与 AI 模块共用 `react-markdown`，同时裁掉两者才移除此依赖。生成项目按实际安装模块核对空库表名；模块路由不含核心公共页面。
 
 `schema_migrations` 随核心分发。工作区版本和角色更新时间适用于所有预设，审批归属迁移只随 `agents` 安装。移除模块后旧库保留历史记录，使用 `npm run db -- status` 只读核对。品牌、站点文案和图标属于 `starter`，切换模块不会用发行版覆盖定制内容。详见[文件归属与升级](cli.md#升级)。
 

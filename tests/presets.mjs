@@ -230,8 +230,6 @@ try{
     const tables=db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(v=>v.name)
     db.close()
     assert.deepEqual(tables,[...core.tables,...features.flatMap(k=>modules[k].tables)].sort())
-    if(name==='minimal')assert.equal(tables.length,18)
-    if(name==='journal')assert.equal(tables.length,19)
     const state=await (await page.request.get('/api/state')).json()
     assert.equal(state.user.role,'admin')
     assert.equal(state.data.admin.funnel.registered,1)
