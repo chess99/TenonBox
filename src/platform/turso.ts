@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/libsql/http'
 import type { SQL } from 'drizzle-orm'
 import { ensureEnvMode, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './db/bootstrap.ts'
 import { migrations, migrationValues, recordMigrationSQL } from './db/migrations.ts'
-import { checkChanges, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
+import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
 
 export function libsqlConfig(connection: string, authToken?: string): Config {
@@ -81,6 +81,7 @@ export async function openTurso(client: Client, mode: EnvMode) {
   }
   return {
     kind: 'turso' as const, mode, orm,
+    withSchema<E extends Record<string, unknown>>(extra:E) { return drizzle(client,{schema:extendedSchema(schema,extra)}) },
     transaction: orm.transaction.bind(orm),
     unit<T>(fn: (u: Unit) => Promise<T>) {
       return write(tx => fn({ rows: async q => records(await tx.execute(statement(q))), apply: writes => apply(tx, writes) }))

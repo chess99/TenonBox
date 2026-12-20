@@ -18,10 +18,16 @@ type TransactionalDb = {
   prune(now: number): Promise<number>
   atomic(writes: Writes): Promise<void>
 }
+// Business extensions reuse the same driver/connection. Schema registration enables
+// db.query.*; table creation/migrations and application authorization remain explicit.
+export function extendedSchema<B extends Record<string, unknown>, E extends Record<string, unknown>>(base:B, extra:E): B & E {
+  for (const name of Object.keys(extra)) if (Object.hasOwn(base,name)) throw new Error('自建 schema 与系统导出重名：' + name)
+  return { ...base, ...extra }
+}
 type SqlStore = TransactionalDb & (
-  { kind: 'sqlite'; orm: SqliteRemoteDatabase<typeof schema> } |
-  { kind: 'postgres'; orm: NodePgDatabase<typeof pgSchema> } |
-  { kind: 'turso'; orm: LibSQLDatabase<typeof schema> }
+  { kind: 'sqlite'; orm: SqliteRemoteDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): SqliteRemoteDatabase<typeof schema & E> } |
+  { kind: 'postgres'; orm: NodePgDatabase<typeof pgSchema>; withSchema<E extends Record<string, unknown>>(extension:E): NodePgDatabase<typeof pgSchema & E> } |
+  { kind: 'turso'; orm: LibSQLDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): LibSQLDatabase<typeof schema & E> }
 )
 export type RelationalDb = (SqlStore | Awaited<ReturnType<typeof openD1>>) & {
   policy?: { adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
@@ -81,6 +87,7 @@ export async function openD1(db: D1Database, mode: EnvMode) {
     kind: 'd1' as const, mode,
     async rows(query: SQL) { return (await orm.all<Row>(query)) },
     orm,
+    withSchema<E extends Record<string, unknown>>(extra:E) { return drizzle(db, { schema:extendedSchema(schema,extra) }) },
     async count(id: string, until: number) {
       const row = await prepare(hit(id, until)).first<{ hits: number }>()
       if (!row) throw new Error('未返回限流计数')

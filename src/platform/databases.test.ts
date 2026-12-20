@@ -56,6 +56,8 @@ test('Turso libSQL 真实文件：业务注册、原子回滚、自建表与备�
     await db.orm.insert(custom).values({ id: 'one', title: 'before', bytes:Buffer.from([0,255,10]), sequence: 4294968300 })
     await db.orm.update(custom).set({title: 'after'}).where(eq(custom.id, 'one'))
     const [actual] = await db.orm.select().from(custom)
+    assert.equal((await db.withSchema({ projectNotes:custom }).query.projectNotes.findFirst())?.id,'one')
+    assert.throws(() => db.withSchema({ users:custom }), /重名/)
     assert.equal(actual.id,'one'); assert.equal(actual.title,'after')
     assert.equal(actual.sequence,4294968300); assert.deepEqual([...new Uint8Array(actual.bytes!)],[0,255,10])
     await assert.rejects(db.atomic([

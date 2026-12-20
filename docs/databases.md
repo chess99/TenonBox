@@ -123,7 +123,7 @@ npm run db -- restore ../private-backups/site-001.tenon
 
 ## 在服务器端使用自定义业务表
 
-自建表可放在项目自己的目录，使用标准 Drizzle `sqliteTable` / `pgTable` 定义并由业务自己的迁移创建。具体驱动的 `orm` 可做类型化 CRUD、联表和分页；不要把自建表塞进 TenonBox 内置的受管表清单或从客户端导入连接。例：
+自建表可放在项目自己的目录，使用标准 Drizzle `sqliteTable` / `pgTable` 定义并由业务自己的迁移创建。具体驱动的 `orm` 可做类型化 CRUD、联表和分页；不要把自建表塞进 TenonBox 内置的受管表清单或从客户端导入连接。若需要关系查询，可用 store.withSchema({ projectNotes, projectNoteRelations }) 为当前连接注册项目表和关系，随后通过 orm.query.projectNotes 调用 findMany 等标准接口。与内置 schema 导出重名会失败。例：
 
 ```ts
 import { eq } from 'drizzle-orm'

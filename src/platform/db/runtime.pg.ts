@@ -3,7 +3,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { createDDL, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
 import { migrations, migrationValues, recordMigrationPG } from './migrations.ts'
-import { checkChanges, hit, prune, validate, type Unit, type Writes } from './runtime.ts'
+import { checkChanges, extendedSchema, hit, prune, validate, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
 const pgSeed = `${insertMeta} SELECT 1, $1, $2, $3
@@ -58,6 +58,7 @@ export async function openPostgres(pool: Pool, mode: EnvMode, initialized = fals
       }), { isolationLevel: 'serializable' })
     },
     orm,
+    withSchema<E extends Record<string, unknown>>(extra:E) { return postgres(pool,{schema:extendedSchema(pg,extra)}) },
     transaction: orm.transaction.bind(orm),
     async count(id: string, until: number) {
       const { rows } = await orm.execute<{ hits: number }>(hit(id, until))

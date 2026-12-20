@@ -200,6 +200,7 @@ test('SQLite 串行交互事务、失败回滚、限流和条件写入', async t
     await tx.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))
   })
   assert.deepEqual(await runtime.orm.select().from(projectSQLite),[{id:'one',title:'second'}])
+  assert.equal((await runtime.withSchema({ projectNotes:projectSQLite }).query.projectNotes.findFirst())?.title,'second')
   await runtime.orm.delete(projectSQLite).where(eq(projectSQLite.id,'one'))
   await contract(runtime)
 })
@@ -219,6 +220,7 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await db.orm.batch([db.orm.insert(projectSQLite).values({id:'one',title:'first'}),
     db.orm.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))])
   assert.deepEqual(await db.orm.select().from(projectSQLite),[{id:'one',title:'second'}])
+  assert.equal((await db.withSchema({ projectNotes:projectSQLite }).query.projectNotes.findFirst())?.title,'second')
   await db.orm.delete(projectSQLite).where(eq(projectSQLite.id,'one'))
   await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
     await DB.batch([
@@ -383,6 +385,7 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
         await tx.update(projectPG).set({title:'second'}).where(eq(projectPG.id,'one'))
       })
       assert.deepEqual(await db.orm.select().from(projectPG),[{id:'one',title:'second'}])
+      assert.equal((await db.withSchema({ projectNotes:projectPG }).query.projectNotes.findFirst())?.title,'second')
       await db.orm.delete(projectPG).where(eq(projectPG.id,'one'))
       await contract(db)
     } finally {

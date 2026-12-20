@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { drizzle as proxy, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
 import { bootstrapSQLite } from './bootstrap.node.ts'
 import { type EnvMode } from './bootstrap.ts'
-import { checkChanges, hit, prune, sqliteQuery, validate, type Unit, type Writes } from './runtime.ts'
+import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Unit, type Writes } from './runtime.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export { openPostgres } from './runtime.pg.ts'
@@ -25,12 +25,16 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
     if (method === 'get') return { rows: stmt.get(...params) as unknown as unknown[] }
     return { rows: stmt.all(...params) }
   }
-  const writer = proxy(execute, { schema: sqlite })
-  const reader = proxy((...args) => enqueue(db, () => execute(...args)), { schema: sqlite })
-  type Tx = Parameters<Parameters<typeof writer.transaction>[0]>[0]
-  function transaction<T>(work: (tx: Tx) => Promise<T>) {
-    return enqueue(db, () => writer.transaction(work, { behavior: 'immediate' }))
+  function adapter<S extends Record<string, unknown>>(schema:S) {
+    const writer = proxy(execute, { schema })
+    const reader = proxy((...args) => enqueue(db, () => execute(...args)), { schema })
+    type Tx = Parameters<Parameters<typeof writer.transaction>[0]>[0]
+    function transaction<T>(work: (tx: Tx) => Promise<T>, config: Parameters<typeof writer.transaction>[1] = {behavior:'immediate'}) {
+      return enqueue(db, () => writer.transaction(work,config))
+    }
+    return Object.assign(reader, { transaction })
   }
+  const orm = adapter(sqlite), transaction = orm.transaction
   return {
     kind: 'sqlite' as const, mode,
     unit<T>(work: (unit: Unit) => Promise<T>) {
@@ -48,7 +52,8 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
         },
       }))
     },
-    orm: Object.assign(reader, { transaction }),
+    orm,
+    withSchema<E extends Record<string, unknown>>(extra:E) { return adapter(extendedSchema(sqlite,extra)) },
     transaction,
     async count(id: string, until: number) {
       const query = sqliteQuery(hit(id, until))
