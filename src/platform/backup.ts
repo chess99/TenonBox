@@ -251,6 +251,15 @@ function inspect(archive: Archive) {
         // @end
         if(table==='users' && plain(row) && !data.schema_migrations.some(m=>m.id==='0090_avatar'))
           for(const field of ['avatar_id','avatar_size','avatar_digest'])if(!Object.hasOwn(row,field))row[field]=null
+        if (table === 'identity_invitations' && plain(row)) {
+          if (!data.schema_migrations.some(m => m.id === '0082_invitation_uses') &&
+              ['disabled_at','max_uses','used_count'].every(column => !Object.hasOwn(row,column))) {
+            row.disabled_at = null; row.max_uses = 1; row.used_count = row.used_at === null ? 0 : 1
+          }
+          ensure(Number.isSafeInteger(row.max_uses) && Number(row.max_uses) >= 1 && Number(row.max_uses) <= 100 &&
+              Number.isSafeInteger(row.used_count) && Number(row.used_count) >= 0 && Number(row.used_count) <= Number(row.max_uses) &&
+              (Number(row.used_count) === 0) === (row.used_at === null), invalid)
+        }
         if (table === 'signup_origins' && plain(row)) {
           const {id,created_at,...origin}=row
           ensure(validOrigin(origin), invalid)
@@ -406,7 +415,7 @@ export async function restore(store: RelationalDb, archive: Archive, sandbox: bo
         if (store.kind === 'postgres') for (const c of columns(keys.get(table)!))
           if (c.dataType === 'date' && row[c.name] !== null) row[c.name] = new Date(Number(row[c.name]))
         // A snapshot must not reactivate an invitation already circulated or spent since the backup.
-        if (table === 'identity_invitations' && row.used_at==null) row.revoked_at ??= now
+        if (table === 'identity_invitations' && Number(row.used_count) < Number(row.max_uses)) row.revoked_at ??= now
         if (table === 'agent_tokens' && !preserveAgents) row.revoked_at ??= now
         await tx.apply([{ query: insert(keys.get(table)!, row), expected: 1 }])
       }

@@ -198,6 +198,7 @@ export type Result = {
   mailAccepted?: boolean
   previewUrl?: string
   invite?: string
+  items?: { id:string; invite:string; expiresAt:number }[]
   expiresAt?: number
 }
 type Ui = {

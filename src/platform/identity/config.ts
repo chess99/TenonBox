@@ -16,6 +16,7 @@ export type IdentityConfig = {
   google?: { clientId: string; clientSecret: string; oneTap?: boolean }
   github?: { clientId: string; clientSecret: string }
   beforeUser(email: string, emailVerified: boolean): Promise<void>
+  userIdGenerated?(id:string):void
   beforeSession(userId: string): Promise<void>
   afterSession?(userId: string,sessionId: string): Promise<void>
   verified?(userId: string): Promise<void>
@@ -49,7 +50,11 @@ export function identityService(config: IdentityConfig) {
     account: { accountLinking: { enabled: true, trustedProviders:[], requireLocalEmailVerified: true, allowDifferentEmails: false }, encryptOAuthTokens: true },
     advanced: {
       ipAddress: { disableIpTracking: true },
-      database: { generateId: () => crypto.randomUUID() },
+      database: { generateId: ({model}) => {
+        const id=crypto.randomUUID()
+        if (model==='user') config.userIdGenerated?.(id)
+        return id
+      } },
       defaultCookieAttributes: { sameSite: 'lax', httpOnly: true, secure: origin.protocol === 'https:' },
     },
     // The application runs its atomic database throttles before the public handler.

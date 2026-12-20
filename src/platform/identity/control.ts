@@ -4,13 +4,14 @@ import { access, type Repo } from '../db/repo.ts'
 import { read, write } from '../db/select.ts'
 import { sessionDigest, sessionUser, verifyPassword, newPassword } from '../auth.ts'
 import { check, cookie, cookieValue, day, record, sandbox, secret, sha, throttle, type Input, type Settings } from '../model.ts'
-import type { RelationalDb } from '../storage.ts'
+import { HttpError, type RelationalDb } from '../storage.ts'
 
 export function policy(env: Settings) {
   check(!env.TENON_REGISTRATION || env.TENON_REGISTRATION==='open' || env.TENON_REGISTRATION==='invite','注册策略配置无效',503)
   return env.TENON_REGISTRATION === 'invite' ? 'invite' : 'open'
 }
-const usable = sql`revoked_at IS NULL AND used_at IS NULL`
+const live = sql`revoked_at IS NULL AND used_count < max_uses`
+const usable = sql`${live} AND disabled_at IS NULL`
 const inviteCookie = 'tenon_enrollment'
 export function invitation(req: Request, supplied?: unknown) {
   const token = supplied === undefined ? cookieValue(req, inviteCookie) : supplied
@@ -18,20 +19,27 @@ export function invitation(req: Request, supplied?: unknown) {
 }
 export function clearInvite(req: Request, headers: Headers) { headers.append('set-cookie', cookie(req, inviteCookie, '', 0)) }
 
+export class InviteDenied extends HttpError {
+  constructor(message: string) { super(403, message) }
+}
+function invitationCheck(value:unknown,message:string):asserts value {
+  if (!value) throw new InviteDenied(message)
+}
+
 export async function requireInvite(repo: Repo, env: Settings, token: string, email?: string, consume = false) {
   if (policy(env) === 'open') return
-  check(token, '需要当前有效的邀请码', 403)
+  invitationCheck(token, '需要当前有效的邀请码')
   const digest = await sha(token)
   if (env.TENON_BOOTSTRAP_INVITE && token.length >= 32 && digest === await sha(env.TENON_BOOTSTRAP_INVITE)) {
     const [existing] = await repo.rows(sql`SELECT 1 FROM users LIMIT 1`)
-    check(!existing && (!email || email === env.ADMIN_EMAIL?.trim().toLowerCase()), '邀请码无效或已使用', 403)
+    invitationCheck(!existing && (!email || email === env.ADMIN_EMAIL?.trim().toLowerCase()), '邀请码无效或已使用')
     repo.window?.guard(sql`NOT EXISTS(SELECT 1 FROM users)`)
     return
   }
   const now = Date.now()
-  const [found] = await repo.rows(sql`SELECT id FROM identity_invitations WHERE digest=${digest} AND expires_at>${now} AND ${usable}`)
-  check(found, '邀请码无效、已过期或已使用', 403)
-  if (consume) repo.writes.push({ query: sql`UPDATE identity_invitations SET used_at=${now} WHERE id=${found.id} AND expires_at>${now} AND ${usable}`, expected: 1 })
+  const [found] = await repo.rows(sql`SELECT id FROM identity_invitations WHERE digest=${digest} AND expires_at>${now} AND ${usable} ${consume && repo.pg ? sql`FOR UPDATE` : sql``}`)
+  invitationCheck(found, '邀请码无效、已过期或已使用')
+  if (consume) repo.writes.push({ query: sql`UPDATE identity_invitations SET used_at=${now}, used_count=used_count+1 WHERE id=${found.id} AND expires_at>${now} AND ${usable}`, expected: 1 })
 }
 
 export async function stageInvite(store: RelationalDb, env: Settings, req: Request, input: Input) {
@@ -41,14 +49,27 @@ export async function stageInvite(store: RelationalDb, env: Settings, req: Reque
   return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, inviteCookie, token, 600) } })
 }
 
-export async function adminInvitations(store: RelationalDb, req: Request, action: 'list' | 'issue' | 'revoke', input: Input = {}) {
+export async function adminInvitations(store: RelationalDb, req: Request, action: 'list' | 'issue' | 'revoke' | 'state', input: Input = {}) {
   check(!req.headers.has('authorization'), '需要管理员会话', 403)
   const session = await sessionDigest(req)
-  const invite = action === 'issue' ? secret() : '', digest = invite ? await sha(invite) : ''
-  const id = action === 'issue' ? crypto.randomUUID() : String(input.id ?? '')
-  const days = input.days
-  if (action === 'issue') check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 30, '有效期应为 1 至 30 天')
-  if (action === 'revoke') check(id.length === 36, '邀请码编号无效')
+  const id = String(input.id ?? '')
+  const { days, count = 1, maxUses = 1, enabled } = input
+  function int(value: unknown, limit: number): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= limit
+  }
+  const batch: { id:string; invite:string; digest:string }[] = []
+  if (action === 'issue') {
+    check(int(days,30), '有效期应为 1 至 30 天')
+    check(int(count,25), '每批邀请码数量应为 1 至 25 个')
+    check(int(maxUses,100), '单码使用次数应为 1 至 100 次')
+    for (let i=0;i<count;i++) {
+      const invite=secret()
+      batch.push({id:crypto.randomUUID(), invite, digest:await sha(invite)})
+    }
+  }
+  if (action === 'state' || action === 'revoke')
+    check(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id), '邀请码编号无效')
+  if (action === 'state') check(typeof enabled === 'boolean','请选择启用或暂停')
   let list: { items: unknown[]; total: number } | undefined
   const expiresAt = Date.now() + Number(days ?? 1) * day
   return write(store, async q => {
@@ -56,21 +77,38 @@ export async function adminInvitations(store: RelationalDb, req: Request, action
     const user = sessionUser(q.s, session)
     check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
     if (action === 'list') {
-      const rows = await q.repo.list('identityInvitations',sql`ORDER BY created_at DESC,id LIMIT 100`,sql`id,created_at,expires_at,used_at,revoked_at`)
-      const [count] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM identity_invitations`)
-      list = { items: rows, total: Number(count?.n ?? 0) }
+      const rows = await q.repo.list('identityInvitations',sql`ORDER BY created_at DESC,id LIMIT 100`,
+        sql`id,created_at,expires_at,used_at,revoked_at,disabled_at,max_uses,used_count`)
+      const [total] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM identity_invitations`)
+      list = { items: rows, total: Number(total?.n ?? 0) }
     } else if (action === 'issue') {
-      q.repo.writes.push({query:sql`INSERT INTO identity_invitations (id,digest,created_by,created_at,expires_at) VALUES (${id},${digest},${user.id},${q.now},${expiresAt})`,expected:1})
+      for (const {id,digest} of batch) q.repo.writes.push({
+        query:sql`INSERT INTO identity_invitations (id,digest,created_by,created_at,expires_at,max_uses)
+          VALUES (${id},${digest},${user.id},${q.now},${expiresAt},${maxUses})`,expected:1,
+      })
     } else {
-      const [active] = await q.repo.rows(sql`SELECT 1 FROM identity_invitations WHERE id=${id} AND ${usable}`)
+      const condition = sql`id=${id} AND ${live} AND expires_at>${q.now}`
+      const [active] = await q.repo.rows(sql`SELECT disabled_at FROM identity_invitations WHERE ${condition}
+        ${q.repo.pg ? sql`FOR UPDATE` : sql``}`)
       check(active, '此邀请码已失效', 409)
-      q.repo.writes.push({query:sql`UPDATE identity_invitations SET revoked_at=${q.now} WHERE id=${id} AND ${usable}`,expected:1})
+      if (action === 'revoke') {
+        q.repo.writes.push({query:sql`UPDATE identity_invitations SET revoked_at=${q.now} WHERE ${condition}`,expected:1})
+      } else {
+        check((active.disabled_at != null) === enabled,'邀请码状态已变化，请刷新',409)
+        const before = enabled ? sql`disabled_at IS NOT NULL` : sql`disabled_at IS NULL`
+        q.repo.writes.push({query:sql`UPDATE identity_invitations SET disabled_at=${enabled ? null : q.now}
+          WHERE ${condition} AND ${before}`,expected:1})
+      }
     }
   }, s => {
     const user = sessionUser(s, session)!
     if (action === 'list') return list!
-    record(s, user.id, 'auth.invitation.' + action, undefined, { invitationId: id })
-    return action === 'issue' ? { invite, id, expiresAt } : { ok: true }
+    record(s, user.id, 'auth.invitation.' + action, undefined, action === 'issue' ?
+      { invitationIds:batch.map(i=>i.id), maxUses } : { invitationId:id, ...(action==='state' && {enabled}) })
+    if (action !== 'issue') return { ok:true }
+    const items=batch.map(({id,invite})=>({id,invite,expiresAt}))
+    // The original single-code response remains accepted by older clients.
+    return { ...items.length===1 ? items[0] : {}, items }
   }, { workspaces: [] })
 }
 

@@ -115,6 +115,16 @@ export const migrations: MigrationSpec[] = [
     id: '0081_identity_controls', name: '邀请与短期登录凭据', reversible: false,
     check: { table: 'identity_challenges', column: 'nonce_hash' }, sql: [],
   },
+  {
+    id: '0082_invitation_uses', name: '邀请码名额与暂停', reversible: false,
+    check: { table: 'identity_invitations', column: 'used_count' },
+    sql: [
+      'ALTER TABLE identity_invitations ADD COLUMN max_uses INTEGER NOT NULL DEFAULT 1 CHECK(max_uses BETWEEN 1 AND 100)',
+      'ALTER TABLE identity_invitations ADD COLUMN used_count INTEGER NOT NULL DEFAULT 0 CHECK(used_count BETWEEN 0 AND max_uses)',
+      'ALTER TABLE identity_invitations ADD COLUMN disabled_at BIGINT',
+      'UPDATE identity_invitations SET used_count=1 WHERE used_at IS NOT NULL',
+    ],
+  },
   { id:'0090_avatar', name:'账户头像', reversible:false,check:{table:'users',column:'avatar_id'},
     sql:['ALTER TABLE users ADD COLUMN avatar_id TEXT','ALTER TABLE users ADD COLUMN avatar_size INTEGER','ALTER TABLE users ADD COLUMN avatar_digest TEXT'] },
 ]

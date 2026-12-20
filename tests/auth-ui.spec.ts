@@ -98,15 +98,21 @@ test('邀请台只在签发时显示明文，改密先核对重复值并传管�
     await buyer.close()
   }
   await stateAs(page, (s) => ({ ...s, admin: { ...s.admin, auth: { invitations: true, resetPassword: true } } }))
-  let row: { id: string; createdAt: number; expiresAt: number; revokedAt?: number } | undefined
+  let row: { id: string; createdAt:number; expiresAt:number; revokedAt?:number; disabledAt?:number; maxUses:number; usedCount:number } | undefined
   let calls = 0
   await page.route('**/api/admin/invitations', (r) =>
     r.fulfill({ json: { items: row ? [row] : [], total: row ? 1 : 0 } }),
   )
   await page.route('**/api/auth/admin/invitations', async (r) => {
-    expect(r.request().postDataJSON()).toEqual({ days: 7 })
-    row = { id: 'invitation-1', createdAt: Date.now(), expiresAt: Date.now() + 100000 }
-    await r.fulfill({ json: { ...row, invite: 'fake-ui-code' } })
+    expect(r.request().postDataJSON()).toEqual({ days:7, count:1, maxUses:3 })
+    row = { id: 'invitation-1', createdAt: Date.now(), expiresAt:Date.now()+100000,maxUses:3,usedCount:1 }
+    await r.fulfill({json:{items:[{...row,invite:'fake-ui-code'}]}})
+  })
+  await page.route('**/api/auth/admin/invitations/state', async r => {
+    const {id,enabled}=r.request().postDataJSON()
+    expect(id).toBe(row!.id)
+    row!.disabledAt=enabled?undefined:Date.now()
+    await r.fulfill({json:{ok:true}})
   })
   await page.route('**/api/auth/admin/invitations/revoke', async (r) => {
     expect(r.request().postDataJSON()).toEqual({ id: row!.id })
@@ -124,12 +130,18 @@ test('邀请台只在签发时显示明文，改密先核对重复值并传管�
   })
   await page.setViewportSize({ width: 390, height: 850 })
   await page.goto('/zh/admin?section=invitations')
+  await page.getByLabel('每个码的名额').fill('3')
   await page.getByRole('button', { name: '签发邀请码' }).click()
   await expect(page.getByText('fake-ui-code', { exact: true })).toBeVisible()
   await fit(page)
   await page.reload()
   await expect(page.getByText('invitation-1', { exact: true })).toBeVisible()
   await expect(page.getByText('fake-ui-code', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('1 / 3',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'暂停使用'}).click()
+  await expect(page.getByText('已暂停',{exact:true})).toBeVisible()
+  await page.getByRole('button',{name:'恢复启用'}).click()
+  await expect(page.getByText('可使用',{exact:true})).toBeVisible()
   await page.getByRole('button', { name: '撤销邀请码' }).click()
   await page.getByRole('button', { name: '确认撤销' }).click()
   await expect(page.getByText('已撤销', { exact: true })).toBeVisible()

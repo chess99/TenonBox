@@ -93,8 +93,8 @@ export async function deliver(store: RelationalDb, env: Settings, purpose: 'rese
 export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input) {
   if (name === 'invitation') return stageInvite(store,env,req,input)
   if (name === 'one-tap/challenge') return oneTapChallenge(store,env,req)
-  if (name === 'admin/invitations' || name === 'admin/invitations/revoke')
-    return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':'issue',input))
+  if (name === 'admin/invitations' || name === 'admin/invitations/revoke' || name === 'admin/invitations/state')
+    return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':name.endsWith('/state')?'state':'issue',input))
   if (name === 'admin/password') return Response.json(await adminPassword(store,env,req,input))
   if (name === 'register' || name === 'login' || name === 'logout' || name === 'one-tap') return sign(store,env,req,name,input)
   if (name === 'forgot') {

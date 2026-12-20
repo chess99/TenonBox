@@ -326,8 +326,11 @@ export { user as identityUsers, session as identitySessions, account as identity
 
 export const identityInvitations = pgTable('identity_invitations', {
   id: id(), digest: text('digest').notNull(), createdBy: text('created_by').notNull().references(() => users.id),
-  createdAt: created(), expiresAt: expires(), usedAt: time('used_at'), revokedAt: time('revoked_at'),
-}, t => [uniqueIndex('identity_invitation_digest').on(t.digest), index('identity_invitation_created').on(t.createdAt)])
+  createdAt: created(), expiresAt: expires(), usedAt: time('used_at'), revokedAt: time('revoked_at'), disabledAt: time('disabled_at'),
+  maxUses: integer('max_uses').notNull(), usedCount: integer('used_count').notNull().default(0),
+}, t => [check('identity_invitation_max_uses', sql`max_uses BETWEEN 1 AND 100`),
+  check('identity_invitation_usage', sql`used_count BETWEEN 0 AND max_uses`),
+  uniqueIndex('identity_invitation_digest').on(t.digest), index('identity_invitation_created').on(t.createdAt)])
 export const identityChallenges = pgTable('identity_challenges', {
   id: id(), nonceHash: text('nonce_hash').notNull(), expiresAt: expires(),
 }, t => [index('identity_challenge_expiry').on(t.expiresAt)])

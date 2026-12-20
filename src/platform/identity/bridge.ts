@@ -9,7 +9,7 @@ import { signup, deliver } from '../auth.ts'
 import { check, cookie, cookieValue, nameOf, record, sandbox, secret, throttle, type Input, type Settings } from '../model.ts'
 import { HttpError, type RelationalDb } from '../storage.ts'
 import { identityService } from './config.ts'
-import { clearInvite, consumeChallenge, enabledOneTap, invitation, requireInvite } from './control.ts'
+import { clearInvite, consumeChallenge, enabledOneTap, invitation, InviteDenied, requireInvite } from './control.ts'
 import { sessionLookup } from './session.ts'
 
 const services = new WeakMap<Request, ReturnType<typeof identityService>>()
@@ -51,6 +51,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
   const orm = (store as RelationalDb & {orm?: Parameters<typeof identityService>[0]['database']}).orm
   check(orm, '未挂接认证数据库', 503)
   const token = invitation(req,input.invite)
+  let provisional:string | undefined
   const auth = identityService({ database:orm, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,oneTap:!!enabledOneTap(env)} : undefined,
     github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? {clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET} : undefined,
@@ -67,6 +68,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
         throw error
       }
     },
+    userIdGenerated: id => { provisional = id },
     afterSession: async (userId, sessionId) => {
       await access(store, async r=>{
         const [w]=await r.rows(sql`SELECT id,version FROM workspaces WHERE owner_user_id=${userId} AND kind='personal'`)
@@ -93,6 +95,23 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
           record(s,u.id,'auth.login')
         },{workspaces:[]})
       } catch (error) {
+        // Better Auth on D1 writes identity/account before it asks for a session. When
+        // the last invite slot was lost, let that email retry with another code. Only
+        // clean up this request's new, unprovisioned identity on proof of invite rejection.
+        if (error instanceof InviteDenied && provisional === id) {
+          const orphan = sql`id=${id} AND NOT EXISTS(SELECT 1 FROM users WHERE id=${id})
+            AND NOT EXISTS(SELECT 1 FROM identity_sessions WHERE user_id=${id})`
+          await access(store, async r => {
+            await r.window?.global()
+            const [row]=await r.rows(sql`SELECT id,(SELECT COUNT(*) FROM identity_accounts WHERE user_id=${id}) AS accounts
+              FROM identity_users WHERE ${orphan} ${r.pg ? sql`FOR UPDATE` : sql``}`)
+            if(!row) return
+            const expected=Number(row.accounts)
+            if(expected) r.writes.push({query:sql`DELETE FROM identity_accounts WHERE user_id=${id}
+              AND EXISTS(SELECT 1 FROM identity_users WHERE ${orphan})`,expected})
+            r.writes.push({query:sql`DELETE FROM identity_users WHERE ${orphan}`,expected:1})
+          },{workspaces:[]})
+        }
         if (error instanceof HttpError) throw new APIError('FORBIDDEN',{message:error.message})
         throw error
       }
