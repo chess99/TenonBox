@@ -49,7 +49,7 @@ async function freePort(){
 async function withServer(dir,check){
   const PORT=await freePort()
   const baseURL='http://127.0.0.1:'+PORT
-  const child=spawn(process.execPath,['dist/server/platform/node.js'],{cwd:dir,windowsHide:true,
+  const child=spawn(process.execPath,['.output/server/index.mjs'],{cwd:dir,windowsHide:true,
    env:{...process.env,PORT,HOST:'127.0.0.1',APP_URL:baseURL,TENON_SANDBOX:'true',TENON_DATA_DIR:join(dir,'.data'),DATABASE_URL:''}})
   child.stderr.pipe(process.stderr)
   try{
@@ -92,7 +92,8 @@ function unitTests(dir){
 }
 
 async function checkUpgrade(dir,users){
-  assert(tool('add','billing,affiliate','--dir',dir,'--source',source).ok)
+  const added=tool('add','billing,affiliate','--dir',dir,'--source',source)
+  assert.ok(added.ok && added.plan.add.includes('src/routes/pricing.tsx'))
   assert(tool('check','--dir',dir,'--source',source).ok)
   execSync('npm run check:arch',{cwd:dir,stdio:'inherit',windowsHide:true})
   build(dir)
@@ -131,18 +132,14 @@ async function checkUpgrade(dir,users){
 }
 
 function build(dir){
-  run(dir,resolve('node_modules/typescript/bin/tsc'),'--noEmit')
-  run(dir,resolve('node_modules/typescript/bin/tsc'),'-p','tsconfig.server.json')
-  run(dir,resolve('node_modules/vite/bin/vite.js'),'build','--logLevel','error')
+  execSync('npm run build',{cwd:dir,stdio:'inherit',windowsHide:true})
 }
 
 function checkProject(dir,framework,name,features){
   const ci=readFileSync(join(dir,'.github/workflows/verify.yml'),'utf8')
-  if(framework==='vite')assert.doesNotMatch(ci,/adapters\//)
-  for(const adapter of ['start','next']){
-    assert.equal(ci.includes('adapters/'+adapter),framework===adapter)
-    assert.equal(existsSync(join(dir,'adapters',adapter)),framework===adapter)
-  }
+  assert.equal(framework,'start')
+  assert.doesNotMatch(ci,/adapters\//)
+  assert.ok(!existsSync(join(dir,'adapters')) && !existsSync(join(dir,'index.html')))
   for(const test of ['src/domain/core.test.ts','src/platform/core.test.ts','src/platform/storage.test.ts',
     'src/platform/settings.test.ts','src/platform/db/schema.test.ts','src/platform/databases.test.ts',
     'tests/e2e.ts','tests/core.spec.ts'])assert.ok(existsSync(join(dir,test)),test)
@@ -166,7 +163,7 @@ function checkProject(dir,framework,name,features){
   const lock=read(join(dir,'package-lock.json'))
   for(const [key,spec] of Object.entries(modules)){
     for(const file of spec.files){
-      const included=features.includes(key) && (!file.startsWith('adapters/') || file.startsWith('adapters/'+framework+'/'))
+      const included=features.includes(key)
       assert.equal(existsSync(join(dir,file)),included,dir+' '+file)
       assert.equal(Object.hasOwn(manifest.files,file),included,file)
     }
@@ -177,9 +174,9 @@ function checkProject(dir,framework,name,features){
   }
   assert.equal(!!pkg.dependencies['react-markdown'],features.includes('content'))
   const files=distribution(framework,features)
-  assert.equal(manifest.format,2)
+  assert.equal(manifest.format,3)
   assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())
-  const report=tool('check','--dir',dir,'--source',framework==='vite'?source:'.')
+  const report=tool('check','--dir',dir,'--source',source)
   assert.deepEqual({...report.plan,starter:report.plan.starter.sort()},
     {add:[],replace:[],remove:[],preserve:[],starter:starterFiles.toSorted(),conflicts:[]})
   assert.ok(tool('upgrade','verify','--dir',dir).ok)
@@ -187,38 +184,8 @@ function checkProject(dir,framework,name,features){
   return {files,pkg}
 }
 
-function checkAdapter(framework,name){
-  const dir=join(root,framework+'-'+name)
-  const adapter='adapters/'+framework
-  // 默认生成的 Vite 发行副本没有适配器，创建和加装均从完整仓库读取。
-  assert(tool('create',dir,'--framework',framework,'--preset',...presetArgs(name),'--source','.').ok)
-  for(const path of ['node_modules',adapter+'/node_modules']){
-    assert.ok(existsSync(path),'缺少依赖，请先执行 npm ci --prefix '+dirname(path))
-    symlinkSync(resolve(path),join(dir,path),'junction')
-  }
-  function verify(features){
-    console.log(framework,name,features)
-    checkProject(dir,framework,name,features)
-    const options={cwd:dir,stdio:'inherit',windowsHide:true,env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'}}
-    execSync('npm run build --prefix '+adapter,options)
-    execSync('npm test --prefix '+adapter,options)
-  }
-  verify(tests[name])
-  if(name==='noSupport')unitTests(dir)
-  if(framework==='start' && name==='minimal'){
-    const result=tool('add','billing','--dir',dir,'--source','.')
-    assert.ok(result.plan.add.includes('adapters/start/src/routes/pricing.tsx'))
-    verify(['billing'])
-  }
-}
-
 const actions={ai:'ai.create',support:'ticket.open',content:'post.publish',affiliate:'affiliate.withdraw',showcase:'submission.create',billing:'billing.checkout'}
 try{
- for(const framework of ['start','next']){
-  checkAdapter(framework,'minimal')
-  checkAdapter(framework,'journal')
- }
- checkAdapter('start','noSupport')
  browser=await chromium.launch({channel})
  assert(tool('create',source).ok)
  for(const [name,features] of Object.entries(tests)){
@@ -226,7 +193,8 @@ try{
   assert(tool('create',dir,'--preset',...presetArgs(name),'--source',source).ok)
   assert(!['.git','.env','.dev.vars','dist','.data','node_modules'].some(file=>existsSync(join(dir,file))))
   if(name==='minimal')writeFileSync(join(dir,'src/ui/ReviewPage.tsx'),'export const ReviewPage = () => <main />')
-  const {files,pkg}=checkProject(dir,'vite',name,features)
+  symlinkSync(resolve('node_modules'),join(dir,'node_modules'),'junction')
+  const {files,pkg}=checkProject(dir,'start',name,features)
   build(dir)
   if(name==='minimal'||name==='noSupport')unitTests(dir)
   if(name==='minimal'){

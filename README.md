@@ -29,11 +29,13 @@ npm run dev
 
 | 预设 | 默认入口 | 典型用途 |
 | --- | --- | --- |
+| launch | 品牌首页 | 会员与客户服务 |
+| directory | 品牌首页 | 项目目录、内容与投稿 |
 | studio | 创作台 | 图片、对话、音视频和创作记录 |
 | saas | 定价页 | 收费应用、订阅、邀请返佣 |
 | content | 博客 | 文章发布、付费收录、展示审核 |
 | api | API 控制台 | 访问令牌、接口与计费 |
-| minimal | 账户中心 | 以身份与管理能力为起点自建应用 |
+| minimal | 使用文档 | 以身份与管理能力为起点自建应用 |
 
 只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 17 张核心表和文章表。完整项目共 43 张表。需要创作功能时，`--with ai` 会一并安装计费模块。
 
@@ -54,28 +56,19 @@ node cli/tenonbox.mjs upgrade verify --dir ../my-studio
 
 ## 框架与运行环境
 
-项目预设与框架可以分别选择。默认使用 Vite，Node 与 Workers 共用同一个请求处理器。可选入口使用独立锁文件，生成时仅包含选定的适配器。以下示例选择 TanStack Start，将 start 换成 next 即可选择 Next.js。
+所有预设都使用同一套 TanStack Start 文件路由和根锁文件。开发与构建需 Vite；生产服务由 Nitro 生成。Node/Docker 连接 SQLite 或 PostgreSQL，Cloudflare Workers 使用 D1。
 
-```sh
-node cli/tenonbox.mjs create ../my-app --framework start --preset studio
-cd ../my-app
-npm ci
-npm ci --prefix adapters/start
-npm run dev --prefix adapters/start
-```
+- Node：`npm run build` 后执行 `npm start`。
+- Workers：`npm run worker:dev` 构建 Worker 并启动本机预览，不部署。
 
-| 入口 | 服务端 | 接入说明 |
-| --- | --- | --- |
-| Vite + TanStack Router | Node.js、Docker、Cloudflare Workers | [部署指南](docs/deployment.md) |
-| Next.js App Router | 常驻 Node.js | [Next.js 指南](docs/next.md) |
-| TanStack Start | 常驻 Node.js | [Start 指南](docs/start.md) |
+参见 [Start 入口](docs/start.md) 和 [部署指南](docs/deployment.md)。已有旧项目请先按[升级指南](docs/cli.md#升级)预演，保留自己的页面和数据。
 
 ## 从创作到运营
 
 - **交易与使用量**。商品价格由服务端确定，任务先预占积分，成功结算，失败按原批次释放。支持退款追缴、到期、续订、兑换码和推广提现记录。
 - **站点运营**。用户中心、工单收件箱、博客、付费展示审核、用户动态、转化统计和通知队列。提现由管理员在线下打款后确认。
 - **机器访问**。在访问令牌页选择操作范围，从 `/api/operations` 读取当前可用操作。REST、OpenAPI、MCP 使用同一操作定义。敏感操作可预览，机器发起的审批请求由人复核，再按当前权限执行。
-- **部署**。React、TanStack Router 和 Vite 组成 Web 客户端。服务端通过 Web Request / Response 接入 Node 和 Cloudflare Workers，可选 SQLite、PostgreSQL 或 D1。
+- **部署**。公共页面由 Start 在服务端渲染。Node 和 Workers 使用相同的页面和业务接口，按各自的部署配置连接数据库。
 
 ## 工程指南
 
@@ -92,6 +85,6 @@ npm run dev --prefix adapters/start
 
 ## 运行边界
 
-[M4-C 验收记录](docs/testing.md#m4-c-验收记录)列出三个入口的本机实测结果、模块裁剪范围与上线前复核项。
+[验证手册](docs/testing.md)列出本机测试与上线前复核项。
 
-三种运行环境共用关系表和按工作区划分的业务事务。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。
+两个部署目标共用关系表和按工作区划分的业务事务。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。

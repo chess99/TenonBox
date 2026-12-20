@@ -6,7 +6,7 @@ import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
-import { allowed, distribution, secretPattern } from '../cli/files.mjs'
+import { allowed, distribution, retiredFiles, secretPattern } from '../cli/files.mjs'
 import { assemble } from '../cli/assemble.mjs'
 import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
@@ -19,8 +19,8 @@ function fail(file, line, message) {
 }
 
 // 同时检查未入库的源码和已跟踪的文件。生成项目也可在 Git 之外运行。
-const ignored = new Set(['.git', 'node_modules', 'dist', '.data', '.next', '.tanstack', '.wrangler', 'coverage'])
-const generated = new Set(['adapters/start/src/routeTree.gen.ts', 'adapters/next/next-env.d.ts'])
+const ignored = new Set(['.git', 'node_modules', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'test-results', 'playwright-report'])
+const generated = new Set(['src/routeTree.gen.ts'])
 const files = new Set()
 function walk(dir = '') {
   for (const entry of readdirSync(dir || '.', { withFileTypes: true })) {
@@ -32,12 +32,15 @@ function walk(dir = '') {
 walk()
 const listed = new Set(allowed)
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
-if (files.has('.tenonbox.json') && (![1, 2].includes(project?.format) || typeof project.version !== 'string' || !project.version ||
-    !['vite', 'next', 'start'].includes(project.framework) ||
+if (files.has('.tenonbox.json') && (project?.format !== 3 || typeof project.version !== 'string' || !project.version ||
+    project.framework !== 'start' ||
     !['sqlite', 'pg', 'd1'].includes(project.database) || !Array.isArray(project.modules) ||
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
   throw new Error('.tenonbox.json 无效项目清单')
 if (!project) {
+  for (const name of ['index.html', ...retiredFiles]) {
+    if (!listed.has(name) && files.has(name)) fail(name, 1, '发行源仍包含旧入口或退役文件')
+  }
   const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
   const sources = new Set([...files, ...(tracked.stdout?.split('\0').filter(file => existsSync(file)) ?? [])])
   for (const file of sources) {
@@ -55,10 +58,10 @@ const expectedFiles = new Set(distribution(project?.framework, selected))
 if (!project && (allowed.length < 170 || selected.length !== 7))
   fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
 if (project) {
-  const untracked = new Set(project.format === 2 ? starterFiles : ['src/product.json'])
+  const untracked = new Set(starterFiles)
   const workflow = '.github/workflows/verify.yml'
-  if (project.framework === 'vite' && files.has(workflow) && read(workflow).includes('adapters/'))
-    fail(workflow, 1, 'Vite 项目不能引用未分发的框架适配器')
+  if (files.has(workflow) && read(workflow).includes('adapters/'))
+    fail(workflow, 1, '工作流不能引用旧的框架适配器')
   for (const file of allowed) {
     if (!expectedFiles.has(file) && files.has(file)) fail(file, 1, '裁剪后仍有分发文件残留')
     if (expectedFiles.has(file) && !untracked.has(file) && !Object.hasOwn(project.files, file))
@@ -150,7 +153,8 @@ function trace(file) {
     else if (name.startsWith('.') && !files.has(path)) fail(file, line, 'Workers 缺少本地依赖 ' + name)
   }
 }
-trace('src/platform/worker.ts')
+trace('src/platform/runtime.worker.server.ts')
+trace('src/platform/worker-cron.ts')
 trace('src/platform/db/runtime.ts')
 
 // 加载真实注册表和方言元数据前先完成静态检查，避免执行违规导入。

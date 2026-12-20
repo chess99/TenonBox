@@ -34,9 +34,9 @@ async function run(target) {
   const env={...process.env,HOST:'127.0.0.1',PORT,APP_URL,TENON_DATA_DIR:dir,DATABASE_URL:url,
     TENON_SANDBOX:'true',WRANGLER_SEND_METRICS:'false',CI:'true'}
   for(const key of ['RESEND_API_KEY','EMAIL_FROM','ADMIN_EMAIL','TEST_POSTGRES_URL','TEST_MYSQL_URL','STRIPE_SECRET_KEY','OPENAI_API_KEY','TURSO_DATABASE_URL']) delete env[key]
-  const cmd=worker?['node_modules/wrangler/bin/wrangler.js','dev','--local','--ip','127.0.0.1','--port',PORT,
+  const cmd=worker?['node_modules/wrangler/bin/wrangler.js','dev','--local','--config','.output-worker/server/wrangler.json','--ip','127.0.0.1','--port',PORT,
     '--inspector-port',await port(),'--persist-to',dir,'--var','TENON_SANDBOX:true',
-    '--var','APP_URL:'+APP_URL,'--show-interactive-dev-session=false']:['dist/server/platform/node.js']
+    '--var','APP_URL:'+APP_URL,'--show-interactive-dev-session=false']:['.output/server/index.mjs']
   const child=spawn(process.execPath,cmd,{env,windowsHide:true,stdio:['ignore','inherit','inherit'],detached:process.platform!=='win32'})
   try {
     let ready=false
@@ -62,10 +62,11 @@ async function run(target) {
   }
 }
 
-if(!existsSync('dist/server/platform/node.js'))throw new Error('请先运行 npm run build')
 const targets=process.argv.slice(2)
 for(const name of targets.length?targets:['sqlite','d1']){
   if(!['d1','pg','sqlite'].includes(name))throw new Error('未知测试环境 '+name)
   console.log('\nTenonBox · '+name)
+  const artifact = name === 'd1' ? '.output-worker/server/wrangler.json' : '.output/server/index.mjs'
+  if(!existsSync(artifact))throw new Error('缺少 '+artifact+'，请先运行 npm run '+(name==='d1'?'build:worker':'build'))
   await run(name)
 }

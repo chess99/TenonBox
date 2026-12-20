@@ -57,8 +57,8 @@ function pruneLock(packages) {
   for (const path of Object.keys(packages)) if (!keep.has(path)) delete packages[path]
 }
 
-// 从项目清单重新生成，允许以已裁剪的 Vite 项目作为下一次发行源。
-function workflow({ framework, database }) {
+// 从项目清单重新生成，允许以已裁剪的项目作为下一次发行源。
+function workflow({ database }) {
   const postgres = database === 'pg' ? `
     services:
       postgres:
@@ -75,12 +75,8 @@ function workflow({ framework, database }) {
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance` : ''
   const worker = database === 'd1' ? `
-      - run: npx wrangler deploy --dry-run --outdir .data/worker` : ''
-  const adapter = framework === 'vite' ? '' : `
-      - run: npm ci --prefix adapters/${framework}
-      - run: npm run build --prefix adapters/${framework}
-      - run: npm test --prefix adapters/${framework}
-      - run: npm run test:e2e --prefix adapters/${framework}`
+      - run: npm run build:worker
+      - run: npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker` : ''
   return Buffer.from(`name: Verify
 on:
   push:
@@ -105,6 +101,6 @@ jobs:
       - run: npm test${connection}
       - run: npm run build${worker}
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e${adapter}
+      - run: npm run test:e2e
 `)
 }

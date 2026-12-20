@@ -1,17 +1,14 @@
-# 默认镜像只构建 Vite 客户端和 Node 服务。
+# 仅传入生成 TanStack Start / Nitro Node 产物所需的源码和配置。
 **
 !package.json
 !package-lock.json
 !tsconfig.json
-!tsconfig.server.json
 !vite.config.ts
-!index.html
 !src/
 !src/**
 !public/
 !public/**
 !scripts/
-!scripts/dev.ts
 !scripts/check-bundle.mjs
 
 # 即使位于允许的源码目录，也不发送私有数据、依赖或测试产物。
@@ -21,8 +18,10 @@ tests/
 **/node_modules/
 **/.data/
 **/.wrangler/
-**/.next/
+**/.output*/
+**/.nitro/
 **/.tanstack/
+**/routeTree.gen.ts
 **/.vite/
 **/.cache/
 **/dist/

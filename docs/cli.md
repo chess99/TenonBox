@@ -10,7 +10,7 @@ node cli/tenonbox.mjs doctor
 npm run dev
 ```
 
-默认生成全功能的 `studio` 和 Vite 入口。可选 [五种预设](presets.md)。`--framework next` 或 `--framework start` 额外分发 [Next.js](next.md) 或 [TanStack Start](start.md) 入口及独立锁文件。`--database sqlite|pg|d1` 校验并记录目标数据库，默认 `sqlite`。该选项不创建远端资源，也不切换驱动。Node 按 `DATABASE_URL` 选择 PostgreSQL 或本机 SQLite，Workers 使用 D1 绑定。
+默认生成全功能的 `studio`。所有[产品预设](presets.md)都使用同一个 [TanStack Start 根工程](start.md)和根锁文件；`--framework start` 可省略。`--database sqlite|pg|d1` 校验并记录目标数据库，默认 `sqlite`。该选项不创建远端资源，也不切换驱动。Node 按 `DATABASE_URL` 选择 PostgreSQL 或本机 SQLite，Workers 使用 D1 绑定。
 
 ```sh
 node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase
@@ -23,11 +23,11 @@ node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --dat
 
 每个项目都包含核心单测、数据库契约测试、`tests/core.spec.ts` 和 `.github/workflows/verify.yml`。模块的专属测试与源码一起安装或移除。例如从 `studio` 排除 `support` 后，工单测试随之移除，计费、创作、文章、令牌和核心浏览器场景保留。
 
-选择 `--framework start` 后，`adapters/start/src/routes/` 下的文件路由也随模块增减。`content` 管理 `blog.index.tsx`、`blog.$slug.tsx` 和 `cases.tsx`，`billing` 管理 `pricing.tsx`，`showcase` 管理 `showcase.tsx`。例如 `minimal` 加装 `billing` 后会补入定价路由并更新 `.tenonbox.json`。运行 `npm run check:arch` 可核对分发文件和指纹范围，再构建 Start 以重新生成路由树。自定义页面和测试也要遵守分层约束。
+`src/routes/` 下的文件路由也随模块增减。`content` 管理 `blog.index.tsx`、`blog.$slug.tsx` 和 `cases.tsx`，`billing` 管理 `pricing.tsx`，`showcase` 管理 `showcase.tsx`。例如 `minimal` 加装 `billing` 后会补入定价路由并更新 `.tenonbox.json`。运行 `npm run check:arch` 可核对分发文件和指纹范围，再构建 Start 以重新生成路由树。自定义页面和测试也要遵守分层约束。
 
-工作流在 Node.js 24 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。默认 `sqlite` 无需数据库服务。`pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`，`d1` 会执行 Wrangler 本地打包预演。Vite 项目仅运行根目录的验证步骤。`next` 和 `start` 项目只追加所选适配器的安装、构建、沙盒测试和浏览器测试。
+工作流在 Node.js 24 上执行依赖安装、架构检查、单测、构建和 Chromium 验收。默认 `sqlite` 无需数据库服务。`pg` 会启动 PostgreSQL 17 服务并为单测设置 `TEST_POSTGRES_URL`，`d1` 会执行 Wrangler 本地打包预演。所有工作流都在根目录安装依赖并运行测试。
 
-`check`、`update`、`add` 和 `remove` 使用清单里的框架和数据库生成工作流并比较指纹。生成项目用作发行源时，只能提供自身包含的模块和框架文件。跨框架生成请使用完整发行目录。
+`check`、`update`、`add` 和 `remove` 使用清单里的数据库目标生成工作流并比较指纹。生成项目用作发行源时，只能提供自身包含的模块。
 
 ## 修改功能
 
@@ -79,12 +79,14 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 | 归属 | 范围 | 升级行为 |
 | --- | --- | --- |
-| `starter` | `src/product.json`、`src/ui/site.json`、`index.html`、`public/tenon.svg`、`public/social.svg`、`README.md` | 首次生成或文件缺失时写入。已有内容原样保留。显式增删或开关模块时仍更新产品功能配置 |
+| `starter` | `src/product.json`、`src/ui/site.json`、`public/tenon.svg`、`public/social.svg`、`README.md` | 首次生成或文件缺失时写入。已有内容原样保留。显式增删或开关模块时仍更新产品功能配置 |
 | `generated` | CI 工作流、`wrangler.jsonc`、`.tenonbox.json` | 工作流与部署配置参与指纹比较。清单最后写入，不记录自身指纹 |
 | `managed` | 其余已分发文件，包括源码、测试、锁文件 | 比较上次发行、本地、新发行三份内容 |
 | `user` | 项目自行添加的文件 | 保留在原处，不写入清单 |
 
-清单格式 2 只记录受管文件和生成配置的 SHA-256。旧格式 1 可直接检查和升级，实际更新后自动转为格式 2，移除初始文件的旧指纹。请将清单纳入版本控制。`inspect` 跳过依赖、构建输出、版本库、运行数据和框架自动生成的路由树及类型文件。`upgradeReady` 表示受管文件和生成配置都存在且与基线一致。出现本地改动时先查看 `modifiedManaged`、`missingManaged`，再用 `upgrade plan` 判断有无冲突。
+清单格式 3 记录统一的 Start 根工程，仅保存受管源码和生成配置的 SHA-256。旧版格式 1/2 的 Vite、Next 或 Start 项目需从新版发行目录运行 `upgrade plan`、`upgrade apply`，再增删模块。请将清单纳入版本控制。`inspect` 跳过依赖、构建输出、版本库、运行数据和框架自动生成的路由树及类型文件。`upgradeReady` 表示受管文件和生成配置都存在且与基线一致。出现本地改动时先查看 `modifiedManaged`、`missingManaged`，再用 `upgrade plan` 判断有无冲突。
+
+旧入口只移除清单中仍匹配基线的文件，发现定制内容先报告冲突，整个计划不写入。旧 `index.html` 保留在原处，不再负责渲染；请手动迁移其定制内容。适配器目录下的私有配置、自己添加的文件以及原数据库不参与清理。切换启动目录前显式配置 `TENON_DATA_DIR` 的绝对路径或原数据库连接，防止误用空库。
 
 准备可信的新发行目录，建议先提交项目改动并备份数据库。若 `src/product.json` 丢失，升级会按已安装模块重新生成默认配置并启用这些模块。原品牌和停用状态需从备份还原。以下命令从新发行目录执行。也可从项目目录运行本地 CLI 并明确提供 `--source <发行目录>`，若新版本增加文件，应优先使用新版本 CLI。
 

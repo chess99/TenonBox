@@ -4,51 +4,55 @@ export const secretPattern = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:sk_live
 
 // 正向清单。新模块须显式登记，所有源文件和目标路径都经逐级检查。
 const files = {
-  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE NOTICE README.md index.html package-lock.json package.json playwright.config.ts tsconfig.json tsconfig.server.json vite.config.ts wrangler.jsonc',
+  '': '.dockerignore .gitattributes .gitignore AGENTS.md Dockerfile LICENSE NOTICE README.md package-lock.json package.json playwright.config.ts tsconfig.json vite.config.ts wrangler.jsonc',
   '.github/workflows': 'verify.yml',
   cli: 'tenonbox.mjs assemble.mjs files.mjs modules.mjs',
-  docs: 'settings.md start.md next.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
-  public: 'tenon.svg social.svg robots.txt',
-  scripts: 'dev.ts check-arch.mjs check-bundle.mjs',
-  'adapters/shared': 'server.ts verify.mjs',
-  'adapters/start': '.gitignore package.json package-lock.json tsconfig.json vite.config.ts serve.mjs verify.mjs playwright.config.ts',
-  'adapters/start/src': 'ssr.ts server.tsx router.tsx routes/__root.tsx routes/index.tsx routes/docs.tsx routes/help.tsx routes/changelog.tsx routes/terms.tsx routes/privacy.tsx routes/$.tsx routes/blog.index.tsx routes/blog.$slug.tsx routes/cases.tsx routes/pricing.tsx routes/showcase.tsx routes/api.$.ts routes/sitemap[.]xml.ts',
-  'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
-  'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
-  src: 'product.ts product.json',
+  docs: 'settings.md start.md roles.md commerce.md content.md databases.md domestic.md contract.md domain.md platform.md presets.md providers.md cli.md deployment.md testing.md',
+  public: 'tenon.svg social.svg',
+  scripts: 'check-arch.mjs check-bundle.mjs',
+  src: 'product.ts product.json cloudflare.d.ts locale.ts router.tsx server.tsx ssr.ts',
+  'src/routes': '__root.tsx index.tsx docs.tsx help.tsx changelog.tsx terms.tsx privacy.tsx $.tsx blog.index.tsx blog.$slug.tsx cases.tsx pricing.tsx showcase.tsx api.$.ts sitemap[.]xml.ts robots[.]txt.ts llms[.]txt.ts',
   'src/contracts': 'modules.ts ownership.ts',
   'src/domain': 'affiliate.ts art.ts catalog.ts trial.ts commerce.ts community.ts posts.ts support.ts credits.ts fixtures.ts fulfillment.ts fulfillment.modules.ts showcase.ts subscription.ts generation.ts core.test.ts billing.test.ts ai.test.ts content.test.ts support.test.ts showcase.test.ts affiliate.test.ts index.ts model.ts operation.ts queries.ts render.ts view.ts',
-  'src/platform': 'trial.test.ts backup.ts jobs.ts jobs.test.ts site-health.ts concurrency.test.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts account-mail.ts account-mail.test.ts features.ts http.ts local.ts model.ts node.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts worker.ts fixtures.ts core.test.ts billing.test.ts stripe-refunds.test.ts ai.test.ts content.test.ts showcase.test.ts support.test.ts affiliate.test.ts agents.test.ts storage.test.ts cli.test.ts',
+  'src/platform': 'trial.test.ts backup.ts jobs.ts jobs.test.ts site-health.ts concurrency.test.ts databases.test.ts mysql.ts turso.ts actions.ts admin.ts api.ts auth.ts account-mail.ts account-mail.test.ts features.ts local.ts model.ts dispatch.server.ts runtime.server.ts runtime.node.server.ts runtime.worker.server.ts worker-cron.ts node-start.ts oauth.ts outbox.ts protocol.ts roles.ts seo.ts settings.ts settings.test.ts storage.ts fixtures.ts core.test.ts billing.test.ts stripe-refunds.test.ts ai.test.ts content.test.ts showcase.test.ts support.test.ts affiliate.test.ts agents.test.ts storage.test.ts cli.test.ts',
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts period-report.ts affiliate-lines.ts migrations.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts stripe-refunds.ts paypal.ts subscriptions.ts storage.ts types.ts fixtures.ts models.test.ts payments.test.ts',
-  'src/ui': 'Launch.tsx launch.css PeriodReport.tsx PartnerOps.tsx SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx StripeRefund.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
-  tests: 'launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs presets.mjs upgrade-history.mjs worker-payments.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
+  'src/ui': 'Launch.tsx launch.css PeriodReport.tsx PartnerOps.tsx SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx StripeRefund.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css main.tsx routes.ts',
+  tests: 'launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
 }
-export const allowed = Object.entries(files).flatMap(([dir, names]) =>
+const paths = directories => Object.entries(directories).flatMap(([dir, names]) =>
   names.split(' ').map(name => dir ? dir + '/' + name : name))
+
+export const allowed = paths(files)
 
 // 发行源自身的验收脚本，不随用户项目分发。
 const repoOnly = new Set([
-  'src/platform/jobs.test.ts', 'src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs', 'tests/worker-payments.mjs',
+  'src/platform/jobs.test.ts', 'src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/start-gate.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs', 'tests/worker-payments.mjs',
 ])
 
 // 仅迁移旧清单中曾受管的文件，不从项目清单读取任意待删除路径。
 export const retiredFiles = [
+  ...paths({
+    'adapters/shared': 'server.ts verify.mjs',
+    'adapters/start': '.gitignore package.json package-lock.json tsconfig.json vite.config.ts serve.mjs verify.mjs playwright.config.ts',
+    'adapters/start/src': 'ssr.ts server.tsx router.tsx routes/__root.tsx routes/index.tsx routes/docs.tsx routes/help.tsx routes/changelog.tsx routes/terms.tsx routes/privacy.tsx routes/$.tsx routes/blog.index.tsx routes/blog.$slug.tsx routes/cases.tsx routes/pricing.tsx routes/showcase.tsx routes/api.$.ts routes/sitemap[.]xml.ts',
+    'adapters/next': '.gitignore package.json package-lock.json next.config.mjs tsconfig.json server.ts verify.mjs playwright.config.ts',
+    'adapters/next/app': 'layout.tsx client.tsx [[...route]]/page.tsx api/[...path]/route.ts sitemap.xml/route.ts robots.txt/route.ts tenon.svg/route.ts social.svg/route.ts',
+  }),
+  'docs/next.md', 'scripts/dev.ts', 'src/ui/entry.tsx', 'public/robots.txt', 'tsconfig.server.json',
+  'src/platform/node.ts', 'src/platform/worker.ts', 'src/platform/http.ts',
   ...repoOnly, 'adapters/start/src/meta.ts', 'src/domain/domain.test.ts', 'src/platform/platform.test.ts',
   'src/providers/providers.test.ts', 'tests/workbench.spec.ts',
 ]
 
 export function distribution(framework, selected = allModules) {
-  if (!framework) return allowed
+  if (framework === undefined) return allowed // 发行仓库自检（包括不分发的测试）。
+  if (framework !== 'start') throw new Error('新项目仅分发 TanStack Start 根工程')
   const excluded = new Set(allModules.filter(key => !selected.includes(key)).flatMap(key => modules[key].files))
   if (!selected.includes('ai') && !selected.includes('content')) {
     excluded.add('src/domain/art.ts')
     excluded.add('src/ui/art.ts')
   }
   if (!selected.includes('billing')) excluded.add('src/providers/http.ts')
-  return allowed.filter(name => {
-    if (excluded.has(name) || repoOnly.has(name)) return false
-    const adapter = name.startsWith('adapters/') && name.split('/')[1]
-    return !adapter || adapter === framework || (adapter === 'shared' && framework !== 'vite')
-  })
+  return allowed.filter(name => !excluded.has(name) && !repoOnly.has(name))
 }

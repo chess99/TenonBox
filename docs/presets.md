@@ -21,7 +21,7 @@ node cli/tenonbox.mjs create ./my-site --preset launch --brand "Field Notes" --b
 node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier" --blocks workflow,faq
 ```
 
-创建时指定品牌还会生成首字图标、带品牌名的分享图和静态 HTML 标题；这些素材归项目所有，升级时保留。新版预设首页均保留主标题与注册按钮，`blocks` 控制其下方区块的顺序及取舍：story（说明）、workflow（使用流程）、faq（常见问题）。生成后可在 `src/product.json` 改顺序或置空；旧配置没有该字段时采用默认排列。关闭展示模块后不再显示投稿和目录的承诺；关闭支付后不再链接定价。要自定义首页主文案，在同一文件添加 `"launchCopy":{"title":["中文标题","English title"],"summary":["中文简介","English description"]}`；此配置也用于分享摘要。自主编辑的介绍需与实际启用的模块一致。切换中英文及明暗主题可预览两套布局。已有预设的默认首页不变。
+创建时指定品牌还会生成首字图标和带品牌名的分享图；这些素材归项目所有，升级时保留。新版预设首页均保留主标题与注册按钮，`blocks` 控制其下方区块的顺序及取舍：story（说明）、workflow（使用流程）、faq（常见问题）。生成后可在 `src/product.json` 改顺序或置空；旧配置没有该字段时采用默认排列。关闭展示模块后不再显示投稿和目录的承诺；关闭支付后不再链接定价。要自定义首页主文案，在同一文件添加 `"launchCopy":{"title":["中文标题","English title"],"summary":["中文简介","English description"]}`；此配置也用于分享摘要。自主编辑的介绍需与实际启用的模块一致。切换中英文及明暗主题可预览两套布局。已有预设的默认首页不变。
 
 ## 模块边界
 
@@ -31,17 +31,9 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 
 根仓库始终保留 7 个模块、43 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
 
-| 创建选项 | 新库表数 | 领域操作数 | 模块路由入口数 | 直接运行依赖数 |
-| --- | ---: | ---: | ---: | ---: |
-| `--preset studio` | 42 | 79 | 12 | 7 |
-| `--preset saas` | 38 | 62 | 6 | 6 |
-| `--preset api` | 31 | 48 | 5 | 6 |
-| `--preset content` | 29 | 46 | 5 | 7 |
-| `--preset content --without billing,showcase` | 18 | 17 | 2 | 7 |
-| `--preset minimal` | 17 | 13 | 0 | 6 |
-| `--preset minimal --with ai` | 29 | 47 | 5 | 6 |
+每个生成项目可执行 `npm run check:arch` 查看实际表数、操作和模块路由数。`npm ci` 按该项目裁剪后的根锁文件安装。
 
-17 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面，依赖数按根包的 `dependencies` 统计。
+17 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面。
 
 `schema_migrations` 随核心分发。工作区版本和角色更新时间适用于所有预设，审批归属迁移只随 `agents` 安装。移除模块后旧库保留历史记录，使用 `npm run db -- status` 只读核对。品牌、站点文案和图标属于 `starter`，切换模块不会用发行版覆盖定制内容。详见[文件归属与升级](cli.md#升级)。
 

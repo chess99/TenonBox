@@ -62,7 +62,7 @@ POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。�
 
 设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写接受 `input.prompt` 且只需该必填参数的具体模型版本哈希。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
 
-POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 表示尚未交付。作品库可查看服务商进度、文件下载、存储确认或具体重试原因。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。常驻 Node 服务每 15 秒、Workers Cron 每分钟扫描到期任务，每批最多顺序处理 4 个。首次使用后已启动的 Next / Start Node 服务使用同一机制。服务进程休眠、未启动或未启用 Cron 时不会后台处理，超时后按既有规则释放预占。
+POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 表示尚未交付。作品库可查看服务商进度、文件下载、存储确认或具体重试原因。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。常驻 Node 服务每 15 秒、Workers Cron 每分钟扫描到期任务，每批最多顺序处理 4 个。Node 服务在进程启动时初始化任务定时器。服务进程休眠、未启动或未启用 Cron 时不会后台处理，超时后按既有规则释放预占。
 
 Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。已保存预测编号的任务可以在关闭页面后继续。未开始派发、缺少上游编号、同步文本/图像调用均不由后台另行派发。升级前已有编号且仍有轮询租约的旧记录，无法确定此前是否已写存储，保守等待超时，不重放。开始 PUT 前持久化保存阶段；PUT 结果未知或服务在此处中断时不再重写文件，即使租约过期。失败或超时释放预占，可能的孤立文件需站长在存储端独立核实。
 

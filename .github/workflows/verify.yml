@@ -17,7 +17,7 @@ jobs:
 
   acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine
@@ -42,10 +42,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:arch
+      - run: npm run build
+      - run: npm run build:worker
       - run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
-      - run: npm run build
       - run: node --import tsx tests/upgrade-history.mjs
       - run: node tests/worker-payments.mjs
       - run: node tests/matrix.mjs sqlite pg d1
@@ -53,7 +54,9 @@ jobs:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
-      - run: npx wrangler deploy --dry-run --outdir .data/worker
+      - run: node tests/start-gate.mjs node .output/server/index.mjs
+      - run: node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
+      - run: npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
 
   presets:
     runs-on: ubuntu-latest
@@ -68,40 +71,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            adapters/start/package-lock.json
-            adapters/next/package-lock.json
       - run: npm ci
-      - run: npm ci --prefix adapters/start
-      - run: npm ci --prefix adapters/next
       - run: npx playwright install --with-deps chromium
       - run: node tests/presets.mjs
-
-  frameworks:
-    strategy:
-      fail-fast: false
-      matrix:
-        framework: [next, start]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
-      TARGET: adapters/${{ matrix.framework }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            adapters/${{ matrix.framework }}/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix "$TARGET"
-      - run: npm run build --prefix "$TARGET"
-      - run: npx playwright install --with-deps chromium
-      - run: npm test --prefix "$TARGET"
-      - run: npm run test:e2e --prefix "$TARGET"

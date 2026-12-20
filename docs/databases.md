@@ -12,7 +12,7 @@ Node 服务与备份工具读取相同的进程环境变量。配置数据库之
 
 Node 服务和备份命令只接受 SQLite 与 PostgreSQL。MySQL 和 libSQL 仅保留驱动协议测试。若环境中仍有 TURSO_DATABASE_URL，启动前需移除或显式指定 DATABASE_URL。Workers 入口使用 D1 绑定，打包时不加载 Node 驱动。
 
-CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Start 和 Next.js 的本机验收分别使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
+CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
 
 ## 版本化迁移
 

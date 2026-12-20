@@ -20,64 +20,50 @@
 
 ## 发行仓库发布前检查
 
-使用 Node.js 24.12 或更高版本。从仓库根目录为根工程、`adapters/start` 和 `adapters/next` 分别按锁文件安装依赖。准备 Playwright Chromium 或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。发行仓库 CI 在独立的 `presets` 任务中安装这三套依赖并运行裁剪矩阵。
+使用 Node.js 24.12 或更高版本。从根目录执行 `npm ci`。准备 Playwright Chromium，或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。CI 单独运行裁剪矩阵。
 
 ```sh
 npm run check:arch
 npm run build
+npm run build:worker
 npm test
 node --import tsx tests/upgrade-history.mjs
 node tests/worker-payments.mjs
 node tests/matrix.mjs sqlite d1
 npm run test:e2e
 node tests/presets.mjs
-npm run build --prefix adapters/start
-npm test --prefix adapters/start
-npm run test:e2e --prefix adapters/start
-npm run build --prefix adapters/next
-npm test --prefix adapters/next
-npm run test:e2e --prefix adapters/next
-npx wrangler deploy --dry-run --outdir .data/worker
+node tests/start-gate.mjs node .output/server/index.mjs
+node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
+npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
 git diff --check
 ```
 
 ## 架构检查
 
-`npm run check:arch` 检查领域层和前端层的导入、Workers 两个入口的本地依赖闭包、分发文件和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
+`npm run check:arch` 检查领域层和前端层的导入、Workers 运行时与 Cron 等入口的本地依赖闭包、分发文件和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
 
-发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查所有适配器、7 个模块、43 张表（含 17 张核心表）、89 个领域操作和 13 个路由入口。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
+发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查统一的 Start 路由、两类运行时、7 个模块、43 张表（含 17 张核心表）、89 个领域操作和 13 个路由入口。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
 
 ## 构建与首屏脚本
 
-`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行类型检查、服务端编译、Vite 生产构建和入口预算检查。实际镜像构建由发行仓库 CI 的 Docker 任务执行。
+`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行 Nitro Node 构建、类型和脚本预算检查，并核对启动文件。实际镜像构建由发行仓库 CI 的 Docker 任务执行。
 
 `scripts/check-bundle.mjs` 从客户端入口递归解析静态导入和再导出，按文件去重，累计原始字节和逐文件 gzip 字节。动态导入只在页面实际预加载对应脚本时计入该页预算。
 
 | 检查范围 | 原始上限（字节） | gzip 上限（字节） |
 | --- | ---: | ---: |
-| Vite 入口及静态依赖 | 360,000 | 120,000 |
 | Start 入口及静态依赖 | 415,000 | 140,000 |
 | Start 单页脚本和模块预加载的静态依赖 | 445,000 | 150,000 |
 
-单页预算检查 `/docs`、`/admin`、`/studio` 和已启用的 `/blog`、`/pricing`。[Start 验收](start.md#验收)另检查默认产品的 11 个公开地址。先核对原始响应的标题、正文、规范链接、分享元数据和 JSON-LD，再关闭 JavaScript，以 1440 和 375 像素宽度检查可见内容与横向溢出。开启脚本后检查英文、深色主题、水合错误和各页实际请求的脚本，包括映射到产品首页的 `/`。
+公开页行为由 `tests/start-gate.mjs` 分别启动 Node 服务和本机 workerd 沙盒验证，不把 Node 渲染结果推定为 Worker 结果。
 
 ## 预设与生命周期
 
-`node tests/presets.mjs` 在 `.data/presets-*` 下生成项目，逐一核对模块源码与测试、依赖和锁文件、指纹清单、工作流及 CLI 更新计划，再运行架构检查。Start 和 Next.js 直接从完整仓库生成，分别链接根目录和对应适配器的依赖。每次启动沙盒都选择本机空闲端口。脚本退出时清理本次创建的临时目录。
+`node tests/presets.mjs` 在 `.data/presets-*` 下生成项目，逐一核对模块源码与测试、依赖和锁文件、指纹清单、工作流及 CLI 更新计划，再运行架构检查。所有预设共用根入口；脚本只在本机空闲端口启动沙盒，结束时清理该次临时数据。
 
-| 入口 | 生成组合 | 运行检查 |
-| --- | --- | --- |
-| Vite | 五个预设，另加纯内容站、最小项目加 AI、创作站去工单 | 类型检查、服务端编译、Vite 构建、注册和 SQLite 实表检查 |
-| Start | `minimal`，同目录加装 `billing` 后复测 | 基础 6 页，加装后恢复定价文件路由并验证 7 页，禁用脚本核对三个套餐 |
-| Start | `content --without billing,showcase` | 9 页，含博客、中文文章 Markdown 正文及案例，检查未请求计费和创作脚本 |
-| Start | `studio --without support` | 11 页，核对工单文件已移除，运行剩余单测 |
-| Next.js | `minimal`、`content --without billing,showcase` | 两次生产构建和生成项目沙盒检查 |
+矩阵覆盖常用预设和裁剪组合。每个生成项目构建自己的路由树与 Nitro Node 产物，检查注册、SQLite 表、启用模块的实际写入、OpenAPI 和关闭模块的拒绝响应。最小项目加入自定义页面，停服加装计费与推广，再连接同一数据库验证旧账户购买、新用户返佣。另有测试核对定价和内容路由是否随模块增删。
 
-各适配器在生成目录执行对应的构建和测试脚本。Start 会先生成路由树，再核对入口预算、类型和服务端渲染。Next.js 核对匿名状态、接口、站点地图、私有页索引规则和静态资源。完整 HTTP 业务验收和两套适配器的端到端测试在发行仓库单独运行。
-
-Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、OpenAPI 和缺失模块的拒绝响应。最小项目添加自定义页面后运行单测和核心浏览器用例。随后注册两名用户，停服加装计费与推广，重新构建并连接原库，验证旧账户购买、三人的邀请码及新用户付款返佣。移除工单的创作站也会运行剩余单测。
-
-`src/platform/cli.test.ts` 交叉检查三种框架与 `sqlite`、`pg`、`d1` 生成的九份工作流，核对适配器路径、PostgreSQL 服务和 Wrangler 打包步骤。另测旧测试文件迁移、依赖冲突、只读预演、本地修改保护和升级冲突。文章场景在真实库写入历史行，依次停用、启用、离线移除、恢复模块，重新初始化后检查原记录。
+`src/platform/cli.test.ts` 对 `sqlite`、`pg`、`d1` 三种目标逐一检查新工程只有一份锁文件、不含旧适配器、工作流对应 PostgreSQL 和 Workers 配置。升级用例保留用户文件；退役入口如有本地改动，整批更新停止。
 
 发行验收 `node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。未验证真实商户或远端部署。
 
@@ -85,7 +71,7 @@ Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、Ope
 
 `node --import tsx tests/upgrade-history.mjs` 从本仓库的固定提交 `e1e8b13` 导出旧代码，在空白 SQLite 文件及本地 D1 中实际注册、购买、兑换和发布，再用当前代码打开同一数据库。核对历史会话、订单、账本、佣金和已用/未用兑换码，最后二次初始化确认迁移没有重放。运行需要 Git、tar 和包含该提交的本地历史，无需数据库 URL；不切换工作树、不启动公网服务，也不读取线上数据。D1 在本地绑定运行；完整 Workers HTTP 入口由数据库矩阵单独覆盖。
 
-- `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划。双方修改同一受管文件时整批停止。初始文件和自建文件保持原样。应用后用 `upgrade verify` 检查完整性，旧清单转为格式 2 后不应含初始文件指纹。
+- `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划。双方修改同一受管文件时整批停止。初始文件和自建文件保持原样。应用后用 `upgrade verify` 检查完整性，旧清单转为格式 3 后不应含初始文件指纹。
 - `src/platform/cli.test.ts` 比较旧库执行 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 前后的文件字节，再执行两次 `npm run db -- migrate` 核对首次登记和重复执行结果。
 - `src/platform/db/schema.test.ts` 在 SQLite 和本地 D1 检查新库、缺少 `schema_migrations` 和历史列的旧库，核对回填结果与时间戳。去掉 `agents` 后只保留工作区和角色两项迁移。
 
@@ -121,7 +107,7 @@ Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、Ope
 | `tests/acceptance.mjs` | HTTP 注册、用户隔离、并发支付、佣金撤回、任务预占和退回、订阅取消、博客、工单、付费审核、兑换竞争 |
 | `tests/acceptance.mjs` 的 MCP 用例 | 令牌只看到授权工具，预览没有副作用，人工批准后发放积分，撤销令牌立即生效 |
 | `tests/*.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆，对话历史与删除，中文文章搜索与服务端元数据 |
-| `tests/presets.mjs` | 三种框架的裁剪、构建和沙盒验证，Vite 与 Start 的加装回归 |
+| `tests/presets.mjs` | 根工程的预设裁剪、构建、模块加装与本机沙盒回归 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
 根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。预设测试复用上级目录的依赖和编译器，独立分发时还应把生成目录放在其他位置执行一次 `npm ci` 和 `npm run build`。
@@ -133,23 +119,6 @@ Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、Ope
 模型服务需核对任务提交、供应商状态、结果保存、访问权限、超时恢复和实际成本。对外提供服务前单独完成 HTTPS、密钥轮换、域名、邮件送达、备份恢复、隐私与负载验收。
 
 MySQL 与 libSQL 当前只做协议测试，服务端连接与迁移范围见[存储与迁移](databases.md)。
-
-## M4-C 验收记录
-
-2026 年 12 月 18 日在 Windows、Node.js 24.12.0 和 npm 11.6.2 下执行。三个入口的端到端测试均使用 Chrome，根工程设置了 `TENON_E2E_PORT=31895`。
-
-| 验收对象 | 本机结果 |
-| --- | --- |
-| 架构检查 | 214 个分发文件、7 个模块、34 张表、50 条外键、66 个操作、12 个路由入口 |
-| 根工程单测 | 119 项通过、0 项失败、8 项跳过。6 项需要停用相应模块，2 项需要 `TEST_POSTGRES_URL`。Docker 构建上下文和九种工作流组合均通过 |
-| 生产构建 | Vite、Start、Next.js 均通过。Vite 入口及静态依赖为 340,883 B，gzip 112,459 B。Start 为 401,851 B，gzip 132,571 B |
-| HTTP 验收 | Node SQLite、Wrangler 本地 D1、Start 和 Next.js 各通过 15 项，均含父测试 |
-| Chrome 端到端 | Vite、Start、Next.js 各通过 17 项 |
-| 预设与加装 | Vite 8 种、Start 3 种、Next.js 2 种生成组合全部通过。Vite 加装计费与推广、Start 加装计费后复测通过。去工单的 Vite 和 Start 各有 105 项单测通过、8 项跳过 |
-| Start 公开页 | 完整项目通过 11 页。裁剪矩阵中最小项目、加装计费、纯内容站和去工单创作站依次通过 6、7、9、11 页 |
-| Workers 打包预演 | Wrangler 4.173.1 识别 DB 和 ASSETS 绑定，报告 453.95 KiB，gzip 110.32 KiB |
-
-本次未连接 PostgreSQL，未构建或运行 Docker 镜像，未部署远端 Worker。数据库工作流检查、Docker 构建上下文测试和本机 D1 验收的覆盖范围见上文。
 
 ### 上线前仍需复核
 

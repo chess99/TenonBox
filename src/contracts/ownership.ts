@@ -1,7 +1,7 @@
 export type OwnershipTier = 'starter' | 'generated' | 'managed' | 'user'
 
 export const starterFiles = [
-  'src/product.json', 'src/ui/site.json', 'index.html', 'public/tenon.svg', 'public/social.svg', 'README.md',
+  'src/product.json', 'src/ui/site.json', 'public/tenon.svg', 'public/social.svg', 'README.md',
 ] as const
 export const generatedFiles = ['.github/workflows/verify.yml', 'wrangler.jsonc', '.tenonbox.json'] as const
 

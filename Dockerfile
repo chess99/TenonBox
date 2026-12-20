@@ -3,17 +3,15 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-# 按锁文件安装生产依赖，避免整理可选对等依赖时移除已有数据库驱动。
-RUN npm run build && npm ci --omit=dev
+RUN npm run build
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 TENON_DATA_DIR=/data
+ENV NODE_ENV=production NITRO_HOST=0.0.0.0 NITRO_PORT=3000 TENON_DATA_DIR=/data
 RUN mkdir -p /data && chown node:node /data
-COPY --from=build /app/package*.json ./
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules ./node_modules
+# Nitro 随产物复制运行时依赖；最终镜像不包含源码、开发依赖和测试数据。
+COPY --from=build /app/.output ./.output
 USER node
 VOLUME ["/data"]
 EXPOSE 3000
-CMD ["node", "dist/server/platform/node.js"]
+CMD ["node", ".output/server/index.mjs"]

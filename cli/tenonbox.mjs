@@ -23,7 +23,6 @@ const presets = {
 function applyBrand(data, config) {
   const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;').replaceAll("'", '&apos;')
-  const brand = escape([config.brand, config.brandZh].filter(Boolean).join(' '))
   const initial = escape(Array.from(config.brand.trim())[0])
   const ink = config.preset === 'directory' ? '#30335c' : '#203a39', paper = '#fff1d7'
   data.set('public/tenon.svg', Buffer.from(
@@ -34,8 +33,6 @@ function applyBrand(data, config) {
     '"/><g fill="none" stroke-width="40"><circle cx="930" cy="570" r="238" stroke="#dfae97"/><circle cx="1100" cy="570" r="238" stroke="#96b6ae"/></g>' +
     '<text x="68" y="230" font-family="sans-serif" font-weight="700" font-size="' + Math.min(86, Math.floor(900 / Math.max(9, Array.from(config.brand).length))) +
     '" fill="' + paper + '">' + escape(config.brand) + '</text></svg>'))
-  data.set('index.html', Buffer.from(data.get('index.html').toString().replace(/<title>[^<]*<\/title>/, () => '<title>' + brand + '</title>')
-    .replace(/<meta name="description"[^>]*>/, () => '<meta name="description" content="' + brand + '" />')))
 }
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
@@ -175,8 +172,10 @@ function doctor(root, production) {
 
 function readManifest(original) {
   const project = original && JSON.parse(original)
-  if (![1, 2].includes(project?.format) || !project.files || typeof project.files !== 'object' || Array.isArray(project.files))
+  if (![1, 2, 3].includes(project?.format) || !project.files || typeof project.files !== 'object' || Array.isArray(project.files))
     fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
+  if (project.format === 3 ? project.framework !== 'start' : !['vite', 'next', 'start', undefined].includes(project.framework))
+    fail('项目框架无效')
   return project
 }
 
@@ -193,7 +192,7 @@ function inspectProject(root, project, config, distributed) {
     if (data === null) ownership.missingManaged.push(name)
     else if (hash(data) !== project.files[name]) ownership.modifiedManaged.push(name)
   }
-  const ignored = new Set(['node_modules', '.git', 'dist', '.data', '.next', '.tanstack', '.wrangler', 'coverage'])
+  const ignored = new Set(['node_modules', '.git', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'playwright-report', 'test-results'])
   function walk(dir) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = dir ? dir + '/' + entry.name : entry.name
@@ -214,14 +213,15 @@ function verifyProject(root) {
   try {
     const project = readManifest(read(root, manifest))
     const { format, version, framework, database, modules, files } = project
-    if (!version || typeof version !== 'string' || !['vite', 'start', 'next'].includes(framework) ||
+    if (format < 3) fail('这是旧版分发清单；请用新发行目录的 CLI 运行 upgrade plan 和 upgrade apply，再执行 verify')
+    if (!version || typeof version !== 'string' || framework !== 'start' ||
         !['sqlite', 'pg', 'd1'].includes(database)) fail('发行版本、框架或数据库无效')
     validateModules(modules)
     const distributed = new Set(distribution(framework, modules))
     const expected = new Set()
     for (const name of distributed) {
       const starter = fileOwnership(name, distributed) === 'starter'
-      if (!starter || (format === 1 && name !== localConfig)) expected.add(name)
+      if (!starter) expected.add(name)
       if (!starter && read(root, name) === null) issues.push('缺少分发文件 ' + name)
     }
     for (const name of expected) {
@@ -255,7 +255,7 @@ function run(argv) {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
     commands: ['doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--dry-run]',
       'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
-    options: ['--dir <目标项目>', '--framework vite|next|start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
+    options: ['--dir <目标项目>', '--framework start', '--database sqlite|pg|d1', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
   }
   const create = command === 'create'
   if (create && (values.length !== 1 || opts['--dir'])) fail('请提供单一生成目录')
@@ -275,11 +275,11 @@ function run(argv) {
   if (subcommand === 'verify') return verifyProject(root)
   const original = read(root, manifest)
   const old = create ? null : readManifest(original)
-  const framework = opts['--framework'] || old?.framework || 'vite'
+  const framework = opts['--framework'] || 'start'
+  if (framework !== 'start') fail('仅支持 TanStack Start 根工程；旧项目请使用 upgrade plan 检查迁移')
+  if (change && old.format < 3) fail('请先用新发行版运行 upgrade plan 和 upgrade apply，再修改模块')
   const database = opts['--database'] || old?.database || 'sqlite'
   if (!['sqlite', 'pg', 'd1'].includes(database)) fail('仅支持 sqlite、pg 或 d1')
-  if (!['vite', 'next', 'start'].includes(framework)) fail('仅支持 vite、next 或 start')
-  if (old?.framework && old.framework !== 'vite' && framework !== old.framework) fail('升级不会自动切换已有框架适配器')
   const installed = old?.modules ?? allModules
   validateModules(installed)
   const previous = read(root, localConfig)
@@ -308,8 +308,14 @@ function run(argv) {
     }
   }
   validate(config)
-  if (command === 'inspect') return inspectProject(root, { ...old, framework, database, modules: installed }, config,
-    new Set(distribution(framework, installed)))
+  if (command === 'inspect') {
+    const known = distribution(framework, installed)
+    // 只检查旧清单内属于已知发行路径的指纹；禁止把清单里的任意字符串解析成文件路径。
+    const inspected = old.format < 3
+      ? [...new Set([...known, ...retiredFiles])].filter(name => Object.hasOwn(old.files, name)).concat(starterFiles)
+      : known
+    return inspectProject(root, { ...old, framework: old.framework ?? 'vite', database, modules: installed }, config, new Set(inspected))
+  }
   const split = key => opts[key]?.split(',').map(v => v.trim()) ?? []
   const names = values.flatMap(v => v.split(','))
   const include = create ? split('--with') : ['add', 'enable'].includes(command) ? names : []
@@ -329,11 +335,6 @@ function run(argv) {
     if (command === 'enable' && incomplete) fail('项目源码不完整，请先执行 add ' + names.join(' ') + ' --source <发行源>')
     if (!dryRun) {
       put(root, localConfig, json(config), previous)
-      if (command === 'add' && old.format === 1) {
-        const files = { ...old.files }
-        for (const name of starterFiles) delete files[name]
-        put(root, manifest, json({ format: 2, version: old.version, framework, database, modules: selected, files }), original)
-      }
     }
     return { ...result, ok: true, note: '仅更新功能开关，重新构建后生效' }
   }
@@ -378,7 +379,7 @@ function run(argv) {
     else { plan.conflicts.push(name); continue }
     writes.push([name, incoming, before])
   }
-  const obsolete = retiredFiles.filter(name => old?.files[name])
+  const obsolete = old?.format < 3 ? retiredFiles.filter(name => Object.hasOwn(old.files, name)) : []
   if (local) obsolete.push(...distribution(framework, installed))
   for (const name of obsolete) {
     if (distributed.has(name) || starterFiles.includes(name)) continue
@@ -397,13 +398,13 @@ function run(argv) {
         unlinkSync(safe(join(root, name)))
       }
     }
-    put(root, manifest, json({ format: 2, version, framework, database, modules: selected, files }), original)
+    put(root, manifest, json({ format: 3, version, framework, database, modules: selected, files }), original)
   }
   if (upgrade) {
     const summary = { adds: plan.add.length, replacements: plan.replace.length, removals: plan.remove.length,
       preserved: plan.preserve.length, starterUntouched: plan.starter.length, conflicts: plan.conflicts.length }
     const nextAction = !ok ? '合并冲突后重新运行 upgrade plan' : dryRun ? 'upgrade apply' : 'upgrade verify'
-    return { ...result, ok, subcommand, fromVersion: old.version, toVersion: version, plan, summary, nextAction }
+    return { ...result, ok, subcommand, fromFramework: old.framework ?? 'vite', fromFormat: old.format, fromVersion: old.version, toVersion: version, plan, summary, nextAction }
   }
   return { ...result, ok, version, plan }
 }
