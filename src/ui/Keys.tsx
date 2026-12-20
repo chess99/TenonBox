@@ -102,7 +102,7 @@ export function Keys() {
                 <h3 className="min-w-0 font-semibold">{agent.name}</h3>
                 {!!agent.credentialVersion && <>
                   <Badge>{t('服务账户', 'Service account')} · v{agent.credentialVersion}</Badge>
-                  {!agent.revokedAt && !expired && serviceAdmin && <Button size="sm" variant="outline" disabled={busy} onClick={() => setRotateTarget(agent)}>{t('轮换密钥', 'Rotate credential')}</Button>}
+                  {!agent.revokedAt && !expired && serviceAdmin && <Button size="sm" variant="outline" disabled={busy} onClick={() => { notify(''); setRotateTarget(agent) }}>{t('轮换密钥', 'Rotate credential')}</Button>}
                 </>}
                 {agent.revokedAt ? <Badge>{t('已撤销', 'Revoked')}</Badge>
                   : <Button size="sm" variant="outline" disabled={busy} onClick={e => {
@@ -124,6 +124,7 @@ export function Keys() {
       <Dialog open={!!rotateTarget} onOpenChange={open => { if (!open && !busy) setRotateTarget(undefined) }}>
         <DialogContent title={t('轮换服务账户密钥？','Rotate service credential?')} closeLabel={t('关闭','Close')}>
           <DialogDescription>{rotateTarget?.name} · {t('旧密钥立即失效，待处理的申请会被拒绝。到期日和权限不变。', 'The old credential stops immediately and pending approvals are rejected. Expiry and permissions stay unchanged.')}</DialogDescription>
+          {toast && <Alert tone="danger">{toast}</Alert>}
           <div className="flex gap-3"><Button variant="outline" onClick={() => setRotateTarget(undefined)}>{t('取消','Cancel')}</Button>
             <Button disabled={busy || !rotateTarget} onClick={() => {
               if (!rotateTarget) return

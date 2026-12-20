@@ -41,7 +41,7 @@ export async function fit(page:Page) {
   expect(overflow, page.url()).toBeLessThanOrEqual(1)
 }
 
-export async function historySandbox(page:Page,baseURL:string|undefined) {
+export async function historySandbox(page:Page,baseURL:string|undefined,verifyEmail=false) {
   // 大批量建历史数据使用独立沙盒，避免与其他浏览器场景共享同一地址的限流窗口。
   const {sqliteStore}=await import('../src/platform/local.ts')
   const {createApi}=await import('../src/platform/api.ts')
@@ -63,6 +63,10 @@ export async function historySandbox(page:Page,baseURL:string|undefined) {
   const signup=await post('auth/register',{name:'读者',email:'history@example.org',password:randomUUID()})
   expect(signup.status).toBe(200)
   const cookie=signup.headers.get('set-cookie')!.split(';')[0]
+  if (verifyEmail) {
+    const url=new URL((await signup.json()).previewUrl,baseURL)
+    expect((await post('auth/verify',{token:url.searchParams.get('token')},cookie)).status).toBe(200)
+  }
   const [name,value]=cookie.split('=')
   await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
   const action=async(name:string,data:object)=>{
