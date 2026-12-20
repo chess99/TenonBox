@@ -20,6 +20,7 @@ type Person = Pick<User, 'id' | 'name' | 'role' | 'verified' | 'createdAt'> & { 
 type Activity = State['data']['timeline'][number]
 
 const sectionScopes: Record<string, string[]> = {
+  overview: ['site.health'],
   users: ['admin.users'],
   timeline: ['admin.timeline'],
   tasks: ['ai.tasks'], // @only ai

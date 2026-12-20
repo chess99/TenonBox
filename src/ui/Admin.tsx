@@ -53,14 +53,26 @@ import { ListingCover } from '../components/blocks/listing-cover' // @only showc
 type MenuItem = [string, string, LucideIcon, Feature?]
 type Choose = (id: string, status?: string) => void
 
+function HealthBanner({onAttention}:{onAttention?:()=>void}) {
+  const { t,state }=useUi()
+  const health=useRemote<{status:'attention'|'ok'; checkedAt:number}>('actions/site.health',{},state)
+  if(health.error) return <p role="status">{t('暂时无法读取站点健康状态。','Site health is currently unavailable.')}</p>
+  if(!health.value) return null
+  return <div role="status" className={'flex flex-wrap items-center justify-between gap-2 rounded-card border px-4 py-3 '+
+    (health.value.status==='ok' ? 'border-border bg-card' : 'border-mark bg-muted')}>
+    <strong>{health.value.status==='ok' ? t('站点运行正常','Site healthy') : t('有后台队列需要检查','A background queue needs attention')}</strong>
+    {onAttention && health.value.status==='attention' && <AdminButton variant="ghost" onClick={onAttention}>{t('查看服务','Open services')}</AdminButton>}
+    <span className="text-sm text-muted-foreground">{stamp(health.value.checkedAt)}</span>
+  </div>
+}
+
 function Overview({ choose }: { choose: Choose }) {
   const {
     t,
     state: { data },
   } = useUi()
   const [person, inspect] = useState('')
-  const health = useRemote<{ status:'attention'|'ok'; alerts:string[]; checkedAt:number }>(
-    'actions/site.health', {}, data.admin)
+
   const { overview, funnel } = data.admin!
   const metrics = [
     [t('注册用户', 'Registered'), funnel.registered, Users, 'users'],
@@ -83,12 +95,7 @@ function Overview({ choose }: { choose: Choose }) {
   const scale = Math.max(1, ...days.map((d) => Math.max(d.accounts, d.orders)))
   return (
     <>
-      {health.value && <div role="status" className={'flex flex-wrap items-center justify-between gap-2 rounded-card border px-4 py-3 '+
-        (health.value.status==='ok' ? 'border-border bg-card' : 'border-mark bg-muted')}>
-        <strong>{health.value.status==='ok' ? t('站点运行正常','Site healthy') : t('有后台队列需要检查','A background queue needs attention')}</strong>
-        {health.value.status==='attention' && <AdminButton variant="ghost" onClick={()=>choose('services')}>{t('查看服务','Open services')}</AdminButton>}
-        <span className="text-sm text-muted-foreground">{stamp(health.value.checkedAt)}</span>
-      </div>}
+      <HealthBanner onAttention={()=>choose('services')} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,155px),1fr))] gap-3 max-[680px]:grid-cols-2">
         {metrics.map(([title, n, Icon, id]) => (
           <AdminButton className="min-w-0 flex-col items-start gap-2 rounded-card px-5 py-4 text-left whitespace-normal hover:border-mark" onClick={() => choose(id)} key={id}>
@@ -600,7 +607,7 @@ export function Admin() {
   let body: ReactNode
   switch (id) {
     case 'overview':
-      body = <Overview choose={choose} />
+      body = admin ? <Overview choose={choose} /> : <HealthBanner />
       break
     case 'users':
       body = admin ? <People /> : <TeamUsers />

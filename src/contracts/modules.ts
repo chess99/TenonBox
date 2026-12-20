@@ -50,7 +50,7 @@ export const modules: Record<string, ModuleSpec> = {
       'billing.promoQuote', 'billing.promoCreate', 'billing.promoState', 'billing.promotions', 'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
       'billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
-      'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
+      'credits.grant','credits.deduct', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
     ],
     routes: ['/billing', '/pricing'],
     files: [

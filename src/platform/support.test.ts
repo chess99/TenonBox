@@ -93,3 +93,19 @@ test('工单只允许本人或有权限的运营人员访问', { skip: !enabled(
   assert.equal((await execute('actions/ticket.list', {}, member.headers)).status, 403)
   assert.equal((await (await execute('actions/my.tickets', {}, member.headers)).json()).total, 0)
 })
+
+test('ticket deep links fetch only the authenticated owner workspace', {skip:!enabled('support')},async t=>{
+  const app=await fixture()
+  t.after(()=>app.db.close())
+  const owner=await app.register(), another=await app.register(other)
+  const first=await app.execute('actions/ticket.open',{subject:'Fixture ticket',body:'private'},owner.headers)
+  assert.equal(first.status,200)
+  const {id}=await first.json()
+  for(const [account,count] of [[owner,1],[another,0]] as const){
+    const response=await app.execute('actions/my.tickets',{id,limit:1},account.headers)
+    assert.equal(response.status,200)
+    const {items,total}=await response.json()
+    assert.equal(total,count)
+    assert.deepEqual(items.map((v:{id:string})=>v.id),count ? [id] : [])
+  }
+})
