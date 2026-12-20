@@ -199,3 +199,28 @@ test('审计超过千条仍保留；按 UTC 日界线私有导出，不覆盖、
   assert(!rows.some(r=>r.id==='boundary'))
   await assert.rejects(archiveAudit(env,output,'1970-01-02'))
 })
+
+
+test('仅已授权机器读取留审计；浏览器校验失败、未授权访问与预演不落审计', {skip:!enabled('agents')}, async t=>{
+  const {db,execute,register}=await fixture()
+  t.after(()=>db.close())
+  const admin=await register()
+  const issue=async (scope:string)=>{
+    const response=await execute('actions/agent.create',{name:scope,scopes:[scope]},admin.headers)
+    assert.equal(response.status,200)
+    return response.json()
+  }
+  const scope='site.health', credential=await issue(scope), restricted=await issue('my.agents')
+  const headers={authorization:'Bearer '+credential.token}
+  const health=(input:object,headers:Record<string,string>)=>execute('actions/'+scope,input,headers)
+  assert.equal((await health({},admin.headers)).status,200)
+  assert.equal((await health({invalid:true},admin.headers)).status,400)
+  assert.equal((await health({},{})).status,401)
+  assert.equal((await health({},{authorization:'Bearer '+restricted.token})).status,403)
+  assert.equal((await health({}, {...headers,'x-preview':'true'})).status,200)
+  assert.equal((await health({},headers)).status,200)
+  assert.equal((await health({invalid:true},headers)).status,400)
+  const audit=await db.unit(u=>u.rows(sql`SELECT agent_id,status,duration_ms FROM audit_logs WHERE operation=${scope} ORDER BY status`))
+  assert.deepEqual(audit.map(r=>r.status),['failed','read'])
+  assert(audit.every(r=>r.agent_id===credential.id && r.duration_ms!==null && Number(r.duration_ms)>=0))
+})

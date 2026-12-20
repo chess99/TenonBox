@@ -140,8 +140,12 @@ function canonical(value: unknown): string {
 export async function action(store: RelationalDb, env: Settings, req: Request, name: string, input: Input, key: unknown, preview: boolean) {
   let authenticated:Actor|undefined
   const started=Date.now()
+  const operation=operations.find(o=>o.name===name)
   const attempted=async (state:string)=>{
-    if (!authenticated || preview) return
+    // Browser queries, including validation failures, never mutate persistent state.
+    // Audit authorized machine calls, and browser attempts at actual business writes.
+    if (!authenticated || !operation || preview || name==='audit.list' ||
+      (!authenticated.agent && !operation.write)) return
     const {user,agent}=authenticated
     const target=opaqueTarget(input)
     await store.atomic([{query:sql`INSERT INTO audit_logs(id,user_id,agent_id,operation,status,target_id,duration_ms,created_at)
@@ -149,8 +153,8 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
         ${target ?? null},${Math.min(2147483647,Math.max(0,Date.now()-started))},${Date.now()})`,expected:1}])
   }
   try {
-    const result=await perform(store,env,req,name,input,key,preview,started,actor=>{authenticated=actor})
-    if (authenticated?.agent && name!=='audit.list' && operations.some(o=>o.name===name&&!o.write))
+    const result=await perform(store,env,req,name,input,key,preview,started,operation,actor=>{authenticated=actor})
+    if (operation && !operation.write)
       await attempted('read').catch(()=>console.warn('Read audit unavailable'))
     return result
   } catch (error) {
@@ -165,10 +169,9 @@ function opaqueTarget(input:Input,result:Input={}) {
 }
 
 async function perform(store:RelationalDb,env:Settings,req:Request,name:string,input:Input,key:unknown,preview:boolean,
-  started:number,authorized:(actor:Actor)=>void) {
+  started:number,operation:(typeof operations)[number]|undefined,authorized:(actor:Actor)=>void) {
   check(available(name), '该模块未启用', 403)
   const identifyActor = await identify(req)
-  const operation = operations.find(o => o.name === name)
   if (operation && (preview || !operation.write)) return access(store, async repo => {
     const q = new Selection(repo, store)
     await q.identity(identifyActor)
