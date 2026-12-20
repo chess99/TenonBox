@@ -1,9 +1,14 @@
+import { imageLimit } from './media-files.ts'
 import { runtime } from './runtime.server.ts'
 
 export async function dispatch(request: Request) {
   const { settings, handle, address } = await runtime(request)
   const url = new URL(request.url)
   const origin = settings.APP_URL ? new URL(settings.APP_URL).origin : url.origin
+  const isImageUpload = request.method === 'POST' &&
+    request.headers.get('content-type')?.split(';')[0] === 'image/png' &&
+    /^\/api\/(?:editorial\/[\w-]{1,80}\/images|tickets\/[\w-]{1,80}\/attachments)$/.test(url.pathname)
+  const maxBytes = isImageUpload ? imageLimit : 256 * 1024
   let body: ArrayBuffer | undefined
   if (request.body) {
     const reader = request.body.getReader(), chunks: Uint8Array<ArrayBuffer>[] = []
@@ -12,7 +17,7 @@ export async function dispatch(request: Request) {
       const { done, value } = await reader.read()
       if (done) break
       length += value.byteLength
-      if (length > 256 * 1024) {
+      if (length > maxBytes) {
         void reader.cancel()
         return Response.json({ error: '请求体过大' }, { status: 413 })
       }

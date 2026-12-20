@@ -4,13 +4,23 @@ import { createRequire } from 'node:module'
 import { mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { deflateSync, crc32 } from 'node:zlib'
 const { Miniflare, convertV4MiniflareOptions }=createRequire(import.meta.resolve('wrangler'))('miniflare')
 const server=resolve('.output-worker/server'), config=JSON.parse(readFileSync(join(server,'wrangler.json'),'utf8'))
 const modules=[config.main,...readdirSync(server,{recursive:true}).filter(s=>!s.startsWith('.')&&s.endsWith('.mjs')&&s!==config.main)].map(s=>({
   type:'ESModule',path:join(server,s),contents:readFileSync(join(server,s),'utf8')}))
 const tmp=resolve('.data');mkdirSync(tmp,{recursive:true})
 const dir=mkdtempSync(join(tmp,'media-worker-')),origin='http://localhost'
-const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64')
+// A legitimate uncompressed 300 x 300 RGBA PNG exceeds the ordinary JSON boundary.
+function chunk(type, value) {
+  const data=Buffer.concat([Buffer.from(type),value]), head=Buffer.alloc(4), foot=Buffer.alloc(4)
+  head.writeUInt32BE(value.length); foot.writeUInt32BE(crc32(data))
+  return Buffer.concat([head,data,foot])
+}
+const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(300,0);ihdr.writeUInt32BE(300,4);ihdr[8]=8;ihdr[9]=6
+const png=Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),
+  chunk('IDAT',deflateSync(Buffer.alloc(1201*300),{level:0})),chunk('IEND',Buffer.alloc(0))])
+assert(png.length>256*1024 && png.length<=2*1024*1024)
 const external=[]
 const mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,host:'127.0.0.1',cf:false,
   compatibilityDate:config.compatibility_date,compatibilityFlags:config.compatibility_flags,
@@ -25,6 +35,7 @@ try{
     assert.equal(r.status,200,await r.text());return r.headers.get('set-cookie').split(';')[0]}
   const json=async(r,code=200)=>{const body=await r.json();assert.equal(r.status,code,JSON.stringify(body));return body}
   const admin=await reg('operator@example.invalid'),member=await reg('member@example.invalid'),stranger=await reg('stranger@example.invalid')
+  assert.equal((await call('/api/editorial',admin,{body:'x'.repeat(256*1024)})).status,413)
   const draft={slug:'summit',title:'Summit',body:'Field notes'}
   const first=await json(await call('/api/editorial',admin,draft)),desk='/api/editorial/'+first.id
   const pic=await json(await call(desk+'/images',admin,null,png),201),url='/api/blog-images/'+pic.id
