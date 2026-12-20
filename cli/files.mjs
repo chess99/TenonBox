@@ -22,14 +22,14 @@ const files = {
   'src/platform/db': 'schema.sqlite.ts schema.pg.ts migrations.ts bootstrap.ts bootstrap.node.ts runtime.ts runtime.node.ts repo.ts select.ts search.ts schema.test.ts',
   'src/providers': 'http.ts index.ts models.ts queue.ts domestic.ts domestic.test.ts qr.ts payments.ts paypal.ts subscriptions.ts storage.ts types.ts fixtures.ts models.test.ts payments.test.ts',
   'src/ui': 'SiteSettings.tsx Roles.tsx AdminList.tsx Admin.tsx admin.css AdminCommerce.tsx AdminPeople.tsx Rights.tsx Help.tsx Journal.tsx Integrations.tsx ApiExplorer.tsx content.css site.json Chat.tsx Account.tsx Support.tsx Showcase.tsx Keys.tsx Rewards.tsx art.ts base.css Pricing.tsx Billing.tsx common.tsx Content.tsx Creator.tsx editor.css entry.tsx main.tsx routes.ts',
-  tests: 'acceptance.mjs matrix.mjs presets.mjs upgrade-history.mjs e2e.ts core.spec.ts billing.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts',
+  tests: 'acceptance.mjs matrix.mjs presets.mjs upgrade-history.mjs worker-payments.mjs e2e.ts core.spec.ts billing.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts',
 }
 export const allowed = Object.entries(files).flatMap(([dir, names]) =>
   names.split(' ').map(name => dir ? dir + '/' + name : name))
 
 // 发行源自身的验收脚本，不随用户项目分发。
 const repoOnly = new Set([
-  'src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs',
+  'src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs', 'tests/worker-payments.mjs',
 ])
 
 // 仅迁移旧清单中曾受管的文件，不从项目清单读取任意待删除路径。

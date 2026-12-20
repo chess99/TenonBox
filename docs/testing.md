@@ -16,7 +16,7 @@
 | agents | 令牌、审批和 MCP 权限 | `agents.spec.ts` 令牌翻页、筛选与撤销 |
 | showcase、affiliate | 投稿审核、佣金、提现、邀请码补齐及跨模块通知 | 在相关模块启用时检查移动页面 |
 
-模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs` 和 `tests/upgrade-history.mjs`，生成项目不分发这些发行验收文件。
+模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs`、`tests/upgrade-history.mjs` 和 `tests/worker-payments.mjs`，生成项目不分发这些发行验收文件。
 
 ## 发行仓库发布前检查
 
@@ -27,6 +27,7 @@ npm run check:arch
 npm run build
 npm test
 node --import tsx tests/upgrade-history.mjs
+node tests/worker-payments.mjs
 node tests/matrix.mjs sqlite d1
 npm run test:e2e
 node tests/presets.mjs
@@ -77,6 +78,8 @@ git diff --check
 Vite 逐项检查首页、后台汇总、工作区、已安装模块写入、OpenAPI 和缺失模块的拒绝响应。最小项目添加自定义页面后运行单测和核心浏览器用例。随后注册两名用户，停服加装计费与推广，重新构建并连接原库，验证旧账户购买、三人的邀请码及新用户付款返佣。移除工单的创作站也会运行剩余单测。
 
 `src/platform/cli.test.ts` 交叉检查三种框架与 `sqlite`、`pg`、`d1` 生成的九份工作流，核对适配器路径、PostgreSQL 服务和 Wrangler 打包步骤。另测旧测试文件迁移、依赖冲突、只读预演、本地修改保护和升级冲突。文章场景在真实库写入历史行，依次停用、启用、离线移除、恢复模块，重新初始化后检查原记录。
+
+发行验收 `node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。未验证真实商户或远端部署。
 
 ### 升级与迁移回归
 

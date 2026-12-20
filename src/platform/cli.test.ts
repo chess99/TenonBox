@@ -570,7 +570,7 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
       for (const command of ['npm ci', 'npm run build', 'npm test', 'npm run test:e2e'])
         assert.equal(ci.includes(command + ' --prefix adapters/' + adapter), framework === adapter)
     }
-    for (const file of ['src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs'])
+    for (const file of ['src/platform/cli.test.ts', 'tests/presets.mjs', 'tests/matrix.mjs', 'tests/acceptance.mjs', 'tests/upgrade-history.mjs', 'tests/worker-payments.mjs'])
       assert.ok(!existsSync(join(dir, file)))
     const check = () => {
       const report = run('check', '--dir', dir, '--source', '.')

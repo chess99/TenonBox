@@ -3,6 +3,7 @@
   "name": "tenonbox",
   "main": "src/platform/worker.ts",
   "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["fetch_redirect_error"],
   "triggers": { "crons": ["* * * * *"] },
   "assets": {
     "directory": "./dist/client",
