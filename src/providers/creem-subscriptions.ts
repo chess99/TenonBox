@@ -45,6 +45,21 @@ async function sync(env:ProviderEnv,mutate:Mutate,orderId:string,subId:string,bi
 }
 
 export async function creemEvent(env:ProviderEnv,mutate:Mutate,type:unknown,sub:Record<string,unknown>) {
+  if(type==='checkout.completed' && sub.subscription && sub.metadata && object(sub.metadata).tenonBinding) {
+    const meta=object(sub.metadata), orderId=string(meta.orderId), key=string(meta.tenonBinding), session=string(sub.id)
+    match(sub.request_id===orderId && sub.mode===mode(env))
+    const accepted=await read(env,'checkouts?checkout_id='+encodeURIComponent(session))
+    match(accepted.id===session && accepted.request_id===orderId && accepted.mode===mode(env) && accepted.status==='completed' &&
+      id(accepted.subscription)===id(sub.subscription))
+    await mutate((s,c)=>{
+      match(!c.user)
+      const o=s.orders.find(r=>r.id===orderId)
+      match(o?.checkout?.provider==='creem' && o.checkout.automatic && o.checkout.key===key &&
+        o.checkout.creemProduct===id(accepted.product) && (!o.checkout.sessionId || o.checkout.sessionId===session))
+      o.checkout.sessionId=session
+    },{orderId,settlement:true})
+    return true
+  }
   if(typeof type!=='string' || !type.startsWith('subscription.'))return false
   if(!sub.metadata || typeof sub.metadata!=='object')return true
   const meta=object(sub.metadata)

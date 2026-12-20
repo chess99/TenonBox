@@ -2,7 +2,8 @@ import { pay } from '../domain/commerce.ts'
 import type { Context, DomainState, Order } from '../domain/model.ts'
 import { ensure, first, object, string } from './http.ts'
 import { paypalCents, paypalClient } from './paypal.ts'
-import { stripeVersion } from './subscriptions.ts'
+import { creemEvent } from './creem-subscriptions.ts'
+import { recurringEvent, stripeVersion } from './subscriptions.ts'
 import { providers, type Mutate, type ProviderEnv } from './types.ts'
 
 function match(ok: unknown): asserts ok { ensure(ok, '渠道记录与原订单不匹配，请联系商户核对', 409) }
@@ -71,12 +72,62 @@ async function paidReference(env: ProviderEnv, o: Order, provider: string, sessi
   return 'creem:' + id
 }
 
+// 复用经过渠道验证的发票处理器。每一个事务仍重新核对当前会话及已有归属，不接受浏览器的发票 ID。
+function settledByOwner(mutate:Mutate, start:Order):Mutate {
+  return (fn,target)=> {
+    match('orderId' in target && target.orderId===start.id)
+    return mutate((s,c)=>{
+      const current=owned(s,c,start.id)
+      match(current.userId===start.userId && current.checkout?.provider===start.checkout?.provider &&
+        current.checkout?.key===start.checkout?.key && current.checkout?.sessionId===start.checkout?.sessionId)
+      return fn(s,{...c,user:null})
+    },target)
+  }
+}
+async function recurringReturn(env:ProviderEnv, mutate:Mutate, start:Order, provider:string, session:string) {
+  const check=settledByOwner(mutate,start)
+  if(provider==='stripe'){
+    const row=await read('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(session)+'?expand[]=invoice.payment_intent.latest_charge',
+      { Authorization:'Bearer '+env.STRIPE_SECRET_KEY,'Stripe-Version':stripeVersion })
+    const live=env.PAYMENT_TEST_MODE!=='true'
+    match(row.id===session && row.mode==='subscription' && row.livemode===live && row.client_reference_id===start.id)
+    if(row.status!=='complete'||row.payment_status!=='paid'||!row.invoice)return {status:'unconfirmed'}
+    const inv=object(row.invoice), intent=object(inv.payment_intent), charge=object(intent.latest_charge)
+    match(inv.status==='paid' && inv.billing_reason==='subscription_create' && inv.livemode===live &&
+      inv.subscription===row.subscription && inv.currency==='usd' && inv.amount_paid===start.amount &&
+      intent.livemode===live && intent.status==='succeeded' && intent.amount_received===start.amount && intent.currency==='usd' &&
+      charge.paid===true && charge.captured===true && charge.amount_captured===start.amount && charge.currency==='usd' &&
+      charge.livemode===live && charge.payment_intent===intent.id)
+    if(charge.amount_refunded!==0 || charge.refunded!==false || charge.disputed!==false)return {status:'unconfirmed'}
+    await recurringEvent('invoice.paid',{...inv,payment_intent:string(intent.id)},check)
+  } else if(provider==='creem'){
+    const live=env.PAYMENT_TEST_MODE!=='true', base=live?'https://api.creem.io/v1/':'https://test-api.creem.io/v1/'
+    const headers={'x-api-key':env.CREEM_API_KEY!}, c=await read(base+'checkouts?checkout_id='+encodeURIComponent(session),headers)
+    match(c.id===session && c.request_id===start.id && c.mode===(live?'prod':'test'))
+    if(c.status!=='completed'||!c.subscription||!c.order)return {status:'unconfirmed'}
+    const subId=typeof c.subscription==='string'?c.subscription:string(object(c.subscription).id)
+    const first=object(c.order), txnId=string(first.transaction)
+    const tx=await read(base+'transactions?transaction_id='+encodeURIComponent(txnId),headers)
+    match(tx.id===txnId && tx.order===string(first.id) && tx.subscription===subId && tx.mode===c.mode)
+    if(tx.status!=='paid'||tx.refunded_amount)return {status:'unconfirmed'}
+    const sub=await read(base+'subscriptions?subscription_id='+encodeURIComponent(subId),headers)
+    match(sub.id===subId && sub.mode===c.mode && object(sub.metadata).orderId===start.id &&
+      object(sub.metadata).tenonBinding===start.checkout?.key &&
+      Number.isSafeInteger(tx.period_start) && Number.isSafeInteger(tx.period_end))
+    // 仅补本次结账的首期。后续期按各自交易确认，不拿当前会员状态倒推旧账。
+    await creemEvent(env,check,'subscription.paid',{...sub,last_transaction_id:txnId,last_transaction:tx,
+      current_period_start_date:new Date(Number(tx.period_start)).toISOString(),current_period_end_date:new Date(Number(tx.period_end)).toISOString()})
+  } else return {status:'awaiting-notice'}
+  return mutate((s,c)=>({status:owned(s,c,start.id).status}),{orderId:start.id})
+}
+
 export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string) {
   const start = await mutate((s, c) => owned(s, c, id), { orderId: id })
   const binding = start.checkout, p = binding?.provider, session = binding?.sessionId
   if (start.status !== 'pending') return { status: start.status }
-  if (!p || !session || binding?.automatic || !['stripe', 'paypal', 'creem'].includes(p)) return { status: 'awaiting-notice' }
+  if (!p || !session || !['stripe', 'paypal', 'creem'].includes(p)) return { status: 'awaiting-notice' }
   ensure(providers(env).payments.includes(p), '该渠道暂不可查询', 409)
+  if (binding?.automatic) return recurringReturn(env,mutate,start,p,session)
   const reference = await paidReference(env, start, p, session)
   if (!reference) return { status: 'unconfirmed' }
   return mutate((s, c) => {

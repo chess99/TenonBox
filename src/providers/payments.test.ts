@@ -256,3 +256,46 @@ test('Creem 自动续期核对商品与每期资金；乱序、重复通知和�
   assert.equal(state().subscription?.cancelRequested,false)
   assert.ok(!JSON.stringify(state().subscription).includes(subscriptionId))
 })
+
+test('Stripe 自动订阅回跳只根据已结算首期发票入账，与通知重放共用去重', {skip:!enabled('billing')},async t=>{
+  let binding='',refund=false, invoice: Record<string,unknown>={}
+  const {open,send,orderId,ctx,state}=setup(t,(url,opts)=>{
+    if(opts.method==='POST'){binding=(opts.body as URLSearchParams).get('subscription_data[metadata][tenonBinding]')!;return {id:'cs',url:'https://checkout.stripe.com/start'}}
+    assert.ok(url.endsWith('/checkout/sessions/cs?expand[]=invoice.payment_intent.latest_charge'))
+    const start=Math.floor(ctx.now/1000)-86400,end=start+86400*30
+    invoice={id:'in_1',livemode:false,status:'paid',billing_reason:'subscription_create',currency:'usd',amount_paid:1900,amount_due:1900,
+      subscription:'sub_1',subscription_details:{metadata:{orderId,tenonBinding:binding}},
+      lines:{data:[{price:{unit_amount:1900,recurring:{interval:'month',interval_count:1}},quantity:1,period:{start,end}}]},
+      payment_intent:{id:'pi_sub',livemode:false,status:'succeeded',currency:'usd',amount_received:1900,latest_charge:{
+        payment_intent:'pi_sub',livemode:false,currency:'usd',paid:true,captured:true,amount_captured:1900,amount_refunded:refund?1900:0,refunded:refund,disputed:false}}}
+    return {id:'cs',mode:'subscription',client_reference_id:orderId,payment_status:'paid',status:'complete',subscription:'sub_1',livemode:false,invoice}
+  },true)
+  await open('stripe');refund=true
+  assert.equal((await(await send('payments/status',{orderId})).json()).status,'unconfirmed')
+  refund=false;assert.equal((await(await send('payments/status',{orderId})).json()).status,'paid')
+  const event={type:'invoice.paid',livemode:false,data:{object:{...invoice,payment_intent:'pi_sub'}}},sec=Math.floor(Date.now()/1000)
+  await send('payments/stripe/webhook',event,{'stripe-signature':'t='+sec+',v1='+hmac('stripe-hook',sec+'.'+JSON.stringify(event))})
+  assert.equal(state().orders.filter(x=>x.status==='paid').length,1)
+})
+
+test('Creem 创建响应丢失：不重复创建，签名通知恢复绑定后回跳补首期', {skip:!enabled('billing')},async t=>{
+  let meta:Record<string,string>={},posts=0
+  const product={id:'p',mode:'test',status:'active',billing_type:'recurring',currency:'USD',price:1900,billing_period:'every-month'}
+  const {open,send,orderId,state,ctx}=setup(t,(url,opts)=>{
+    const path=new URL(url).pathname
+    if(path==='/v1/products/p')return product
+    if(opts.method==='POST'){meta=JSON.parse(String(opts.body)).metadata;posts++;throw Error('merchant accepted checkout but no response')}
+    if(path==='/v1/checkouts') return {mode:'test',id:'chk',status:'completed',request_id:orderId,subscription:'sub',product:'p',order:{id:'ord',transaction:'tx'}}
+    if(path==='/v1/transactions')return {id:'tx',mode:'test',order:'ord',subscription:'sub',type:'invoice',status:'paid',amount:1900,currency:'USD',
+      amount_paid:1900,period_start:ctx.now-86400000,period_end:ctx.now+86400000*29}
+    assert.equal(path,'/v1/subscriptions')
+    return {id:'sub',mode:'test',metadata:meta,product,items:[{product_id:'p',units:1}]}
+  },true,{CREEM_RECURRING_PRODUCTS:'{"studio-month":"p"}'})
+  await assert.rejects(open('creem'));ctx.now+=3600000;await assert.rejects(open('creem'));assert.equal(posts,1)
+  assert.equal((await(await send('payments/status',{orderId})).json()).status,'awaiting-notice')
+  const e={eventType:'checkout.completed',object:{id:'chk',mode:'test',request_id:orderId,subscription:'sub',metadata:meta}}
+  await send('payments/creem/webhook',e,{'creem-signature':hmac('creem-hook',JSON.stringify(e))})
+  await assert.rejects(open('creem'));assert.equal(posts,1)
+  assert.equal((await(await send('payments/status',{orderId})).json()).status,'paid')
+  assert.equal(state().orders.filter(x=>x.status==='paid').length,1)
+})

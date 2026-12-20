@@ -351,3 +351,46 @@ test('先核价再下单，停用促销不改已确认的折后订单', async({p
   await expect(english.getByRole('button',{name:'Order at this price'})).toHaveCount(0)
   await fit(page)
 })
+
+test('正式模式回跳显示独立商户核实结果；篡改网址价格或 success 不产生权益',async({page,baseURL})=>{
+  const {sqliteStore}=await import('../src/platform/local.ts'),{createApi}=await import('../src/platform/api.ts')
+  const db=await sqliteStore(':memory:','production')
+  const env={APP_URL:baseURL!.replace('http:','https:'),STRIPE_SECRET_KEY:'test-key',STRIPE_WEBHOOK_SECRET:'fixture',PAYMENT_TEST_MODE:'true'}
+  const api=createApi(db,env)
+  const post=(path:string,body:object,cookie='')=>api(new Request(env.APP_URL+'/api/'+path,{method:'POST',
+    headers:{origin:env.APP_URL,cookie,'content-type':'application/json','idempotency-key':randomUUID()},body:JSON.stringify(body)}))
+  const signup=await post('auth/register',{name:'Payment tester',email:'return@example.org',password:randomUUID()})
+  expect(signup.status).toBe(200)
+  const cookie=signup.headers.get('set-cookie')!.split(';')[0], [name,value]=cookie.split('=')
+  const order=await post('actions/billing.checkout',{planId:'spark'},cookie)
+  const {orderId}=await order.json();expect(order.status).toBe(200)
+  let confirmed=false,reads=0
+  const native=globalThis.fetch
+  // 仅处置该进程内的合成 Stripe 地址；浏览器业务请求映射到独立内存库，不依赖测试站点的商户配置。
+  globalThis.fetch=async(input,opts)=>{
+    if(!String(input).startsWith('https://api.stripe.com/v1/')) throw Error('unmocked merchant request')
+    if(opts?.method==='POST')return Response.json({id:'cs_fixture',url:'https://checkout.stripe.com/example'})
+    reads++
+    return Response.json({id:'cs_fixture',mode:'payment',client_reference_id:orderId,livemode:false,status:confirmed?'complete':'open',
+      payment_status:confirmed?'paid':'unpaid',currency:'usd',amount_total:900,
+      payment_intent:{id:'pi_fixture',livemode:false,status:'succeeded',amount:900,amount_received:900,currency:'usd',
+        latest_charge:{payment_intent:'pi_fixture',livemode:false,paid:true,captured:true,amount:900,amount_captured:900,currency:'usd',amount_refunded:0,refunded:false,disputed:false}}})
+  }
+  try {
+    expect((await post('payments/stripe/session',{orderId},cookie)).status).toBe(200)
+    await page.context().addCookies([{name,value,url:baseURL!,httpOnly:true}])
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),url=new URL(req.url()),body=req.postDataBuffer()
+      const response=await api(new Request(env.APP_URL+url.pathname+url.search,{method:req.method(),headers:{...await req.allHeaders(),origin:env.APP_URL},body:body&&Uint8Array.from(body)}))
+      await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+    })
+    await page.goto('/billing?checkout='+orderId+'&success=true&amount=1')
+    await expect(page.getByText('Payment is not confirmed yet.',{exact:false})).toBeVisible()
+    const check=page.getByRole('button',{name:'Check with payment provider'}).first()
+    confirmed=true;await check.click()
+    await expect(page.getByText('Payment confirmed. Benefits have been recorded.')).toBeVisible()
+    expect(reads).toBeGreaterThanOrEqual(2)
+    const exact=await(await post('actions/billing.order',{orderId},cookie)).json()
+    expect([exact.status,exact.amount]).toEqual(['paid',900])
+  } finally { globalThis.fetch=native;await db.close() }
+})

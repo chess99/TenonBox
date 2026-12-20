@@ -64,7 +64,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     ensure(row.status === "pending", "订单已结束", 409)
     if (row.checkout) {
       ensure(row.checkout.provider === provider, "订单已绑定其他渠道", 409)
-      ensure(provider!=='creem' || !row.checkout.automatic || row.checkout.sessionId,
+      ensure(provider!=='creem' || !row.checkout.automatic || row.checkout.url,
         '订阅结账结果未知，请先核对商户记录，勿重复创建',409)
       if (!row.checkout.url) ensure(ctx.now - row.checkout.startedAt > 60_000, "结账请求正在处理", 409)
     }
