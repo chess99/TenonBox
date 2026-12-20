@@ -381,12 +381,14 @@ export function useHistoryPage<K extends keyof Lists>(key: K, label: string) {
   const { state } = useUi()
   const [page, turn] = useState(0)
   const initial = state.data[key]
-  const fetchPage = page > 0 || key === 'notifications' || (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
+  const fetchPage = page > 0 || key === 'notifications' || key === 'timeline' ||
+    (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
   const size = historySize
   const result = useRemote<{ items: Lists[K]; total: number }>(
     fetchPage ? 'actions/my.' + key : '', { limit: size, offset: page * size }, state,
   )
-  const items = fetchPage ? result.value?.items : initial
+  // The inbox's activity summary is useful while its owner-scoped detail page is loading.
+  const items = result.value?.items ?? (!fetchPage || (!page && key === 'timeline') ? initial : undefined)
   useEffect(() => {
     if (page && result.value && !result.value.items.length) turn(Math.max(0, Math.ceil(result.value.total / size) - 1))
   }, [page, result.value, size])

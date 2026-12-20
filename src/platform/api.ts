@@ -193,7 +193,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       ledger: data.ledger.map(({ userId, sourceId, ...item }) => item), // @only billing
       submissions: data.submissions.map(({ body, ...item }) => item), // @only showcase
       notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
-      timeline: data.timeline.map(({ userId, ...item }) => item),
+      timeline: data.timeline.map(({ id, body, createdAt }) => ({ id, body, createdAt })),
     }
     const presentation = await readPresentation(store)
     const site = publicPresentation(presentation)

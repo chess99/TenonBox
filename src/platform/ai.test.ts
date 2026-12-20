@@ -70,7 +70,17 @@ test('20 首沙盒音乐仅投影媒体路径，按会话和工作区读取原�
   for (let i = 1; i <= 20; i++) await generate('music', '清晨的乐曲 ' + i, owner.headers)
   const admin = await execute('state', undefined, owner.headers)
   const body = await admin.text()
-  assert.equal(JSON.parse(body).data.tasks.length, 20)
+  const adminView = JSON.parse(body)
+  assert.equal(adminView.data.tasks.length, 20)
+  const history = await execute('actions/my.timeline', {}, owner.headers)
+  assert.equal(history.status, 200)
+  const full = (await history.json()).items
+  assert.ok(full.some((item: {context?: {kind: string; resourceId?: string}}) =>
+    item.context?.kind === 'task.succeeded' && item.context.resourceId,
+  ))
+  assert.deepEqual(adminView.data.timeline, full.map(
+    ({ id, body, createdAt }: {id: string; body: string; createdAt: number}) => ({ id, body, createdAt }),
+  ))
   t.diagnostic(`管理员 20 首沙盒音乐 /api/state ${Buffer.byteLength(body)} bytes`)
   assert(Buffer.byteLength(body) < 16 * 1024)
 })
