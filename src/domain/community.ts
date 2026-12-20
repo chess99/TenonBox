@@ -19,7 +19,11 @@ export const community = [
     if (enabled("affiliate")) {
       check(!s.referrals.some(r => r.userId === user.id), "已发放注册权益", 409)
       const parent = s.referrals.find(r => r.code === a.ref?.toUpperCase())
-      s.referrals.unshift({ ...owned(user.id, now), code: code().slice(0, 16), invitedBy: parent?.userId })
+      const channel = s.channels?.find(v => v.id === a.ref?.toUpperCase() && v.status === "active")
+      const invitedBy = channel?.userId ?? parent?.userId
+      check(!invitedBy || invitedBy !== user.id, "不可邀请自己", 409)
+      s.referrals.unshift({ ...owned(user.id, now), code: code().slice(0, 16), invitedBy })
+      if (channel) (s.sources ??= []).push({ ...owned(user.id, now), channelId: channel.id })
     }
     // @end
     // @module billing

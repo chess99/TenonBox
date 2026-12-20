@@ -22,6 +22,9 @@ export const person = { email: 'owner@example.org', name: '橙子', password: 'U
 export const other = { ...person, email: 'user@example.org' }
 export async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
   const db = await sqliteStore(':memory:', env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
+  return fixtureDb(db,env)
+}
+export function fixtureDb<T extends RelationalDb>(db:T, env:Settings) {
   const handle = createApi(db, env)
   const execute = (path: string, data?: object, headers: Record<string, string> = {}) =>
     handle(new Request(origin + '/api/' + path, {

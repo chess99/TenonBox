@@ -52,7 +52,7 @@ export type Order = Owned & {
   invoiceId?: string
   periodStart?: number
   periodEnd?: number
-  commission?: { userId: string; amount: number; availableAt?: number }
+  commission?: { userId: string; amount: number; availableAt?: number; channelId?: string; basisPoints?: number }
 }
 export type Trial = Owned & {
   planId: string; name: string; credits: number; memberDays: number; inviteUntil: number
@@ -160,6 +160,11 @@ export type DomainState = {
     status: "unpaid" | "pending" | "approved" | "rejected"
   })[]
   ownSubmissions?: DomainState["submissions"]
+  partners?: (Owned & { status: "pending" | "approved" | "rejected"; reason: string; reviewerId?: string; reviewedAt?: number; note?: string })[]
+  channels?: (Owned & { label: string; status: "active" | "paused" })[]
+  sources?: (Owned & { channelId: string })[]
+  affiliatePayments?: { id: string; userId: string; operatorId: string; reference?: string; createdAt: number }[]
+  allocations?: { id: string; orderId: string; payoutId: string; amount: number }[]
   referrals: (Owned & { code: string; invitedBy?: string })[]
   redeemCampaigns?: { id: string; name: string; policy: string; status: string; createdAt: number }[]
   redeemCampaignClaims?: { campaignId: string; userId: string; code: string }[]

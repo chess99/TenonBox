@@ -3,7 +3,7 @@ import { catalogActions, expected, settings } from "./catalog.ts" // @only billi
 import { trialActions } from "./trial.ts" // @only billing
 import { generation, sandboxChat } from "./generation.ts" // @only ai
 import { checkout, pay, refund, subscription } from "./commerce.ts" // @only billing
-import { affiliate } from "./affiliate.ts" // @only affiliate
+import { affiliate, allocatePayment, partnerOperations } from "./affiliate.ts" // @only affiliate
 import { expire } from "./credits.ts" // @only billing
 import { settle } from "./credits.ts" // @only ai
 import { check, log, mine, owned, requireItem } from "./model.ts"
@@ -103,6 +103,7 @@ const actions = [
   // @end
 
   // @module affiliate
+  ...partnerOperations,
   operation("user", "affiliate.withdraw", "申请佣金提现，金额为美元分",
     { amount: int(10_000_000), account: str(200) }, {}, (s, { user, now }, a) => {
       const account = affiliate(s, user.id, now)
@@ -114,10 +115,15 @@ const actions = [
       log(s, user.id, now, "提现申请已提交", "等待审核")
       return { id: w.id }
     }, sensitive),
-  operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, {}, (s, { now }, a) => {
+  operation("admin", "affiliate.decide", "确认已打款或退回提现申请", { id, approve }, { reference: str(120) }, (s, { now, user, machine, sandbox }, a) => {
+    check(!machine, "需要管理员网页会话", 403)
     const w = requireItem(s.withdrawals.find(x => x.id === a.id))
     check(w.status === "pending", "申请已处理", 409)
-    if (a.approve) check(affiliate(s, w.userId, now).available >= 0, "可提现佣金不足", 409)
+    if (a.approve) {
+      check(sandbox || a.reference, "请提供已完成的线下打款流水号")
+      check(affiliate(s, w.userId, now).available >= 0, "可提现佣金不足", 409)
+      allocatePayment(s, w, user.id, now, a.reference)
+    }
     w.status = a.approve ? "paid" : "rejected"
     log(s, w.userId, now, a.approve ? "提现已打款" : "申请已驳回，佣金已退回", "提现状态变更")
   }),

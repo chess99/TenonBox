@@ -9,6 +9,7 @@ type Remote = {
     | 'admin.activity'
     | 'admin.roles'
     | 'submission.list' // @only showcase
+    | 'affiliate.applications' | 'affiliate.lines' | 'affiliate.myLines' // @only affiliate
     | 'affiliate.withdrawals' // @only affiliate
     | 'redeem.list' // @only billing
     | 'redeem.campaigns' // @only billing

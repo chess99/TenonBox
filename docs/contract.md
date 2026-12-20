@@ -1,5 +1,12 @@
 # 应用接口
 
+### 推广与期间报表
+
+- 本人：`affiliate.apply {reason}`；`affiliate.portal {}` 返回本人申请、渠道和注册/付款计数；`affiliate.channel {label}`、`affiliate.channelState {id,active}`；`affiliate.myLines {query?,offset?,limit?}` 不接受替代 userId，不返回买家或收款资料。
+- 管理员网页会话：`affiliate.applications`（搜索、状态和分页），`affiliate.review {id,approve,note?}`（不能审批自己的申请，退回须说明）；`affiliate.lines {query?,userId?,offset?,limit?}`、`affiliate.withdrawals`；`affiliate.decide {id,approve,reference?}` 登记线下打款或退回，生产确认已打款须附流水号。所有写操作使用统一 Idempotency-Key，账户归属和当前状态在事务中重验。
+- `affiliate.payoutExport`、`billing.periodReport` 限管理员网页会话，都接收 `{start,end,zone}`。日期为 `YYYY-MM-DD` 且含首尾，时区仅 `UTC`/`Asia/Shanghai`。导出按申请时间，不含收款账户；报表按付款、退款各自本地入账日，原币分为单位，同币种对比前期，不合并换算、不返回利润。未授权、机器或匿名读取分别拒绝。详见 [商务运营](commerce.md)。
+
+
 开发时默认地址为 http://127.0.0.1:5173。业务接口使用 JSON，时间戳为 Unix 毫秒，ID 为字符串。金额使用对应币种的最小单位，USD 和 CNY 均以分存储。支付会话、外部回调与模拟结账的规则见 [支付与模型](providers.md) 和 [人民币收款](domestic.md)。
 
 ## 选择入口

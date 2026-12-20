@@ -114,6 +114,12 @@ function inspect(archive: Archive) {
       data.redeem_codes = data.redeem_codes.map(row => plain(row) ? { campaign_id: null, ...row } : row)
   }
   // @end
+  // @module affiliate
+  // 旧快照的推广模块只有 referrals 和 withdrawals。仅整组缺失时补空表。
+  const partnerTables = ['affiliate_partners','affiliate_channels','affiliate_sources','affiliate_payments','affiliate_allocations']
+  if (partnerTables.every(name => !Object.hasOwn(data, name) && !Object.hasOwn(retained ?? {}, name)))
+    for (const name of partnerTables) data[name] = []
+  // @end
   const skippedRetainedTables: string[] = []
   for (const [name, rows] of Object.entries(retained ?? {})) {
     ensure(tableOwners.has(name) && Array.isArray(rows) && rows.every(row => plain(row) &&
@@ -191,6 +197,19 @@ function inspect(archive: Archive) {
         JOIN redeem_campaigns campaign ON campaign.id=c.campaign_id
         WHERE campaign.policy='once' AND NOT EXISTS (SELECT 1 FROM redeem_campaign_claims g
           WHERE g.campaign_id=campaign.id AND g.code=r.code AND g.user_id=r.user_id)`,
+      // @end
+      // @module affiliate
+      `SELECT 1 FROM affiliate_channels c WHERE NOT EXISTS(SELECT 1 FROM affiliate_partners p WHERE p.user_id=c.user_id AND p.status='approved')`,
+      `SELECT 1 FROM orders o WHERE json_extract(o.commission_json,'$.channelId') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM affiliate_sources s JOIN affiliate_channels c ON c.id=s.channel_id
+        WHERE s.user_id=o.user_id AND c.id=json_extract(o.commission_json,'$.channelId') AND c.user_id=json_extract(o.commission_json,'$.userId'))`,
+      `SELECT 1 FROM affiliate_sources src JOIN affiliate_channels c ON c.id=src.channel_id
+       WHERE NOT EXISTS(SELECT 1 FROM referrals r WHERE r.user_id=src.user_id AND r.invited_by=c.user_id)`,
+      `SELECT 1 FROM affiliate_payments p JOIN withdrawals w ON w.id=p.id WHERE w.user_id<>p.user_id OR w.status<>'paid'
+       OR w.amount<>(SELECT COALESCE(SUM(l.amount),0) FROM affiliate_allocations l WHERE l.payout_id=p.id)`,
+      `SELECT 1 FROM affiliate_allocations l JOIN affiliate_payments p ON p.id=l.payout_id JOIN orders o ON o.id=l.order_id
+       WHERE o.currency<>'USD' OR json_extract(o.commission_json,'$.userId') IS NOT p.user_id
+       OR (SELECT SUM(z.amount) FROM affiliate_allocations z WHERE z.order_id=o.id)>json_extract(o.commission_json,'$.amount')`,
       // @end
       'SELECT 1 FROM approvals a JOIN agent_tokens t ON a.agent_id=t.id WHERE a.user_id<>t.user_id OR a.workspace_id<>t.workspace_id', // @only agents
       'SELECT 1 FROM credit_batches b JOIN orders o ON b.order_id=o.id WHERE b.workspace_id<>o.workspace_id', // @only billing

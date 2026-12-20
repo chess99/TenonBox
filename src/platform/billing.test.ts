@@ -13,6 +13,34 @@ import { checkDisabled, fixture, other } from './fixtures.ts'
 test('停用 billing 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('billing') }, () =>
   checkDisabled('billing', 'billing.checkout'))
 
+test('期间报告按时区和各自入账日比较，跨期退款及不同币种不混算', {skip:!enabled('billing')},async t=>{
+  const {db,execute,register}=await fixture();t.after(()=>db.close())
+  const owner=await register(), member=await register(other)
+  const midnight=Date.parse('2026-01-02T00:00:00+08:00')
+  await write(db,async()=>{},s=>{
+    const base={userId:member.user.id,planId:'spark',interval:'once' as const,credits:0,createdAt:midnight-86_400_000}
+    s.domain.orders.push(
+      {...base,id:'old',amount:900,currency:'USD',status:'refunded',paidAt:midnight-1,refundedAt:midnight,
+        commission:{amount:180,userId:owner.user.id}},
+      {...base,id:'new',amount:500,currency:'CNY',status:'paid',paidAt:midnight+1},
+      {...base,id:'tomorrow',amount:999,currency:'CNY',status:'paid',paidAt:midnight+86_400_000},
+      {...base,id:'unpaid',amount:15000,currency:'USD',status:'pending'})
+  })
+  const period={start:'2026-01-02',end:'2026-01-02',zone:'Asia/Shanghai'}
+  const query=(input:object,h:Record<string,string>)=>execute('actions/billing.periodReport',input,h)
+  assert.equal((await query(period,{})).status,401)
+  assert.equal((await query(period,member.headers)).status,403)
+  for(const invalid of [{end:'2026-02-30'},{zone:'unknown'},{end:'2025-01-01'},{end:'2028-01-01'}])
+    assert.equal((await query({...period,...invalid},owner.headers)).status,400)
+  const result=await (await query(period,owner.headers)).json(), usd=result.current.currencies.USD, cny=result.current.currencies.CNY
+  assert.deepEqual([usd.payments,usd.refunds,usd.paid,usd.net,cny.net,cny.buyers,result.previous.currencies.USD.net],[0,1,0,-900,500,1,900])
+  if(enabled('affiliate'))assert.deepEqual([usd.netCommission,usd.afterCommission],[-180,-720])
+  assert.equal(result.profit,null)
+  assert.deepEqual(result.comparison[0].signals,['refunds-exceed-payments','no-payments-after-active-period'])
+  const utc=await (await query({...period,zone:'UTC'},owner.headers)).json()
+  assert.equal(utc.current.currencies.CNY.net,999)
+})
+
 test('新站预览默认商品，初始化后清空目录不会展示或售卖默认商品', { skip: !enabled('billing') }, async t => {
   const { db, execute, register } = await fixture()
   t.after(() => db.close())

@@ -47,13 +47,13 @@ export const modules: Record<string, ModuleSpec> = {
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
       'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
-      'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
+      'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
       'credits.grant', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState',
     ],
     routes: ['/billing', '/pricing'],
     files: [
-      'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/concurrency.test.ts',
+      'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/concurrency.test.ts',
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts',
       'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
       'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
@@ -90,11 +90,11 @@ export const modules: Record<string, ModuleSpec> = {
   },
   affiliate: {
     deps: ['billing'],
-    tables: ['referrals', 'withdrawals'],
-    operations: ['affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
+    tables: ['referrals', 'withdrawals', 'affiliate_partners', 'affiliate_channels', 'affiliate_sources', 'affiliate_payments', 'affiliate_allocations'],
+    operations: ['affiliate.apply', 'affiliate.review', 'affiliate.channel', 'affiliate.channelState', 'affiliate.portal', 'affiliate.applications', 'affiliate.payoutExport', 'affiliate.lines', 'affiliate.myLines', 'affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
     routes: ['/rewards'],
     files: [
-      'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
+      'tests/affiliate.spec.ts', 'src/ui/PartnerOps.tsx', 'src/platform/db/affiliate-lines.ts', 'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
       'src/domain/affiliate.ts', 'src/ui/Rewards.tsx',
     ],
     npmDeps: [],

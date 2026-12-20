@@ -49,6 +49,7 @@ export class Selection {
   // 会话、订单、工单等入口直到查出记录才知道归属。必须在同一条查询捕获版本，
   // 否则可能用旧记录搭配新版本提交。随后读取的空集合、汇总和子表共享此窗口。
   async owned<T>(key: Extract<Table, 'users' | 'sessions' | 'verificationCodes' | 'agentTokens' | 'orders' |
+    'affiliatePartners' | // @only affiliate
     'subscriptions' | 'approvals' | 'withdrawals' | 'submissions' | 'tickets'>, tail: SQL, fields = sql`*`): Promise<T[]> {
     const window = this.repo.window
     if (!window) return this.repo.list(key, tail, fields)
@@ -158,7 +159,17 @@ export class Selection {
       this.repo.window?.guard(sql`NOT EXISTS (SELECT 1 FROM users WHERE email=${email})`)
       await this.owner()
       await this.config('settings') // @only billing
-      if (text(ref)) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${text(ref).toUpperCase()}`) // @only affiliate
+      // @module affiliate
+      const code = text(ref).toUpperCase()
+      if (code.startsWith('CH-')) {
+        const match = sql`SELECT user_id FROM affiliate_channels WHERE id=${code} AND status='active'`
+        const [row] = await this.repo.rows(match)
+        if (row) {
+          await this.space(String(row.user_id))
+          this.s.domain.channels = await this.repo.list('affiliateChannels', sql`WHERE id=${code} AND status='active'`)
+        }
+      } else if (code) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${code}`)
+      // @end
     }
   }
   async owner() {
@@ -271,6 +282,9 @@ export class Selection {
     if (row.status === 'pending' || invoice?.invoiceId) {
       d.referrals = await this.repo.list('referrals', sql`WHERE user_id=${id}`)
       if (d.referrals[0]?.invitedBy) {
+        // 同时锁定推广人的账户：付款、退款和线下打款不可基于不一致的余额。
+        await this.space(d.referrals[0].invitedBy)
+        d.sources = await this.repo.list('affiliateSources', sql`WHERE user_id=${id}`)
         await this.config('policy')
         const [count] = await this.repo.rows(sql`SELECT COUNT(*) AS n FROM orders WHERE workspace_id=${w}
           AND currency='USD' AND paid_at IS NOT NULL`)
@@ -347,11 +361,24 @@ export class Selection {
       case 'submission.create': // @only showcase
       case 'billing.settings': return this.config('settings') // @only billing
       // @module affiliate
+      case 'affiliate.review':
+        d.partners = await this.owned('affiliatePartners', sql`WHERE id=${item}`)
+        break
+      case 'affiliate.portal': case 'affiliate.apply': case 'affiliate.channel': case 'affiliate.channelState':
+        await this.space(id)
+        d.partners = await repo.list('affiliatePartners', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
+        d.channels = await repo.list('affiliateChannels', sql`WHERE user_id=${id} ${newest}`)
+        break
       case 'affiliate.configure': return this.config('policy')
       case 'affiliate.withdraw': return this.commissions(id)
       case 'affiliate.decide':
         d.withdrawals = await this.owned('withdrawals', sql`WHERE id=${item}`)
-        if (d.withdrawals[0]?.status === 'pending' && input.approve) await this.commissions(d.withdrawals[0].userId)
+        if (d.withdrawals[0]?.status === 'pending' && input.approve) {
+          const owner = d.withdrawals[0].userId
+          await this.commissions(owner)
+          d.affiliatePayments = await repo.list('affiliatePayments', sql`WHERE user_id=${owner}`)
+          d.allocations = await repo.list('affiliateAllocations', sql`WHERE payout_id IN (SELECT id FROM affiliate_payments WHERE user_id=${owner})`)
+        }
         break
       // @end
       // @module billing
@@ -496,7 +523,7 @@ export class Selection {
       COALESCE(SUM(CASE WHEN unlock_at>${this.now} THEN 0 ELSE amount END),0) AS earned
       FROM (SELECT CAST(${repo.json('commission_json', 'amount')} AS BIGINT) AS amount,
         CAST(${repo.json('commission_json', 'availableAt')} AS BIGINT) AS unlock_at
-        FROM orders WHERE status='paid' AND ${repo.json('commission_json', 'userId')}=${id}) AS commissions`)
+        FROM orders WHERE status='paid' AND currency='USD' AND ${repo.json('commission_json', 'userId')}=${id}) AS commissions`)
     d.affiliateTotals = { invited: Number(account.invited), pending: Number(account.pending), paid: Number(account.paid),
       earned: Number(account.earned), frozen: Number(account.frozen) }
     // @end
@@ -604,6 +631,13 @@ function project(s: SelectedRecords, now: number) {
   }
   // @end
   for (const item of d.submissions) set.add('submissions', item) // @only showcase
+  // @module affiliate
+  for (const item of d.partners ?? []) set.add('affiliatePartners', item)
+  for (const item of d.channels ?? []) set.add('affiliateChannels', item)
+  for (const item of d.sources ?? []) set.add('affiliateSources', item)
+  for (const item of d.affiliatePayments ?? []) set.add('affiliatePayments', item)
+  for (const item of d.allocations ?? []) set.add('affiliateAllocations', item)
+  // @end
   for (const item of d.referrals) set.add('referrals', item) // @only affiliate
   // @module billing
   for (const item of d.redeemCampaigns ?? []) set.add('redeemCampaigns', item)

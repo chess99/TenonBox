@@ -31,6 +31,8 @@ import { SiteSettings } from './SiteSettings'
 import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
 import { TeamTickets } from './Roles' // @only support
 import { AdminList } from './AdminList'
+import { PeriodReport } from './PeriodReport' // @only billing
+import { PartnerReview, MarkPayout, PayoutExport, CommissionLines } from './PartnerOps' // @only affiliate
 import { Catalog, Codes } from './AdminCommerce' // @only billing
 import { Commission } from './AdminCommerce' // @only affiliate
 import { History, People, UserDetails } from './AdminPeople'
@@ -123,6 +125,9 @@ function Overview({ choose }: { choose: Choose }) {
           </div>
         </article>
       </div>
+      {/* @module billing */}
+      {enabled('billing') && <PeriodReport />}
+      {/* @end */}
       <article className="card stack">
         <h2>{t('最近动态', 'Activity')}</h2>
         <AdminList<Timeline>
@@ -271,7 +276,10 @@ function Operations({ section, initial }: { section: string; initial?: string })
     case 'affiliate':
       return (
         <>
+          <PartnerReview />
           <Commission />
+          <CommissionLines />
+          <PayoutExport />
           <h2>{t('提现申请', 'Payout requests')}</h2>
           <AdminList<Withdrawal>
             operation="affiliate.withdrawals"
@@ -288,7 +296,7 @@ function Operations({ section, initial }: { section: string; initial?: string })
                         {w.email ?? w.userId} · {stamp(w.createdAt)}
                       </small>
                     </div>
-                    {w.status === 'pending' && decisions('affiliate.decide', w.id)}
+                    {w.status === 'pending' ? <MarkPayout payout={w} /> : w.transferReference && <code>{w.transferReference}</code>}
                   </div>
                 ))}
               </div>

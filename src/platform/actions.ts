@@ -5,6 +5,8 @@ import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
 import { conversationPage } from './db/search.ts' // @only ai
+import { periodReport, type ReportInput } from './db/period-report.ts' // @only billing
+import { affiliateLines, payoutExport } from './db/affiliate-lines.ts' // @only affiliate
 import { historyPage, search } from './db/search.ts'
 import { changeRole, permissions } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
@@ -132,6 +134,23 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     // @module agents
     } else if (name === 'my.agents') {
       result = await search(repo, 'agent.list', { limit: historySize, ...raw as Filter, userId: user.id }, false, await q.space(user.id))
+    // @end
+    // @module affiliate
+    } else if (name === 'affiliate.portal') {
+      const counts = await repo.rows(sql`SELECT c.id, COUNT(DISTINCT s.user_id) AS signups,COUNT(o.id) AS orders,
+        COUNT(DISTINCT o.user_id) AS buyers FROM affiliate_channels c
+        LEFT JOIN affiliate_sources s ON s.channel_id=c.id LEFT JOIN orders o ON o.user_id=s.user_id AND o.paid_at IS NOT NULL
+        WHERE c.user_id=${user.id} GROUP BY c.id`)
+      result = {...raw as object, stats:Object.fromEntries(counts.map(r=>[String(r.id),{
+        signups:Number(r.signups),orders:Number(r.orders),buyers:Number(r.buyers)}]))}
+    } else if (name === 'affiliate.payoutExport') {
+      result = await payoutExport(repo, raw as ReportInput)
+    } else if (name === 'affiliate.myLines' || name === 'affiliate.lines') {
+      result = await affiliateLines(repo, raw as Filter, q.now)
+    // @end
+    // @module billing
+    } else if (name === 'billing.periodReport') {
+      result = await periodReport(repo, raw as ReportInput)
     // @end
     } else if (queries.some(v => v.meta.name === name)) {
       const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)

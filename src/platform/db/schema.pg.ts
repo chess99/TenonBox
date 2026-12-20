@@ -156,6 +156,7 @@ export const orders = pgTable('orders', {
   createdAt: created(), paidAt: time('paid_at'), refundedAt: time('refunded_at'),
 }, t => [
   uniqueIndex('orders_reference').on(t.reference), uniqueIndex('orders_invoice').on(t.invoiceId),
+  index('orders_paid_event').on(t.paidAt), index('orders_refund_event').on(t.refundedAt), index('orders_buyer_paid').on(t.userId,t.paidAt),
   index('orders_workspace_created').on(t.workspaceId, t.createdAt), index('orders_status_created').on(t.status, t.createdAt),
 ])
 
@@ -220,6 +221,19 @@ export const submissions = pgTable('submissions', {
 // @end
 
 // @module affiliate
+export const affiliatePartners = pgTable('affiliate_partners', {
+  ...owned(), reason: text('reason').notNull(), status: text('status').notNull(),
+  reviewerId: text('reviewer_id').references(() => users.id), reviewedAt: time('reviewed_at'), note: text('note'), createdAt: created(),
+}, t => [index('affiliate_partner_attempts').on(t.userId,t.createdAt), check('affiliate_partner_status', sql`status IN ('pending','approved','rejected')`)])
+
+export const affiliateChannels = pgTable('affiliate_channels', {
+  ...owned(), label: text('label').notNull(), status: text('status').notNull(), createdAt: created(),
+}, t => [index('affiliate_channel_owner').on(t.userId), check('affiliate_channel_status', sql`status IN ('active','paused')`)])
+
+export const affiliateSources = pgTable('affiliate_sources', {
+  ...owned(), channelId: text('channel_id').notNull().references(() => affiliateChannels.id), createdAt: created(),
+}, t => [uniqueIndex('affiliate_source_user').on(t.userId), index('affiliate_source_channel').on(t.channelId)])
+
 export const referrals = pgTable('referrals', {
   id: id(), userId: user(), code: text('code').notNull(),
   invitedBy: text('invited_by').references(() => users.id), createdAt: created(),
@@ -257,6 +271,17 @@ export const withdrawals = pgTable('withdrawals', {
   ...owned(), amount: integer('amount').notNull(), account: text('account').notNull(),
   status: text('status', { enum: ['pending', 'paid', 'rejected'] }).notNull(), createdAt: created(),
 }, t => [index('withdrawals_workspace_created').on(t.workspaceId, t.createdAt)])
+
+export const affiliatePayments = pgTable('affiliate_payments', {
+  id: text('id').primaryKey().notNull().references(() => withdrawals.id), userId: user(),
+  operatorId: text('operator_id').notNull().references(() => users.id), reference: text('reference'), createdAt: created(),
+}, t => [uniqueIndex('affiliate_payment_reference').on(t.reference)])
+
+export const affiliateAllocations = pgTable('affiliate_allocations', {
+  id: id(), payoutId: text('payout_id').notNull().references(() => affiliatePayments.id),
+  orderId: text('order_id').notNull().references(() => orders.id), amount: integer('amount').notNull(),
+}, t => [uniqueIndex('affiliate_payout_order').on(t.payoutId,t.orderId),
+  index('affiliate_alloc_order').on(t.orderId), check('affiliate_line_amount', sql`amount > 0`)])
 // @end
 
 export const timelineEvents = pgTable('timeline_events', {

@@ -18,17 +18,17 @@
 
 ## 物理分发范围
 
-根仓库始终保留 7 个模块、38 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
+根仓库始终保留 7 个模块、43 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
 
 | 创建选项 | 新库表数 | 领域操作数 | 模块路由入口数 | 直接运行依赖数 |
 | --- | ---: | ---: | ---: | ---: |
-| `--preset studio` | 35 | 66 | 12 | 7 |
-| `--preset saas` | 31 | 49 | 6 | 6 |
-| `--preset api` | 29 | 44 | 5 | 6 |
-| `--preset content` | 27 | 42 | 5 | 7 |
+| `--preset studio` | 42 | 79 | 12 | 7 |
+| `--preset saas` | 38 | 62 | 6 | 6 |
+| `--preset api` | 31 | 48 | 5 | 6 |
+| `--preset content` | 29 | 46 | 5 | 7 |
 | `--preset content --without billing,showcase` | 18 | 17 | 2 | 7 |
 | `--preset minimal` | 17 | 13 | 0 | 6 |
-| `--preset minimal --with ai` | 27 | 43 | 5 | 6 |
+| `--preset minimal --with ai` | 29 | 47 | 5 | 6 |
 
 17 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面，依赖数按根包的 `dependencies` 统计。
 

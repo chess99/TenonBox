@@ -7,10 +7,100 @@ import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
 import { ensureReferral, maintain, reconcileModules, write } from './db/select.ts'
 import { backup, restore, snapshot, verify } from './backup.ts'
-import { checkDisabled, fixture, read, other } from './fixtures.ts'
+import { openD1 } from './db/runtime.ts'
+import type { D1Database } from '@cloudflare/workers-types'
+import { checkDisabled, fixture, fixtureDb, read, other } from './fixtures.ts'
 
 test('停用 affiliate 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('affiliate') }, () =>
   checkDisabled('affiliate', 'affiliate.withdraw'))
+
+for (const kind of ['sqlite','d1']) test(kind+' 渠道申请、注册归因、逐单分摊、退款冲回与现金对账', {skip: !enabled('affiliate')}, async t => {
+  const fixtureState = async () => {
+    if (kind === 'sqlite') {
+      const result = await fixture()
+      t.after(()=>result.db.close())
+      return result
+    }
+    const {getPlatformProxy}=await import('wrangler')
+    const proxy=await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})
+    t.after(()=>proxy.dispose())
+    return fixtureDb(await openD1(proxy.env.DB,'sandbox'),{TENON_SANDBOX:'true'})
+  }
+  const {db,register,execute}=await fixtureState()
+  const admin=await register(), partner=await register(other)
+  type Headers = Record<string,string>
+  const send=(name:string,input:object,headers:Headers={})=>execute('actions/'+name,input,headers)
+  const ok=async(name:string,input:object,h:Headers=admin.headers)=>{
+    const res=await send(name,input,h), result=await res.json()
+    assert.equal(res.status,200,JSON.stringify(result));return result
+  }
+  const early=await ok('affiliate.apply',{reason:'说明不足'},partner.headers)
+  await ok('affiliate.review',{id:early.id,approve:false,note:'请补充渠道'})
+  const {id}=await ok('affiliate.apply',{reason:'行业月报'},partner.headers)
+  assert.notEqual(early.id,id)
+  assert.equal((await ok('affiliate.applications',{status:'rejected'})).items[0].note,'请补充渠道')
+  assert.equal((await send('affiliate.channel',{label:'周报'},partner.headers)).status,403)
+  assert.equal((await send('affiliate.review',{id,approve:true},partner.headers)).status,403)
+  await ok('affiliate.review',{id,approve:true,note:'通过'})
+  assert.equal((await send('affiliate.review',{id,approve:false,note:'重放'},admin.headers)).status,409)
+  const {id:channel}=await ok('affiliate.channel',{label:'周报'},partner.headers)
+  assert.equal((await send('affiliate.channelState',{id:channel,active:false},admin.headers)).status,404)
+  const buyer=await register({...other,email:'buyer@example.org',ref:channel})
+  await ok('affiliate.channelState',{id:channel,active:false},partner.headers)
+  const organic=await register({...other,email:'organic@example.org',ref:channel})
+  const {orderId}=await ok('billing.checkout',{planId:'spark'},buyer.headers)
+  await ok('billing.pay',{orderId},buyer.headers)
+  const {orderId:organicId}=await ok('billing.checkout',{planId:'spark'},organic.headers)
+  await ok('billing.pay',{orderId:organicId},organic.headers)
+  const portal=await ok('affiliate.portal',{},partner.headers)
+  assert(!('reviewerId' in portal.application))
+  assert.deepEqual(portal.stats[channel],{signups:1,orders:1,buyers:1})
+  const listing=await ok('affiliate.applications',{query:partner.user.id,status:'approved'})
+  assert.deepEqual([listing.items[0].signups,listing.items[0].buyers],[1,1])
+  const lines=()=>ok('affiliate.myLines',{},partner.headers)
+  const first=(await lines()).items[0]
+  assert.deepEqual([first.status,first.currency,first.channel,first.commission,first.paidOut,first.basisPoints],['accrued','USD','周报',180,0,2000])
+  assert(!('userId' in first)&&!('email' in first)&&!('account' in first))
+  assert.equal((await ok('affiliate.myLines',{},buyer.headers)).total,0)
+  assert.equal((await send('affiliate.myLines',{userId:partner.user.id},buyer.headers)).status,400)
+  assert.equal((await send('affiliate.lines',{},buyer.headers)).status,403)
+  assert.equal((await send('affiliate.applications',{})).status,401)
+  const payout=await ok('affiliate.withdraw',{amount:110,account:'internal-destination'},partner.headers)
+  const ref={...payout,approve:true,reference:'manual-01'}
+  const decisions=await Promise.all([send('affiliate.decide',ref,admin.headers),send('affiliate.decide',ref,admin.headers)])
+  assert.deepEqual(decisions.map(r=>r.status).sort(),[200,409])
+  assert.equal((await lines()).items[0].status,'partly-paid')
+  await ok('billing.refund',{orderId})
+  const reversed=(await lines()).items[0]
+  assert.deepEqual([reversed.status,reversed.commission,reversed.paidOut],['reversed',180,110])
+  assert.equal((await (await execute('state',undefined,partner.headers)).json()).data.affiliate.available,-110)
+  const today=new Date().toISOString().slice(0,10), period={start:today,end:today,zone:'UTC'}
+  const exported=await ok('affiliate.payoutExport',period)
+  assert.equal(exported.items[0].reference,'manual-01')
+  assert(!JSON.stringify(exported).includes('internal-destination'))
+  assert.equal((await send('affiliate.payoutExport',period,partner.headers)).status,403)
+  if(enabled('agents')){
+    const {token}=await ok('agent.create',{name:'fixture',scopes:['affiliate.payoutExport','affiliate.withdrawals','billing.periodReport']})
+    for(const name of ['affiliate.payoutExport','affiliate.withdrawals','billing.periodReport'])
+      assert.equal((await send(name,name==='affiliate.withdrawals'?{}:period,{authorization:'Bearer '+token})).status,403,name)
+  }
+  const password=crypto.randomUUID()
+  const archive=verify(await backup(db,password),password)
+  const target=await sqliteStore(':memory:');t.after(()=>target.close())
+  await restore(target,archive,true)
+  assert.equal((await snapshot(target)).affiliate_allocations.length,1)
+  const legacy=structuredClone(archive)
+  for(const name of ['affiliate_partners','affiliate_channels','affiliate_sources','affiliate_allocations','affiliate_payments'])delete legacy.tables[name]
+  const old=await sqliteStore(':memory:');t.after(()=>old.close())
+  // 新渠道分配记录不能伪装为旧快照。真实旧版的佣金仅含用户、金额、解冻时间。
+  await assert.rejects(restore(old,legacy,true),/备份数据/)
+  for(const row of legacy.tables.orders) if(row.commission_json){
+    const c=JSON.parse(String(row.commission_json));delete c.channelId;delete c.basisPoints
+    row.commission_json=JSON.stringify(c)
+  }
+  await restore(old,legacy,true)
+  assert.equal((await snapshot(old)).withdrawals[0].status,'paid')
+})
 
 test('预演只读，登录用户按需补码，指定批次和连续补齐均可重试', {
   skip: !enabled('affiliate') || !enabled('billing'),

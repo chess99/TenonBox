@@ -152,7 +152,14 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     'submission.list': ['submissions', sql`id,user_id,order_id,title,body,url,status,created_at`,
       ['id', 'user_id', 'title', 'url', 'body']],
     // @end
-    'affiliate.withdrawals': ['withdrawals', sql`id,user_id,amount,account,status,created_at`, ['id', 'user_id', 'account']], // @only affiliate
+    // @module affiliate
+    'affiliate.applications': ['affiliate_partners', sql`id,user_id,reason,status,note,reviewed_at,reviewer_id,created_at,
+      CAST((SELECT COUNT(*) FROM affiliate_sources s JOIN affiliate_channels c ON c.id=s.channel_id
+        WHERE c.user_id=affiliate_partners.user_id) AS INTEGER) AS signups,
+      CAST((SELECT COUNT(*) FROM affiliate_sources s JOIN affiliate_channels c ON c.id=s.channel_id
+        WHERE c.user_id=affiliate_partners.user_id AND EXISTS(SELECT 1 FROM orders o WHERE o.user_id=s.user_id AND o.paid_at IS NOT NULL)) AS INTEGER) AS buyers`, ['id','user_id','reason']],
+    // @end
+    'affiliate.withdrawals': ['withdrawals', sql`id,user_id,amount,account,status,created_at,(SELECT reference FROM affiliate_payments WHERE id=withdrawals.id) AS transfer_reference`, ['id', 'user_id', 'account']], // @only affiliate
     // @module billing
     'redeem.list': ['redeem_codes', sql`code,amount,limit_count AS "limit",used_count AS used,expires_at,plan_id,plan_name,member_days,campaign_id`,
       ['code', 'plan_id', 'plan_name']],

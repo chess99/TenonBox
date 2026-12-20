@@ -1,3 +1,4 @@
+import { check } from "./model.ts"
 import { int, operation, str } from "./operation.ts"
 
 const range = { offset: int(Number.MAX_SAFE_INTEGER, 0), limit: int(100) }
@@ -39,7 +40,22 @@ export const queries = [
   operation("user", "post.list", "查询已发布的文章摘要", {}, { ...page, category: str(40) }, (_s, _ctx, a) => a, read), // @only content
   operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read), // @only billing
   query("submission.list", "查询投稿及审核状态", ["unpaid", "pending", "approved", "rejected"]), // @only showcase
-  query("affiliate.withdrawals", "查询提现申请", ["pending", "paid", "rejected"]), // @only affiliate
+  // @module affiliate
+  operation("admin", "affiliate.applications", "查询渠道申请、状态和审核意见", {}, { ...page, status: str(10, ["pending","approved","rejected"]) },
+    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
+  operation("admin", "affiliate.payoutExport", "导出指定申请日期内的提现记录，不含收款账户",
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, ctx, a) => {
+      check(!ctx.machine, "需要管理员网页会话", 403); return a
+    }, read),
+  operation("admin", "affiliate.lines", "按订单查看佣金、渠道与打款分配", {}, { ...page, userId: str() }, (_s, ctx, a) => {
+    check(!ctx.machine, "需要管理员网页会话", 403); return a
+  }, read),
+  operation("user", "affiliate.myLines", "查询本人佣金，不含买家账户", {}, page, (_s, {user}, a) => ({...a, userId: user.id}), read),
+  // @end
+  // @module affiliate
+  operation("admin", "affiliate.withdrawals", "查询提现申请（含收款账户）", {}, { ...filters, status: str(10, ["pending","paid","rejected"]) },
+    (_s, ctx, a) => { check(!ctx.machine, "需要管理员网页会话", 403); return a }, read),
+  // @end
   operation("admin", "redeem.list", "查询兑换码及使用次数", {}, { ...page, campaignId: str() }, (_s, _ctx, a) => a, read), // @only billing
   // @module billing
   operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
@@ -61,6 +77,11 @@ export const queries = [
   // @module billing
   operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
     { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
+  operation("admin", "billing.periodReport", "按入账事件日期及币种比较两个等长期间",
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, ctx, a) => {
+      check(!ctx.machine, "需要管理员网页会话", 403)
+      return a
+    }, read),
   query("billing.payments", "查询支付记录，包括后续退回的付款", ["paid", "refunded"]),
   query("billing.refunds", "查询全额退款记录", ["refunded"]),
   // @end

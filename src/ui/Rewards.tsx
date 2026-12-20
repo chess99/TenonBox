@@ -1,3 +1,4 @@
+import { PartnerPortal, CommissionLines } from './PartnerOps'
 import { useHistoryPage, Copy, Layout, Send, Status, date, money, useUi, values } from './common'
 
 export function Rewards() {
@@ -63,6 +64,8 @@ export function Rewards() {
           </span>
         </div>
       </div>
+      <PartnerPortal />
+      <CommissionLines mine />
       <form
         className="card stack"
         onSubmit={(e) => {
