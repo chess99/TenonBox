@@ -2,7 +2,7 @@ import { renderToReadableStream } from 'react-dom/server'
 import { createServerEntry, createStartHandler, StartServer } from '@tanstack/react-start/server'
 import { createSsrStreamResponse, getSsrStatus, transformReadableStreamWithRouter } from '@tanstack/react-router/ssr/server'
 import { landing } from './platform/acquisition.ts'
-import { runtime } from './platform/runtime.server.ts'
+import { runtime, requestScope } from './platform/runtime.server.ts'
 import type { RouteData } from './ssr.ts'
 
 const fetch = createStartHandler(async ({ request, router, responseHeaders }) => {
@@ -26,4 +26,4 @@ const fetch = createStartHandler(async ({ request, router, responseHeaders }) =>
   }))
 })
 
-export default createServerEntry({ fetch })
+export default createServerEntry({ fetch: (request, options) => requestScope(request, () => fetch(request, options)) })

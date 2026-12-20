@@ -38,3 +38,6 @@ export async function runtime(request: Request) {
   const address = (process.env.TENON_TRUST_PROXY === 'true' && request.headers.get('x-real-ip')) || node?.req?.socket?.remoteAddress || 'node'
   return { ...await instance(), settings, address }
 }
+
+// Node owns a process-wide store; request lifetimes are a Worker concern.
+export const requestScope = (_request: Request, run: () => Response | Promise<Response>) => run()

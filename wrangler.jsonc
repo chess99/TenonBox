@@ -11,6 +11,10 @@
       "* * * * *"
     ]
   },
+  // 可选：创建两个独立的 R2 桶后取消以下三行注释；工单桶不能绑定公开域名或开启 r2.dev。
+  // "r2_buckets": [
+  //   { "binding": "JOURNAL_FILES", "bucket_name": "tenon-journal" }, { "binding": "TICKET_FILES", "bucket_name": "tenon-tickets-private" }
+  // ],
   "d1_databases": [
     {
       "binding": "DB",

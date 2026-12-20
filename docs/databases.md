@@ -12,7 +12,7 @@ Node 服务与备份工具读取相同的进程环境变量。配置数据库之
 | Turso / libSQL（Node） | 设置 TURSO_DATABASE_URL 和 TURSO_AUTH_TOKEN；DATABASE_URL 优先 | 采用官方客户端的 HTTPS 事务，令牌不放进 URL；独立文件型 libSQL 可用 file: 连接且不设置令牌 |
 | Workers + PostgreSQL | 用 HYPERDRIVE 替换 DB 绑定，开启 nodejs_compat | 使用主库，**关闭 Hyperdrive 查询缓存**，由 Node 运维命令在主库完成迁移后再切换。绑定不可同时出现 |
 
-Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)。在自己的 Wrangler 文件里把 `d1_databases` 换为 `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<实际 ID>" }]`。正式运行时仅校验环境与迁移状态，不用请求账号执行 DDL。每次请求新建轻量池，一次事务使用一个连接，归还后立即关闭，由 Hyperdrive 做跨请求池化。通过本地 Wrangler 的 `localConnectionString` 可连隔离的本机 PG 检查相同 Worker 代码。托管链路的 TLS、实际绑定和缓存策略仍须在自己的预发布环境确认。
+Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)。在自己的 Wrangler 文件里把 `d1_databases` 换为 `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<实际 ID>" }]`。正式运行时仅校验环境与迁移状态，不用请求账号执行 DDL。每次请求或定时事件按需创建一个轻量池，SSR 及同一请求内的查询复用；响应流结束或取消并完成关联后台任务后关闭池。不同请求不共享池，由 Hyperdrive 管理跨请求连接。通过本地 Wrangler 的 `localConnectionString` 可连隔离的本机 PG 检查相同 Worker 代码。托管链路的 TLS、实际绑定和缓存策略仍须在自己的预发布环境确认。
 
 Turso 事务应保持短小，不能把网络调用、文件处理放进业务事务。SDK 连不上、提交结果未知或超时就返回失败，不自动重放。远程服务的事务超时和写入配额也适用于初始化与整库恢复；遇到超限使用供应商原生快照，在隔离环境预演。详见 [Turso TypeScript SDK](https://docs.turso.tech/sdk/ts/reference)。
 

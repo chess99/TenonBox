@@ -1,1 +1,1 @@
-export { runtime } from '#tenon/runtime'
+export { runtime, requestScope } from '#tenon/runtime'

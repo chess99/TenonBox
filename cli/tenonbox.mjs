@@ -84,7 +84,7 @@ function sourceFiles(root, framework, selected) {
     const input = read(root, name)
     if (input === null) fail('发行源缺少文件 ' + name)
     if (name === 'wrangler.jsonc') {
-      const settings = JSON.parse(input.toString())
+      const settings = JSON.parse(input.toString().replace(/^\s*\/\/[^\r\n]*$/gm, ''))
       if (settings.vars || settings.env || !settings.d1_databases?.length) fail('请使用未配置私有变量的正式发行源')
       settings.d1_databases[0].database_id = '00000000-0000-0000-0000-000000000000'
       data.set(name, json(settings))

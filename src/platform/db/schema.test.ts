@@ -10,6 +10,8 @@ import { eq, getTableColumns, getTableName, sql, type Table } from 'drizzle-orm'
 import { pgTable, text as pgText } from 'drizzle-orm/pg-core'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { Pool } from 'pg'
+import { version as schemaVersion } from './bootstrap.ts'
+import { scopedHyperdrive, deferInScope, withHyperdrive } from './hyperdrive.ts'
 import { HttpError } from '../storage.ts'
 import { access } from './repo.ts'
 import { inspectMigrations, migrations } from './migrations.ts'
@@ -394,4 +396,50 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
   } finally {
     await Promise.all([pool.end(), admin.end()])
   }
+})
+
+
+test('Hyperdrive pools belong to one invocation, including streams and deferred writes', async t => {
+  const binding = { connectionString: 'postgresql://unused.invalid/local' }
+  const db = () => scopedHyperdrive(binding, 'sandbox')
+  let opened = 0, ended = 0
+  const pools = new Set<Pool>()
+  t.mock.method(Pool.prototype, 'query', async function(this: Pool) {
+    assert(!pools.has(this)); pools.add(this); opened++
+    return { rows: [{ env_mode:'sandbox', schema_version:schemaVersion, applied:migrations.map(m => m.id) }] }
+  })
+  t.mock.method(Pool.prototype, 'end', async function(this: Pool) { pools.delete(this); ended++ })
+  assert.throws(db, /scope/)
+  async function readPage() {
+    const reads = await Promise.all([db(), db()])
+    assert.equal(reads[0], reads[1])
+    return reads[0]
+  }
+  const [one, two] = await Promise.all([withHyperdrive(readPage), withHyperdrive(readPage)])
+  assert.notEqual(one, two); assert.equal(opened, 2); assert.equal(ended, 2)
+  await assert.rejects(withHyperdrive(async () => { await db(); throw Error('handler') }), /handler/)
+  assert.equal(ended, 3)
+
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve }), held: Promise<void>[] = []
+  const response = await withHyperdrive(async () => {
+    await db()
+    deferInScope(pending)
+    return new Response('complete', { status: 201, headers: { test: 'original' } })
+  }, undefined, task => { held.push(task) })
+  assert.equal(response.status, 201); assert.equal(response.headers.get('test'), 'original')
+  assert.equal(await response.text(), 'complete'); assert.equal(ended, 3)
+  release(); await Promise.all(held); assert.equal(ended, 4)
+
+  const controller = new AbortController()
+  let cancelled = 0
+  const stream = await withHyperdrive(async () => {
+    await db()
+    return new Response(new ReadableStream({ cancel() { cancelled++ } }))
+  }, controller.signal)
+  controller.abort()
+  await stream.body!.cancel()
+  assert.equal(cancelled, 1); assert.equal(ended, 5)
+  t.mock.method(Pool.prototype, 'query', async () => { throw Error('startup failed') })
+  await assert.rejects(withHyperdrive(readPage), /startup failed/); assert.equal(ended, 6)
 })

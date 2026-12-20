@@ -152,7 +152,7 @@ function trace(file) {
   visited.add(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, 'Workers 无法静态确定导入目标')
-    else if (nodeOnly(name) || (matches(name, drivers) && !(name === 'pg' && ['src/platform/db/runtime.pg.ts','src/platform/db/hyperdrive.ts'].includes(file))) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
+    else if ((nodeOnly(name) && !(file === 'src/platform/db/hyperdrive.ts' && name === 'node:async_hooks')) || (matches(name, drivers) && !(name === 'pg' && ['src/platform/db/runtime.pg.ts','src/platform/db/hyperdrive.ts'].includes(file))) || /^(runtime\.node|local|backup)(\.[cm]?[jt]s)?$/.test(basename(path)))
       fail(file, line, 'Workers 依赖链禁止引入 ' + name)
     else if (files.has(path) && /\.[cm]?[jt]sx?$/.test(path)) trace(path)
     else if (name.startsWith('.') && !files.has(path)) fail(file, line, 'Workers 缺少本地依赖 ' + name)

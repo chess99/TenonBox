@@ -13,6 +13,14 @@
 
 默认 `npm run worker:dev` 使用本地 D1。要改用 Hyperdrive，先在独立 PG 上完成迁移，再按[数据库指南](databases.md)替换绑定。构建和验证命令见 [验证手册](testing.md)。部署前为独立环境创建 D1，将 wrangler.jsonc 中的全零数据库编号替换为绑定目标的真实编号，并检查 Worker 名称、定时任务和路由归属。根配置管理 DB 和 Cron；构建产物的配置会补上运行时入口和 ASSETS 绑定。
 
+需要持久化博客图片、工单附件时，在根 `wrangler.jsonc` 的顶层配置以下绑定，并把示例名称换成当前环境的两个独立 R2 桶。工单桶不得开放 r2.dev 或绑定公开域名，下载必须经过应用鉴权；博客图片也可经应用提供，无需给桶开放公共权限。
+```json
+"r2_buckets": [
+  { "binding": "JOURNAL_FILES", "bucket_name": "tenon-journal" },
+  { "binding": "TICKET_FILES", "bucket_name": "tenon-tickets-private" }
+]
+```
+
 生产密钥使用相应环境的 Workers Secrets，公开变量可从部署环境注入。勿将本机预览配置带入生产。检查绑定后执行 `npm run build:worker` 和 `npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json`，发布命令 `npm run worker:deploy` 会修改远程站点。不要在本机验证或 CI 验收中执行发布命令。
 
 请实测账号注册与登录的 CPU 时间、D1 事务、媒体传输内存和模型调用的最长耗时。开发模拟器无法验证线上资源配额，第三方 API 也可能限制边缘节点出口。
