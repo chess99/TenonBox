@@ -16,6 +16,7 @@ import { provider } from '../providers/index.ts' // @only billing
 import { action, identify, permitted } from './actions.ts'
 import { publicAgent } from './actions.ts' // @only agents
 import { services as serviceStatus } from './admin.ts'
+import { saveChoices } from './acquisition.ts'
 import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
@@ -55,6 +56,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
+  if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
   if (req.method === 'GET') {
     if (path.startsWith('/api/auth/oauth/')) {
       await throttle(store, 'oauth:' + address, 30)

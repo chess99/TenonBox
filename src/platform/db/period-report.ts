@@ -3,6 +3,8 @@ import { check, day } from '../../domain/model.ts'
 import { enabled } from '../../product.ts'
 import type { Repo } from './repo.ts'
 
+import { originSummary } from '../acquisition.ts'
+
 export type ReportInput = {start: string; end: string; zone: string}
 function midnight(value: string, offset: number) {
   check(/^\d{4}-\d{2}-\d{2}$/.test(value), '日期格式应为 YYYY-MM-DD')
@@ -47,7 +49,7 @@ export async function periodReport(repo: Repo, input: ReportInput) {
     }
     const [r] = await repo.rows(sql`SELECT COUNT(*) AS n FROM users WHERE ${inPeriod(sql`created_at`)}`)
     const date = (n: number) => new Date(n + offset).toISOString().slice(0,10)
-    return {start: date(lo), end: date(hi-day), registrations: Number(r.n), currencies}
+    return {start: date(lo), end: date(hi-day), registrations: Number(r.n), origins: await originSummary(repo,lo,hi), currencies}
   }
   const current = await summary(from, until), previous = await summary(from - span, from)
   const comparison = (['USD','CNY'] as const).map(currency => {

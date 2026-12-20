@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useMatches } from '@tanstack/react-router'
 import { ArrowRight, Search } from 'lucide-react'
 import { enabled } from '../product'
 import { Empty, useUi } from './common'
@@ -303,7 +303,8 @@ export function Help() {
   )
 }
 export function Info() {
-  const { t, path } = useUi()
+  const { t, path, en } = useUi()
+  const pref=useMatches({select:m=>(m.at(-1)?.loaderData as import('../ssr.ts').RouteData | undefined)?.choices})
   const privacy = path === '/privacy',
     changes = path === '/changelog'
   const entries = changes
@@ -442,6 +443,17 @@ export function Info() {
       }
     >
       <article className={documentPanel}>
+        {privacy && <form className="grid max-w-xl gap-3 rounded-control border border-border bg-muted p-4" action="/api/acquisition/preferences" method="post" key={String(pref?.measure)+String(pref?.referral)}>
+          <h2 className="text-lg font-bold">{t('本网站的来源记录','First-party signup preferences')}</h2>
+          <p className="leading-relaxed text-muted-foreground">{t('开启来源统计后，网站最多保留 30 天的来源分类，用于统计新注册。只记录预设推广标签、来源类型和可用的国家代码，不保存来路网址或 IP。关闭后会清除本浏览器尚未用于注册的来源记录。','If enabled, source categories are remembered for up to 30 days for signup reports. Only recognized campaign tags, referrer category and available country code are recorded, never the referring URL or IP. Turning this off clears unconverted source data in this browser.')}</p>
+          <label className="grid gap-2 text-sm font-medium">{t('注册来源统计','Signup source measurement')}<select className="w-full rounded-control border border-border bg-card px-3 py-2 text-foreground" name="measure" defaultValue={pref?.measure?'1':'0'}>
+            <option value="0">{t('关闭','Off')}</option><option value="1">{t('开启','On')}</option></select></label>
+          {enabled('affiliate') ? <label className="grid gap-2 text-sm font-medium">{t('保留邀请链接（30 天）','Remember invitations (30 days)')}<select className="w-full rounded-control border border-border bg-card px-3 py-2 text-foreground" name="referral" defaultValue={pref?.referral===false?'0':'1'}>
+            <option value="1">{t('允许','Allow')}</option><option value="0">{t('拒绝','Block')}</option></select>
+            <small>{t('只在打开含有效邀请码的链接时保存。关闭将清除待用邀请，不改变已有账户关系。','Saved only when a valid invitation is opened. Blocking clears pending invitations and does not change existing accounts.')}</small></label> : <input type="hidden" name="referral" value="0"/>}
+          <input type="hidden" name="lang" value={en?'en':'zh'}/>
+          <Button type="submit">{t('保存本浏览器的选择','Save for this browser')}</Button>
+        </form>}
         {entries.map(([heading, text]) => (
           <section key={heading}>
             <h2 className="text-xl font-bold tracking-tight">{heading}</h2>

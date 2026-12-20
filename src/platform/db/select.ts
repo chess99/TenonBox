@@ -13,6 +13,8 @@ import { conversationRows } from './search.ts' // @only ai
 import { historyRows, historySource, roleFields } from './search.ts'
 import { access, Changes, columns, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
+import { eligibleReferral } from '../acquisition.ts' // @only affiliate
+
 type Group = SelectedRecords['roles'][number]
 type Account = User & { passwordHash?: string; disabledAt?: number }
 type Identity = { session?: string; bearer?: string }
@@ -162,14 +164,16 @@ export class Selection {
       await this.config('settings') // @only billing
       // @module affiliate
       const code = text(ref).toUpperCase()
-      if (code.startsWith('CH-')) {
-        const match = sql`SELECT user_id FROM affiliate_channels WHERE id=${code} AND status='active'`
-        const [row] = await this.repo.rows(match)
+      if (code) {
+        const eligible=eligibleReferral(code)
+        const [row]=await this.repo.rows(eligible)
+        this.repo.window?.guard(sql`EXISTS(${eligible}) = ${row ? 1 : 0}`)
         if (row) {
           await this.space(String(row.user_id))
-          this.s.domain.channels = await this.repo.list('affiliateChannels', sql`WHERE id=${code} AND status='active'`)
+          if (code.startsWith('CH-')) this.s.domain.channels = await this.repo.list('affiliateChannels', sql`WHERE id=${code} AND status='active'`)
+          else this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${code}`)
         }
-      } else if (code) this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${code}`)
+      }
       // @end
     }
   }
@@ -659,6 +663,7 @@ function project(s: SelectedRecords, now: number) {
   for (const item of d.withdrawals) set.add('withdrawals', item) // @only affiliate
   for (const item of d.timeline) set.add('timelineEvents', item)
   for (const item of d.outbox) set.add('inboxMessages', item)
+  if (s.signupOrigin) set.add('signupOrigins', s.signupOrigin)
   for (const item of s.audit) set.add('auditLogs', item)
   for (const item of s.deliveries) set.add('outboxDeliveries', { payload: {}, ...item })
   return set

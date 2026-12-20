@@ -29,11 +29,11 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 
 ## 物理分发范围
 
-根仓库始终保留 7 个模块、47 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
+根仓库始终保留 7 个模块、48 张表和全套测试。生成目录的 `.tenonbox.json` 用 `modules` 记录已安装的模块，`src/product.json` 的 `features` 只允许启用其中的模块。使用 [CLI](cli.md) 添加或移除模块，避免手工改动安装清单。
 
 每个生成项目可执行 `npm run check:arch` 查看实际表数、操作和模块路由数。`npm ci` 按该项目裁剪后的根锁文件安装。
 
-17 张核心表覆盖账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面。
+18 张核心表覆盖注册来源、账户、工作区、角色、会话、凭据、审计、幂等、通知、系统状态和迁移记录。纯内容站只增加 `posts`，需要工单可再加 `--with support`。只有包含内容模块的项目需要 `react-markdown`。表数按新建空库统计，路由数不含公共页面。
 
 `schema_migrations` 随核心分发。工作区版本和角色更新时间适用于所有预设，审批归属迁移只随 `agents` 安装。移除模块后旧库保留历史记录，使用 `npm run db -- status` 只读核对。品牌、站点文案和图标属于 `starter`，切换模块不会用发行版覆盖定制内容。详见[文件归属与升级](cli.md#升级)。
 

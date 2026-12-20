@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { interactivePath } from './ui/routes.ts'
 import { jsonLd, publicPageData } from './platform/seo.ts'
+import { choices } from './platform/acquisition.ts'
 import { runtime } from './platform/runtime.server.ts'
 
 export const loadRouteData = createServerFn({ method: 'GET' })
@@ -15,7 +16,7 @@ export const loadRouteData = createServerFn({ method: 'GET' })
     const url = new URL(request.url)
     url.pathname = data
     const page = await publicPageData(url, store, settings)
-    return { ...page, schema: jsonLd(page.info) }
+    return { ...page, schema: jsonLd(page.info), choices: page.info.route === '/privacy' ? choices(request) : undefined }
   })
 
 export async function pageLoader({ location }: { location: { publicHref: string } }) {

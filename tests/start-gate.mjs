@@ -12,7 +12,9 @@ import { resolve, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from '@playwright/test'
 
-const [target, entry] = process.argv.slice(2)
+const [target, entry, option] = process.argv.slice(2)
+const acquisition = option === '--acquisition' ? await import('./acquisition-gate.mjs') : null
+const identity = acquisition ? {GOOGLE_CLIENT_ID:'gate-client',GOOGLE_CLIENT_SECRET:'fixture-only'} : {}
 assert(entry && ['node','d1'].includes(target), 'Usage: node tests/start-gate.mjs (node|d1) BUILT_ENTRY_OR_CONFIG')
 const marker = randomUUID()
 const socket = createServer().listen(0,'127.0.0.1')
@@ -30,8 +32,9 @@ async function start() {
     const allowed = ['path','systemroot','windir','temp','tmp','tmpdir','userprofile','localappdata','home']
     const system = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowed.includes(k.toLowerCase())))
     const guard = `const f=globalThis.fetch;globalThis.fetch=(r,o)=>{const u=new URL(r.url??r);if(u.origin!==${JSON.stringify(origin)}){console.error('TENON_GATE_BLOCKED_EGRESS '+u.origin);throw Error('Nonlocal request blocked')}return f(r,o)};`
-    const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(guard), resolve(entry)], {
-      windowsHide: true, stdio: ['ignore','pipe','pipe'], env: { ...system,
+    const identityGuard=acquisition ? `const fixture=${acquisition.syntheticIdentity.toString()};const g=globalThis.fetch;globalThis.fetch=async(r,o)=>{const req=new Request(r,o);return await fixture(req)??g(r,o)};` : ''
+    const child = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(guard+identityGuard), resolve(entry)], {
+      windowsHide: true, stdio: ['ignore','pipe','pipe'], env: { ...system, ...identity,
         NITRO_HOST:'127.0.0.1', HOST:'127.0.0.1', PORT:String(port), NITRO_PORT:String(port),
         TENON_DATA_DIR:dir, TENON_SANDBOX:'true', APP_URL:origin, NODE_ENV:'production' },
     })
@@ -70,9 +73,9 @@ async function start() {
   }
   const mf = new Miniflare(convertV4MiniflareOptions({
     ...w, modulesRules:undefined, modules, modulesRoot:root,
-    host:'127.0.0.1', port, cf:false, resourcePersistencePath:dir,
-    bindings:{ TENON_SANDBOX:'true', APP_URL:origin },
-    outboundService(req) { outbound.push(new URL(req.url).origin); return Response.error() },
+    host:'127.0.0.1', port, cf:acquisition ? {country:'CA'} : false, resourcePersistencePath:dir,
+    bindings:{ ...identity, TENON_SANDBOX:'true', APP_URL:origin },
+    async outboundService(req) { const response=await acquisition?.syntheticIdentity(req); if(response) return response; outbound.push(new URL(req.url).origin); return Response.error() },
   }))
   server = { close:() => mf.dispose(), db: () => mf.getD1Database('DB') }
   assert.equal((await mf.ready).origin, origin)
@@ -157,6 +160,16 @@ try {
   await start()
   assert.equal((await api('state')).sandbox,true)
   // SSR 失败也继续验证账户与重启持久化；任何一项失败都不能通过总验收。
+  if(acquisition) {
+    browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL || undefined})
+    const query=async (sql,...params)=>{
+      if(server.db) return (await (await server.db()).prepare(sql).bind(...params).all()).results
+      const {DatabaseSync}=await import('node:sqlite')
+      const db=new DatabaseSync(join(dir,'tenon.sqlite'),{readOnly:true})
+      try{return db.prepare(sql).all(...params)}finally{db.close()}
+    }
+    await acquisition.acquisitionGate({browser,origin,api,query,outbound,target})
+  } else {
   let publicFailure
   try { await publicPages() } catch (error) { publicFailure=error; console.error('SSR/discovery failed:',error.message) }
   const account = name => ({email:name+'-'+marker+'@example.invalid',name,password:randomUUID()})
@@ -189,6 +202,7 @@ try {
   console.log('  session + private ticket persisted across restart; logout invalidated session; no blocked outbound fetch')
   if (publicFailure) throw publicFailure
   console.log('PASS',target)
+  }
 } finally {
   try { await browser?.close() } finally { try { await stop() } finally { await rm(dir,{recursive:true,force:true,maxRetries:4}) } }
 }

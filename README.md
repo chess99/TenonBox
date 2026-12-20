@@ -37,7 +37,7 @@ npm run dev
 | api | API 控制台 | 访问令牌、接口与计费 |
 | minimal | 账户中心 | 以身份与管理能力为起点自建应用 |
 
-只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 17 张核心表和 4 张文章表。完整项目共 47 张表。需要创作功能时，`--with ai` 会一并安装计费模块。
+只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库建立 18 张核心表和 4 张文章表。完整项目共 48 张表。需要创作功能时，`--with ai` 会一并安装计费模块。
 
 在 [产品配置](src/product.json) 修改公开品牌。生成项目只分发所选模块的业务代码、表定义、路由和依赖。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。CLI 升级会比较生成时、本地和新版本的文件指纹，有冲突时停在写入之前。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
 

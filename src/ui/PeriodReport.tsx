@@ -18,7 +18,7 @@ export function usePeriod() {
 }
 type Currency='USD'|'CNY'
 type Totals={payments:number;refunds:number;buyers:number;paid:number;refunded:number;net:number;netCommission:number;afterCommission:number}
-type Period={start:string;end:string;registrations:number;currencies:Record<Currency,Totals>}
+type Period={start:string;end:string;registrations:number;origins:{measured:number;groups:Record<string,{label:string;count:number}[]>};currencies:Record<Currency,Totals>}
 type Report={zone:string;current:Period;previous:Period;contributionKnown:boolean;comparison:{currency:Currency;netChange:number;netChangePct:number|null;signals:string[]}[]}
 export function PeriodReport() {
   const {t,state}=useUi(), {fields,input,valid}=usePeriod()
@@ -34,6 +34,11 @@ export function PeriodReport() {
           return [c.currency,b.payments+' / '+b.buyers,m(b.paid),b.refunds+' / '+m(b.refunded),m(b.net),
             m(c.netChange)+(c.netChangePct===null?'':' ('+c.netChangePct.toFixed(1)+'%)'),r.contributionKnown?m(b.netCommission):t('未启用','Not enabled')]
         })}/>
+      <details><summary>{t('注册来源（用户自愿开启）','Signup sources (opt-in)')} · {r.current.origins.measured} / {r.current.registrations}</summary>
+        <small>{t('分母包含全部注册。每项列出前 10 类，未开启统计及历史账户不补录。','Denominator includes all signups. Top 10 per dimension; no backfill for unmeasured or historical signups.')}</small>
+        <Table columns={[t('维度','Dimension'),t('来源与人数','Category / signups')]} rows={Object.entries(r.current.origins.groups).map(([k,items])=>[
+          ({source:t('推广来源','UTM source'),medium:t('推广媒介','UTM medium'),campaign:t('推广活动','UTM campaign'),referrer:t('来路类别','Referrer type'),country:t('国家代码','Country code')} as Record<string,string>)[k],
+          items.map(v=>v.label+' ('+v.count+')').join(', ') || '0'])}/></details>
       {r.comparison.flatMap(c=>c.signals.map(s=><p key={c.currency+s} role="status">{c.currency} · {s==='refunds-exceed-payments'?t('本期退款额高于收款额','Refunds exceeded receipts this period'):t('上期有收款，本期尚无收款','Payments in the prior period, none in this one')}</p>))}
       <small>{t('净收款 = 收款 − 退款。佣金按计提减冲回单列，打款不重复计费。支付手续费、模型和托管成本、税费未采集，不能据此计算利润。','Net receipts = paid minus refunded. Commission is accrued less reversed, not counted again at payout. Processing, model and hosting costs and taxes are not recorded; profit is unknown.')}</small>
     </>}

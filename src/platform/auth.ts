@@ -6,6 +6,8 @@ import type { RelationalDb } from './storage.ts'
 import { accountMail } from './account-mail.ts'
 import type { User } from '../domain/index.ts'
 
+import { clearIntake, intake, type Intake } from './acquisition.ts'
+
 export function emailOf(value: unknown) {
   check(typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), '请填写有效邮箱')
   return value.trim().toLowerCase()
@@ -46,7 +48,7 @@ export async function sessionDigest(req: Request) {
 export function grantRole(user: User, env: Settings) {
   if (user.verified && user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) user.role = 'admin'
 }
-export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, ref?: unknown) {
+export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, acquired: Intake = {}) {
   check(!s.users.some(v => v.email === email), '邮箱已注册', 409)
   const user: User = {
     id: crypto.randomUUID(), name, email, createdAt: Date.now(), verified,
@@ -54,7 +56,10 @@ export function signup(s: SelectedRecords, env: Settings, email: string, name: s
   }
   grantRole(user, env)
   s.users.push(user)
+  const ref = !acquired.refUntil || acquired.refUntil > user.createdAt ? acquired.ref : undefined
   run(s, context(s, env, user), 'system.signup', { ref: enabled('affiliate') ? ref : undefined })
+  if (acquired.origin && acquired.originUntil && acquired.originUntil > user.createdAt)
+    s.signupOrigin = { ...acquired.origin, id:user.id, createdAt:user.createdAt }
   record(s, user.id, 'auth.register')
   s.domain.events.push({ eventType: 'auth.register', userId: user.id, aggregateId: user.id, occurredAt: user.createdAt })
   return user
@@ -141,9 +146,10 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     }
     const signupHash = name === 'register' ? await newPassword(input.password) : undefined
     if (!signupHash) await verifyPassword(input.password, account && s.passwords[account.id])
-    const result = await issueSession(store, req, email, !!signupHash, input.ref, draft => {
+    const acquired = signupHash ? await intake(store,req,input.ref) : {}
+    const result = await issueSession(store, req, email, !!signupHash, acquired.ref, draft => {
       if (signupHash) {
-        const user = signup(draft, env, email, nameOf(input.name), false, input.ref || undefined)
+        const user = signup(draft, env, email, nameOf(input.name), false, acquired)
         draft.passwords[user.id] = signupHash
         return user
       }
@@ -151,7 +157,9 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       return draft.users.find(v => v.id === account.id)!
     })
     const preview = signupHash ? await deliver(store, env, 'verify', result.user, signupHash) : {}
-    return Response.json({ user: result.user, ...preview }, { headers: { 'set-cookie': result.cookie } })
+    const headers=new Headers({'set-cookie':result.cookie})
+    clearIntake(req,headers)
+    return Response.json({ user: result.user, ...preview }, {headers})
   }
   if (name === 'logout') {
     await write(store, q => q.identity({ session }), s => {

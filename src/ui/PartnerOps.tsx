@@ -29,7 +29,7 @@ export function PartnerPortal(){
           <button onClick={()=>void run('affiliate.channelState',{id:c.id,active:c.status!=='active'})}>{c.status==='active'?t('暂停链接','Pause link'):t('恢复链接','Resume link')}</button>
         </article>})}
     </>}
-    <small>{t('仅在新账户完成邮箱注册时归因。暂停不影响已归属的账户。不统计点击。','Attribution is set on new email registration. Pausing preserves existing referrals. Clicks are not counted.')}</small>
+    <small>{t('可将 ?ref= 后的邀请码放在站内页面链接上。访客首次有效邀请保留 30 天；邮箱注册或第三方首次登录时确认。暂停渠道不影响已归属的账户。不统计点击。','Append ?ref= and your code to a page link. The first valid invitation lasts 30 days and is checked at email or social signup. Pausing preserves existing referrals. Clicks are not counted.')}</small>
   </section>
 }
 

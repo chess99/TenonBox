@@ -84,10 +84,10 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
   }
 })
 
-test('架构门禁对齐两套方言的 47 张表、全部操作和查询', () => {
+test('架构门禁对齐两套方言的 48 张表、全部操作和查询', () => {
   const result = checkArch('.')
   assert.equal(result.status, 0, result.stderr)
-  assert.ok(result.stdout.includes('7 个模块，47 张表'))
+  assert.ok(result.stdout.includes('7 个模块，48 张表'))
   assert.ok(result.stdout.includes(operations.length + ' 个操作'))
   for (const query of queries) assert.ok(operations.includes(query.meta))
 })
@@ -166,7 +166,7 @@ test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写�
   assert.equal(JSON.parse(file(source, 'package.json')).version, created.version)
   for (const name of readdirSync('src', { recursive: true, encoding: 'utf8' })) {
     if (/\.(tsx?|css|json)$/.test(name)) {
-      const expected = !['platform/cli.test.ts', 'platform/jobs.test.ts', 'routeTree.gen.ts'].includes(name.split(sep).join('/'))
+      const expected = !['platform/cli.test.ts', 'platform/jobs.test.ts', 'platform/outbox.test.ts', 'platform/acquisition.test.ts', 'routeTree.gen.ts'].includes(name.split(sep).join('/'))
       assert.equal(existsSync(join(source, 'src', name)), expected, '生成清单不符 ' + name)
     }
   }

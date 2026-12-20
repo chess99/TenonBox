@@ -11,6 +11,7 @@ import { getTableName, sql } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { tableOwners } from '../contracts/modules.ts'
 import * as schema from './db/schema.sqlite.ts'
+import { validOrigin } from './acquisition.ts'
 import { previewModules, reconcileModules } from './db/select.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
 import { inspectMigrations } from './db/migrations.ts'
@@ -102,6 +103,8 @@ function inspect(archive: Archive) {
   ensure(retained === undefined || (scope !== 'installed' && plain(retained)), invalid)
   // 早期 TENONDB2 快照没有迁移记录，恢复时沿用目标库的记录。
   const data: Data = { schema_migrations: [], ...archive.tables }
+  if (!Object.hasOwn(data,'signup_origins') && Array.isArray(data.schema_migrations) &&
+      !data.schema_migrations.some(m=>m?.id==='0020_signup_origins')) data.signup_origins=[]
   // @module billing
   if (!Object.hasOwn(data, 'trial_invitations') && !Object.hasOwn(retained ?? {}, 'trial_invitations') &&
       Array.isArray(data.schema_migrations) && !data.schema_migrations.some(m => m?.id === '0006_trial_invitations')) data.trial_invitations = []
@@ -188,6 +191,10 @@ function inspect(archive: Archive) {
           ensure(destination?.protocol === 'https:' && !destination.username && !destination.password, invalid)
         }
         // @end
+        if (table === 'signup_origins' && plain(row)) {
+          const {id,created_at,...origin}=row
+          ensure(validOrigin(origin), invalid)
+        }
         ensure(plain(row) && Object.keys(row).length === fields.length, invalid)
         for (const c of fields) {
           const value = row[c.name]

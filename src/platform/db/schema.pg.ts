@@ -41,6 +41,12 @@ export const users = pgTable('users', {
 }, t => [uniqueIndex('users_email').on(t.email), index('users_created').on(t.createdAt, t.id),
   check('user_role', sql`role IN ('admin', 'user')`)])
 
+// A consented conversion is at most one immutable snapshot per account; no click/session log.
+export const signupOrigins = pgTable('signup_origins', {
+  id:id().references(()=>users.id), source:text('source').notNull(), medium:text('medium').notNull(),
+  campaign:text('campaign').notNull(), referrer:text('referrer').notNull(), country:text('country').notNull(), createdAt:created(),
+},t=>[index('signup_origin_created').on(t.createdAt)])
+
 const user = () => text('user_id').notNull().references(() => users.id)
 
 export const workspaces = pgTable('workspaces', {

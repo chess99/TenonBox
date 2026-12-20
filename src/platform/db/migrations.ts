@@ -80,6 +80,8 @@ export const migrations: MigrationSpec[] = [
   // @module support
   { id: '0010b_ticket_files', name: '私密工单附件', reversible: false, check: {table:'ticket_files',column:'digest'}, sql:[] },
   // @end
+  {id:'0020_signup_origins', name:'注册来源分类',reversible:false,
+    check:{table:'signup_origins',column:'referrer'},sql:[]},
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

@@ -2,6 +2,8 @@ import { emailOf, grantRole, issueSession, signup } from './auth.ts'
 import { check, oauthNames, cookie, cookieValue, object, secret, sha, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
+import { clearIntake, intake } from './acquisition.ts'
+
 function configs(env: Settings) {
   const names = oauthNames(env)
   return [
@@ -63,15 +65,17 @@ export async function oauth(store: RelationalDb, env: Settings, req: Request) {
     } else check(profile.email_verified === true, '请先验证邮箱')
     const address = emailOf(email)
     const display = String(profile.name || profile.login || address.split('@')[0]).trim().slice(0, 60)
-    const result = await issueSession(store, req, address, true, undefined, s => {
+    const acquired = await intake(store,req)
+    const result = await issueSession(store, req, address, true, acquired.ref, s => {
       const existing = s.users.find(v => v.email === address)
-      if (!existing) return signup(s, env, address, display, true)
+      if (!existing) return signup(s, env, address, display, true, acquired)
       // 不自动合并仅以密码预注册、从未验证过邮箱的账户。
       check(existing.verified, '请先通过邮箱找回密码', 403)
       grantRole(existing, env)
       return existing
     })
     headers.append('set-cookie', result.cookie)
+    clearIntake(req,headers)
     headers.set('location', '/')
   } catch { /* 不将外部服务错误或授权码传递给浏览器。 */ }
   return new Response(null, { status: 302, headers })
