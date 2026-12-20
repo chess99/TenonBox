@@ -60,8 +60,7 @@ function narrow(s: SelectedRecords, id: string, previous: Set<string>, now: numb
 }
 // @end
 
-function validateScopes(input: unknown) {
-  const allowed = new Set(roleScopes().map(o => o.name))
+function validateScopes(input: unknown, allowed: Set<string>) {
   check(Array.isArray(input) && input.length > 0 && input.length <= allowed.size &&
     input.every(name => typeof name === 'string' && allowed.has(name)) && new Set(input).size === input.length,
     '请选择有效且不重复的运营权限')
@@ -69,7 +68,8 @@ function validateScopes(input: unknown) {
 }
 
 export function changeRole(s: SelectedRecords, env: Settings, actor: User, action: string, input: Input) {
-  check(actor.role === 'admin', '需要管理员权限', 403)
+  check(actor.role === 'admin' && (actor.verified || sandbox(env)), '需要管理员权限', 403)
+  const ceiling = new Set(permissions(s, actor))
   const saving = action === 'role.save', assigning = action === 'role.assign'
   check(saving || assigning || action === 'role.revoke', '未找到权限组操作', 404)
   const fields = ['id', 'revision', ...(saving ? ['name', 'scopes'] : assigning ? ['userId', 'assigned'] : [])]
@@ -89,7 +89,7 @@ export function changeRole(s: SelectedRecords, env: Settings, actor: User, actio
   if (saving) {
     const name = nameOf(input.name)
     check(!s.roles.some(r => r.id !== role.id && r.name.toLowerCase() === name.toLowerCase()), '权限组名称已存在', 409)
-    role.scopes = validateScopes(input.scopes)
+    role.scopes = validateScopes(input.scopes, ceiling)
     role.name = name
     if (!existing) s.roles.unshift(role)
   } else if (assigning) {
@@ -98,6 +98,8 @@ export function changeRole(s: SelectedRecords, env: Settings, actor: User, actio
     check(typeof input.assigned === 'boolean', '请指定分配或移除')
     check(target.id !== actor.id && target.role === 'user', '只能分配给普通用户', 403)
     if (input.assigned) {
+      // A paused module, obsolete scope or disabled actor cannot grant dormant access to new members.
+      validateScopes(role.scopes, ceiling)
       check(!s.disabled[target.id] && (target.verified || sandbox(env)), '请选择已验证且未停用的用户', 409)
       check(!role.memberIds.includes(target.id), '用户已在该组中', 409)
       role.memberIds.push(target.id)

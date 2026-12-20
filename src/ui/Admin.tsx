@@ -513,6 +513,7 @@ export function Admin() {
         ['subscriptions', t('订阅台账', 'Subscriptions'), ClipboardList, 'billing'], // @only billing
         ['credits', t('积分流水', 'Credit ledger'), Wallet, 'billing'], // @only billing
         ['cohorts', t('注册同期群', 'Signup cohorts'), LayoutDashboard, 'billing'], // @only billing
+        ['period', t('期间对比', 'Period report'), Receipt, 'billing'], // @only billing
         ['codes', t('兑换码', 'Codes'), Gift, 'billing'], // @only billing
         ['affiliate', t('佣金与提现', 'Referrals'), Wallet, 'affiliate'], // @only affiliate
       ],
@@ -620,6 +621,9 @@ export function Admin() {
     case 'credits':
     case 'cohorts':
       body = <BusinessInsights key={id} section={id} />
+      break
+    case 'period':
+      body = <PeriodReport />
       break
     case 'codes':
       body = <Codes />

@@ -19,6 +19,7 @@ export const bool = { type: "boolean" as const }
 export const delegable = new Set([
   "admin.users", "admin.timeline", "site.health",
   "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger", // @only billing
+  "billing.signupCohorts", "billing.periodReport", // @only billing
   "ai.tasks", // @only ai
   "ticket.list", "ticket.respond", "ticket.resolve", // @only support
   "post.publish", "post.remove", // @only content

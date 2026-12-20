@@ -23,6 +23,8 @@ const sectionScopes: Record<string, string[]> = {
   timeline: ['admin.timeline'],
   tasks: ['ai.tasks'], // @only ai
   // @module billing
+  cohorts: ['billing.signupCohorts'],
+  period: ['billing.periodReport'],
   subscriptions: ['billing.subscriptions'],
   credits: ['billing.creditLedger'],
   orders: ['billing.orders'],
@@ -42,6 +44,8 @@ const names: Record<string, [string, string]> = {
   'site.health': ['查看站点健康状态', 'View site health'],
   'ai.tasks': ['查询生成任务', 'View generation tasks'], // @only ai
   // @module billing
+  'billing.signupCohorts': ['查看注册同期群（仅网页）', 'Read signup cohorts (web only)'],
+  'billing.periodReport': ['查看入账期间对比', 'Read financial period comparisons'],
   'billing.subscriptions': ['查看订阅台账（仅网页）', 'Read subscription register (web only)'],
   'billing.creditLedger': ['查看积分流水（仅网页）', 'Read credit ledger (web only)'],
   'billing.orders': ['查询订单', 'View orders'],
