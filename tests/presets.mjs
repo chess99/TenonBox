@@ -199,7 +199,7 @@ try{
   build(dir)
   if(name==='minimal'||name==='noSupport')unitTests(dir)
   if(name==='minimal'){
-    execFileSync(process.execPath,[resolve('node_modules/@playwright/test/cli.js'),'test','tests/core.spec.ts'],{
+    execFileSync(process.execPath,[join(dir,'node_modules/@playwright/test/cli.js'),'test','tests/core.spec.ts'],{
       cwd:dir,env:{...process.env,PLAYWRIGHT_CHANNEL:channel,TENON_E2E_PORT:await freePort()},stdio:'inherit',windowsHide:true,
     })
   }
