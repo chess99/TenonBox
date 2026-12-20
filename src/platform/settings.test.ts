@@ -174,10 +174,11 @@ test('主密钥不匹配、密文替换或自定义模型地址不能外发凭�
 test('上线自查核对数据库地址，检查人民币支付、Replicate，标明数据库凭据未验证', {
   skip: !enabled('billing') || !enabled('ai'),
 }, () => {
+  const identityTestKey = crypto.randomUUID() + crypto.randomUUID()
   function doctor(patch: Record<string, string>) {
     const env = {
       SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, APP_URL: origin,
-      ADMIN_EMAIL: 'owner@example.org', EMAIL_FROM: 'test@example.org', RESEND_API_KEY: password,
+      BETTER_AUTH_SECRET: identityTestKey, ADMIN_EMAIL: 'owner@example.org', EMAIL_FROM: 'test@example.org', RESEND_API_KEY: password,
       DATABASE_URL: 'postgresql://db.invalid/site',
       CNY_PRICES: '{"spark":123}', ALIPAY_APP_ID: 'demo', ALIPAY_SELLER_ID: 'seller',
       ALIPAY_PRIVATE_KEY: password, ALIPAY_PUBLIC_KEY: password, REPLICATE_API_TOKEN: password,

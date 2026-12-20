@@ -58,6 +58,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   const port = (probe.address() as {port:number}).port
   await new Promise<void>(res => probe.close(() => res()))
   const origin = 'http://127.0.0.1:' + port
+  const signingKey = crypto.randomUUID() + crypto.randomUUID()
   let child: ReturnType<typeof spawn> | undefined
   const stop = async () => {
     if (!child || child.exitCode !== null || child.signalCode) return
@@ -67,7 +68,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   async function start() {
     const proc = spawn(process.execPath, ['--import',pathToFileURL(preload).href,
       '.output/server/index.mjs'], { env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
-        APP_URL: origin, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port) }, windowsHide:true })
+        APP_URL: origin, BETTER_AUTH_SECRET: signingKey, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port) }, windowsHide:true })
     child = proc
     let errors = ''
     proc.stderr.on('data', b => { errors += b.toString() })
@@ -82,7 +83,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
     method:'POST', headers:{ ...jsonHeaders,origin,cookie,'idempotency-key':crypto.randomUUID() }, body:JSON.stringify(data),
   })
   const signup = await post('auth/register', person)
-  assert.equal(signup.status,200); const cookie = signup.headers.get('set-cookie')!.split(';')[0]
+  assert.equal(signup.status,200,await signup.clone().text()); const cookie = signup.headers.get('set-cookie')!.split(';')[0]
   const {taskId} = await (await post('actions/ai.create',{kind:'video',prompt:'test'},cookie)).json()
   assert.ok(taskId)
   assert.equal((await (await post('ai/run',{taskId,provider:'replicate'},cookie)).json()).pending,true)

@@ -171,8 +171,9 @@ function checkProject(dir,framework,name,features){
     }
     for(const dep of spec.npmDeps){
       const required=features.some(feature=>modules[feature].npmDeps.includes(dep))
-      assert.equal(Object.hasOwn(pkg.dependencies,dep),required)
-      assert.equal(Object.hasOwn(lock.packages[''].dependencies,dep),required)
+      const declared = (manifest) => ['dependencies', 'devDependencies'].some(group => Object.hasOwn(manifest[group] ?? {}, dep))
+      assert.equal(declared(pkg),required,name+' '+dep+' package.json')
+      assert.equal(declared(lock.packages['']),required,name+' '+dep+' package-lock.json')
       if(required)assert.ok(Object.hasOwn(lock.packages,'node_modules/'+dep))
     }
   }
