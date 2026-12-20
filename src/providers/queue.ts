@@ -3,8 +3,9 @@ import { ensure, first, object, post, string } from "./http.ts"
 import type { ProviderEnv } from "./types.ts"
 
 export type Queue = "replicate" | "fal" | "kie"
-type Status = { state: "pending" | "failed" } | { state: "complete"; output: unknown }
-const pending: Status = { state: "pending" }
+type Retry = "status_unavailable" | "status_throttled" | "status_timeout" | "status_network"
+type Status = { state: "pending"; reason: Retry | "provider_running" } | { state: "failed" } | { state: "complete"; output: unknown }
+const pending: Status = { state: "pending", reason: "provider_running" }
 const failed: Status = { state: "failed" }
 const fal = "https://queue.fal.run/fal-ai/flux"
 const kie = "https://api.kie.ai/api/v1/jobs"
@@ -58,11 +59,20 @@ export async function enqueue(provider: Queue, env: ProviderEnv, task: Task) {
 
 // 固定拼装每家服务的状态地址，忽略响应中的自定义查询链接。临时断网只重查，不重复计费。
 async function get(url: string, headers: { Authorization: string }) {
-  const response = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(15000) })
+  const signal = AbortSignal.timeout(15000)
+  const response = await fetch(url, { headers, redirect: "error", signal })
     .catch(() => null)
-  if (!response || response.status === 429 || response.status === 408 || response.status >= 500) return null
+  if (!response || response.status === 429 || response.status === 408 || response.status >= 500) {
+    void response?.body?.cancel().catch(() => {})
+    return { retry: !response ? (signal.aborted ? "status_timeout" : "status_network") : response.status === 429 ? "status_throttled" :
+      response.status === 408 ? "status_timeout" : "status_unavailable" } as { retry: Retry }
+  }
   ensure(response.ok)
-  return object(await response.json())
+  try { return { data: object(await response.json()) } }
+  catch (error) {
+    if (signal.aborted) return { retry: "status_timeout" } as { retry: Retry }
+    throw error
+  }
 }
 
 export async function poll(provider: Queue, env: ProviderEnv, id: string): Promise<Status> {
@@ -70,19 +80,24 @@ export async function poll(provider: Queue, env: ProviderEnv, id: string): Promi
   const headers = auth(env, provider)
   if (provider === "fal") {
     const path = fal + "/requests/" + id
-    const job = await get(path + "/status", headers)
-    if (!job) return pending
+    const read = await get(path + "/status", headers)
+    if ("retry" in read) return { state: "pending", reason: read.retry }
+    const job = read.data!
     if (job.request_id !== id || job.error) return failed
     if (job.status === "IN_QUEUE" || job.status === "IN_PROGRESS") return pending
     if (job.status !== "COMPLETED") return failed
-    const result = await get(path, headers)
-    if (!result) return pending
+    const fetched = await get(path, headers)
+    if ("retry" in fetched) return { state: "pending", reason: fetched.retry }
+    const result = fetched.data!
     if (result.error || (Array.isArray(result.has_nsfw_concepts) && result.has_nsfw_concepts.includes(true))) return failed
     return { state: "complete", output: string(first(result.images).url) }
   }
   if (provider === "kie") {
-    const reply = await get(kie + "/recordInfo?taskId=" + id, headers)
-    if (!reply || reply.code === 429 || reply.code === 500) return pending
+    const value = await get(kie + "/recordInfo?taskId=" + id, headers)
+    if ("retry" in value) return { state: "pending", reason: value.retry }
+    const reply = value.data!
+    if (reply.code === 429 || reply.code === 500)
+      return { state: "pending", reason: reply.code === 429 ? "status_throttled" : "status_unavailable" }
     if (reply.code !== 200) return failed
     const job = object(reply.data)
     if (job.taskId !== id || (job.model && job.model !== "google/nano-banana")) return failed
@@ -92,8 +107,10 @@ export async function poll(provider: Queue, env: ProviderEnv, id: string): Promi
     ensure(Array.isArray(urls))
     return { state: "complete", output: string(urls[0]) }
   }
-  const job = await get(replicate + "/" + id, headers)
-  if (!job) return pending
+  const read = await get(replicate + "/" + id, headers)
+  if ("retry" in read) return { state: "pending", reason: read.retry }
+  const job = read.data
   if (job.id !== id || ["failed", "canceled", "aborted"].includes(String(job.status))) return failed
-  return job.status === "succeeded" ? { state: "complete", output: job.output } : pending
+  return job.status === "succeeded" ? { state: "complete", output: job.output } :
+    ["starting", "processing"].includes(String(job.status)) ? pending : failed
 }

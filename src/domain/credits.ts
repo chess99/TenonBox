@@ -86,6 +86,14 @@ export function reserve(s: DomainState, task: Task, now: number) {
 
 export function settle(s: DomainState, task: Task, now: number, success: boolean, error?: string) {
   check(task.status === "pending", "任务已经结束", 409)
+  if (task.progress) {
+    if (success) task.progress = "delivered"
+    else if (task.progress === "storing" || task.progress === "legacy_inflight") task.progress = "storage_unconfirmed"
+    else if (error === "等待生成超时") task.progress = task.progress === "dispatching" ? "dispatch_unconfirmed" : "timed_out"
+    else if (error === "付款已退回，任务取消") task.progress = "cancelled"
+  }
+  delete task.nextPollAt
+  delete task.pollingAt
   task.finishedAt = now
   task.status = success ? "succeeded" : "failed"
   let returned = 0

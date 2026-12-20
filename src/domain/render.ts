@@ -65,7 +65,7 @@ export function media(task: Task) {
 
 // 列表只投影地址。沙盒文本直接展示，外部服务已保存的结果原样返回。
 export function render(task: Task) {
-  const { holds, dispatchedAt, predictionId, pollingAt, ...publicTask } = task
+  const { holds, dispatchedAt, nextPollAt, predictionId, pollingAt, ...publicTask } = task
   if (task.status !== "succeeded" || task.output !== undefined) return publicTask
   const ext = mediaType(task)
   if (ext) publicTask.output = `/api/tasks/${task.id}/media.${ext}`

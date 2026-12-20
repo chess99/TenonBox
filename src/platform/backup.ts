@@ -130,6 +130,12 @@ function inspect(archive: Archive) {
     if (legacyRedeem && name === 'redeem_codes') for (const row of copy) { if (!Object.hasOwn(row, 'campaign_id')) row.campaign_id = null } // @only billing
     data[name] = normalize(name, copy)
   }
+  // @module ai
+  // 旧版快照的两列均不存在；部分缺列属于损坏，不做推测。
+  if (Array.isArray(data.tasks) && !data.schema_migrations?.some(m => m.id === '0007_ai_progress'))
+    data.tasks = data.tasks.map(row => plain(row) && !Object.hasOwn(row, 'progress') && !Object.hasOwn(row, 'next_poll_at')
+      ? { ...row, progress: row.status === 'pending' && row.prediction_id && row.polling_at != null ? 'legacy_inflight' : null, next_poll_at: null } : row)
+  // @end
   ensure(Object.keys(data).length === tables.length && tables.every(t => Array.isArray(data[t])), invalid)
   ensure(data.tenon_meta.length === 1 && data.tenon_meta[0]?.id === 1, invalid)
   ensureEnvMode(mode, data.tenon_meta[0])

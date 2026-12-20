@@ -7,7 +7,7 @@ export const core = {
     'outbox_deliveries', 'timeline_events', 'inbox_messages',
   ],
   operations: [
-    'system.signup', 'workspace.read', 'admin.read', 'notification.read', 'my.notifications', 'my.timeline',
+    'system.signup', 'workspace.read', 'admin.read', 'site.health', 'notification.read', 'my.notifications', 'my.timeline',
     'admin.accounts', 'admin.roles', 'admin.activity', 'admin.users', 'admin.timeline', 'audit.list', 'delivery.list',
   ],
 }

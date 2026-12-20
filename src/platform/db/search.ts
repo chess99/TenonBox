@@ -140,7 +140,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     'admin.activity': timeline,
     'ticket.list': ['tickets', sql`id,user_id,subject,status,created_at`, ['id', 'user_id', 'subject']], // @only support
     // @module ai
-    'ai.tasks': ['tasks', sql`id,user_id,kind,status,cost,created_at,finished_at,provider`,
+    'ai.tasks': ['tasks', sql`id,user_id,kind,status,cost,created_at,finished_at,progress,provider`,
       ['id', 'user_id', 'kind', 'status', 'provider']],
     // @end
     // @module billing
@@ -264,7 +264,7 @@ const tables = {
   withdrawals: 'withdrawals', // @only affiliate
   submissions: 'submissions', // @only showcase
 }
-export const taskFields = sql`id,user_id,kind,status,cost,prompt,style,output,error,provider,conversation_id,created_at,finished_at` // @only ai
+export const taskFields = sql`id,user_id,kind,status,cost,prompt,style,output,error,progress,provider,conversation_id,created_at,finished_at` // @only ai
 
 // 首屏和后续页使用相同的归属条件和稳定排序。未落账的到期流水也参与计数和分页。
 export function historySource(key: HistoryKey, workspace: string, now: number) {

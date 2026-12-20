@@ -19,6 +19,7 @@ export type Task = {
   prompt: string
   style?: string
   status: string
+  progress?: string
   output?: string
   error?: string
   createdAt: number

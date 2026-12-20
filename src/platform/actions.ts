@@ -1,3 +1,4 @@
+import { siteHealth } from './site-health.ts'
 import { access } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
 import { ensureReferral } from './db/select.ts' // @only affiliate
@@ -120,7 +121,9 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     const raw = run(q.s, ctx, name, input)
     let result = raw
     const history = historyKeys.find(key => name === 'my.' + key)
-    if (history) {
+    if (name === 'site.health') {
+      result = await siteHealth(repo, store.mode, q.now)
+    } else if (history) {
       result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
     // @module ai
     } else if (name === 'my.conversations' || name === 'my.conversation') {

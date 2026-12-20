@@ -1,3 +1,4 @@
+import { startTaskTimer } from '../../src/platform/jobs.ts'
 import { maintain } from '../../src/platform/db/select.ts'
 import { createApi, isolated, type Settings } from '../../src/platform/api.ts'
 import { localStore } from '../../src/platform/local.ts'
@@ -15,6 +16,7 @@ const cache = globalThis as typeof globalThis & { tenonboxAdapter?: Promise<Inst
 // 路由入口共享一个连接池和通知定时器。首次访问时才初始化，构建不触及应用数据。
 async function start() {
   const store = await localStore({ ...process.env, TENON_SANDBOX: settings.TENON_SANDBOX })
+  startTaskTimer(isolated(store, settings), settings)
   setInterval(() => {
     void maintain(store).catch(() => console.error('过期记录清理失败'))
   }, 60_000).unref()

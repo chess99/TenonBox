@@ -182,7 +182,7 @@ export const tasks = pgTable('tasks', {
   status: text('status', { enum: ['pending', 'succeeded', 'failed'] }).notNull(),
   output: text('output'), error: text('error'), conversationId: text('conversation_id'),
   provider: text('provider'), predictionId: text('prediction_id'), createdAt: created(),
-  dispatchedAt: time('dispatched_at'), pollingAt: time('polling_at'), finishedAt: time('finished_at'),
+  dispatchedAt: time('dispatched_at'), pollingAt: time('polling_at'), progress: text('progress'), nextPollAt: time('next_poll_at'), finishedAt: time('finished_at'),
 }, t => [index('tasks_workspace_created').on(t.workspaceId, t.createdAt), index('tasks_status_created').on(t.status, t.createdAt),
   index('tasks_conversation').on(t.workspaceId, t.userId, t.conversationId, t.createdAt, t.id)])
 

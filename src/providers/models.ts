@@ -87,36 +87,49 @@ export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<st
   }, { taskId })
 }
 
-async function fetchOutput(env: ProviderEnv, provider: Queue, task: Task, output: unknown) {
-  const url = https(Array.isArray(output) ? output[0] : output)
-  ensure(allowedOutput(provider, url))
+type InvalidDownload = "download_address" | "download_unconfirmed" | "download_rejected" | "download_oversized" | "download_format"
+class DownloadFailure extends Error {
+  readonly reason: InvalidDownload
+  constructor(reason: InvalidDownload) { super(reason); this.reason = reason }
+}
+async function fetchOutput(provider: Queue, task: Task, output: unknown) {
+  let url: URL
+  try {
+    url = https(Array.isArray(output) ? output[0] : output)
+    ensure(allowedOutput(provider, url))
+  } catch { throw new DownloadFailure("download_address") }
   const signal = AbortSignal.timeout(30000)
   // 只重试明确的下载超时，不把重定向或其他网络错误当作暂时故障。
   const read = <T>(operation: Promise<T>) => operation.catch((error: unknown) => {
     if (signal.aborted && (error === signal.reason ||
         (error instanceof DOMException && error.name === "AbortError"))) return undefined
-    throw error
+    throw new DownloadFailure("download_unconfirmed")
   })
   const response = await read(fetch(url, { redirect: "error", signal }))
-  if (!response) return
+  if (!response) return { retry: "download_timeout" } as const
   if (response.status === 408 || response.status === 429 ||
       (response.status >= 500 && response.status < 600)) {
     void response.body?.cancel().catch(() => {})
-    return
+    return { retry: response.status === 429 ? "download_throttled" :
+      response.status === 408 ? "download_timeout" : "download_unavailable" } as const
   }
   const max = 24 * 1024 * 1024
-  ensure(response.ok && response.body && Number(response.headers.get("content-length")) <= max)
+  const declared = Number(response.headers.get("content-length"))
+  if (!response.ok || !response.body || !Number.isSafeInteger(declared) || declared < 0 || declared > max) {
+    void response.body?.cancel().catch(() => {})
+    throw new DownloadFailure(response.ok && response.body ? "download_oversized" : "download_rejected")
+  }
   const reader = response.body.getReader()
   const blocks: Uint8Array[] = []
   let length = 0
   while (true) {
     const next = await read(reader.read())
-    if (!next) return
+    if (!next) return { retry: "download_timeout" } as const
     if (next.done) break
     length += next.value.length
     if (length > max) {
       await reader.cancel()
-      throw new Error("媒体文件过大")
+      throw new DownloadFailure("download_oversized")
     }
     blocks.push(next.value)
   }
@@ -129,58 +142,87 @@ async function fetchOutput(env: ProviderEnv, provider: Queue, task: Task, output
   const tag = (start: number, value: string) =>
     Array.from(value).every((v, i) => bytes[i + start] === v.charCodeAt(0))
   if (task.kind === "image") {
-    if (tag(0, "\x89PNG\r\n\x1a\n")) return storeMedia(env, bytes, "image/png", "png")
-    if (tag(0, "\xff\xd8\xff")) return storeMedia(env, bytes, "image/jpeg", "jpg")
-    if (tag(0, "RIFF") && tag(8, "WEBP")) return storeMedia(env, bytes, "image/webp", "webp")
+    if (tag(0, "\x89PNG\r\n\x1a\n")) return { bytes, mime: "image/png", ext: "png" }
+    if (tag(0, "\xff\xd8\xff")) return { bytes, mime: "image/jpeg", ext: "jpg" }
+    if (tag(0, "RIFF") && tag(8, "WEBP")) return { bytes, mime: "image/webp", ext: "webp" }
   }
   if (task.kind === "music") {
-    if (tag(0, "RIFF") && tag(8, "WAVE")) return storeMedia(env, bytes, "audio/wav", "wav")
+    if (tag(0, "RIFF") && tag(8, "WAVE")) return { bytes, mime: "audio/wav", ext: "wav" }
     if (tag(0, "ID3") || (bytes[0] === 255 && (bytes[1] & 224) === 224)) {
-      return storeMedia(env, bytes, "audio/mpeg", "mp3")
+      return { bytes, mime: "audio/mpeg", ext: "mp3" }
     }
   }
-  if (task.kind === "video" && tag(4, "ftyp")) return storeMedia(env, bytes, "video/mp4", "mp4")
-  throw new Error("不支持的媒体格式")
+  if (task.kind === "video" && tag(4, "ftyp")) return { bytes, mime: "video/mp4", ext: "mp4" }
+  throw new DownloadFailure("download_format")
 }
 
-// 预测 ID 是恢复进度的唯一依据。未能拿到 ID 时不重发计费请求。
-// 每次轮询只领取一次短租约，防止重复刷新同时下载和写入同一件作品。
-async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provider: Queue) {
+// 用户入口可首次派发，后台入口绝不派发。仅已知上游编号可恢复。
+export const pollLease = 90_000
+export async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provider: Queue, resumeOnly = false) {
   const claim = await mutate((s, ctx) => {
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
     ensure(task, "任务不存在", 404)
     if (task.status !== "pending") return { result: taskResult(task) }
-    const enabled = providers(env)
-    ensure(provider === "replicate" ? enabled.replicate.includes(task.kind)
-      : task.kind === "image" && enabled.imageProviders.includes(provider), "模型未启用", 400)
-    ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
+    if (resumeOnly && (!task.predictionId || task.provider !== provider || (task.nextPollAt ?? 0) > ctx.now))
+      return { result: taskResult(task) }
     if (finishOverdue(s, ctx, task)) return { result: taskResult(task) }
-    if ((task.dispatchedAt !== undefined && !task.predictionId) ||
-        (task.pollingAt !== undefined && ctx.now - task.pollingAt < 90_000)) return { result: taskResult(task) }
+    // 写入开始之后，即使租约过期也不再下载或 PUT。等待原处理者确认或超时释放。
+    if (task.progress === "storing" || task.progress === "legacy_inflight" || (task.dispatchedAt !== undefined && !task.predictionId) ||
+        (task.pollingAt !== undefined && ctx.now - task.pollingAt < pollLease)) return { result: taskResult(task) }
+    const enabled = providers(env)
+    const configured = provider === "replicate" ? enabled.replicate.includes(task.kind)
+      : task.kind === "image" && enabled.imageProviders.includes(provider)
+    if (resumeOnly && !configured) {
+      task.progress = "configuration_missing"
+      task.nextPollAt = ctx.now + 60_000
+      return { result: taskResult(task) }
+    }
+    ensure(configured, "模型未启用", 400)
+    ensure(!task.provider || task.provider === provider, "任务已绑定其他模型", 409)
     task.provider = provider
     task.dispatchedAt ??= ctx.now
     task.pollingAt = ctx.now
+    task.progress = task.predictionId ? "checking_status" : "dispatching"
     return { task }
   }, { taskId })
   if (claim.result) return claim.result
   const { task } = claim
   let predictionId = task.predictionId
+  let progress = predictionId ? "status_invalid" : "dispatch_unconfirmed"
   let pending = false
   let output: string | undefined
-  try {
-    if (!predictionId) {
+  // 在每个跨网络边界前复核领取记录；CAS 重试中只修改本地状态。
+  const checkpoint = (stage: "downloading" | "storing") => mutate((s, ctx) => {
+    const current = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
+    if (!current || current.status !== "pending" || current.pollingAt !== task.pollingAt ||
+        current.predictionId !== predictionId || finishOverdue(s, ctx, current)) return false
+    current.progress = stage
+    return true
+  }, { taskId })
+  if (!predictionId) {
+    // POST 返回失败（包括响应丢失）均不允许自动重发。
+    try {
       predictionId = await enqueue(provider, env, task)
       pending = true
-    } else {
-      const result = await poll(provider, env, predictionId)
-      pending = result.state === "pending"
-      if (result.state === "complete") {
-        output = await fetchOutput(env, provider, task, result.output)
-        pending = output === undefined
+      progress = "provider_running"
+    } catch { /* 不保存上游原始错误。 */ }
+  } else {
+    const result = await poll(provider, env, predictionId).catch(() => null)
+    if (result?.state === "pending") { pending = true; progress = result.reason }
+    if (result?.state === "failed") progress = "provider_failed"
+    if (result?.state === "complete" && await checkpoint("downloading")) {
+      progress = "download_invalid"
+      const media = await fetchOutput(provider, task, result.output).catch((error: unknown) => {
+        if (error instanceof DownloadFailure) progress = error.reason
+        return null
+      })
+      if (media?.retry) { pending = true; progress = media.retry }
+      else if (media?.bytes && await checkpoint("storing")) {
+        progress = "storage_unconfirmed"
+        try { output = await storeMedia(env, media.bytes, media.mime, media.ext) }
+        catch { /* PUT 可能已落盘。不二次写入或扣积分。 */ }
       }
     }
-  } catch {
-    // 不泄露上游鉴权信息、文件签名或用户内容。终态异常统一释放预占。
   }
   return mutate((s, ctx) => {
     const current = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
@@ -188,8 +230,11 @@ async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provid
     if (current.status !== "pending" || finishOverdue(s, ctx, current) || current.pollingAt !== task.pollingAt)
       return taskResult(current)
     delete current.pollingAt
-    if (pending) current.predictionId = predictionId
-    else execute(s, { ...ctx, user: null }, "system.finish", output ?
+    current.progress = progress
+    if (pending) {
+      current.predictionId = predictionId
+      current.nextPollAt = ctx.now + (progress === "provider_running" ? 5_000 : 30_000)
+    } else execute(s, { ...ctx, user: null }, "system.finish", output ?
       { taskId, success: true, output } : { taskId, success: false, error: "媒体生成未完成" })
     return taskResult(current)
   }, { taskId })

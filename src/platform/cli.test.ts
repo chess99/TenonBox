@@ -308,7 +308,7 @@ test('旧版清单升级释放初始文件的指纹，架构检查拒绝新版�
   assert(!run('upgrade', 'verify', '--dir', root).ok)
 })
 
-test('数据库状态与迁移预演不写入，旧库补列并登记，重复执行不改变记录', t => {
+test('数据库状态与迁移预演不写入，旧库补列并登记，重复执行不改变记录', async t => {
   const root = temporaryRoot(t)
   const file = join(root, 'tenon.sqlite')
   const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_DATA_DIR: root }
@@ -318,11 +318,14 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
     return JSON.parse(proc.stdout)
   }
   assert.deepEqual(db('status').installedTables, {})
-  assert.equal(db('migrate', '--dry-run').pendingMigrations.length, 4)
+  const ids = (await import('./db/migrations.ts')).migrations.map(m => m.id)
+  assert.equal(db('migrate', '--dry-run').pendingMigrations.length, ids.length)
   assert(!existsSync(file))
-  assert.equal(db('migrate').appliedNow.length, 4)
+  assert.equal(db('migrate').appliedNow.length, ids.length)
   const legacy = new DatabaseSync(file)
   legacy.exec(`DROP TABLE schema_migrations;
+    ALTER TABLE tasks DROP COLUMN progress;
+    ALTER TABLE tasks DROP COLUMN next_poll_at;
     ALTER TABLE workspaces DROP COLUMN version;
     DROP TABLE redeem_campaign_claims;
     DROP TABLE redeem_claims;
@@ -349,13 +352,13 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
   assert.deepEqual(readFileSync(file), bytes)
   assert.deepEqual(readdirSync(root), ['tenon.sqlite'])
   const report = db('migrate')
-  assert.deepEqual(report.appliedNow, ['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id', '0004_redeem_campaign'])
+  assert.deepEqual(report.appliedNow, ids)
   assert.deepEqual(report.pendingMigrations, [])
   const repeat = db('migrate')
   assert.deepEqual(repeat.appliedNow, [])
   assert.deepEqual(repeat.alreadyApplied, report.appliedNow)
   assert.deepEqual(repeat.appliedMigrations, report.appliedMigrations)
-  assert.equal(db('status').installedTables.schema_migrations, 4)
+  assert.equal(db('status').installedTables.schema_migrations, ids.length)
   const upgraded = new DatabaseSync(file, { readOnly: true })
   try {
     assert(upgraded.prepare("SELECT 1 FROM pragma_table_info('workspaces') WHERE name='version'").get())
@@ -366,7 +369,7 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
   try {
     active.exec("DELETE FROM schema_migrations WHERE id='0002_roles_updated_at'")
     assert.equal(db('status').pendingMigrations[0].id, '0002_roles_updated_at')
-    assert.equal(db('migrate', '--dry-run').appliedMigrations.length, 3)
+    assert.equal(db('migrate', '--dry-run').appliedMigrations.length, ids.length - 1)
   } finally { active.close() }
 })
 

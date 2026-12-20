@@ -43,6 +43,15 @@ export const migrations: MigrationSpec[] = [
     check: { table: 'trial_invitations', column: 'issued_by' }, sql: [],
   },
   // @end
+  // @module ai
+  {
+    id: '0007_ai_progress', name: '异步生成恢复进度', reversible: false,
+    check: { table: 'tasks', column: 'progress' },
+    sql: ['ALTER TABLE tasks ADD COLUMN next_poll_at BIGINT',
+      'ALTER TABLE tasks ADD COLUMN progress TEXT',
+      "UPDATE tasks SET progress='legacy_inflight' WHERE status='pending' AND prediction_id IS NOT NULL AND polling_at IS NOT NULL"],
+  },
+  // @end
 ]
 
 export const recordMigrationSQL = 'INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING'

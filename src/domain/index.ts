@@ -42,6 +42,7 @@ const actions = [
   ...trialActions, // @only billing
   ...catalogActions, // @only billing
   operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
+  operation("admin", "site.health", "读取本站队列数量和异常概况（不含用户记录）", {}, {}, () => ({}), { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
   // @module billing
   operation("user", "billing.checkout", "创建订单", { planId: str(32) }, expected,

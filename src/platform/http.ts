@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream'
+import { startTaskTimer } from './jobs.ts'
 import { maintain } from './db/select.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { channels, flush } from './outbox.ts'
@@ -9,6 +10,7 @@ import { localStore } from './local.ts'
 export async function nodeAPI(env: NodeJS.ProcessEnv, dev = false) {
   const settings: Settings = { ...env, TENON_SANDBOX: env.TENON_SANDBOX ?? String(dev) }
   const store = await localStore({ ...env, TENON_SANDBOX: settings.TENON_SANDBOX })
+  startTaskTimer(isolated(store, settings), settings)
   const handle = createApi(store, settings)
   setInterval(() => {
     void maintain(store).catch(() => console.error('过期记录清理失败'))

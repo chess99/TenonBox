@@ -32,7 +32,7 @@ const legacyApprovals = `CREATE TABLE approvals (
 async function migrationHistory(db: RelationalDb) {
   const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
   assert.equal(report.legacyMissingTable, false)
-  assert.equal(report.known, 2 + Number(installed.includes('agents')) + 2 * Number(installed.includes('billing')))
+  assert.equal(report.known, migrations.length)
   assert.deepEqual(report.pending, [])
   assert.deepEqual(report.applied.map(({ id, name }) => ({ id, name })), migrations.map(({ id, name }) => ({ id, name })))
   for (const record of report.applied) assert(Number.isSafeInteger(record.appliedAt) && record.appliedAt > 0)
@@ -195,6 +195,8 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
       DB.prepare('DROP TABLE schema_migrations'),
       DB.prepare('ALTER TABLE roles DROP COLUMN updated_at'),
       DB.prepare("INSERT INTO roles VALUES ('r','客服','[]',2,22)"),
+      DB.prepare('ALTER TABLE tasks DROP COLUMN next_poll_at'), // @only ai
+      DB.prepare('ALTER TABLE tasks DROP COLUMN progress'), // @only ai
       DB.prepare('DROP TABLE approvals'), // @only agents
       DB.prepare(legacyApprovals), // @only agents
       DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
@@ -312,6 +314,7 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
         ALTER TABLE workspaces DROP COLUMN version;
         ALTER TABLE roles DROP COLUMN updated_at;
         INSERT INTO roles VALUES ('r','客服','[]',2,22)`)
+      await pool.query('ALTER TABLE tasks DROP COLUMN next_poll_at, DROP COLUMN progress') // @only ai
       await pool.query('ALTER TABLE approvals DROP COLUMN user_id') // @only agents
       // @module billing
       await pool.query(`DROP TABLE redeem_campaign_claims;

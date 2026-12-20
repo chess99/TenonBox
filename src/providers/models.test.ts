@@ -297,6 +297,14 @@ test("仅明确的媒体下载暂时故障可重查，且不延长任务期限",
     const transient = ["408", "429", "599", "fetch-timeout", "read-timeout"].includes(scenario)
     assert.deepEqual(await ask(), transient ? { taskId, status: "pending", pending: true } :
       { taskId, status: "failed", pending: false, error: "媒体生成未完成" }, scenario)
+    const reasons: Record<string,string> = {
+      '408':'download_timeout', '429':'download_throttled', '599':'download_unavailable',
+      'fetch-timeout':'download_timeout', 'read-timeout':'download_timeout',
+      '302':'download_rejected', '404':'download_rejected', 'unknown-fetch':'download_unconfirmed',
+      'unknown-read':'download_unconfirmed', oversized:'download_oversized', 'wrong-type':'download_format',
+      'write-failed':'storage_unconfirmed',
+    }
+    assert.equal(state().tasks.find(t => t.id === taskId)?.progress, reasons[scenario], scenario)
     ctx.now = started + 3_600_001
     assert.deepEqual(await ask(), { taskId, status: "failed", pending: false,
       error: transient ? "等待生成超时" : "媒体生成未完成" }, scenario)

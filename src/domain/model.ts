@@ -80,6 +80,8 @@ export type Task = Owned & {
   conversationId?: string
   provider?: string
   predictionId?: string
+  progress?: string
+  nextPollAt?: number
   pollingAt?: number
 }
 // @module ai

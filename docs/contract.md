@@ -98,3 +98,7 @@ console.log(result.balance)
 4. 检查身份隔离、审批、幂等与并发路径，在 [CLI 清单](../cli/files.mjs) 登记新增源码，并运行 [验收流程](testing.md)。
 
 更多说明见 [身份和运营](platform.md)、[业务流程](domain.md)。
+
+### 站点运行概况
+
+`POST /api/actions/site.health`，输入 `{}`，为管理员或获得此项委托的账号只读返回本站队列计数。启用 Agent 时，同名 MCP 工具复用相同权限，令牌必须具备 `site.health`，其持有人当前仍有权限。无幂等键、审批或外部探测，不返回用户、订单、任务内容、外部编号或凭据。来源站点由连接地址决定；不接受跨站点查询参数。告警的检查范围和调用示例见 [CLI](cli.md)。

@@ -127,3 +127,31 @@ test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
     else expect(body.toString()).toContain(kind==='video'?'<animateTransform':'春日作品 text')
   }
 })
+
+test('作品库区分下载限流与存储未确认，中英和手机主题下仅刷新本地状态',async({page,baseURL})=>{
+  const action=await historySandbox(page,baseURL)
+  await action('ai.create',{kind:'video',prompt:'后台交付样例'})
+  await page.goto('/studio')
+  const state=await page.evaluate(async()=> (await fetch('/api/state')).json())
+  state.sandbox=false
+  const item=state.data.tasks[0]
+  Object.assign(item,{provider:'replicate',progress:'download_throttled'})
+  let submissions=0
+  await page.route('**/api/state*',route=>route.fulfill({json:state}))
+  await page.route('**/api/ai/run',route=>{submissions++;return route.abort()})
+  await page.reload()
+  await page.getByRole('button',{name:/后台交付样例/}).click()
+  await expect(page.getByRole('status').filter({hasText:'作品下载受限'})).toBeVisible()
+  await page.getByRole('button',{name:'刷新',exact:true}).click()
+  await expect(page.getByText('作品下载受限，将稍后重试下载')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByTitle('切换主题').click()
+  await page.getByTitle('English').click()
+  await page.setViewportSize({width:375,height:810})
+  Object.assign(item,{status:'failed',progress:'storage_unconfirmed',error:'媒体生成未完成'})
+  await page.reload()
+  await page.getByRole('button',{name:/后台交付样例/}).click()
+  await expect(page.getByText('File storage was not confirmed.',{exact:false})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0)
+  await fit(page);expect(submissions).toBe(0)
+})

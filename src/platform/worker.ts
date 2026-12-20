@@ -1,3 +1,4 @@
+import { resumeTasks } from './jobs.ts'
 import { channels, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 import { renderPage } from './seo.ts'
@@ -21,7 +22,7 @@ export default {
     const db = isolated(await database(env), env)
     if (db.mode !== (env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')) throw new Error('数据库环境不匹配')
     await maintain(db)
-    if (channels(env).length) await flush(db, env)
+    await Promise.all([resumeTasks(db, env), channels(env).length ? flush(db, env) : Promise.resolve()])
   },
   async fetch(request: Request, env: Bindings) {
     const url = new URL(request.url)

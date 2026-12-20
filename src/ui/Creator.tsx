@@ -113,6 +113,40 @@ function mediaProviders(kind: Task['kind'], providers: State['providers']) {
   ]
 }
 
+const progressText: Record<string, [string,string]> = {
+  dispatching: ['正在向生成服务提交', 'Submitting to the provider'],
+  provider_running: ['已提交，等待服务商完成生成', 'Submitted. Waiting for the provider.'],
+  checking_status: ['正在查询生成进度', 'Checking provider status'],
+  status_network: ['进度查询未连通，将自动重查', 'Could not reach the provider. Will check again.'],
+  status_timeout: ['进度查询超时，将自动重查', 'Status check timed out. Will check again.'],
+  status_throttled: ['进度查询受限，将稍后重查', 'Status check rate-limited. Will check again.'],
+  status_unavailable: ['进度服务暂不可用，将自动重查', 'Status service unavailable. Will check again.'],
+  downloading: ['生成已完成，正在下载作品', 'Generated. Downloading your file.'],
+  download_timeout: ['作品下载超时，将自动重试下载', 'File download timed out. Will retry the download.'],
+  download_throttled: ['作品下载受限，将稍后重试下载', 'File download rate-limited. Will retry the download.'],
+  download_unavailable: ['文件服务暂不可用，将自动重试下载', 'File host unavailable. Will retry the download.'],
+  legacy_inflight: ['升级前处理中，交付结果待核实', 'Work started before upgrade. Delivery needs verification.'],
+  storing: ['正在等待文件保存确认', 'Waiting for file storage confirmation'],
+  configuration_missing: ['等待站点恢复生成或存储配置', 'Waiting for the site to restore provider or storage settings'],
+  storage_unconfirmed: ['未确认文件保存成功，预占已释放', 'File storage was not confirmed. The credit hold was released.'],
+  dispatch_unconfirmed: ['未确认提交成功，未再次生成', 'Submission was not confirmed. No new job was sent.'],
+  status_invalid: ['无法确认服务商返回的进度', 'The provider status could not be confirmed.'],
+  provider_failed: ['服务商未返回可交付的结果', 'The provider did not return a usable result.'],
+  download_address: ['服务商返回的文件地址未通过校验', 'The provider returned an invalid file address.'],
+  download_unconfirmed: ['文件传输中断，未重新下载', 'File transfer was interrupted and was not retried.'],
+  download_rejected: ['文件服务未提供可下载的作品', 'The file host did not provide a downloadable result.'],
+  download_oversized: ['文件超出大小限制', 'The file exceeds the size limit.'],
+  download_format: ['下载的文件格式不受支持', 'The downloaded file format is unsupported.'],
+  download_invalid: ['未能安全下载有效作品', 'A valid file could not be downloaded safely.'],
+  timed_out: ['生成已超时，预占已释放', 'The task timed out. The credit hold was released.'],
+  cancelled: ['任务已取消', 'Task cancelled'],
+}
+function TaskFailure({task}: {task: Task}) {
+  const {t} = useUi()
+  const message = progressText[task.progress ?? '']
+  return <>{message ? t(...message) : task.error || t('生成失败', 'Generation failed')}</>
+}
+
 export function Finish({ task }: { task: Task }) {
   const {
     run,
@@ -126,9 +160,9 @@ export function Finish({ task }: { task: Task }) {
   const polling = !sandbox && !!task.provider && ['replicate', 'fal', 'kie'].includes(task.provider)
   useEffect(() => {
     if (!polling || busy || task.status !== 'pending') return
-    const timer = setTimeout(() => void run('ai/run', { taskId: id, provider }), 5000)
+    const timer = setTimeout(() => void refresh(), 5000)
     return () => clearTimeout(timer)
-  }, [task, polling, busy, provider])
+  }, [task, polling, busy, refresh])
   return sandbox ? (
     <div className="group">
       <button disabled={busy} onClick={() => run('ai.finish', { taskId: id, success: true })}>
@@ -140,11 +174,11 @@ export function Finish({ task }: { task: Task }) {
     </div>
   ) : (
     <div className="group">
-      {polling && <small>{t('处理中，每 5 秒检查一次', 'Processing. Checking every 5 seconds.')}</small>}
+      {polling && <small role="status">{t(...(progressText[task.progress ?? ''] ?? progressText.checking_status))}</small>}
       <button onClick={refresh}>{t('刷新', 'Refresh')}</button>
-      <button disabled={busy || !provider} onClick={() => run('ai/run', { taskId: id, provider })}>
-        {t('重新请求', 'Retry')}
-      </button>
+      {!task.provider && <button disabled={busy || !provider} onClick={() => run('ai/run', { taskId: id, provider })}>
+        {t('提交生成', 'Submit to provider')}
+      </button>}
     </div>
   )
 }
@@ -396,7 +430,7 @@ export function Creator() {
           ) : task?.status === 'pending' ? (
             <Finish task={task} />
           ) : task?.status === 'failed' ? (
-            <div className="card">{task.error || t('生成失败', 'Generation failed')}</div>
+            <div className="card"><TaskFailure task={task} /></div>
           ) : (
             current
           )}
@@ -483,7 +517,7 @@ export function Studio() {
             </div>
           )}
           <div className="prose">{task.prompt}</div>
-          {task.error && <p>{task.error}</p>}
+          {task.status === 'failed' && <p><TaskFailure task={task} /></p>}
           <div className="group">
             {task.status === 'pending' && <Finish task={task} />} {task.output && <DownloadLink task={task} />}
             <button

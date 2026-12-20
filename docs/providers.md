@@ -56,9 +56,9 @@ POST /api/ai/run 传入 `{taskId,provider}`，由本人浏览器会话执行。�
 
 设置 REPLICATE_API_TOKEN，并按需配置 REPLICATE_IMAGE_VERSION、REPLICATE_MUSIC_VERSION、REPLICATE_VIDEO_VERSION。每项填写接受 `input.prompt` 且只需该必填参数的具体模型版本哈希。需另行启用上述 S3 存储或简单网关。服务端固定请求 [Replicate Predictions API](https://replicate.com/docs/reference/http)，未绑定特定第三方模型。
 
-POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 时建议每 5 秒再查一次。刷新后可由历史任务恢复。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。状态恢复依赖下一次请求或业务写入，不需要常驻调度器。
+POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 表示尚未交付。作品库可查看服务商进度、文件下载、存储确认或具体重试原因。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。常驻 Node 服务每 15 秒、Workers Cron 每分钟扫描到期任务，每批最多顺序处理 4 个。首次使用后已启动的 Next / Start Node 服务使用同一机制。服务进程休眠、未启动或未启用 Cron 时不会后台处理，超时后按既有规则释放预占。
 
-Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。离开页面后没有后台交付保证。
+Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。已保存预测编号的任务可以在关闭页面后继续。未开始派发、缺少上游编号、同步文本/图像调用均不由后台另行派发。升级前已有编号且仍有轮询租约的旧记录，无法确定此前是否已写存储，保守等待超时，不重放。开始 PUT 前持久化保存阶段；PUT 结果未知或服务在此处中断时不再重写文件，即使租约过期。失败或超时释放预占，可能的孤立文件需站长在存储端独立核实。
 
 模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。不可重试的下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 
@@ -74,7 +74,7 @@ Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载�
 | KIE_API_KEY | kie | google/nano-banana | 仅 tempfile.aiquickdraw.com |
 
 1. 用 ai.create 创建 image 任务。POST /api/ai/run 传入 `{"taskId":"内部任务编号","provider":"fal"}` 或将 provider 改成 kie。首次请求只创建一个上游任务，记录任务标识。图像比例取自 style，支持 3:4、4:3、1:1、16:9，其余使用方形。模型输出请求 PNG。
-2. pending 为 true 时，每 5 秒左右继续用相同参数请求。与 Replicate 共用领取、轮询、超时和积分结算逻辑。任务绑定供应商后不能切换。服务端按任务标识拼装查询地址，不使用供应商返回的状态或结果查询 URL。Fal 分别查询状态和最终结果，Kie 轮询 recordInfo 并从 resultJson.resultUrls 读取首张图。
+2. pending 为 true 时可关闭页面，稍后从作品库检查。与 Replicate 共用领取、轮询、超时和积分结算逻辑。任务绑定供应商后不能切换。服务端按任务标识拼装查询地址，不使用供应商返回的状态或结果查询 URL。Fal 分别查询状态和最终结果，Kie 轮询 recordInfo 并从 resultJson.resultUrls 读取首张图。
 3. 鉴权头只发往对应的固定 API 域名。结果文件仅允许表内来源、HTTPS 默认端口、无用户信息的直连地址。拒绝重定向。文件下载不携带 API 密钥，按 24 MiB 限制及格式校验后持久化。供应商若改用其他 CDN，需先核实并更新白名单，系统不会自动放宽来源。
 4. 查询临时断网、限流或服务端暂不可用时保留预占，等待重查。上游拒绝创建、明确失败、返回其他任务标识、结果来源不符、下载或写入失败均结束任务并释放未过期预占。仅使用离线协议样例和模拟网络测试，未向真实供应商提交任务。
 
