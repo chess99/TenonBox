@@ -47,6 +47,9 @@ jobs:
       - run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
+      - run: node --import tsx --test tests/mcp-transports.mjs
+        env:
+          TENON_MCP_WORKER: '1'
       - run: node --import tsx tests/upgrade-history.mjs
       - run: node tests/worker-payments.mjs
       - run: node tests/matrix.mjs sqlite pg d1

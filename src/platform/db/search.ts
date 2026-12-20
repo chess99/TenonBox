@@ -189,7 +189,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     'audit.list': ['audit_logs', sql`id,user_id,agent_id,operation,role_change_json,created_at`, ['id', 'operation', 'user_id', 'agent_id']],
     'delivery.list': ['outbox_deliveries', sql`id,operation,channel,status,attempts,next_at,last_error,created_at`,
       ['id', 'operation', 'channel']],
-    'agent.list': ['agent_tokens', sql`id,user_id,name,scopes_json,created_at,expires_at,revoked_at`, ['id', 'user_id', 'name']], // @only agents
+    'agent.list': ['agent_tokens', sql`id,user_id,name,scopes_json,created_at,expires_at,revoked_at,credential_version`, ['id', 'user_id', 'name']], // @only agents
   }
   const [table, fields, match] = definitions[name]
   if (name === 'post.list' && filter.category) where.push(sql`category=${filter.category}`) // @only content

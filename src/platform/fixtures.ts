@@ -29,7 +29,7 @@ export function fixtureDb<T extends RelationalDb>(db:T, env:Settings) {
   const execute = (path: string, data?: object, headers: Record<string, string> = {}) =>
     handle(new Request(origin + '/api/' + path, {
       method: data ? 'POST' : 'GET',
-      headers: { origin, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID(), ...headers },
+      headers: { origin, ...(path === 'mcp' && {accept:'application/json, text/event-stream'}), 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID(), ...headers },
       body: data && JSON.stringify(data),
     }))
   const register = async (data: typeof person & { ref?: string } = person) => {

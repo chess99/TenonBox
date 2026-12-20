@@ -178,6 +178,12 @@ function inspect(archive: Archive) {
       const fields = columns(key)
       for (const row of data[table]) {
         // 早期关系快照没有工作区版本。仅补缺列，显式空值或非法版本仍须拒绝。
+        // @module agents
+        if (table === 'agent_tokens' && plain(row)) {
+          if (!Object.hasOwn(row, 'credential_version') && !data.schema_migrations?.some(m => m.id === '0040_service_credentials')) row.credential_version = null
+          ensure(row.credential_version === null || (Number.isSafeInteger(row.credential_version) && Number(row.credential_version) >= 1), invalid)
+        }
+        // @end
         if (row && table === 'workspaces') {
           if (!Object.hasOwn(row, 'version')) row.version = 0
           ensure(Number.isSafeInteger(row.version) && Number(row.version) >= 0, invalid)

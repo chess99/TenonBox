@@ -55,7 +55,7 @@ export type Order = Entry & {
   manualRenewal?: boolean
 }
 export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: { userId: string; createdAt: number; body: string }[] }
-export type Agent = Entry & { name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
+export type Agent = Entry & { credentialVersion?: number; name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
 export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion?: number }
 export type Withdrawal = Entry & { account: string; amount: number; transferReference?: string }
 export type Timeline = Entry & { body: string; context?: { kind:string; resourceId?:string } }

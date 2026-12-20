@@ -255,7 +255,10 @@ export function ApiExplorer() {
             'Configure an HTTP endpoint and a Bearer token. This JSON-RPC example requires workspace.read.',
           )}
         </p>
+        <a className="text-accent-foreground underline" href="/api/agents/SKILL.md">{t('读取 Agent 操作指南','Read the agent guide')} (SKILL.md)</a>
         <Shell command={origin + '/api/mcp'} />
+        <Shell command="node cli/mcp-stdio.mjs" />
+        <p className="text-sm text-muted-foreground">{t('stdio 从环境变量 TENONBOX_SITE 与 TENONBOX_TOKEN 读取站点和凭据。', 'For stdio set TENONBOX_SITE and TENONBOX_TOKEN in the process environment.')}</p>
         <Shell command={call} />
         </article></TabsContent>
       </Tabs>

@@ -12,7 +12,7 @@ const modules = new Map<string, Feature>([
   ['system.pay', 'billing'], ['system.refund', 'billing'], ['system.finish', 'ai'],
   ['billing', 'billing'], ['credits', 'billing'], ['redeem', 'billing'], ['ai', 'ai'],
   ['post', 'content'], ['ticket', 'support'], ['submission', 'showcase'], ['affiliate', 'affiliate'],
-  ['agent', 'agents'], ['approval', 'agents'],
+  ['serviceAccount','agents'], ['agent', 'agents'], ['approval', 'agents'],
 ])
 export function featureFor(name: string) {
   return modules.get(name) ?? modules.get(name.split('.')[0])

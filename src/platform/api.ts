@@ -57,6 +57,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
+  if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
   if (req.method === 'GET') {
     if (path.startsWith('/api/auth/oauth/')) {
@@ -81,7 +82,9 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       }
       const site = publicPresentation(await readPresentation(store))
       if (path === '/llms.txt') {
-        return new Response('# '+site.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n',{headers:{'content-type':'text/plain; charset=utf-8'}})
+        let guide = ''
+        if (enabled('agents')) guide = '\n## Agents\n\n- [Agent guide]('+origin+'/api/agents/SKILL.md)\n' // @only agents
+        return new Response('# '+site.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n'+guide,{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
       const xml = (s:string) => s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
       const entries = pages.flatMap(route => {
@@ -91,6 +94,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       }).join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
     }
+    if (enabled('agents') && path === '/api/agents/SKILL.md') return new Response((await import('./mcp-guide.mjs')).skill, {headers:{'content-type':'text/markdown; charset=utf-8'}}) // @only agents
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {
       const actor = await identify(req)

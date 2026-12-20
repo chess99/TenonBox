@@ -10,6 +10,7 @@ const member = (token) => {
   let cookie = ''
   async function request(path, input, options = {}) {
     const headers = { origin: url.origin, ...options.headers }
+    if (path === 'mcp') headers.accept = 'application/json, text/event-stream'
     if (cookie) headers.cookie = cookie
     if (token) headers.authorization = 'Bearer ' + token
     if (input !== undefined) {

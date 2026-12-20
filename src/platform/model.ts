@@ -18,7 +18,7 @@ export type Settings = ProviderEnv & {
   TENON_SETTINGS_ENABLED?: string; TENON_SETTINGS_KEY?: string
 }
 export type Session = { userId: string; digest: string; expiresAt: number }
-export type Agent = { id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
+export type Agent = { credentialVersion?: number; id: string; name: string; userId: string; digest: string; scopes: string[]; expiresAt: number; createdAt: number; revokedAt?: number }
 type Approval = {
   id: string; agentId: string; operation: string; input: Input; createdAt: number; quote?: Input
   status: 'pending' | 'approved' | 'rejected'; decidedAt?: number

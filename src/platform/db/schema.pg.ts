@@ -85,7 +85,7 @@ export const userRoles = pgTable('user_roles', {
 
 // @module agents
 export const agentTokens = pgTable('agent_tokens', {
-  ...owned(), name: text('name').notNull(), digest: text('digest').notNull(),
+  ...owned(), name: text('name').notNull(), digest: text('digest').notNull(), credentialVersion: integer('credential_version'),
   scopesJson: text('scopes_json').notNull(), expiresAt: expires(), createdAt: created(), revokedAt: time('revoked_at'),
 }, t => [uniqueIndex('agent_digest').on(t.digest), index('agent_owner').on(t.workspaceId, t.userId)])
 

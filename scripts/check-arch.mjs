@@ -175,8 +175,8 @@ async function checkModules() {
   const lock = JSON.parse(read('package-lock.json')).packages
   for (const dep of new Set(Object.values(modules).flatMap(spec => spec.npmDeps))) {
     const present = selected.some(key => modules[key].npmDeps.includes(dep))
-    if (Object.hasOwn(pkg.dependencies, dep) !== present ||
-        Object.hasOwn(lock[''].dependencies, dep) !== present || (present && !lock['node_modules/' + dep]))
+    const declares = root => ['dependencies', 'devDependencies'].some(group => Object.hasOwn(root[group] ?? {}, dep))
+    if (declares(pkg) !== present || declares(lock['']) !== present || (present && !lock['node_modules/' + dep]))
       fail('package.json', 1, '专属依赖与模块不符 ' + dep)
   }
   const manifest = 'src/contracts/modules.ts'
@@ -192,7 +192,7 @@ async function checkModules() {
     }
     for (const dep of spec.deps ?? []) if (!Object.hasOwn(modules, dep) || dep === key) issue(key, '无效依赖 ' + dep)
     for (const file of spec.files ?? []) if (!listed.has(file)) issue(file, '模块文件未登记')
-    for (const dep of spec.npmDeps ?? []) if (!Object.hasOwn(pkg.dependencies, dep)) issue(dep, '缺少 npm 依赖')
+    for (const dep of spec.npmDeps ?? []) if (!['dependencies','devDependencies'].some(k => Object.hasOwn(pkg[k] ?? {}, dep))) issue(dep, '缺少 npm 依赖')
     for (const name of [...spec.operations, ...(spec.platformActions ?? [])]) {
       if ((featureFor(name) ?? 'core') !== key) issue(name, '与 src/platform/features.ts 归属不符')
     }

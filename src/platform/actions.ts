@@ -9,7 +9,7 @@ import { businessRegister, signupCohorts } from './db/business-insights.ts' // @
 import { periodReport, type ReportInput } from './db/period-report.ts' // @only billing
 import { affiliateLines, payoutExport } from './db/affiliate-lines.ts' // @only affiliate
 import { historyPage, search } from './db/search.ts'
-import { changeRole, permissions } from './roles.ts'
+import { changeRole, permissions, roleScopes } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, visible } from './features.ts'
@@ -24,9 +24,16 @@ import type { RelationalDb } from './storage.ts'
 export type Actor = { user: User; agent?: Agent }
 export function permitted(s: SelectedRecords, user: User, agent?: Agent) {
   const granted = permissions(s, user, agent)
+  const serviceScopes = agent?.credentialVersion ? new Set(roleScopes().map(o => o.name)) : undefined
   return operations.filter(o => available(o.name) && o.role !== 'system' &&
     (o.role === 'user' || user.role === 'admin' || granted.includes(o.name)) &&
-    (!agent || (!o.browserOnly && agent.scopes.includes(o.name))))
+    (!agent || (!o.browserOnly && agent.scopes.includes(o.name))) &&
+    (!serviceScopes || (user.role === 'admin' && user.verified && serviceScopes.has(o.name))))
+}
+
+// A privileged mutation can never become autonomous by loosening a display annotation.
+function needsApproval(op: (typeof operations)[number]) {
+  return !!op.approval || (op.role === 'admin' && op.write)
 }
 
 function actionContext(s: SelectedRecords, env: Settings, user: User, agent?: Agent) {
@@ -43,7 +50,7 @@ export async function identify(req: Request, bearerOnly = false) {
     return Object.assign((s: SelectedRecords): Actor => {
       const agent = s.agents.find(v => v.digest === digest && !v.revokedAt && v.expiresAt > Date.now() && !s.disabled[v.userId])
       const user = s.users.find(v => v.id === agent?.userId)
-      check(agent && user, '令牌无效或已撤销', 401)
+      check(agent && user && (!agent.credentialVersion || (user.role === 'admin' && user.verified)), '令牌无效或已撤销', 401)
       return { user, agent }
     }, { bearer: digest })
   }
@@ -169,7 +176,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       }
       // @end
     }
-    return preview ? { preview: true, approval: !!agent && operation.approval, result: name === 'redeem.create' ? {} : result,
+    return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
       quote: approvalQuote(q.s.domain, name, input, result), // @only billing
     } : result
   }, name.startsWith('my.') ||
@@ -191,7 +198,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   // 修改密码请求的指纹同样需要抗离线猜测，不能保存密码的快速摘要。
   const fingerprint = name === 'account.password' ? await derive(payload, receiptKey) : await sha(payload)
   // @module agents
-  const token = 'tb_' + secret()
+  const token = (name.startsWith('serviceAccount.') ? 'tbsa_' : 'tb_') + secret()
   const digest = await sha(token)
   // @end
   if (name === 'service.test') {
@@ -231,7 +238,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     let roleChange: Input | undefined
     if (operation) {
       // @module agents
-      if (agent && operation.approval) {
+      if (agent && needsApproval(operation)) {
         // 在副本中执行校验，审批时再根据最新状态执行一次。
         const copy = structuredClone(s)
         const draft = run(copy, actionContext(copy, env, copy.users.find(v => v.id === user.id)!, agent), name, input)
@@ -246,7 +253,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
         event = 'request.' + name
       }
       // @end
-      if (!agent || !operation.approval) result = run(s, actionContext(s, env, user, agent), name, input)
+      if (!agent || !needsApproval(operation)) result = run(s, actionContext(s, env, user, agent), name, input)
     } else if (name.startsWith('role.')) {
       const { id, revision, change } = changeRole(s, env, user, name, input)
       result = { id, revision }
@@ -268,16 +275,29 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       s.codes = s.codes.filter(v => v.userId !== user.id)
     }
     // @module agents
-    else if (name === 'agent.create') {
+    else if (name === 'agent.create' || name === 'serviceAccount.create') {
+      const service = name === 'serviceAccount.create'
+      if (service) check(!agent && user.role === 'admin' && user.verified, '需要已验证的管理员会话', 403)
       const days = input.expiresInDays ?? 90
       check(typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 365, '有效期应为 1 至 365 天')
       const scopes = input.scopes
-      const allowed = permitted(s, user).filter(o => !o.browserOnly)
+      const allowed = service ? roleScopes().filter(scope => operations.some(o => o.name === scope.name && !o.browserOnly))
+        : permitted(s, user).filter(o => !o.browserOnly)
       check(Array.isArray(scopes) && scopes.length && scopes.length <= allowed.length &&
         scopes.every(scope => allowed.some(v => v.name === scope)), '请选择有效的操作权限')
       const id = crypto.randomUUID()
-      s.agents.unshift({ id, digest, expiresAt: Date.now() + days * day, name: nameOf(input.name), userId: user.id, scopes: [...new Set(scopes)], createdAt: Date.now() })
-      result = { id, token }
+      s.agents.unshift({ id, digest, ...(service && {credentialVersion:1}), expiresAt: Date.now() + days * day, name: nameOf(input.name), userId: user.id, scopes: [...new Set(scopes)], createdAt: Date.now() })
+      result = { id, token, ...(service && { credentialVersion:1 }) }
+      if (service) event += '.' + id
+    } else if (name === 'serviceAccount.rotate') {
+      check(!agent && user.role === 'admin' && user.verified, '需要已验证的管理员会话', 403)
+      const account = s.agents.find(a => a.id === input.id && a.userId === user.id && a.credentialVersion)
+      check(account && !account.revokedAt && account.expiresAt > Date.now(), '服务账户不可用', 409)
+      check(Number.isSafeInteger(input.credentialVersion) && input.credentialVersion === account.credentialVersion, '凭据版本已改变，请刷新', 409)
+      account.digest = digest
+      account.credentialVersion = account.credentialVersion! + 1
+      result = { id:account.id, token, credentialVersion:account.credentialVersion }
+      event += '.' + account.id
     } else if (name === 'agent.revoke') {
       const target = s.agents.find(v => v.id === input.id && (user.role === 'admin' || v.userId === user.id))
       check(target, '未找到令牌', 404)
@@ -290,7 +310,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
     record(s, user.id, event, agent?.id, roleChange)
     // 令牌明文不进入持久化状态。重复请求仅返回令牌编号。
     const cached =
-      name === 'agent.create' ? { id: s.agents[0].id } : // @only agents
+      ['agent.create','serviceAccount.create','serviceAccount.rotate'].includes(name) ? {id:s.agents[0].id,...(s.agents[0].credentialVersion && {credentialVersion:s.agents[0].credentialVersion})} : // @only agents
       result
     s.receipts.push({ key: receiptKey, hash: fingerprint, result: cached, expiresAt: Date.now() + day })
     return result

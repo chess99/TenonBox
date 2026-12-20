@@ -138,6 +138,7 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   await assert.rejects(restore(target, broken, true))
   delete archive.tables.workspaces[0].version
   delete archive.tables.schema_migrations
+  if (enabled('agents')) delete archive.tables.agent_tokens[0].credential_version
   const history = (await snapshot(target)).schema_migrations
   const outcomes = await Promise.allSettled([restore(target, archive, true), restore(target, archive, true)])
   assert.equal(outcomes.filter(v => v.status === 'fulfilled').length, 1)

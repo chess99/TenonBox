@@ -12,9 +12,12 @@ export function assemble(name, input, selected, context) {
     const removed = []
     const required = new Set(selected.flatMap(key => modules[key].npmDeps))
     for (const dep of new Set(allModules.flatMap(key => modules[key].npmDeps))) {
-      if (!required.has(dep) && Object.hasOwn(root.dependencies, dep)) {
-        delete root.dependencies[dep]
-        removed.push(dep)
+      if (required.has(dep)) continue
+      for (const group of ['dependencies', 'devDependencies']) {
+        if (Object.hasOwn(root[group] ?? {}, dep)) {
+          delete root[group][dep]
+          removed.push(dep)
+        }
       }
     }
     if (!removed.length) return input

@@ -111,6 +111,7 @@ git diff --check
 | `tests/acceptance.mjs` 的 MCP 用例 | 令牌只看到授权工具，预览没有副作用，人工批准后发放积分，撤销令牌立即生效 |
 | `tests/*.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆，对话历史与删除，中文文章搜索与服务端元数据 |
 | `tests/presets.mjs` | 根工程的预设裁剪、构建、模块加装与本机沙盒回归 |
+| `node --import tsx --test tests/mcp-transports.mjs`（agents + content） | 官方 SDK 客户端分别连接真实本机 HTTP 端口、子进程 stdio，验证预览、人工批准、轮换、撤销和托管指南；构建 Worker 后加环境变量 `TENON_MCP_WORKER=1`，同一官方客户端再验本地 workerd 和 D1 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
 根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。`minimal` 和 `studio` 在各自的生成目录执行 `npm ci --offline`，其余组合复用发行源的依赖；先在发行源完成 `npm ci` 以填充本机 npm 缓存。

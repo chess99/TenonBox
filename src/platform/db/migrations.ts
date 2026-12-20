@@ -87,6 +87,10 @@ export const migrations: MigrationSpec[] = [
     check: { table: 'tasks', column: 'chat_draft' },
     sql: ['ALTER TABLE tasks ADD COLUMN chat_model TEXT', 'ALTER TABLE tasks ADD COLUMN chat_draft TEXT'] },
   // @end
+  // @module agents
+  {id:'0040_service_credentials',name:'服务账户凭据版本',reversible:false,
+    check:{table:'agent_tokens',column:'credential_version'},sql:['ALTER TABLE agent_tokens ADD COLUMN credential_version INTEGER']},
+  // @end
   {id:'0050_timeline_context',name:'业务时间线事件类型与本地对象编号',reversible:false,
     check:{table:'timeline_events',column:'context_json'},sql:['ALTER TABLE timeline_events ADD COLUMN context_json TEXT']},
   // @module billing

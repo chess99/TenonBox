@@ -350,6 +350,13 @@ export class Selection {
       case 'agent.revoke': s.agents = await this.owned('agentTokens', sql`WHERE id=${item}`); break // @only agents
       case 'delivery.retry': s.deliveries = await repo.list('outboxDeliveries', sql`WHERE id=${item}`); break
       // @module agents
+      case 'serviceAccount.rotate': {
+        s.agents = await this.owned('agentTokens', sql`WHERE id=${item}`)
+        // Keep already-submitted requests attributable without permitting old credentials' pending writes.
+        const [{n}] = await repo.rows(sql`SELECT COUNT(*) AS n FROM approvals WHERE agent_id=${item} AND status='pending'`)
+        if (Number(n)) repo.writes.push({query:sql`UPDATE approvals SET status='rejected',decided_at=${this.now} WHERE agent_id=${item} AND status='pending'`, expected:Number(n)})
+        break
+      }
       case 'approval.decide': {
         s.approvals = await this.owned('approvals', sql`WHERE id=${item}`)
         const approval = s.approvals[0]
