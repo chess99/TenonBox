@@ -1,6 +1,6 @@
 import { Badge } from '../components/ui/feedback'
 import { Input } from '../components/ui/input'
-import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
+import { adminStyle as ui, AdminButton, AdminDialog, AdminSelect } from '../components/blocks/admin-controls'
 import { useState } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
@@ -25,14 +25,19 @@ export function SiteSettings() {
   const fields = admin?.settings?.fields ?? []
   const [editing, edit] = useState(''),
     [remove, clear] = useState(false)
+  const [oneTap,setOneTap]=useState('false')
   const field = fields.find((f) => f.id === editing && f.source !== 'environment')
   function open(id: string, remove = false) {
+    setOneTap('false')
     edit(id)
     clear(remove)
   }
   function close() {
     if (!busy) edit('')
   }
+  const fieldsHaveOAuth=fields.some(f=>/^(GOOGLE|GITHUB)_/.test(f.id))
+  const clientId=field?.id.endsWith('_CLIENT_ID')
+  const oneTapSetting=field?.id==='GOOGLE_ONE_TAP'
   const sources = {
     environment: t('环境变量', 'Environment'),
     database: t('数据库', 'Database'),
@@ -46,6 +51,10 @@ export function SiteSettings() {
           'Environment variables are managed by your deployment. Changing other settings requires your account password.',
         )}
       </p>
+      {fieldsHaveOAuth && <div className={ui.note}>
+        <p>{t('Google 和 GitHub 分别需要客户端 ID 与密钥。设置不回显已有值。Google 一键登录默认关闭，只有 Google 配置齐全时才会显示。','Google and GitHub each require a client ID and a secret. Existing values are never shown. One Tap is off by default and appears only when Google is fully configured.')}</p>
+        <p>{t('在各渠道登记本站公开身份服务域名下的回调地址：','Register these callback paths on your public identity origin with the respective provider:')} <code>/api/identity/callback/google</code> · <code>/api/identity/callback/github</code></p>
+      </div>}
       <AdminList
         rows={fields}
         search={(f) => [f.label, f.service, f.id].join(' ')}
@@ -97,12 +106,13 @@ export function SiteSettings() {
           <form
             className={ui.stack}
             autoComplete="off"
+            method="post"
             onSubmit={(e) => {
               const { password, value } = values(e)
               e.currentTarget.reset()
               void run(
                 'admin/settings',
-                { id: field.id, password, ...(remove ? { remove: true } : { value }) },
+                { id: field.id, password, ...(remove ? { remove: true } : { value: oneTapSetting ? oneTap : value }) },
                 () => {
                   edit('')
                   notify(t('配置已更新', 'Setting updated'))
@@ -110,11 +120,13 @@ export function SiteSettings() {
               )
             }}
           >
-            {!remove && (
+            {!remove && oneTapSetting && <AdminSelect label={t('Google 一键登录','Google One Tap')} value={oneTap}
+              onChange={setOneTap} options={[{value:'false',label:t('关闭','Off')},{value:'true',label:t('开启','On')}]} disabled={busy}/>}
+            {!remove && !oneTapSetting && (
               <label className={ui.label}>
                 {t('新值', 'New value')}
                 <Input
-                  type="password"
+                  type={clientId ? 'text' : 'password'}
                   name="value"
                   minLength={8}
                   maxLength={2048}

@@ -118,9 +118,12 @@ export type State = {
   sandbox: boolean
   accountMail: 'sandbox' | 'configured' | 'unavailable'
   oauth: string[]
+  registration?: 'open' | 'invite'
+  googleOneTapClient?: string
   agents: Agent[]
   admin?: {
     listPageSize?: number
+    auth?: { invitations?: boolean; resetPassword?: boolean }
     settings?: { fields: import('./SiteSettings').SiteField[] }
     roles?: import('./Roles').Role[]
     roleScopes?: { name: string; description: string }[]
@@ -192,6 +195,8 @@ export type Result = {
   codes?: string[]
   mailAccepted?: boolean
   previewUrl?: string
+  invite?: string
+  expiresAt?: number
 }
 type Ui = {
   state: State
@@ -315,8 +320,8 @@ export function values(event: FormEvent<HTMLFormElement>) {
   event.preventDefault()
   return Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
 }
-export function request(path: string, data?: object) {
-  return sendRequest(path, JSON.stringify(data))
+export function request(path: string, data?: object, signal?: AbortSignal) {
+  return sendRequest(path, JSON.stringify(data), signal)
 }
 
 async function sendRequest(path: string, body?: string, signal?: AbortSignal) {

@@ -31,6 +31,7 @@ import { enabled, type Feature } from '../product'
 import { Tickets } from './Support' // @only support
 import { PresentationSettings } from './PresentationSettings'
 import { SiteSettings } from './SiteSettings'
+import { Invitations } from './Invitations'
 import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
 import { TeamTickets } from './Roles' // @only support
 import { AdminList } from './AdminList'
@@ -533,6 +534,7 @@ export function Admin() {
         ['services', t('服务', 'Services'), Settings2],
         ['presentation', t('站点设置', 'Site settings'), Settings2],
         ['settings', t('服务配置', 'Configuration'), KeyRound],
+        ['invitations', t('注册邀请', 'Registration invitations'), KeyRound],
         ['deliveries', t('通知投递', 'Deliveries'), Mail],
       ],
     ],
@@ -540,6 +542,7 @@ export function Admin() {
   const allowed = ([key, , , feature]: MenuItem) =>
     (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
     (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
+    (key !== 'invitations' || Boolean(admin?.auth?.invitations)) &&
     (!feature || enabled(feature)) &&
     (admin ? key !== 'timeline' : canVisit(key, permissions))
   const choices = groups.flatMap(([, items]) => items).filter(allowed)
@@ -582,6 +585,9 @@ export function Admin() {
       break
     case 'presentation':
       body = <PresentationSettings />
+      break
+    case 'invitations':
+      body = <Invitations />
       break
     case 'settings':
       body = <SiteSettings />

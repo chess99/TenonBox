@@ -6,7 +6,8 @@ import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Alert, Badge } from '../components/ui/feedback'
 import { paperStyle, titleStyle } from '../components/blocks/document-page'
-import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values } from './common'
+import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values, type Result } from './common'
+import { AuthSocial } from './AuthSocial'
 
 const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }))) // @only support
 const Keys = lazy(() => import('./Keys').then(m => ({ default: m.Keys }))) // @only agents
@@ -25,7 +26,7 @@ const panel = paperStyle + ' grid content-start gap-5'
 export function Auth() {
   const {
     t,
-    state: { oauth, data, accountMail },
+    state: { registration, data, accountMail },
     path,
     run,
     go,
@@ -37,6 +38,16 @@ export function Auth() {
     reset = path === '/reset',
     verify = path === '/verify'
   const login = !(register || forgot || reset || verify)
+  const inviteOnly = register && registration === 'invite'
+  const [invite, setInvite] = useState('')
+  function signedIn(r:Result){
+    setPreviewUrl(r.previewUrl || '')
+    const prior = sessionStorage.getItem('return')
+    sessionStorage.removeItem('return')
+    const target = prior && prior.startsWith('/') && !prior.startsWith('//') && !prior.includes('\\')
+      ? prior : login && path !== '/login' ? path : '/'
+    go(target)
+  }
   const title = register
     ? t('创建账户', 'Create account')
     : forgot
@@ -84,6 +95,7 @@ export function Auth() {
       ) : (
         <form
           className="grid gap-4"
+          method="post"
           onSubmit={(e) => {
             const fields = values(e)
             if (verify || reset)
@@ -99,16 +111,16 @@ export function Auth() {
                   : t('已处理请求。符合条件的账户可能会收到重置邮件。', 'Request processed. Eligible accounts may receive a reset email.'))
                 preview(accountMail === 'sandbox' ? r.previewUrl || '' : '')
               })
-            void run(register ? 'auth/register' : 'auth/login', { ...fields, ref }, (r) => {
-              setPreviewUrl(r.previewUrl || '')
-              const target =
-                sessionStorage.getItem('return') ||
-                (!register && !login ? '/' : !['/login', '/register'].includes(path) ? path : '/')
-              sessionStorage.removeItem('return')
-              go(target)
-            })
+            if(inviteOnly && !invite.trim())return
+            void run(register ? 'auth/register' : 'auth/login',
+              { ...fields, ref, ...(inviteOnly && { invite:invite.trim() }) }, signedIn)
           }}
         >
+          {inviteOnly && <label className={field}>
+            {t('邀请码','Invitation code')}
+            <Input value={invite} onChange={e=>setInvite(e.target.value)} autoComplete="off" spellCheck={false} maxLength={128} required />
+            <small className="font-normal text-muted-foreground">{t('本站仅接受邀请注册；推广链接不包含注册权限。','An invitation is required. A referral link does not grant access.')}</small>
+          </label>}
           {register && (
             <label className={field}>
               {t('昵称', 'Name')}
@@ -146,12 +158,7 @@ export function Auth() {
           </Send>
         </form>
       )}
-      {(login || register) &&
-        oauth.map((key) => (
-          <a key={key} className={buttonVariants({ variant: 'outline' })} href={'/api/auth/oauth/' + key}>
-            {t('使用 ' + key + ' 登录', 'Continue with ' + key)}
-          </a>
-        ))}
+      {(login || register) && <AuthSocial register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
       {!verify && (
         <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'}>
           {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}

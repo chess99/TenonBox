@@ -1,0 +1,195 @@
+import { randomUUID } from 'node:crypto'
+import { test, expect, type Page } from '@playwright/test'
+import { ensureAdmin, fit } from './e2e'
+
+async function stateAs(page: Page, patch: (state: any) => object) {
+  await page.route('**/api/state**', async (route) => {
+    const response = await route.fetch()
+    const state = await response.json()
+    await route.fulfill({ response, json: patch(state) })
+  })
+}
+
+test('邀请先通过服务端检查，再加载可取消的一键登录；旧账户保留普通 OAuth', async ({ page }) => {
+  const wanted = 'fixture-invitation-12345'
+  const routeOrder: string[] = []
+  const sdk = 'https://accounts.google.com/gsi/client'
+  await stateAs(page, (s) => ({
+    ...s,
+    sandbox: false,
+    registration: 'invite',
+    oauth: ['google', 'github'],
+    googleOneTapClient: 'mock.apps.googleusercontent.com',
+  }))
+  await page.route('https://**/*', async (route) => {
+    if (route.request().url() !== sdk) return route.abort('blockedbyclient')
+    routeOrder.push('sdk')
+    return route.fulfill({
+      contentType: 'application/javascript',
+      body: `
+      window.google={accounts:{id:{
+        initialize(v){if(v.nonce!=='mock-single-use'||v.auto_select!==false)throw Error('bad init');this.callback=v.callback},
+        prompt(){setTimeout(()=>this.callback({credential:'local-id-token'}),15)},
+        cancel(){}
+      }}};`,
+    })
+  })
+  await page.route('**/api/auth/invitation', async (route) => {
+    const { invite } = route.request().postDataJSON()
+    routeOrder.push(invite === wanted ? 'valid' : 'invalid')
+    await route.fulfill({
+      status: invite === wanted ? 200 : 403,
+      json: invite === wanted ? { ok: true } : { error: 'invalid invitation' },
+    })
+  })
+  await page.route('**/api/auth/one-tap/challenge', async (route) => {
+    routeOrder.push('challenge')
+    await route.fulfill({ json: { nonce: 'mock-single-use' } })
+  })
+  await page.route('**/api/auth/one-tap', async (route) => {
+    routeOrder.push('token')
+    expect(route.request().postDataJSON()).toEqual({ idToken: 'local-id-token' })
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/zh/register')
+  const invite = page.getByLabel('邀请码', { exact: false })
+  const tap = page.getByRole('button', { name: 'Google 一键登录' })
+  await expect(invite).toBeVisible()
+  await expect(tap).toBeDisabled()
+  await invite.fill('mistyped')
+  await tap.click()
+  await expect(page.getByRole('alert').filter({ hasText: '邀请码无效' })).toBeVisible()
+  expect(routeOrder).toEqual(['invalid'])
+  await invite.fill(wanted)
+  await tap.click()
+  await page.waitForURL('**/zh/')
+  expect(routeOrder).toEqual(['invalid', 'valid', 'challenge', 'sdk', 'token'])
+  expect(page.url()).not.toContain(wanted)
+  await page.goto('/login')
+  await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+    'href',
+    '/api/auth/oauth/google',
+  )
+  await expect(page.getByRole('textbox', { name: 'Invitation code' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Google One Tap' })).toHaveCount(0)
+})
+
+test('邀请台只在签发时显示明文，改密先核对重复值并传管理员当前密码', async ({ page, baseURL, browser }) => {
+  await ensureAdmin(page.request, baseURL, page.context())
+  const buyer = await browser.newContext({ baseURL })
+  const email = 'ui-auth-' + randomUUID() + '@example.org'
+  let userId: string
+  try {
+    const result = await buyer.request.post('/api/auth/register', {
+      headers: { Origin: baseURL! },
+      data: { email, password: randomUUID(), name: 'Reset sample' },
+    })
+    expect(result.ok()).toBeTruthy()
+    userId = (await result.json()).user.id
+  } finally {
+    await buyer.close()
+  }
+  await stateAs(page, (s) => ({ ...s, admin: { ...s.admin, auth: { invitations: true, resetPassword: true } } }))
+  let row: { id: string; createdAt: number; expiresAt: number; revokedAt?: number } | undefined
+  let calls = 0
+  await page.route('**/api/admin/invitations', (r) =>
+    r.fulfill({ json: { items: row ? [row] : [], total: row ? 1 : 0 } }),
+  )
+  await page.route('**/api/auth/admin/invitations', async (r) => {
+    expect(r.request().postDataJSON()).toEqual({ days: 7 })
+    row = { id: 'invitation-1', createdAt: Date.now(), expiresAt: Date.now() + 100000 }
+    await r.fulfill({ json: { ...row, invite: 'fake-ui-code' } })
+  })
+  await page.route('**/api/auth/admin/invitations/revoke', async (r) => {
+    expect(r.request().postDataJSON()).toEqual({ id: row!.id })
+    row!.revokedAt = Date.now()
+    await r.fulfill({ json: { ok: true } })
+  })
+  await page.route('**/api/auth/admin/password', async (r) => {
+    calls++
+    expect(r.request().postDataJSON()).toEqual({
+      userId,
+      password: 'Operator-current-local-test',
+      newPassword: 'Replacement-password-test',
+    })
+    await r.fulfill({ json: { ok: true } })
+  })
+  await page.setViewportSize({ width: 390, height: 850 })
+  await page.goto('/zh/admin?section=invitations')
+  await page.getByRole('button', { name: '签发邀请码' }).click()
+  await expect(page.getByText('fake-ui-code', { exact: true })).toBeVisible()
+  await fit(page)
+  await page.reload()
+  await expect(page.getByText('invitation-1', { exact: true })).toBeVisible()
+  await expect(page.getByText('fake-ui-code', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '撤销邀请码' }).click()
+  await page.getByRole('button', { name: '确认撤销' }).click()
+  await expect(page.getByText('已撤销', { exact: true })).toBeVisible()
+  await page.goto('/admin?section=users')
+  await page.getByRole('searchbox').fill(email)
+  await page.getByRole('button', { name: 'Reset sample' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Reset account password' }).click()
+  await dialog.getByLabel('Your administrator password').fill('Operator-current-local-test')
+  await dialog.getByLabel('New password for this account').fill('Replacement-password-test')
+  const confirm = dialog.getByLabel('Confirm new password')
+  await confirm.fill('Incorrect-confirm-password')
+  const submit = dialog.getByRole('button', { name: 'Verify and reset password' })
+  await submit.click()
+  await expect(dialog.getByText('The new passwords do not match.')).toBeVisible()
+  expect(calls).toBe(0)
+  await confirm.fill('Replacement-password-test')
+  await submit.click()
+  await expect(page.getByText('Password changed.', { exact: false })).toBeVisible()
+  expect(calls).toBe(1)
+})
+
+test('管理员可显式开启 Google 一键登录，不回显身份服务设置', async ({ page, baseURL }) => {
+  await ensureAdmin(page.request, baseURL, page.context())
+  let updated = false
+  await stateAs(page, (s) => ({
+    ...s,
+    sandbox: false,
+    admin: {
+      ...s.admin,
+      settings: {
+        fields: [
+          {
+            id: 'GOOGLE_ONE_TAP',
+            label: 'Google One Tap',
+            service: 'Google',
+            source: updated ? 'database' : 'unset',
+            configured: updated,
+          },
+          {
+            id: 'GOOGLE_CLIENT_SECRET',
+            label: 'Client secret',
+            service: 'Google',
+            source: 'environment',
+            configured: true,
+          },
+        ],
+      },
+    },
+  }))
+  await page.route('**/api/admin/settings', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      id: 'GOOGLE_ONE_TAP',
+      password: 'Operator-current-local-test',
+      value: 'true',
+    })
+    updated = true
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/admin?section=settings')
+  await expect(page.getByText('/api/identity/callback/google', { exact: true })).toBeVisible()
+  await expect(page.getByText('Read only', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Set', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox', { name: 'Google One Tap' }).click()
+  await page.getByRole('option', { name: 'On', exact: true }).click()
+  await dialog.getByLabel('Account password', { exact: true }).fill('Operator-current-local-test')
+  await dialog.getByRole('button', { name: 'Verify and save' }).click()
+  await expect(page.getByText('Setting updated', { exact: true })).toBeVisible()
+  expect(updated).toBe(true)
+})

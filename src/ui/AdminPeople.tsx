@@ -1,3 +1,4 @@
+import { OperatorPassword } from './OperatorPassword'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
 import { Input } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
@@ -373,12 +374,13 @@ export function UserDetails({ id, close }: { id: string; close: () => void }) {
 
 function AccountPanel({ target, close }: { target: User; close: () => void }) {
   const {
-    state: { user },
+    state: { user, admin },
     t,
     run,
     notify,
   } = useUi()
   const [tab, select] = useState('history')
+  const canReset=!!admin?.auth?.resetPassword && !!user && target.id!==user.id && target.role==='user' && !target.disabledAt
   const tabs = [
     ['history', t('时间线', 'Timeline')],
     ...(enabled('billing') ? [['rights', t('权益', 'Benefits')], ['orders', t('订单', 'Orders')]] : []), // @only billing
@@ -414,6 +416,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         {/* @end */}
         {target.id !== user?.id && (
           <>
+            {canReset && <AdminButton onClick={()=>select('password')}>{t('重置账户密码','Reset account password')}</AdminButton>}
             <AdminButton
               onClick={() =>
                 confirm(
@@ -441,6 +444,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
           </>
         )}
       </div>
+      {canReset && tab==='password' && <OperatorPassword key={target.id} userId={target.id} name={target.name} close={()=>select('history')}/>}
       <Tabs value={tabs.some(([id]) => id === tab) ? tab : null} onValueChange={value => { if (typeof value === 'string') select(value) }}>
         <TabsList aria-label={t('账户详情','Account details')}>
           {tabs.map(([id,label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
