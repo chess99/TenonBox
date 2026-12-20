@@ -24,7 +24,16 @@ export async function ensureAdmin(request:APIRequestContext,baseURL:string|undef
   if(saved) {
     const {baseURL:origin,cookie}=JSON.parse(saved)
     if(origin===baseURL && cookie?.name==='better-auth.session_token') {
-      if(context) await context.addCookies([cookie])
+      if(!context) return
+      await context.addCookies([cookie])
+      const state=await request.get('/api/state')
+      if(state.ok() && (await state.json()).user?.role==='admin') return
+      // The application limits concurrent sessions; a long suite can evict setup's cookie.
+      // Recover via normal sign-in and do not weaken the server-side session policy.
+      const fresh=await request.post('/api/auth/login',{headers:{Origin:baseURL!},
+        data:{email:'operator@example.org',password:adminPassword}})
+      expect(fresh.ok(),'operator fixture sign-in after session eviction').toBeTruthy()
+      expect((await fresh.json()).user?.role).toBe('admin')
       return
     }
   }
