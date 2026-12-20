@@ -113,7 +113,8 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
 test('Workers 定时事件复查已绑定 D1 的原任务；并发、短暂下载失败及写入不确定时不重复生成或记账', {skip:!enabled('ai')}, async t => {
   const proxy = await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})
   t.after(()=>proxy.dispose())
-  const env = {BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(), ...synthetic, DB:proxy.env.DB, ASSETS:{fetch:async()=>new Response(null,{status:404})} }
+  const origin='https://test.invalid'
+  const env = {APP_URL:origin, BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(), ...synthetic, DB:proxy.env.DB, ASSETS:{fetch:async()=>new Response(null,{status:404})} }
   const db = await openD1(env.DB,'production'), api = createApi(db,env)
   let jobs=0, checks=0, downloads=0, puts=0, mode='retry'
   const violation:string[]=[]
@@ -127,11 +128,12 @@ test('Workers 定时事件复查已绑定 D1 的原任务；并发、短暂下�
     }
     violation.push(addr); throw Error('非模拟地址')
   })
-  const origin='https://test.invalid'
   const post=(path:string,data:object,cookie='')=>api(new Request(origin+'/api/'+path,{
     method:'POST',headers:{origin,cookie,...jsonHeaders,'idempotency-key':crypto.randomUUID()},body:JSON.stringify(data),
   }))
-  const cookie=(await post('auth/register',person)).headers.get('set-cookie')!.split(';')[0]
+  const signup=await post('auth/register',person)
+  assert.equal(signup.status,200,await signup.clone().text())
+  const cookie=signup.headers.get('set-cookie')!.split(';')[0]
   const create=async()=>{
     const {taskId}=await (await post('actions/ai.create',{kind:'video',prompt:'test'},cookie)).json()
     assert.equal((await (await post('ai/run',{taskId,provider:'replicate'},cookie)).json()).pending,true)

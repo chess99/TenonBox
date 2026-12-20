@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sql } from 'drizzle-orm'
-import { fixture, origin, other } from './fixtures.ts'
+import { fixture, identityTestConfig, origin, other } from './fixtures.ts'
 import { publicPageData } from './seo.ts'
 import { product } from '../product.ts'
 import { createApi } from './api.ts'
@@ -10,7 +10,7 @@ import type { SiteEditor } from '../contracts/site-presentation.ts'
 const path = 'admin/site-presentation'
 
 test('网站设置的角色、来源、版本、草稿和部署边界', async t => {
-  const env = { TENON_SANDBOX: 'true', APP_URL: origin }
+  const env = { ...identityTestConfig, TENON_SANDBOX: 'true', APP_URL: origin }
   const { db, register, execute } = await fixture(env)
   t.after(() => db.close())
   const owner = await register(), member = await register(other)

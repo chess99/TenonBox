@@ -19,7 +19,7 @@ for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) tes
   const close=async(db:RelationalDb)=>{if ('close' in db) await(db as Awaited<ReturnType<typeof sqliteStore>>).close()}
   let db=await open()
   t.after(async()=>{await close(db);await proxy?.dispose();rmSync(dir,{recursive:true,force:true})})
-  const env={APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'test-api-key',CREEM_WEBHOOK_SECRET:'test-hook',CREEM_PRODUCTS:'{"spark":"p"}',
+  const env={BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'test-api-key',CREEM_WEBHOOK_SECRET:'test-hook',CREEM_PRODUCTS:'{"spark":"p"}',
     PAYPAL_CLIENT_ID:'merchant',PAYPAL_CLIENT_SECRET:'secret',PAYPAL_WEBHOOK_ID:'hook'}
   let api=createApi(db,env)
   const send=(p:string,data:object,cookie='')=>api(new Request(origin+'/api/'+p,{method:'POST',headers:{origin,cookie,'content-type':'application/json',
@@ -88,7 +88,7 @@ test('Creem 真实 SQLite：按已付账期开单、重开后保留续费绑定�
   const dir=mkdtempSync(join(tmpdir(),'tenon-creem-cycle-'))
   let db=await sqliteStore(dir,'production')
   t.after(async()=>{await db.close();rmSync(dir,{recursive:true,force:true})})
-  const env={APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'test',CREEM_WEBHOOK_SECRET:'testhook',CREEM_RECURRING_PRODUCTS:'{"studio-month":"p"}'}
+  const env={BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'test',CREEM_WEBHOOK_SECRET:'testhook',CREEM_RECURRING_PRODUCTS:'{"studio-month":"p"}'}
   let api=createApi(db,env)
   const send=(route:string,body:object,headers:Record<string,string>={})=>api(new Request(origin+'/api/'+route,
     {method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':crypto.randomUUID(),...headers},body:JSON.stringify(body)}))
@@ -141,7 +141,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
   const urlFormSignature=(form:URLSearchParams)=>{form.sort();return [...form].map(([k,v])=>k+'='+v).join('&')}
   const wxHeaders=(raw:string)=>{const stamp=String(Math.floor(Date.now()/1000));return {'wechatpay-serial':'PUB_KEY_ID_TST',
     'wechatpay-timestamp':stamp,'wechatpay-nonce':'fixture','wechatpay-signature':signed(stamp+'\nfixture\n'+raw+'\n')}}
-  const env={APP_URL:origin,CNY_PRICES:'{"spark":6001}',ALIPAY_APP_ID:'app',ALIPAY_SELLER_ID:'seller',ALIPAY_PRIVATE_KEY:merchant.privateKey,
+  const env={BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),APP_URL:origin,CNY_PRICES:'{"spark":6001}',ALIPAY_APP_ID:'app',ALIPAY_SELLER_ID:'seller',ALIPAY_PRIVATE_KEY:merchant.privateKey,
     ALIPAY_PUBLIC_KEY:gateway.publicKey,WECHAT_APP_ID:'wxapp',WECHAT_MCH_ID:'3100',WECHAT_CERT_SERIAL:'ABCDEF',WECHAT_PRIVATE_KEY:merchant.privateKey,
     WECHAT_PUBLIC_KEY_ID:'PUB_KEY_ID_TST',WECHAT_PUBLIC_KEY:gateway.publicKey,WECHAT_API_V3_KEY:v3}
   const dir=mkdtempSync(join(tmpdir(),'tb-domestic-'+channel))
