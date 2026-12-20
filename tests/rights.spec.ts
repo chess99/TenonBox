@@ -5,7 +5,7 @@ import { ensureAdmin, fit } from './e2e'
 
 test.skip(!enabled('billing'), '需要计费模块')
 test('管理员邀请、本人领取、管理员收回：桌面中文及手机英文暗色', async ({ page, browser, baseURL }) => {
-  await ensureAdmin(page.request, baseURL)
+  await ensureAdmin(page.request, baseURL, page.context())
   const account = await browser.newContext({ baseURL })
   try {
     const other = await account.newPage()
@@ -46,7 +46,7 @@ test('管理员邀请、本人领取、管理员收回：桌面中文及手机�
 })
 
 test('未命名兑换批次先核对整批额度再签发', async ({ page, baseURL }) => {
-  await ensureAdmin(page.request, baseURL)
+  await ensureAdmin(page.request, baseURL, page.context())
   await page.goto('/admin?section=codes')
   await page.getByRole('button', { name: '生成兑换码' }).click()
   const modal = page.getByRole('dialog')

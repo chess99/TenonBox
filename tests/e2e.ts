@@ -1,9 +1,33 @@
-import {expect,type APIRequestContext,type Page} from '@playwright/test'
+import {expect,request as playwrightRequest,type APIRequestContext,type BrowserContext,type FullConfig,type Page} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 
 export const adminPassword=process.env.TENON_E2E_ADMIN_PASS ??= 'Tenon-E2E-Operator-Pass-2026!'
 
-export async function ensureAdmin(request:APIRequestContext,baseURL:string|undefined) {
+export default async function prepareOperator(config:FullConfig) {
+  const baseURL=config.projects[0]?.use.baseURL
+  if(!baseURL || new URL(baseURL).hostname!=='127.0.0.1') throw Error('Browser tests require a local sandbox')
+  const request=await playwrightRequest.newContext({baseURL})
+  try {
+    const state=await request.get('/api/state')
+    expect(state.ok()).toBeTruthy()
+    expect((await state.json()).sandbox).toBe(true)
+    await ensureAdmin(request,baseURL)
+    const cookie=(await request.storageState()).cookies.find(item=>item.name==='tenon_session')
+    expect(cookie).toBeTruthy()
+    // One real sandbox sign-in per run; reuse it for fixture setup, not for login coverage.
+    process.env.TENON_E2E_OPERATOR_SESSION=JSON.stringify({baseURL,cookie})
+  } finally { await request.dispose() }
+}
+
+export async function ensureAdmin(request:APIRequestContext,baseURL:string|undefined,context?:BrowserContext) {
+  const saved=process.env.TENON_E2E_OPERATOR_SESSION
+  if(saved) {
+    const {baseURL:origin,cookie}=JSON.parse(saved)
+    if(origin===baseURL && cookie?.name==='tenon_session') {
+      if(context) await context.addCookies([cookie])
+      return
+    }
+  }
   const headers={Origin:baseURL!}
   const data={email:'operator@example.org',password:adminPassword,name:'编辑'}
   const signup=await request.post('/api/auth/register',{headers,data})
