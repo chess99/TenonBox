@@ -66,3 +66,7 @@ SQLite、PostgreSQL 和 D1 采用相同的关系表结构。业务变更、幂�
 ### 账户邮件重发
 
 重发使用待确认记录。邮件服务接受后才替换先前链接；请求超时、拒绝或配置不全不会撤销之前仍有效的链接。消费一个链接会使同一账户所有待处理链接失效，包括投递中的请求。邮件服务接受不等于送达；公开找回密码接口始终返回相同确认，已登录的邮箱验证可提示本次签发失败。沙盒仍只显示本地预览。
+
+### Outbox 渠道模板
+
+飞书使用[自定义机器人的 post 富文本](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)，企业微信使用[群机器人 Markdown](https://cloud.tencent.com/document/product/1813/130774)，Telegram 使用 [Bot API 的 HTML 格式](https://core.telegram.org/bots/api#formatting-options)。标题、出账金额和本地时间线编号使用服务端模板；固定的管理页链接只取自配置的 HTTPS 站点域名。工单正文、邮件、密钥不进入通知。普通签名 Webhook 保持原来的 JSON 协议。模板是中英文内置文案，不执行运营人员输入的代码或表达式。

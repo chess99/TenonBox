@@ -1,4 +1,4 @@
-import { notificationText } from './notification-text.ts'
+import { notificationPayload } from './notification-text.ts'
 import { write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
@@ -17,7 +17,6 @@ export function channels(env: Settings) {
 async function send(job: Delivery, env: Settings) {
   const { id, operation, createdAt, channel } = job
   const headers = new Headers({ 'content-type': 'application/json' })
-  const text = channel === 'webhook' ? '' : notificationText(job, env)
   let endpoint = ''
   let body = ''
   if (channel === 'webhook') {
@@ -37,14 +36,14 @@ async function send(job: Delivery, env: Settings) {
   } else if (channel === 'feishu') {
     endpoint = env.FEISHU_WEBHOOK_URL!
     if (!endpoint.startsWith('https://open.feishu.cn/open-apis/bot/v2/hook/')) return '飞书地址无效'
-    body = JSON.stringify({ msg_type: 'text', content: { text } })
+    body = JSON.stringify(notificationPayload(job, env))
   } else if (channel === 'wecom') {
     endpoint = env.WECOM_WEBHOOK_URL!
     if (!endpoint.startsWith('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?')) return '企微地址无效'
-    body = JSON.stringify({ msgtype: 'text', text: { content: text } })
+    body = JSON.stringify(notificationPayload(job, env))
   } else if (channel === 'telegram') {
     endpoint = 'https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/sendMessage'
-    body = JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text })
+    body = JSON.stringify(notificationPayload(job, env))
   } else return '未知渠道'
   if (!endpoint.startsWith('https://')) return '请配置 HTTPS 地址'
   const result = await fetch(endpoint, { method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(8000) })

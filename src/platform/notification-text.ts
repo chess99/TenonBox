@@ -41,13 +41,14 @@ function panel(origin: string | undefined, zh: boolean, section: string) {
   return url.origin + (zh ? '/zh' : '') + '/admin?section=' + section
 }
 
-export function notificationText(job: Delivery, env: Settings): string {
+export function notificationMessage(job: Delivery, env: Settings) {
   const dest = job.channel === 'wecom' ? env.WECOM_LOCALE : job.channel === 'feishu' ? env.FEISHU_LOCALE : env.TELEGRAM_LOCALE
   const zh = (language(dest) ?? language(env.NOTIFY_LOCALE) ?? 'en') === 'zh'
   const event = job.payload?.version === 1 ? job.payload : undefined
   const template = Object.hasOwn(templates, job.operation) ? templates[job.operation as keyof typeof templates] :
     ['Site notification', '站点通知', 'Record', '记录', 'deliveries']
-  const lines = ['TenonBox · ' + template[zh ? 1 : 0]]
+  const title = 'TenonBox · ' + template[zh ? 1 : 0]
+  const lines: string[] = []
   const label = (en: string, cn: string, value: string) => lines.push((zh ? cn + '：' : en + ': ') + value)
   const f = safeFacts(event?.facts)
   if (f.amount !== undefined && f.currency) label('Amount', '金额', f.currency + ' ' + (f.amount / 100).toFixed(2))
@@ -64,6 +65,25 @@ export function notificationText(job: Delivery, env: Settings): string {
   const id = event?.eventId ?? job.id
   if (uuid(id)) label('Event', '事件', id)
   const url = panel(env.APP_URL, zh, template[4])
-  if (url) label('Open in admin', '前往管理后台', url)
-  return lines.join('\n')
+  return { title, lines, locale: zh ? 'zh_cn' : 'en_us', link: url ? { text: zh ? '前往管理后台' : 'Open in admin', url } : undefined }
+}
+
+const html = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+export function notificationPayload(job: Delivery, env: Settings) {
+  const { title, lines, locale, link } = notificationMessage(job, env)
+  if (job.channel === 'feishu') {
+    const content = lines.map(text => [{ tag: 'text', text }] as { tag: 'text' | 'a'; text: string; href?: string }[])
+    if (link) content.push([{ tag: 'a', text: link.text, href: link.url }])
+    return { msg_type: 'post', content: { post: { [locale]: { title, content } } } }
+  }
+  if (job.channel === 'wecom') {
+    // The data model above emits only fixed translations, ISO timestamps, amounts and opaque UUIDs.
+    const href = link?.url.replace(/[()]/g, char => char === '(' ? '%28' : '%29')
+    const content = ['**' + title + '**', ...lines.map(line => '> ' + line), ...(link ? ['[' + link.text + '](' + href + ')'] : [])].join('\n')
+    return { msgtype: 'markdown', markdown: { content } }
+  }
+  const text = ['<b>' + html(title) + '</b>', ...lines.map(html),
+    ...(link ? ['<a href="' + html(link.url) + '">' + html(link.text) + '</a>'] : [])].join('\n')
+  return { chat_id: env.TELEGRAM_CHAT_ID, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }
 }
