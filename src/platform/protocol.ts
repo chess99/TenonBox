@@ -22,7 +22,7 @@ export function openapi() {
     }
   ]))
   return Response.json({
-    openapi: '3.1.0', info: { title: product.brand, version: '0.2.0' }, paths,
+    openapi: '3.1.0', info: { title: product.brand, version: '0.3.0' }, paths,
     // @module agents
     ...(enabled('agents') && {
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],

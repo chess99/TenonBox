@@ -1,5 +1,9 @@
 // System-authored messages only. Never translate customer content or provider payloads.
 export const english: Record<string, string> = {
+  "无效的外观选项": "Invalid appearance option",
+  "无效的功能可见性选项": "Invalid visibility setting",
+  "无效的公开集成标识": "Invalid public integration identifier",
+  "请输入不带凭据、路径或查询参数的公开 HTTPS 来源": "Enter a public HTTPS origin without credentials, path or query",
   "请求方法不允许": "Method not allowed.",
   "无效 JSON": "Expected JSON.",
   "事件内容过大": "Event too large.",

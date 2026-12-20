@@ -22,7 +22,7 @@ function toolDefinition(v) {
 const failure = text => ({ isError: true, content: [{ type: 'text', text }] })
 
 export function operationServer({ list, call, siteName, origin }) {
-  const server = new Server({ name: 'tenonbox', version: '0.2.0' }, {
+  const server = new Server({ name: 'tenonbox', version: '0.3.0' }, {
     capabilities: { tools: {}, resources: {} },
     instructions: `Site: ${JSON.stringify(siteName)}. Origin: ${origin}. Read tenonbox://guides/agent before submitting a write. A pending request needs human approval.`,
   })

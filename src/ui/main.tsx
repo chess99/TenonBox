@@ -239,7 +239,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
       <Footer identityReady={identityReady} />
       {/* @module support */}
-      {enabled('support') && surfaceVisible(state.site,'/support') && state.user && path!=='/support' && <a
+      {enabled('support') && surfaceVisible('/support',state.site) && state.user && path!=='/support' && <a
         className="fixed bottom-4 right-4 z-20 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-accent-foreground shadow-md focus-visible:outline-2 focus-visible:outline-mark"
         href={localized('/support',!en)+'#new-ticket'}>{t('提交工单','Open support ticket')}</a>}
       {/* @end */}

@@ -1,4 +1,4 @@
-import { requestOrigin } from './model.ts'
+import { requestOrigin, sandbox } from './model.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
 import { imageLimit } from './media-files.ts'
 import { runtime } from './runtime.server.ts'
@@ -6,6 +6,8 @@ import { runtime } from './runtime.server.ts'
 export async function dispatch(request: Request) {
   const { settings, handle, address } = await runtime(request)
   const url = new URL(request.url)
+  if (sandbox(settings) && !['127.0.0.1','localhost','[::1]'].includes(url.hostname))
+    return Response.json({error:errorText('沙盒仅支持本机访问',requestLanguage(request),403)},{status:403})
   const origin = requestOrigin(settings, url)
   const isImageUpload = request.method === 'POST' &&
     ['image/png','image/webp','image/jpeg'].includes(request.headers.get('content-type')?.split(';')[0] ?? '') &&

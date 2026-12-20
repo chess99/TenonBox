@@ -36,11 +36,11 @@ function validate(input: unknown): SitePresentation {
     && typeof noticeLive === 'boolean', '请检查站点名称和选项')
   check(!noticeLive || (noticeEn && noticeZh), '发布公告前请填写中英文两个版本')
   const one = <T extends string>(value:unknown, choices:readonly T[]) => {
-    check(choices.includes(value as T),'Invalid appearance option'); return value as T
+    check(choices.includes(value as T),'无效的外观选项'); return value as T
   }
   const surfaces = { ...surfaceDefaults }
   for (const k of Object.keys(surfaces) as (keyof typeof surfaces)[]) {
-    check(typeof input[k]==='boolean','Invalid visibility setting'); surfaces[k]=input[k] as boolean
+    check(typeof input[k]==='boolean','无效的功能可见性选项'); surfaces[k]=input[k] as boolean
   }
   const integrations = { ...integrationDefaults }
   const host=/^(?=.{3,253}$)(?!.*\.(?:local|internal|localhost|test|invalid)$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i
@@ -49,12 +49,12 @@ function validate(input: unknown): SitePresentation {
     adsCmpId:/^[1-9][0-9]{0,4}$/, adsenseId:/^ca-pub-[0-9]{16}$/, crispId:/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,
     tawkPath:/^[a-f0-9]{24}\/[a-z0-9]{4,32}$/i,
   })) {
-    const v=input[key]; check(typeof v==='string' && (!v || pattern.test(v)) && !/[\r\n]/.test(v),'Invalid public integration identifier')
+    const v=input[key]; check(typeof v==='string' && (!v || pattern.test(v)) && !/[\r\n]/.test(v),'无效的公开集成标识')
     integrations[key as keyof Integrations]=v
   }
   const v=input.plausibleOrigin; let origin:URL|undefined
   if(typeof v==='string' && v.length<=280) try { origin=new URL(v) } catch {}
-  check(origin && origin.protocol==='https:' && host.test(origin.hostname) && (v===origin.origin || v===origin.origin+'/'),'Enter a public HTTPS origin without credentials, path or query')
+  check(origin && origin.protocol==='https:' && host.test(origin.hostname) && (v===origin.origin || v===origin.origin+'/'),'请输入不带凭据、路径或查询参数的公开 HTTPS 来源')
   integrations.plausibleOrigin=origin.origin
   return { brand, brandZh, defaultTheme, discoveryLocale, noticeLive, noticeEn, noticeZh, listPageSize, ...surfaces, ...integrations,
     palette:one(input.palette,['vermilion','cobalt','forest'] as const), font:one(input.font,['humanist','editorial','system'] as const),

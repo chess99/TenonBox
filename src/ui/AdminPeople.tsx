@@ -509,11 +509,11 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         <details className="rounded-control border border-border p-3">
           <summary className="cursor-pointer text-sm font-semibold">{t('扣除可用积分','Deduct available credits')}</summary>
           <form className={ui.stack+' pt-3'} onSubmit={e=>{
-            const { amount, reason }=values(e)
-            void run('credits.deduct',{userId:target.id,amount:+amount,reason},done)
+            const { deduction, reason }=values(e)
+            void run('credits.deduct',{userId:target.id,amount:+deduction,reason},done)
           }}>
             <p className={ui.note}>{t('只扣可用余额，不影响在途预占，不产生负余额。','Uses available credits only. Pending reservations and other grants are not canceled.')}</p>
-            <label className={ui.label}>{t('扣除积分','Credits to deduct')}<Input name="amount" type="number" min="1" max="1000000" required/></label>
+            <label className={ui.label}>{t('扣除积分','Credits to deduct')}<Input name="deduction" type="number" min="1" max="1000000" required/></label>
             <label className={ui.label}>{t('扣除原因','Reason for deduction')}<Input name="reason" maxLength={200} required /></label>
             <Send>{t('确认扣除','Confirm deduction')}</Send>
           </form>

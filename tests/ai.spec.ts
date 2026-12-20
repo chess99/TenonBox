@@ -68,10 +68,15 @@ test('两轮对话可重开、删除，已扣积分不会因删除返还',async(
   await page.reload()
   await expect(page.getByRole('log').getByRole('article')).toHaveCount(2)
   await page.getByTitle('删除对话').click()
+  const removed=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/actions/ai.deleteChat')
   await page.getByRole('button',{name:'确认删除'}).click()
+  expect((await removed).ok()).toBeTruthy()
   await expect(page.getByRole('log').getByRole('article')).toHaveCount(0)
+  await expect.poll(async()=>{
+    const snapshot=await (await page.request.get('/api/state')).json()
+    return snapshot.data.conversations.length
+  }).toBe(0)
   const json=await (await page.request.get('/api/state')).json()
-  expect(json.data.conversations).toHaveLength(0)
   expect(json.data.balance).toBe(28)
 })
 
