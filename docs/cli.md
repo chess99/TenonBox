@@ -19,6 +19,8 @@ node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --dat
 
 `--with` 先补齐依赖，`--without` 再移除指定模块。两个列表不能包含同一模块。移除 `billing` 时须同时排除仍依赖它的功能。品牌和公开开关保存在 `src/product.json`，随浏览器资源发布，请勿填入凭据。
 
+首次创建时，`--brand` 和可选的 `--brand-zh` 会设置站点名称和 README 标题，并生成首字图标与分享图。替换正式标志请参见[品牌素材](ui.md#品牌素材)。
+
 ## 测试和持续集成
 
 每个项目都包含核心单测、数据库契约测试、`tests/core.spec.ts` 和 `.github/workflows/verify.yml`。模块的专属测试与源码一起安装或移除。例如从 `studio` 排除 `support` 后，工单测试随之移除，计费、创作、文章、令牌和核心浏览器场景保留。

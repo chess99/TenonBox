@@ -39,7 +39,6 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "4.0.1",
     "tailwind-merge": "3.7.0",
-    "@libsql/client": "0.18.0",
     "jpeg-js": "0.4.4",
     "aws4fetch": "1.0.20",
     "@stacksjs/ts-webp": "0.1.7"

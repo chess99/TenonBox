@@ -14,7 +14,7 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1.0' },
       { name: 'theme-color', content: '#ff572f' },
     ],
-    links: [{ rel: 'icon', href: '/tenon.svg' }],
+    links: [{ rel: 'icon', type: 'image/svg+xml', sizes: 'any', href: '/tenon.svg' }],
   }),
 })
 

@@ -1,6 +1,11 @@
-# TenonBox 榫盒
+<p align="center">
+  <img src="./public/tenon.svg" width="80" height="84" alt="" />
+</p>
+<h1 align="center">TenonBox 榫盒</h1>
 
-用一套 TypeScript 工程创建可收费的 Web 产品。先在本机试用完整流程，再接入自己的身份、收款、模型和存储服务。采用 Apache-2.0 许可。
+TenonBox 是一套基于 TypeScript 和 TanStack Start 的开源建站模板。用七种预设创建网站，按需组合账户、收款、积分、AI 创作、内容和运营工具。你可以先在本机跑通业务，再接入自己的服务。采用 [Apache-2.0 许可](LICENSE)。
+
+[五分钟体验](#五分钟体验) · [创建产品](#创建产品) · [更换品牌](#更换品牌) · [部署指南](docs/deployment.md)
 
 ## 五分钟体验
 
@@ -39,7 +44,23 @@ npm run dev
 
 只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库保留核心与文章模块，不安装计费和案例模块。需要创作功能时，`--with ai` 会一并安装计费模块。
 
-在 [产品配置](src/product.json) 修改公开品牌。生成项目只分发所选模块的业务代码、表定义、路由和依赖。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。CLI 升级会比较生成时、本地和新版本的文件指纹，有冲突时停在写入之前。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
+生成项目只分发所选模块的业务代码、表定义、路由和依赖。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
+
+## 更换品牌
+
+创建项目时可指定品牌名和中文别名。脚手架会生成首字图标和带品牌名的分享图。
+
+```sh
+node cli/tenonbox.mjs create ../my-site --preset launch --brand "Field Notes" --brand-zh "野外手记"
+```
+
+| 文件 | 用途 |
+| --- | --- |
+| [产品配置](src/product.json) | `brand` 为品牌名，`brandZh` 为可选的中文别名 |
+| [Logo](public/tenon.svg) | 导航、账号页面、对话空白页、浏览器标签和本文档共用的 SVG |
+| [分享图](public/social.svg) | 链接预览使用的 1200 × 630 图片 |
+
+已有项目可以直接替换这两个 SVG，再重新构建。修改站点名称不会重绘图片，升级时会保留已定制的素材。详见[品牌素材指南](docs/ui.md#品牌素材)。
 
 ## 升级已有项目
 

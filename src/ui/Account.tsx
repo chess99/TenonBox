@@ -65,7 +65,7 @@ export function Auth() {
     token = query.get('token')
   return (
     <main aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
-      <img src="/tenon.svg" alt="" width="42" height="42" className="dark:invert dark:hue-rotate-180" />
+      <img src="/tenon.svg" alt="" width="40" height="42" />
       <h1 id="auth-title" className={titleStyle}>{title}</h1>
       {path === '/login' && query.get('error') === 'oauth' && (
         <Alert tone="danger">

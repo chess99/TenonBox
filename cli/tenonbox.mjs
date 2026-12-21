@@ -20,11 +20,16 @@ const presets = {
   launch: ['/welcome', ['billing', 'support']],
   directory: ['/welcome', ['showcase', 'billing', 'content']],
 }
-// 只在首次创建时生成品牌素材；后续升级保留用户改过的图标、分享图与 HTML。
+// 仅在首次创建时填入品牌。升级保留项目自己的图标、分享图和 README。
 function applyBrand(data, config) {
   const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;').replaceAll("'", '&apos;')
   const initial = escape(Array.from(config.brand.trim())[0])
+  const title = escape([config.brand, config.brandZh].filter(Boolean).join(' '))
+  const readme = data.get('README.md').toString()
+  data.set('README.md', Buffer.from(readme.replace(
+    '<h1 align="center">TenonBox 榫盒</h1>', () => `<h1 align="center">${title}</h1>`,
+  )))
   const ink = config.preset === 'directory' ? '#30335c' : '#203a39', paper = '#fff1d7'
   data.set('public/tenon.svg', Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="1" y="1" width="58" height="58" rx="12" fill="' + ink +
