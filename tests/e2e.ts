@@ -32,8 +32,11 @@ export async function ensureAdmin(request:APIRequestContext,baseURL:string|undef
       // Recover via normal sign-in and do not weaken the server-side session policy.
       const fresh=await request.post('/api/auth/login',{headers:{Origin:baseURL!},
         data:{email:'operator@example.org',password:adminPassword}})
-      expect(fresh.ok(),'operator fixture sign-in after session eviction').toBeTruthy()
+      expect(fresh.ok(),'operator fixture sign-in after session eviction (HTTP '+fresh.status()+')').toBeTruthy()
       expect((await fresh.json()).user?.role).toBe('admin')
+      const current=(await context.cookies([baseURL!])).find(item=>item.name==='better-auth.session_token')
+      expect(current,'renewed operator cookie').toBeTruthy()
+      process.env.TENON_E2E_OPERATOR_SESSION=JSON.stringify({baseURL,cookie:current})
       return
     }
   }
