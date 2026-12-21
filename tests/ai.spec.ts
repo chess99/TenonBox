@@ -54,16 +54,26 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
 test('两轮对话可重开、删除，已扣积分不会因删除返还',async({page})=>{
   await page.goto('/zh/register')
   await page.locator('input[name="name"]').fill('读者')
-  await page.locator('input[type="email"]').fill('chat@example.org')
+  await page.locator('input[type="email"]').fill('chat-'+randomUUID()+'@example.org')
   await page.locator('input[type="password"]').fill(randomUUID())
   await page.locator('form button[type="submit"]').click()
   await expect(page.locator('#prompt')).toBeVisible()
   await page.goto('/zh/chat')
-  let rounds=0
-  for(const text of ['写一个春日故事','再帮我取个标题']){
+  const replies=page.getByRole('log').getByRole('article')
+  let conversation:string|undefined
+  for(const [index,text] of ['写一个春日故事','再帮我取个标题'].entries()){
     await page.getByRole('textbox',{name:'消息',exact:true}).fill(text)
+    const accepted=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/actions/ai.chat')
     await page.getByTitle('发送',{exact:true}).click()
-    await expect(page.getByRole('log').getByRole('article')).toHaveCount(++rounds)
+    const response=await accepted
+    expect(response.ok(),'第 '+(index+1)+' 轮提交 HTTP '+response.status()).toBeTruthy()
+    const {id}=await response.json()
+    expect(id).toBeTruthy()
+    if(index) expect(id).toBe(conversation)
+    conversation=id
+    // 每轮都要经过预占、流式生成、结算和会话重读，确认本轮正文后再继续。
+    await expect(replies.nth(index)).toContainText(text,{timeout:15_000})
+    await expect(replies).toHaveCount(index+1)
   }
   await page.reload()
   await expect(page.getByRole('log').getByRole('article')).toHaveCount(2)
@@ -272,8 +282,10 @@ test('创作台与对话的生成服务可用方向键选择，无外部请求',
     await trigger.focus()
     await trigger.press('Enter')
     const list = page.getByRole('listbox')
-    await expect(list).toBeVisible()
+    // 列表出现时，焦点可能还在触发按钮上。等待真实键盘焦点再导航和确认。
+    await expect(list.getByRole('option',{name:/alpha$/})).toBeFocused()
     await page.keyboard.press('End')
+    await expect(list.getByRole('option',{name:/beta$/})).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(list).toHaveCount(0)
     await expect(trigger).toContainText('beta')
