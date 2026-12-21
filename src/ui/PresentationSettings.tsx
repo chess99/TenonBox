@@ -1,4 +1,5 @@
 import { Input, Textarea } from '../components/ui/input'
+import { Switch } from '../components/ui/switch'
 import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
 import { useState } from 'react'
 import type { SiteEditor, SitePresentation } from '../contracts/site-presentation'
@@ -88,7 +89,7 @@ function Editor({ initial, reload }: { initial: SiteEditor; reload: () => void }
       <legend className="px-2 text-lg font-semibold">{t('公开功能入口','Public surfaces')}</legend>
       <p className={ui.note}>{t('关闭后，导航与直接访问均隐藏此页面；不会删除数据或吊销服务账号。','Hiding a page removes its links and direct page access. Stored records and service account permissions do not change.')}</p>
       {([['journalVisible',t('博客和案例','Journal and cases')],['showcaseVisible',t('项目目录','Project directory')],['chatVisible',t('AI 对话页','AI chat page')],['explorerVisible',t('API 浏览器','API explorer')]] as const).map(([key,label])=>
-        <label className="flex items-center gap-3" key={key}><input type="checkbox" checked={draft[key]} onChange={e=>change(key,e.target.checked)}/>{label}</label>)}
+        <div className="flex items-center justify-between gap-3" key={key}><span>{label}</span><Switch label={label} checked={draft[key]} onCheckedChange={checked=>change(key,checked)}/></div>)}
     </fieldset>
     <fieldset className={ui.section} disabled={saving}>
       <legend className="px-2 text-lg font-semibold">{t('可选的第三方服务','Optional third-party services')}</legend>

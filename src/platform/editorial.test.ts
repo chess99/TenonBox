@@ -43,6 +43,8 @@ test('editorial projections, ticket isolation, metadata and separate object rest
   const published=await call(p+'/publish',as,{version:saved.version});assert.equal(published.status,200)
   let v=(await published.json()).version
   assert.equal((await (await call('/api/posts/mountain')).json()).cover,file)
+  const listed=await (await call('/api/posts')).json()
+  assert.equal(listed.items.find((item:{slug:string})=>item.slug==='mountain')?.cover,file)
   assert.deepEqual(new Uint8Array(await (await call(asset)).arrayBuffer()),img)
   const hidden=await call(p,as,{...fields,title:'Never public',version:v})
   v=(await hidden.json()).version

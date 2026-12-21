@@ -135,7 +135,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
           SELECT ${crypto.randomUUID()},${id},${id},'credential',${password},${now},${now} WHERE NOT EXISTS
           (SELECT 1 FROM identity_accounts WHERE user_id=${id} AND provider_id='credential')`,expected:1})
       }
-      if(password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`) // @only agents
+      if(password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`) // @only agents
       q.repo.writes.push({ query:sql`UPDATE identity_users SET email_verified=${true} WHERE id=${id}`,expected:1 })
     }
   }, s => {
@@ -146,7 +146,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       if(s.credentialIds[user.id]) s.passwords[user.id] = password
       for(const a of s.approvals){a.status='rejected';a.decidedAt=Date.now()} // @only agents
       s.sessions = s.sessions.filter(v => v.userId !== user.id)
-      for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()
+      for (const agent of s.agents) if (agent.userId === user.id && !agent.serviceAccountId) agent.revokedAt ??= Date.now()
     } else if (user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) {
       check(sessionUser(s, session)?.id === user.id, '请先登录管理员账户或重置密码', 403)
     }

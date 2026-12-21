@@ -28,12 +28,15 @@ export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Fi
 
 // @module content
 const postFields = sql`id,slug,title,category,created_at,updated_at`
-const summary = sql`${postFields},substr(body,1,350) AS excerpt`
+const summary = sql`${postFields},substr(body,1,350) AS excerpt,(SELECT r.cover FROM post_works w
+  JOIN post_revisions r ON r.post_id=w.id AND r.seq=w.published WHERE w.id=posts.id) AS cover`
 function summarize(row: Row): Row {
   const text = String(row.excerpt).replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim()
   const chars = Array.from(text)
-  return { ...decode(row), excerpt: chars.slice(0, 135).join('') + (chars.length > 135 ? '…' : '') }
+  const out: Row = { ...decode(row), excerpt: chars.slice(0, 135).join('') + (chars.length > 135 ? '…' : '') }
+  if (out.cover == null) delete out.cover
+  return out
 }
 
 export async function article(repo: Repo, slug: string) {

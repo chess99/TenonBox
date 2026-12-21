@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../contracts/site-origin.ts'
 import { botEndpoint, secureURL } from './service-probes.ts'
 import { hasStorage, hasBucket } from '../providers/storage.ts' // @only ai
 import { accountMail } from './account-mail.ts'
@@ -106,7 +107,7 @@ export async function testService(env: Settings, id: unknown, singleDraft=false)
   if(id==='feishu'||id==='lark') valid=botEndpoint(id,id==='feishu'?env.FEISHU_WEBHOOK_URL:env.LARK_WEBHOOK_URL)
   if(id==='wecom') valid=!!env.WECOM_WEBHOOK_URL?.match(/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[a-zA-Z0-9_-]+$/)
   if(id==='webhook') valid=secureURL(env.NOTIFY_WEBHOOK_URL) && (env.NOTIFY_SECRET?.length??0)>=8
-  if(id==='google'||id==='github') valid=secureURL(env.BETTER_AUTH_URL ?? env.APP_URL,true)
+  if(id==='google'||id==='github') valid=!!configuredOrigin(env)
   // @module ai
   if(id==='images') valid=hasBucket(env) ? secureURL(env.S3_ENDPOINT,true) && secureURL(env.S3_PUBLIC_URL) &&
     /^[a-z0-9][a-z0-9.-]+$/.test(env.S3_BUCKET!) && /^[a-z0-9-]+$/.test(env.S3_REGION!)

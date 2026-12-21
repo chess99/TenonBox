@@ -182,7 +182,7 @@ export function BusinessInsights({ section }: { section: 'subscriptions' | 'cred
       <AdminList<Credit>
         operation="billing.creditLedger"
         placeholder={t('搜索流水、账户或来源编号', 'Search entry, account or source ID')}
-        labels={['grant', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke']}
+        labels={['grant', 'deduct', 'reserve', 'consume', 'release', 'expire', 'refund', 'revoke']}
         render={(items) => (
           <Table
             columns={[

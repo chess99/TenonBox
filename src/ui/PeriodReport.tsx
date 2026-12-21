@@ -141,7 +141,7 @@ export function PeriodReport() {
           />
           <details className="space-y-3 rounded-lg border border-border p-4">
             <summary className="cursor-pointer font-medium">
-              {t('注册来源（用户自愿开启）', 'Signup sources (opt-in)')} · {r.current.origins.measured} / {r.current.registrations}
+              {t('注册来源（匿名统计，可在隐私页关闭）', 'Signup sources (anonymous, opt-out in Privacy)')} · {r.current.origins.measured} / {r.current.registrations}
             </summary>
             <p className="text-sm text-muted-foreground">
               {t('分母包含全部注册。每项列出前 10 类，未开启统计及历史账户不补录。', 'Denominator includes all signups. Top 10 per dimension; no backfill for unmeasured or historical signups.')}
@@ -149,7 +149,7 @@ export function PeriodReport() {
             <Table
               columns={[t('维度', 'Dimension'), t('来源与人数', 'Category / signups')]}
               rows={Object.entries(r.current.origins.groups).map(([key, items]) => [
-                ({ source: t('推广来源', 'UTM source'), medium: t('推广媒介', 'UTM medium'), campaign: t('推广活动', 'UTM campaign'), referrer: t('来路类别', 'Referrer type'), country: t('国家代码', 'Country code') } as Record<string, string>)[key] ?? key,
+                ({ source: t('推广来源', 'UTM source'), medium: t('推广媒介', 'UTM medium'), campaign: t('推广活动', 'UTM campaign'), term: t('推广关键词', 'UTM term'), content: t('推广内容', 'UTM content'), referrer: t('来路类别', 'Referrer type'), country: t('国家代码', 'Country code') } as Record<string, string>)[key] ?? key,
                 items.map(({ label, count }) => label + ' (' + count + ')').join(', ') || '0',
               ])}
             />

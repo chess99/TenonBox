@@ -224,3 +224,21 @@ test('仅已授权机器读取留审计；浏览器校验失败、未授权访�
   assert.deepEqual(audit.map(r=>r.status),['failed','read'])
   assert(audit.every(r=>r.agent_id===credential.id && r.duration_ms!==null && Number(r.duration_ms)>=0))
 })
+
+test('管理员重置密码会吊销个人令牌但保留已独立签发的服务账户', {skip:!enabled('agents')}, async t=>{
+  const {db,execute,register}=await fixture()
+  t.after(()=>db.close())
+  const admin=await register()
+  const verify=await (await execute('auth/resend',{},admin.headers)).json()
+  assert.equal((await execute('auth/verify',{token:new URL(verify.previewUrl,'https://localhost').searchParams.get('token')},admin.headers)).status,200)
+  const personal=await (await execute('actions/agent.create',{name:'personal',scopes:['site.health']},admin.headers)).json()
+  const service=await (await execute('actions/serviceAccount.create',{name:'ops-bot',scopes:['site.health']},admin.headers)).json()
+  const personalAuth={authorization:'Bearer '+personal.token}
+  const serviceAuth={authorization:'Bearer '+service.token}
+  assert.equal((await execute('actions/site.health',{},personalAuth)).status,200)
+  assert.equal((await execute('actions/site.health',{},serviceAuth)).status,200)
+  const reset=await (await execute('auth/forgot',{email:admin.user.email})).json()
+  assert.equal((await execute('auth/reset',{token:new URL(reset.previewUrl,'https://localhost').searchParams.get('token'),password:'Reset-Admin-Password-2026'})).status,200)
+  assert.equal((await execute('actions/site.health',{},personalAuth)).status,401)
+  assert.equal((await execute('actions/site.health',{},serviceAuth)).status,200)
+})

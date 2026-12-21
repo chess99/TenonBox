@@ -4,7 +4,7 @@ import { services } from './admin.ts'
 import { oauthNames } from './model.ts'
 import { enabledOneTap } from './identity/control.ts'
 import { flush } from './outbox.ts' // @only support
-import { requestLanguage } from './request-locale.ts'
+import { requestLanguage, systemText, localizedResults } from './request-locale.ts'
 import { accountMail, mailTemplate } from './account-mail.ts'
 import { createApi } from './api.ts'
 import { write } from './db/select.ts'
@@ -169,6 +169,15 @@ test('page language takes priority; scoped API errors and account mail retain us
   assert.doesNotMatch(payloads[0].subject+payloads[0].text,/\p{Script=Han}/u)
   const escaped=mailTemplate({brand:'A&B',brandZh:''},'en','verify',new URL('https://example.org/verify?a=1&b=2'))
   assert.match(escaped.html,/A&amp;B/);assert.match(escaped.html,/a=1&amp;b=2/)
+  const ledgerResult={items:[{reason:'全额退款，收回本单剩余积分'}]}
+  localizedResults('billing.creditLedger',ledgerResult,'en')
+  assert.equal(ledgerResult.items[0].reason,'Full refund; remaining credits from this order reclaimed.')
+  const deliveries={items:[{lastError:'通知渠道拒绝请求'},{lastError:'HTTP 500'}]}
+  localizedResults('delivery.list',deliveries,'en')
+  assert.equal(deliveries.items[0].lastError,'Notification channel rejected the request.')
+  assert.equal(deliveries.items[1].lastError,'HTTP 500')
+  assert.equal(systemText('That category name already exists','zh','fallback'),'该分类名称已存在')
+  assert.equal(systemText('Avatar not found','zh','fallback'),'未找到头像')
 })
 
 // @module support

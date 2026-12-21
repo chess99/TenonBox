@@ -1,3 +1,4 @@
+import { configuredOrigin } from '../contracts/site-origin.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
 import { read } from './db/select.ts'
 import { enabled, product } from '../product.ts'
@@ -22,7 +23,7 @@ export function openapi() {
     }
   ]))
   return Response.json({
-    openapi: '3.1.0', info: { title: product.brand, version: '0.3.0' }, paths,
+    openapi: '3.1.0', info: { title: product.brand, version: '0.3.1' }, paths,
     // @module agents
     ...(enabled('agents') && {
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],
@@ -44,7 +45,7 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
   const {operationServer} = await import('./mcp-server.mjs')
   const {readPresentation} = await import('./site-presentation.ts')
   const siteName = (await readPresentation(store)).brand
-  const origin = new URL(env.APP_URL || env.BETTER_AUTH_URL || req.url).origin
+  const origin = configuredOrigin(env) || new URL(req.url).origin
   const factory = () => operationServer({
     list, siteName, origin,
     call: async (name: string, args: Input, meta: {preview: boolean; key?: unknown}) => {

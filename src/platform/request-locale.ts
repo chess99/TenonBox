@@ -60,6 +60,35 @@ const extras: Record<string,string> = {
   '创建展示申请':'Showcase submission created.', '展示申请已通过并发布':'Showcase submission approved and published.',
   '请在「我的提交」查看意见并修改，重新送审无需付款':'Read the feedback in My submissions and revise. No new payment is required.',
   '修改稿已提交审核，沿用原订单':'Revision submitted using the original order.',
+  '全额退款，收回本单剩余积分':'Full refund; remaining credits from this order reclaimed.',
+  'Creem 自动续费已关闭，本期权益保留至到期日':'Creem renewal stopped. Benefits remain available until the end of the term.',
+  'Creem 已恢复自动续费':'Creem auto-renewal resumed.',
+  'PNG 格式无效，需使用 8 位、非交错的灰度或 RGB 图片':'Invalid PNG image. Use an 8-bit non-interlaced grayscale or RGB PNG.',
+  '所选模型已停用':'The selected model is no longer enabled.',
+  '生成服务暂时不可用':'Generation service is temporarily unavailable.',
+  '媒体生成未完成':'Media generation did not complete.',
+  '请检查认证与应用的站点地址':'Check the authentication and application site URLs.',
+  '企微地址无效':'Invalid WeCom webhook URL.',
+  '未知渠道':'Unknown notification channel.',
+  '请配置 HTTPS 地址':'Configure an HTTPS endpoint.',
+  '通知渠道拒绝请求':'Notification channel rejected the request.',
+  '网络异常或响应无效':'Network error or invalid response.',
+}
+const chinese: Record<string,string> = {
+  'Avatar not found':'未找到头像',
+  'Invalid category name':'分类名称无效',
+  'Editorial access required':'需要内容编辑权限',
+  'Method not allowed':'不支持的请求方式',
+  'Only administrators can manage the category catalog':'仅管理员可管理分类目录',
+  'Invalid category operation':'分类操作无效',
+  'Category not found':'未找到分类',
+  'Restore the category before renaming it':'请先恢复该分类再重命名',
+  'That category name already exists':'该分类名称已存在',
+  'Category catalog is full':'分类目录已达上限',
+  'Unsupported image format':'不支持的图片格式',
+  'Invalid or unsupported still image':'图片格式无效或不支持',
+  'Image exceeds the normalized size limit':'转换后的图片超出大小限制',
+  'Invalid bot endpoint':'机器人通知地址无效',
 }
 const patterns: [RegExp,string][] = [
   [/^参数 (\w+) 格式不正确$/, 'Invalid value for $1.'],
@@ -83,7 +112,8 @@ const patterns: [RegExp,string][] = [
   [/^已开始 (.+) 试用$/s,'Started a trial of $1.'],
 ]
 export function systemText(value:string, lang:Language, fallback:string) {
-  if (lang==='zh' || !/\p{Script=Han}/u.test(value)) return value
+  if (lang==='zh') return Object.hasOwn(chinese,value) ? chinese[value] : value
+  if (!/\p{Script=Han}/u.test(value)) return value
   if (Object.hasOwn(extras,value)) return extras[value]
   if (Object.hasOwn(english,value)) return english[value]
   for (const [pattern,replacement] of patterns) if (pattern.test(value)) return value.replace(pattern,replacement)
@@ -107,6 +137,7 @@ export function localizedResults(name:string,result:unknown,lang:Language) {
   const r=result as Record<string,unknown>
   const ledger = name==='my.ledger' || name==='billing.creditLedger' ? r.items : (name==='state' || name==='workspace.read') ? r.ledger : null
   if(Array.isArray(ledger)) for(const item of ledger) if(typeof item.reason==='string') item.reason=systemText(item.reason,lang,item.reason) // keep operator-entered notes
+  if(name==='delivery.list' && Array.isArray(r.items)) for(const item of r.items) if(typeof item.lastError==='string') item.lastError=systemText(item.lastError,lang,item.lastError)
   for (const k of ['timeline','notifications','tasks'] as const) {
     if(name==='workspace.read' || name==='state') localizedRows(r[k],k,lang)
     if(name==='my.'+k || (k==='timeline' && ['admin.timeline','admin.activity'].includes(name))) localizedRows(r.items,k,lang)

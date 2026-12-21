@@ -145,7 +145,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   useEffect(() => {
     setOrigin(window.location.origin)
     void refresh()
-  }, [])
+  }, [en])
   // SSR reloads on route navigation without replacing the signed-in account snapshot.
   useEffect(() => {
     set(current => current.site === initialState.site ? current : { ...current, site: initialState.site })

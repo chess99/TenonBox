@@ -23,7 +23,7 @@ const titles = new Map([
 ])
 
 type Post = Omit<DomainState['posts'][number], 'userId'>
-type Summary = Omit<Post, 'body'> & { excerpt: string }
+type Summary = Omit<Post, 'body'> & { excerpt: string; cover?: string }
 type PostsPage = { total: number; items: Summary[]; categories: string[] }
 type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
 type Article = Post & { related: Summary[] }

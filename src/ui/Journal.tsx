@@ -140,11 +140,13 @@ export function Journal() {
     </div>
     {!!found.length && <ul aria-label={t('文章列表', 'Article list')} className="divide-y divide-border rounded-card border border-border bg-card px-5 sm:px-7">
       {found.map(p => <li key={p.id}><Link to={'/blog/' + encodeURIComponent(p.slug)} className="group flex items-center justify-between gap-4 py-5">
-        <div className="grid min-w-0 gap-1.5">
+        <div className="grid min-w-0 flex-1 gap-1.5">
           <small className="text-muted-foreground">{p.category && p.category + ' · '}<Published time={p.createdAt}/></small>
           <h2 className="text-xl font-bold group-hover:text-accent-foreground">{p.title}</h2>
           <p className="text-muted-foreground">{p.excerpt}</p>
-        </div><ArrowRight aria-hidden="true" className="size-5 shrink-0 text-accent-foreground"/>
+        </div>
+        {p.cover && <img src={'/api/blog-images/' + p.cover} alt="" className="h-20 w-28 shrink-0 rounded-lg border border-border object-cover sm:h-24 sm:w-36" loading="lazy" />}
+        <ArrowRight aria-hidden="true" className="size-5 shrink-0 text-accent-foreground"/>
       </Link></li>)}
     </ul>}
     <Pager label={t('博客', 'Blog')} page={page} turn={turn} loading={!result.value} more={(page + 1) * size < (result.value?.total ?? 0)}/>
