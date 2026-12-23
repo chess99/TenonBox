@@ -51,6 +51,7 @@ export type Order = Entry & {
   interval: string
   currency?: 'USD' | 'CNY'
   paymentProvider?: string
+  paymentMode?: "pc" | "h5"
   cnyPrice?: number
   planId: string
   manualRenewal?: boolean

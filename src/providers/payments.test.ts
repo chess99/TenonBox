@@ -299,3 +299,19 @@ test('Creem 创建响应丢失：不重复创建，签名通知恢复绑定后�
   assert.equal((await(await send('payments/status',{orderId})).json()).status,'paid')
   assert.equal(state().orders.filter(x=>x.status==='paid').length,1)
 })
+
+test("Stripe 仅预填已验证的本人邮箱，首次选择的语言与回跳地址在重试时保持一致", {skip: !enabled("billing")}, async t => {
+  let previous = ""
+  const {send,orderId,ctx}=setup(t, (_url,opts)=>{
+    const body=opts.body as URLSearchParams
+    assert.equal(body.get("customer_email"), "a@example.org")
+    assert.equal(body.get("locale"), "zh")
+    assert.match(body.get("success_url")!, /\/zh\/billing\?checkout=/)
+    if(!previous){ previous=body.toString(); throw Error("offline") }
+    assert.equal(body.toString(),previous)
+    return {id:"cs_zh",url:"https://checkout.stripe.com/session"}
+  })
+  await assert.rejects(send("payments/stripe/session",{orderId,locale:"zh",customer_email:"fake@example.org"}))
+  ctx.now+=61000
+  await send("payments/stripe/session",{orderId,locale:"en"})
+})

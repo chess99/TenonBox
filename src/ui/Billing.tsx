@@ -65,6 +65,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
       (key !== 'creem' || order.paymentProvider === key || providers.creemOneTimePlans?.includes(order.planId) ||
         (order.interval !== 'once' && !order.manualRenewal && providers.creemAutoPlans?.includes(order.planId))),
   )
+  const deviceMode = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? "h5" : "pc"
   const hasDomestic = !sandbox && channels.some(domestic)
   const repeat = order.interval !== 'once'
   const period = order.interval === 'month' ? t('按月', 'monthly') : t('按年', 'yearly')
@@ -91,6 +92,13 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
           </h2>
         </div>
         <small className="break-all font-mono text-xs text-muted-foreground">{id}</small>
+        {!sandbox && order.paymentMode && order.paymentMode !== deviceMode && (
+          <p className="text-sm text-muted-foreground">
+            {order.paymentMode === "pc"
+              ? t("这笔订单使用电脑网站支付。可继续打开原收银台，或回到电脑完成付款。", "This order uses desktop checkout. Reopen it here or finish on your computer.")
+              : t("这笔订单使用手机网站支付，请在手机上继续付款。", "This order uses mobile checkout. Continue on your phone.")}
+          </p>
+        )}
         {sandbox ? (
           <>
             <p>{t('沙盒支付，不会实际扣款。', 'Sandbox payment. No money will be charged.')}</p>
@@ -129,7 +137,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
             <Button
               variant="default"
               key={key}
-              disabled={busy || !detail.value}
+              disabled={busy || !detail.value || (order.paymentMode === "h5" && deviceMode === "pc")}
               onClick={() =>
                 run(
                   'payments/' + key + '/session',
@@ -138,7 +146,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
                     locale: en ? "en" : "zh",
                     ...(domestic(key) && {
                       expectedAmount: order.cnyPrice,
-                      mode: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'h5' : 'pc',
+                      mode: order.paymentMode ?? deviceMode,
                     }),
                   },
                   (r) => {

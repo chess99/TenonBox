@@ -1,5 +1,9 @@
 import { HttpError } from "../platform/storage.ts"
 
+export function gatewayError(provider: "alipay" | "wechat" | "stripe", upstreamStatus: number) {
+  return Object.assign(new HttpError(502, "支付渠道请求失败，请稍后重试"), { provider, upstreamStatus })
+}
+
 export function ensure(value: unknown, message = "服务商响应无效", status = 502): asserts value {
   if (!value) throw new HttpError(status, message)
 }
@@ -27,6 +31,7 @@ export async function post(url: string, headers: Record<string, string>, body: u
     headers: { "Content-Type": form ? "application/x-www-form-urlencoded" : "application/json", ...headers },
     body: form ? body : JSON.stringify(body),
   })
+  if (!response.ok && url.startsWith("https://api.stripe.com/")) throw gatewayError("stripe", response.status)
   ensure(response.ok, "服务商请求失败，请核对配置或稍后再试")
   return object(await response.json())
 }

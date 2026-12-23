@@ -13,7 +13,7 @@ import { render } from "./render.ts" // @only ai
 
 // @module billing
 export function publicOrder({ reference, commission, checkout, invoiceId, stripeRefund, ...order }: Order) {
-  return { ...order, currency: order.currency ?? "USD", paymentProvider: checkout?.provider ?? (invoiceId && reference?.startsWith("stripe:") ? "stripe" : undefined), manualRenewal: (!!order.subscriptionId || !!order.promotion) && order.status === "pending" }
+  return { ...order, ...(checkout?.mode && order.status === "pending" && { paymentMode: checkout.mode }), currency: order.currency ?? "USD", paymentProvider: checkout?.provider ?? (invoiceId && reference?.startsWith("stripe:") ? "stripe" : undefined), manualRenewal: (!!order.subscriptionId || !!order.promotion) && order.status === "pending" }
 }
 // @end
 export function adminView(s: DomainState, ctx: Context) {

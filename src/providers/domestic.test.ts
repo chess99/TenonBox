@@ -73,6 +73,7 @@ for (const mode of ["pc", "h5"]) {
     const bill = JSON.parse(params.get("biz_content")!)
     assert.equal(bill.total_amount, "60.01")
     assert.equal(read().orders[0].currency, "CNY")
+    assert.equal(read().orders[0].paymentMode, mode)
     assert.throws(() => run("system.pay", { currency: "USD", reference: "fraud", orderId, amount: 6001 }, null))
     const notify = (changes = {}, tamper = "") => {
       const data = new URLSearchParams({
@@ -181,3 +182,16 @@ for (const mode of ["pc", "h5"]) {
     assert.equal(read().balance, 30)
   })
 }
+
+test("微信未签名的网关失败保留 HTTP 状态，不输出商户响应或个人信息", {skip:!enabled("billing")}, async t => {
+  const {open} = setup()
+  const logs: string[] = []
+  t.mock.method(console, "error", (line: string) => logs.push(line))
+  t.mock.method(globalThis, "fetch", async () => new Response("sensitive merchant reply", {status:503}))
+  await assert.rejects(open("wechat"), /渠道请求失败/)
+  const log = JSON.parse(logs[0])
+  assert.equal(log.provider, "wechat")
+  assert.equal(log.upstreamStatus, 503)
+  assert.equal(log.reason, "gateway")
+  assert.doesNotMatch(logs[0], /sensitive|example.org|PRIVATE KEY/)
+})

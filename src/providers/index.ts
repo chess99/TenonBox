@@ -17,8 +17,8 @@ export { providers, type ProviderEnv } from "./types.ts"
 
 // @module billing
 export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, ip = "unknown"): Promise<Response> {
+  const path = new URL(req.url).pathname
   try {
-    const path = new URL(req.url).pathname
     const raw = await req.text()
     ensure(raw.length <= 256 * 1024, "请求体过大", 413)
     if (path === "/api/ai/run") return Response.json(await runModel(env, mutate, object(JSON.parse(raw)))) // @only ai
@@ -56,6 +56,19 @@ export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, i
       : await webhook(match[1], req, raw, env, mutate)
     return Response.json(result)
   } catch (error) {
+    const route = /^\/api\/payments\/(?:(stripe|creem|paypal|alipay|wechat)\/)?(status|refund|cancel|session|webhook)$/.exec(path)
+    if (route) {
+      const status = error instanceof HttpError ? error.status : error instanceof SyntaxError ? 400 : 502
+      const gateway = error instanceof HttpError && "upstreamStatus" in error && "provider" in error ? error : null
+      // 只记录受控分类。签名原文、商户凭据、用户信息和上游返回体都不进入日志。
+      const reason = gateway ? "gateway" : error instanceof SyntaxError ? "json" :
+        error instanceof HttpError && /签名|验签|解密/.test(error.message) ? "signature" :
+        status === 409 ? "conflict" : status >= 500 ? "provider" : "request"
+      if (status >= 500 || route[2] === "webhook") console.error(JSON.stringify({
+        event: "payment_failed", provider: gateway?.provider ?? route[1], action: route[2],
+        requestId: crypto.randomUUID(), status, reason, upstreamStatus: gateway?.upstreamStatus,
+      }))
+    }
     if (error instanceof HttpError || error instanceof Error && "status" in error) throw error
     if (error instanceof SyntaxError) throw new HttpError(400, "无效的 JSON 数据")
     throw new HttpError(502, "外部服务暂时不可用")

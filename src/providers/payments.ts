@@ -23,6 +23,8 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
     "line_items[0][price_data][product_data][name]": "TenonBox " + row.planId,
     "payment_intent_data[metadata][orderId]": row.id,
   })
+  if (row.checkout?.stripeLocale) body.set("locale", row.checkout.stripeLocale)
+  if (row.checkout?.stripeEmail) body.set("customer_email", row.checkout.stripeEmail)
   if (row.checkout!.automatic) {
     body.set("mode", "subscription")
     body.delete("payment_intent_data[metadata][orderId]")
@@ -71,12 +73,15 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     ensure(!product || (row.planId === expectedPlan && row.amount === expectedAmount),'订单报价已变化',409)
     const automatic = (provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" || provider === "creem" && !!product) &&
       row.interval !== "once" && !row.subscriptionId && !row.promotion
-    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(product && {creemProduct:product}) }
+    // 固定首次请求参数，重试时沿用相同的 Stripe 幂等键、回跳语言和已验证邮箱。
+    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(product && {creemProduct:product}),
+      ...(provider === "stripe" && { stripeLocale: locale === "zh" ? "zh" : "en",
+        ...(ctx.user?.verified && { stripeEmail: ctx.user.email }) }) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return row
   }, { orderId })
   if (row.checkout?.url) return { url: row.checkout.url }
-  const back = site + (locale === "zh" ? "/zh" : "") + "/billing?checkout=" + encodeURIComponent(row.id)
+  const back = site + ((row.checkout?.stripeLocale ?? locale) === "zh" ? "/zh" : "") + "/billing?checkout=" + encodeURIComponent(row.id)
   const session = provider === "stripe" ? await stripe(env, row, back)
     : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
   const sessionId = string(session.id)
@@ -86,6 +91,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     ensure(current?.status === "pending" && current.checkout?.provider === provider &&
       current.checkout.startedAt === row.checkout!.startedAt, "订单状态已改变", 409)
     Object.assign(current.checkout, { sessionId, url })
+    delete current.checkout.stripeEmail
   }, { orderId: row.id })
   return { url }
 }

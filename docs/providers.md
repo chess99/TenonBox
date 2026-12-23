@@ -12,6 +12,8 @@
 | Creem | CREEM_API_KEY、CREEM_WEBHOOK_SECRET、CREEM_PRODUCTS | /api/payments/creem/webhook |
 | PayPal | PAYPAL_CLIENT_ID、PAYPAL_CLIENT_SECRET、PAYPAL_WEBHOOK_ID | /api/payments/paypal/webhook |
 
+- Stripe 创建结账会话时使用首次选择的中文或英文，并用当前已验证账号的邮箱预填收据地址。重试沿用首次参数，获得会话后移除临时邮箱副本。客户端不能指定收据地址。
+- 支付接口的渠道请求异常和回调失败以 `payment_failed` 记录请求编号、操作、分类和状态。微信普通网关错误保留 HTTP 状态码，查单与查退款的 404 仍须通过验签才可作为业务判断依据。日志不记录请求体、商户响应、邮箱和支付凭据。
 - Stripe 使用原始请求体和 Stripe-Signature 校验，接受 5 分钟内签名。请配置结账及退款事件 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.expired、charge.refunded、refund.created、refund.updated、refund.failed。会话过期事件会释放待支付订单。
 - 默认月付、年付为手动预付。配置 STRIPE_AUTO_RENEW=true 可为 Stripe 新购月付、年付启用自动扣款。预付套餐在到期前的手动续期仍为单笔付款。请将 Stripe API 和上述 webhook 目的地版本固定为 **2024-06-20**，另订阅 invoice.paid、customer.subscription.updated、customer.subscription.deleted。仅支持单项、无折扣、无税费差额、无试用和按整期付款，勿在后台改价或按比例切换套餐。
 - 自动订阅按 invoice.paid 的账单行期间发放，校验签名、商户环境、下单时写入的绑定值、支付标识、金额和周期。首付沿用结账订单，续费每期一单。相同发票重试不会重复到账，新的重叠账期被拒绝。续费早于首付或退款早于收款时返回 409，请确保服务商重试，最终失败时按先支付后退款的顺序重放。未支付不延长权益。POST /api/payments/stripe/cancel 以本人会话停止续费，成功或收到取消事件后本地记为已停止。取消仅支持到期终止，不支持重新开启。支付平台退款不会自动停掉下一期扣款，需单独取消。

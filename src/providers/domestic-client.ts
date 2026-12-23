@@ -1,4 +1,4 @@
-import { ensure, object, string } from "./http.ts"
+import { ensure, object, string, gatewayError } from "./http.ts"
 import type { ProviderEnv } from "./types.ts"
 
 export const bytes = (text: string) => new TextEncoder().encode(text)
@@ -57,8 +57,15 @@ export async function wxRequest(env:ProviderEnv, method:"GET"|"POST", path:strin
     headers: { Authorization: auth, "Wechatpay-Serial": env.WECHAT_PUBLIC_KEY_ID!,
       Accept: "application/json", "Content-Type": "application/json", "User-Agent": "TenonBox/1" },
   })
+  // 查单与查退款的 404 可能是业务证据，只有验签通过才能使用其错误码。
+  const missing = method === "GET" && response.status === 404
+  if (!response.ok && !missing) throw gatewayError("wechat", response.status)
   const raw = await response.text()
-  await wxVerify(env, response.headers, raw)
+  try { await wxVerify(env, response.headers, raw) }
+  catch (error) {
+    if (missing) throw gatewayError("wechat", response.status)
+    throw error
+  }
   return { response, reply:object(JSON.parse(raw)) }
 }
 
@@ -69,7 +76,7 @@ export async function aliRequest(env:ProviderEnv, method:string, biz:Record<stri
   const signature=await sign(env.ALIPAY_PRIVATE_KEY!,canonical(params))
   const response=await fetch("https://openapi.alipay.com/gateway.do",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
     headers:{"Content-Type":"application/x-www-form-urlencoded;charset=UTF-8"},body:new URLSearchParams({...params,sign:signature})})
-  ensure(response.ok,"支付宝请求失败")
+  if (!response.ok) throw gatewayError("alipay", response.status)
   const raw=await response.text()
   ensure(raw.length<=256*1024)
   const label=method.replaceAll(".","_")+"_response"
