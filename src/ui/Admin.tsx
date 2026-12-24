@@ -28,7 +28,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react'
-import { enabled, type Feature } from '../product'
+import { enabled, product, type Feature } from '../product'
 import { Tickets } from './Support' // @only support
 import { PresentationSettings } from './PresentationSettings'
 import { SiteSettings } from './SiteSettings'
@@ -579,6 +579,7 @@ export function Admin() {
     ],
   ]
   const allowed = ([key, , , feature]: MenuItem) =>
+    !(product.lifetime && ['credits','subscriptions'].includes(key)) &&
     (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
     (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
     (key !== 'invitations' || Boolean(admin?.auth?.invitations)) &&

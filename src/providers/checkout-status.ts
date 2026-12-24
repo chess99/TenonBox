@@ -1,3 +1,4 @@
+import { product } from '../product.ts'
 import { checkTransaction, checkoutProduct } from './creem-amounts.ts'
 import { aliRequest, cents, wxRequest } from './domestic-client.ts'
 import { domesticAccount, domesticChannel, type DomesticChannel } from './domestic-refunds.ts'
@@ -164,10 +165,11 @@ async function domesticReturn(env:ProviderEnv,mutate:Mutate,start:Order,p:Domest
   },{orderId:start.id,settlement:true})
 }
 
-export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string, resumeKey?: string) {
+export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string, resumeKey?: string, cancel = false) {
   const start = await mutate((s, c) => owned(s, c, id), { orderId: id })
   const binding = start.checkout, p = binding?.provider, session = binding?.sessionId
   if (start.status !== 'pending') return { status: start.status }
+  if (cancel) match(p === 'creem' && !binding?.automatic && session)
   if (resumeKey) match(p === 'creem' && binding?.key === resumeKey && !binding.automatic && session)
   if(p && domesticChannel(p)){
     ensure(providers(env).payments.includes(p),'该渠道暂不可查询',409)
@@ -193,6 +195,12 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
         current.checkout.processing = true
         return {status:'processing'}
       }
+      if (cancel || (product.lifetime && observed.state === 'expired')) {
+        current.status = 'canceled'
+        delete current.checkout.url
+        delete current.checkout.processing
+        return {status:'canceled'}
+      }
       if (observed.state === 'expired') delete current.checkout
       else {
         delete current.checkout.processing
@@ -203,4 +211,22 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
     }
     return { status: current.status }
   }, { orderId: id, settlement: true })
+}
+
+// Creem 无远程关单接口。本地只关闭经复查仍待付的订单，保留原会话用于迟到回执。
+export async function cancelPurchase(env: ProviderEnv, mutate: Mutate, id: string) {
+  const closed = await mutate((s,c) => {
+    ensure(product.lifetime && c.user && !c.machine, '仅支持本人买断订单', 403)
+    const row=s.orders.find(o=>o.id===id && o.userId===c.user?.id && o.planId===product.lifetime!.id)
+    ensure(row, '未找到本人订单', 404)
+    if (row.status !== 'pending') return {status:row.status}
+    if (row.checkout) {
+      ensure(!c.sandbox && row.checkout.provider==='creem' && row.checkout.sessionId && !row.checkout.automatic,
+        '结账结果未知，请先查单',409)
+      return null
+    }
+    row.status='canceled'
+    return {status:row.status}
+  },{orderId:id})
+  return closed ?? reconcileCheckout(env,mutate,id,undefined,true)
 }

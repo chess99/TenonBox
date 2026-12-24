@@ -159,7 +159,7 @@ export const orders = pgTable('orders', {
   ...owned(), planId: text('plan_id').notNull(), planName: text('plan_name'), amount: integer('amount').notNull(),
   currency: text('currency', { enum: ['USD', 'CNY'] }).notNull(), cnyPrice: integer('cny_price'),
   credits: integer('credits').notNull(), interval: interval(),
-  status: text('status', { enum: ['pending', 'paid', 'refunded'] }).notNull(),
+  status: text('status', { enum: ['pending', 'paid', 'refunded', 'canceled'] }).notNull(),
   reference: text('reference'), checkoutJson: text('checkout_json'), stripeRefundJson: text('stripe_refund_json'), promotionJson:text('promotion_json'),
   subscriptionId: text('subscription_id').references(() => subscriptions.id), invoiceId: text('invoice_id'),
   periodStart: time('period_start'), periodEnd: time('period_end'), commissionJson: text('commission_json'),

@@ -1,7 +1,7 @@
 import { authSearch } from '../auth-return'
 import { AvatarEditor } from './AvatarEditor'
 import { lazy, useEffect, useState } from 'react'
-import { enabled } from '../product'
+import { enabled, product } from '../product'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
 import { Button, buttonVariants } from '../components/ui/button'
@@ -29,6 +29,7 @@ export function Auth() {
   const {
     t,
     state: { registration, data, accountMail },
+    en,
     path,
     run,
     go,
@@ -50,8 +51,14 @@ export function Auth() {
   function signedIn(r: Result) {
     setPreviewUrl(r.previewUrl || '')
     const [to, query] = (after.callbackUrl ?? '/').split('?')
+    if (product.externalApp && (to === '/' || to === '/pricing')) {
+      location.assign(product.externalApp[to === '/' ? 'home' : 'pricing'][en ? 1 : 0])
+      return
+    }
     void navigate({ to, search: Object.fromEntries(new URLSearchParams(query)) })
   }
+  const [otpEmail, setOtpEmail] = useState('')
+  const [previewCode, setPreviewCode] = useState('')
   const title = register
     ? t('创建账户', 'Create account')
     : forgot
@@ -162,6 +169,31 @@ export function Auth() {
           </Send>
         </form>
       )}
+      {(login || register) && product.emailOtp && accountMail !== 'unavailable' && (
+        <details className="rounded-control border border-border p-4">
+          <summary className="cursor-pointer font-semibold">{t('邮箱验证码登录','Sign in with an email code')}</summary>
+          <form method="post" className="mt-3 grid gap-3" onSubmit={e=>{
+            const fields=values(e)
+            if (otpEmail) void run('auth/otp/verify',{email:otpEmail,otp:fields.otp,invite:invite || undefined},signedIn)
+            else void run('auth/otp/send',{email:fields.email},r=>{
+              setOtpEmail(fields.email)
+              setPreviewCode(r.previewCode ?? '')
+            })
+          }}>
+            <label className={field}>{t('邮箱地址','Email address')}
+              <Input required name="email" type="email" autoComplete="email" readOnly={!!otpEmail} />
+            </label>
+            {otpEmail && <>
+              <label className={field}>{t('6 位验证码，5 分钟内有效','6-digit code, valid for 5 minutes')}
+                <Input required name="otp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"/>
+              </label>
+              {previewCode && <small>{t('本机沙盒验证码','Local sandbox code')} · {previewCode}</small>}
+              <Button type="button" variant="outline" onClick={()=>setOtpEmail('')}>{t('重新发送或更换邮箱','Resend or change email')}</Button>
+            </>}
+            <Send disabled={!ready || (inviteOnly && !invite)}>{otpEmail ? t('验证并登录','Verify and sign in') : t('发送验证码','Send code')}</Send>
+          </form>
+        </details>
+      )}
       {(login || register) && <AuthSocial callbackUrl={after.callbackUrl} register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
       {!verify && (
         <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'} search={after}>
@@ -236,6 +268,7 @@ export function Account() {
         <section className={panel}>
           <h2 className={heading}>{t('已绑定的登录方式', 'Connected sign-in methods')}</h2>
           <ul className="grid gap-2">
+            {product.emailOtp && accountMail!=='unavailable' && <li>{t('邮箱验证码','Email code')}</li>}
             {account?.hasPassword && <li>{t('邮箱与密码', 'Email and password')}</li>}
             {account?.providers.map(provider => <li key={provider}>{provider === 'github' ? 'GitHub' : 'Google'}</li>)}
           </ul>
@@ -280,9 +313,9 @@ export function Account() {
 }
 
 function AccountOverview() {
-  const { state:{user, data, account}, t } = useUi()
+  const { state:{user, data, account, accountMail}, t } = useUi()
   const u = user!
-  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword)
+  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword) + Number(!!product.emailOtp && accountMail!=='unavailable')
   return <Layout title={t('账户概览','Account overview')}>
     <section className={panel}>
       <h2 className={heading}>{u.name}</h2>
@@ -295,8 +328,10 @@ function AccountOverview() {
     </section>
     {/* @module billing */}
     {enabled('billing') && <section className={panel}>
-      <h2 className={heading}>{t('账单与积分','Billing and credits')}</h2>
-      <p>{t('可用积分','Available credits')}: {data.balance}</p>
+      <h2 className={heading}>{product.lifetime ? t('会员权益','Membership') : t('账单与积分','Billing and credits')}</h2>
+      {product.lifetime
+        ? <p>{data.lifetimeOrder?.status==='paid' ? t('永久版已开通','Lifetime access') : data.membership?.status==='active' ? data.membership.name : t('免费版','Free')}</p>
+        : <p>{t('可用积分','Available credits')}: {data.balance}</p>}
       <Link className={textLink} to="/billing">{t('查看账单','View billing')}</Link>
     </section>}
     {/* @end */}

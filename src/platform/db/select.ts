@@ -1,10 +1,10 @@
 import { aliveAt } from '../identity/session.ts'
 import { safeFacts } from '../notification-text.ts'
-import { enabled } from '../../product.ts'
+import { enabled, product } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts' // @only billing
 import { dispatchTimeout, taskTimeout } from '../../domain/model.ts' // @only ai
-import { historySize, type DomainState, type Plan, type Task, type User } from '../../domain/model.ts'
+import { historySize, type DomainState, type Order, type Plan, type Task, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
 import { expire, settle } from '../../domain/credits.ts' // @only ai
 import { catalog } from '../../domain/catalog.ts' // @only billing
@@ -131,6 +131,18 @@ export class Selection {
   }
 
   // @module billing
+  async accessRights(workspace: string) {
+    const d = this.s.domain, mine = sql`WHERE workspace_id=${workspace}`
+    if (product.lifetime) {
+      // 权益不依赖历史列表分页、商品是否下架或其他订单的退款时间。
+      const [order] = await this.repo.list<Order>('orders', sql`${mine} AND plan_id=${product.lifetime.id}
+        ORDER BY CASE status WHEN 'paid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, created_at DESC, id DESC LIMIT 1`)
+      d.lifetimeOrder = order
+    }
+    d.trials = await this.repo.list('trialInvitations', sql`${mine} AND status='active' AND expires_at>${this.now} ${newest} LIMIT 1`)
+    d.memberships = await this.repo.list('memberships', sql`${mine} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
+  }
+
   async catalogPreview() {
     await this.catalogPage(await this.repo.list('plans', sql`ORDER BY sort_order, id`,
       sql`id,name,price,cny_price,credits,"interval",enabled`), true)
@@ -413,7 +425,10 @@ export class Selection {
         if (name === 'billing.cancel') break
         const planId = name === 'billing.renew' ? d.subscriptions[0]?.planId : text(input.planId)
         await this.plan(planId ?? '')
-        if (d.catalog?.[0]?.interval === 'once') {
+        if (product.lifetime && planId === product.lifetime.id) {
+          d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId}
+            AND status IN ('paid','pending')`)
+        } else if (d.catalog?.[0]?.interval === 'once') {
           d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId ?? ''}
             AND status='pending' AND ${repo.json('checkout_json','processing')} IS NOT NULL LIMIT 1`)
         } else d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
@@ -620,11 +635,10 @@ export class Selection {
     const first = <K extends HistoryKey>(key: K) =>
       historyRows(repo, key, historySource(key, w, this.now), historySize + 1, 0, true)
     // @module billing
-    d.trials = await repo.list('trialInvitations', sql`${mine} AND status='active' AND expires_at>${this.now} ${newest} LIMIT 1`)
+    await this.accessRights(w)
     await this.totals(id, w)
     d.ledger = await first('ledger')
     d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
-    d.memberships = await repo.list('memberships', sql`${mine} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
     // @end
     d.outbox = await first('notifications')
     d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`) // @only affiliate

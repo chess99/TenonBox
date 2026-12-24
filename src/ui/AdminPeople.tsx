@@ -10,7 +10,7 @@ import { AdminList, Table } from './AdminList'
 import { Rights } from './Rights' // @only billing
 import { PaymentRefund } from './StripeRefund' // @only billing
 import { MemberFields } from './AdminCommerce' // @only billing
-import { enabled } from '../product'
+import { enabled, product } from '../product'
 import {
   Busy,
   Copy,
@@ -29,6 +29,13 @@ import {
 
 type Event = State['data']['timeline'][number]
 type Person = User & { maskedEmail: string }
+function AccessLevel({level}:{level: User['accessLevel']}) {
+  const {t} = useUi()
+  if (!level) return null
+  return <span className="text-sm font-medium">{level==='lifetime' ? t('永久会员','Lifetime')
+    : level==='member' ? t('限时会员','Member') : level==='trial' ? t('试用中','Trial')
+    : level==='disabled' ? t('停用','Disabled') : t('免费版','Free')}</span>
+}
 // @module billing
 type Job = Entry & { kind: string; cost: number; provider?: string; finishedAt?: number }
 type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.refunds'
@@ -413,7 +420,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
     <AdminDialog wide close={close} title={target.name}>
       <div className={ui.row}>
         <div>
-          {target.email}
+          {target.email} <AccessLevel level={target.accessLevel}/>
           <small className={ui.note}>{target.id}</small>
         </div>
         <Copy value={target.id} />
@@ -422,10 +429,10 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         {/* @module billing */}
         {enabled('billing') && (
           <>
-            <AdminButton variant="secondary" onClick={() => select('credits')}>
+            {!product.lifetime && <AdminButton variant="secondary" onClick={() => select('credits')}>
               <Coins />
               {t('发放积分', 'Grant credits')}
-            </AdminButton>
+            </AdminButton>}
             <AdminButton onClick={() => select('member')}>
               <Gift />
               {t('赠送会员', 'Gift membership')}
@@ -526,7 +533,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
             const { planId, memberDays } = values(e)
             if (
               (await ask(
-                t('确认赠送会员并发放完整套餐积分？', 'Grant this membership and its full credit allowance?'),
+                product.lifetime ? t('确认赠送此账户限时会员？','Grant temporary access to this account?') : t('确认赠送会员并发放完整套餐积分？', 'Grant this membership and its full credit allowance?'),
               ))
             )
               void run('billing.gift', { userId: target.id, planId, memberDays: +memberDays }, done)
@@ -554,6 +561,7 @@ export function People() {
             columns={[
               t('用户', 'User'),
               t('角色', 'Role'),
+              ...(product.lifetime ? [t('会员权益','Access')] : []),
               t('账户状态', 'Account status'),
               t('注册日期', 'Joined'),
               t('操作', 'Actions'),
@@ -566,6 +574,7 @@ export function People() {
                 <small className={ui.note}>{u.maskedEmail}</small>
               </div>,
               u.role === 'admin' ? t('管理员', 'Admin') : t('用户', 'User'),
+              ...(product.lifetime ? [<AccessLevel level={u.accessLevel}/>] : []),
               <Status
                 value={
                   u.disabledAt

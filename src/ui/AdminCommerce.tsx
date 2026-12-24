@@ -6,7 +6,7 @@ import { Button, buttonVariants } from '../components/ui/button'
 import { Input, Textarea } from '../components/ui/input'
 import { useState } from 'react'
 import { Plus, Download, Pencil } from 'lucide-react'
-import { enabled } from '../product'
+import { enabled, product } from '../product'
 import { Copy, Modal, Send, date, money, useUi, values, type Plan, type RedeemCode } from './common'
 import { AdminList, Table } from './AdminList'
 
@@ -16,10 +16,10 @@ export function MemberFields() {
     state: { data },
     t,
   } = useUi()
-  const plans = data.plans.filter((p) => p.interval !== 'once' && p.enabled !== false)
+  const plans = data.plans.filter((p) => (p.interval !== 'once' || p.id === product.lifetime?.id) && p.enabled !== false)
   return (
     <>
-      <ChoiceField label={t('会员套餐', 'Membership plan')} name="planId" required placeholder={plans.length ? t('选择套餐', 'Choose plan') : t('当前无可用会员套餐', 'No membership plans available')} choices={plans.map(p => ({value:p.id,label:p.name+' · '+p.id+' · '+p.credits+' '+t('积分','credits')}))} />
+      <ChoiceField label={t('会员套餐', 'Membership plan')} name="planId" required placeholder={plans.length ? t('选择套餐', 'Choose plan') : t('当前无可用会员套餐', 'No membership plans available')} choices={plans.map(p => ({value:p.id,label:p.name+' · '+p.id+(p.credits?' · '+p.credits+' '+t('积分','credits'):'')}))} />
       <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
         {t('会员有效期（天）', 'Membership duration (days)')}
         <Input name="memberDays" type="number" min="1" max="3650" defaultValue={30} required />
@@ -47,10 +47,10 @@ export function Catalog() {
     <div className="grid min-w-0 gap-6">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('商品目录', 'Catalog')}</h2>
-        <Button variant="default" onClick={() => set('')}>
+        {!product.lifetime && <Button variant="default" onClick={() => set('')}>
           <Plus />
           {t('新增套餐', 'New plan')}
-        </Button>
+        </Button>}
       </div>
       <Promotions plans={plans} />
       <AdminList<Plan>
@@ -62,7 +62,7 @@ export function Catalog() {
               t('名称', 'Name'),
               t('价格', 'Price'),
               t('周期', 'Interval'),
-              t('积分', 'Credits'),
+              ...(product.lifetime ? [] : [t('积分', 'Credits')]),
               t('状态', 'Status'),
               t('操作', 'Actions'),
             ]}
@@ -80,7 +80,7 @@ export function Catalog() {
                 ) : null}
               </div>,
               intervals[p.interval],
-              p.credits,
+              ...(product.lifetime ? [] : [p.credits]),
               <Badge tone={p.enabled === false ? 'neutral' : 'success'}>
                 {p.enabled === false ? t('下架', 'Inactive') : t('在售', 'Active')}
               </Badge>,
@@ -92,7 +92,7 @@ export function Catalog() {
           />
         )}
       />
-      <form
+      {!product.lifetime && <form
         className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
         key={[data.signupCredits, data.signupDays, data.submissionPrice].join('-')}
         onSubmit={(e) => {
@@ -140,7 +140,7 @@ export function Catalog() {
         <div>
           <Send variant="dark">{t('保存设置', 'Save settings')}</Send>
         </div>
-      </form>
+      </form>}
       {editing !== undefined && (
         <Modal close={() => set(undefined)} title={plan ? t('编辑套餐', 'Edit plan') : t('新增套餐', 'New plan')}>
           <form
@@ -158,8 +158,8 @@ export function Catalog() {
                   interval: plan?.interval ?? fields.interval,
                   enabled: fields.enabled === 'yes',
                   price: cents(fields.price),
-                  credits: +fields.credits,
-                  cnyPrice: cents(fields.cnyPrice),
+                  credits: product.lifetime ? 0 : +fields.credits,
+                  cnyPrice: product.lifetime ? 0 : cents(fields.cnyPrice),
                 },
                 () => {
                   set(undefined)
@@ -185,11 +185,11 @@ export function Catalog() {
               />
             </label>
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-              <ChoiceField label={t('周期', 'Interval')} name="interval" disabled={!!plan} defaultValue={plan?.interval ?? 'once'} choices={Object.entries(intervals).map(([value,label])=>({value,label}))} />
+              {!product.lifetime && <><ChoiceField label={t('周期', 'Interval')} name="interval" disabled={!!plan} defaultValue={plan?.interval ?? 'once'} choices={Object.entries(intervals).map(([value,label])=>({value,label}))} />
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('积分', 'Credits')}
                 <Input name="credits" type="number" min="1" max="1000000" required defaultValue={plan?.credits} />
-              </label>
+              </label></>}
               <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('美元价格', 'USD price')}
                 <Input
@@ -201,7 +201,7 @@ export function Catalog() {
                   defaultValue={plan ? plan.price / 100 : undefined}
                 />
               </label>
-              <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+              {!product.lifetime && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
                 {t('人民币价格', 'CNY price')}
                 <Input
                   name="cnyPrice"
@@ -211,7 +211,7 @@ export function Catalog() {
                   placeholder={t('留空禁用', 'Blank to disable')}
                   defaultValue={plan?.cnyPrice ? plan.cnyPrice / 100 : undefined}
                 />
-              </label>
+              </label>}
             </div>
             <label className="flex items-center gap-2 text-sm font-semibold">
               <input
@@ -257,7 +257,7 @@ export function Codes() {
   const [checking, checkingNow] = useState(false)
   const label = (c: Campaign) => c.name || t('未命名批次', 'Unnamed batch') + ' · ' + c.id.slice(0, 8)
   const [open, set] = useState(false),
-    [member, choose] = useState(false),
+    [member, choose] = useState(!!product.lifetime),
     [batch, result] = useState<string[]>([]),
     [campaignName, setCampaignName] = useState(''),
     [selected, select] = useState<Campaign>(),
@@ -383,7 +383,7 @@ export function Codes() {
                   <Copy value={c.code} />
                 </div>,
                 c.planId
-                  ? c.planId + ' · ' + c.memberDays + t(' 天', ' days') + ' · ' + c.amount + t(' 积分', ' credits')
+                  ? c.planId + ' · ' + c.memberDays + t(' 天', ' days') + (c.amount ? ' · ' + c.amount + t(' 积分', ' credits') : '')
                   : c.amount + t(' 积分', ' credits'),
                 c.used + ' / ' + c.limit,
                 <div className="grid gap-1">
@@ -478,7 +478,7 @@ export function Codes() {
               <Input value={campaignName} maxLength={80} onChange={(e) => setCampaignName(e.target.value)} />
             </label>
             <ChoiceField label={t('领取规则', 'Claim rule')} name="campaignPolicy" defaultValue="once" choices={[{value:'once',label:t('每人每活动一次','Once per account per campaign')},{value:'per-code',label:t('每人每码一次','Once per account per code')}]} />
-            <ChoiceField label={t('权益类型', 'Benefit')} value={member ? 'plan' : 'credits'} change={v=>choose(v === 'plan')} choices={[{value:'credits',label:t('积分','Credits')},{value:'plan',label:t('会员','Membership')}]} />
+            {!product.lifetime && <ChoiceField label={t('权益类型', 'Benefit')} value={member ? 'plan' : 'credits'} change={v=>choose(v === 'plan')} choices={[{value:'credits',label:t('积分','Credits')},{value:'plan',label:t('会员','Membership')}]} />}
             {member ? (
               <MemberFields />
             ) : (
@@ -501,16 +501,16 @@ export function Codes() {
               {t('兑换期限（天）', 'Code lifetime (days)')}
               <Input name="days" type="number" min="1" max="3650" defaultValue={30} required />
             </label>
-            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            {!product.lifetime && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t('兑得积分有效期（天，可选）', 'Credit validity after claiming (days, optional)')}
               <Input name="creditDays" type="number" min="1" max="3650" />
               <small className="font-normal text-muted-foreground">{t(
                 '从实际领取日计算。留空时积分码不设积分期限，会员码积分有效至会员权益结束。',
                 'Starts on the claim date. If blank, credit-only codes do not expire; membership credits expire with the membership.',
               )}</small>
-            </label>
+            </label>}
             <small className="block text-sm leading-relaxed text-muted-foreground">
-              {t(
+              {product.lifetime ? t('每批最多发放 36,500 会员天。','Up to 36,500 membership days per batch.') : t(
                 '每批上限：100 万积分、36,500 会员天。',
                 'Per batch: up to 1,000,000 credits and 36,500 membership days.',
               )}
@@ -533,8 +533,8 @@ export function Codes() {
           >
             <dt>{t('最多领取次数', 'Maximum claims')}</dt>
             <dd>{review.claims.toLocaleString()}</dd>
-            <dt>{t('最多发放积分', 'Maximum credits')}</dt>
-            <dd>{review.credits.toLocaleString()}</dd>
+            {!product.lifetime && <><dt>{t('最多发放积分', 'Maximum credits')}</dt>
+            <dd>{review.credits.toLocaleString()}</dd></>}
             <dt>{t('会员总天数上限', 'Maximum membership days')}</dt>
             <dd>{review.memberDays.toLocaleString()}</dd>
             {review.creditDays !== undefined && <><dt>{t('兑得积分有效期', 'Credit validity after claim')}</dt>

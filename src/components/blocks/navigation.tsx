@@ -45,19 +45,23 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     ['/blog', t('博客', 'Blog')], // @only content
     ['/docs', t('文档', 'Docs')],
   ]
-    .filter(([href]) => visible(href) && surfaceVisible(href,site))
+    .filter(([href]) => (!product.externalApp || href!=='/docs') && visible(href) && surfaceVisible(href,site))
     .map(([href, title]) => (
-      <Link key={href} to={href} aria-current={path === href ? 'page' : undefined} className="relative flex h-full items-center py-2 text-muted-foreground hover:text-accent-foreground aria-[current=page]:text-foreground min-[951px]:aria-[current=page]:after:absolute min-[951px]:aria-[current=page]:after:inset-x-0 min-[951px]:aria-[current=page]:after:bottom-0 min-[951px]:aria-[current=page]:after:h-[3px] min-[951px]:aria-[current=page]:after:bg-mark" >
+      product.externalApp && href==='/pricing'
+        ? <a key={href} className="hover:text-accent-foreground" href={product.externalApp.pricing[en?1:0]}>{title}</a>
+        : <Link key={href} to={href} aria-current={path === href ? 'page' : undefined} className="relative flex h-full items-center py-2 text-muted-foreground hover:text-accent-foreground aria-[current=page]:text-foreground min-[951px]:aria-[current=page]:after:absolute min-[951px]:aria-[current=page]:after:inset-x-0 min-[951px]:aria-[current=page]:after:bottom-0 min-[951px]:aria-[current=page]:after:h-[3px] min-[951px]:aria-[current=page]:after:bg-mark" >
         {title}
       </Link>
     ))
   return (
     <header data-slot="site-header" className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-[clamp(15px,3vw,60px)] max-[600px]:gap-2 max-[355px]:px-2">
-      <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[22px] max-[600px]:text-[19px]" to="/">
+      {product.externalApp ? <a className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight text-xl" href={product.externalApp.home[en?1:0]}>
+        <img src="/tenon.svg" alt="" width="32" height="32"/><b className="truncate">{site.brand}</b>
+      </a> : <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[22px] max-[600px]:text-[19px]" to="/">
         <img src="/tenon.svg" alt="" width="40" height="42" className="h-auto w-[33px] shrink-0 max-[600px]:w-7" />
         <b className="truncate font-extrabold">{site.brand}</b>
         {!en && site.brandZh && <span className="text-base max-[600px]:hidden">{site.brandZh}</span>}
-      </Link>
+      </Link>}
       <nav aria-label={t('主导航', 'Main navigation')} className="hidden h-full shrink-0 items-center gap-[clamp(16px,2vw,46px)] font-semibold min-[951px]:flex">{links}</nav>
       <div className="ml-auto flex shrink-0 items-center gap-3 max-[600px]:gap-2 [&_svg]:size-[17px] [&_svg]:shrink-0">
         <a className="inline-flex min-h-10 items-center gap-1 text-sm text-muted-foreground hover:text-accent-foreground" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'}
@@ -81,8 +85,8 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
             {/* @module billing */}
             {enabled('billing') && (
               <Link className="flex items-center gap-1 rounded-full bg-accent px-2.5 py-1.5 font-semibold text-accent-foreground" to="/billing">
-                <Coins />
-                {data.balance}
+                {product.lifetime ? (data.lifetimeOrder?.status==='paid' || data.membership?.status==='active'
+                  ? product.lifetime.name : t('免费版','Free')) : <><Coins />{data.balance}</>}
               </Link>
             )}
             {/* @end */}
@@ -133,7 +137,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
                   {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
                   {/* @end */}
                   {/* @module billing */}
-                  {enabled('billing') && <Link to="/billing">{t('账单与积分', 'Billing')}</Link>}
+                  {enabled('billing') && <Link to="/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}</Link>}
                   {/* @end */}
                   <Link to="/account">{t('账户概览', 'Account overview')}</Link>
                   <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
@@ -156,7 +160,8 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
                           'chat-draft',
                         ])
                           sessionStorage.removeItem(item)
-                        go('/')
+                        if (product.externalApp) location.assign(product.externalApp.home[en?1:0])
+                        else go('/')
                       })
                     }
                   >

@@ -1,3 +1,4 @@
+import { product } from '../../product.ts' // @only billing
 import { sql, type SQL } from 'drizzle-orm'
 import { publicOrder } from '../../domain/view.ts' // @only billing
 import { render } from '../../domain/render.ts' // @only ai
@@ -109,9 +110,9 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
     ), order_events AS MATERIALIZED (
       SELECT id,'paid' AS kind,COALESCE(plan_name,plan_id) AS label,paid_at AS created_at,credits AS amount,
         period_end AS ends_at,CAST(NULL AS TEXT) AS phase,CAST(NULL AS INTEGER) AS member_days FROM orders ${mine}
-        AND paid_at IS NOT NULL AND "interval"<>'once'
+        AND paid_at IS NOT NULL AND ("interval"<>'once' OR plan_id=${product.lifetime?.id ?? null})
       UNION ALL SELECT id,'refunded',COALESCE(plan_name,plan_id),refunded_at,NULL,period_end,NULL,NULL FROM orders ${mine}
-        AND refunded_at IS NOT NULL AND "interval"<>'once'
+        AND refunded_at IS NOT NULL AND ("interval"<>'once' OR plan_id=${product.lifetime?.id ?? null})
     ), trial_events AS MATERIALIZED (
       SELECT id,'invite' AS kind,name AS label,created_at,credits AS amount,invite_until AS ends_at,status AS phase,member_days
         FROM trial_invitations ${mine}
@@ -145,6 +146,20 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const separator = repo.pg ? sql`strpos(email,'@')` : sql`instr(email,'@')`
   const mask = sql`CASE WHEN ${separator}>2 THEN substr(email,1,1) ELSE '' END || '***' ||
     CASE WHEN ${separator}>0 THEN substr(email,${separator}) ELSE '' END`
+  let accessFields = sql``
+  // @module billing
+  if (product.lifetime && adminSession && name === 'admin.accounts') {
+    const id = product.lifetime.id
+    accessFields = sql`, CASE
+      WHEN disabled_at IS NOT NULL THEN 'disabled'
+      WHEN EXISTS(SELECT 1 FROM orders WHERE user_id=users.id AND plan_id=${id} AND status='paid') THEN 'lifetime'
+      WHEN EXISTS(SELECT 1 FROM memberships WHERE user_id=users.id AND plan_id=${id} AND expires_at>${Date.now()}
+        AND (starts_at IS NULL OR expires_at>starts_at)) THEN 'member'
+      WHEN EXISTS(SELECT 1 FROM trial_invitations WHERE user_id=users.id AND plan_id=${id} AND status='active'
+        AND expires_at>${Date.now()}) THEN 'trial'
+      ELSE 'free' END AS access_level`
+  }
+  // @end
   const member = roleId ? sql`, EXISTS(SELECT 1 FROM user_roles WHERE user_id=users.id AND role_id=${roleId}) AS member` : sql``
   // @module billing
   const orders: Definition = ['orders', sql`id,user_id,plan_id,amount,currency,status,created_at,paid_at,refunded_at,
@@ -154,7 +169,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const timeline: Definition = ['timeline_events', sql`id,user_id,body,context_json,created_at`, ['id', 'body']]
   const definitions: Record<string, Definition> = {
     'admin.users': ['users', sql`id,name,${mask} AS masked_email,role,verified,created_at`, ['id', 'name']],
-    'admin.accounts': ['users', sql`id,name,email,${mask} AS masked_email,role,verified,disabled_at,created_at ${member}`,
+    'admin.accounts': ['users', sql`id,name,email,${mask} AS masked_email,role,verified,disabled_at,created_at ${member} ${accessFields}`,
       ['id', 'name', 'email']],
     'admin.roles': ['roles', roleFields, ['id', 'name', 'scopes_json']],
     'admin.timeline': timeline,

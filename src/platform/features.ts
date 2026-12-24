@@ -45,6 +45,7 @@ export function visible(state: DomainState): DomainState {
   }
   if (!enabled('billing')) {
     delete visible.walletTotals
+    delete visible.lifetimeOrder
     visible.batches = []; visible.ledger = []; visible.orders = []
     visible.subscriptions = []; visible.codes = []; visible.trials = []; visible.memberships = []; visible.catalog = []
   }

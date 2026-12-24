@@ -40,3 +40,28 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 独占文件及各模块的单测和浏览器用例由 `src/contracts/modules.ts` 声明。`cli/files.mjs` 登记全部分发文件，保留核心测试，排除发行专用的验收脚本。共享 TypeScript 入口中的单行使用行尾 `// @only 模块名`，连续区段用独立的 `// @module 模块名` 和 `// @end`，JSX 子节点用同义的 JSX 注释。标记直接围住完整导入、注册项、语句或组件。保留的代码仍是普通 TypeScript，可在没有发行源时继续移除模块。两种数据库方言都要同步标记，并通过架构检查验证。
 
 品牌首页的功能入口、可信信息、可购套餐和底部行动区随当前模块/渠道显示；停卖商品不出现在首页。默认可信信息指向站点自身的更新和隐私记录，不会生成虚构评价。仅在取得公开引用授权时，才在 `src/product.json` 设置 `launchTestimonial`（`author` 为真实署名，`quote` 为中文及英文两段原话或经同意的译文）；移除此配置即可撤下引用。
+
+## 已有工具前台接入
+
+使用 CLI 生成独立的 D1 项目，将生成目录、锁文件和 `.tenonbox.json` 一起提交。在 `src/product.json` 中按需加入以下公开字段。既有编辑器可作为同一 Worker 的静态资源交付，账户页和管理后台继续使用 Start 路由。外层站点要为其静态页面保留原路径和独立构建资源，避免覆盖平台文件。
+
+```json
+{
+  "lifetime": { "id": "pro-lifetime", "name": "PRO", "price": 1500 },
+  "paymentChannels": ["creem"],
+  "emailOtp": true,
+  "selfServiceDeletion": true,
+  "externalApp": {
+    "home": ["/", "/en/", "/ja/"],
+    "pricing": ["/pricing/", "/en/pricing/", "/ja/pricing/"],
+    "privacy": ["/privacy/", "/en/privacy/"],
+    "terms": ["/terms/", "/en/terms/"]
+  }
+}
+```
+
+- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。永久权益以此商品的已付订单为准。赠送、会员码和试用使用独立的到期日，不生成积分。买断站不要启用依赖积分消费的 AI 功能。
+- `paymentChannels` 在服务端限制渠道。已有交易的站点变更前要考虑原渠道回执和退款。独立前台使用 `GET /api/access` 读取本人订单、限时会员、在售商品、站点公告、登录能力与 Creem 或本地沙盒入口。浏览器先调用 `billing.checkout` 提交报价，再用订单号请求渠道会话。不得根据回跳参数授予权益。
+- `POST /api/payments/cancel` 接收 `{orderId}`。只允许本人取消未绑定的待付款订单或经查证仍待付的 Creem 买断订单。已发出的收银台无法远程作废，购买者应丢弃旧链接。签名验证通过的迟到付款仍入账。
+- `externalApp` 路径按中文、英文排列，定价可额外指定日文。站点外层负责提供这些同源路径。平台后台仍使用 `/zh/admin` 和 `/admin`。
+- 分发单测在独立进程中通过 `tests/template-fixture.mjs` 使用标准多商品、多渠道样本，保留项目实际模块开关。定制站还应另跑自己的真实配置测试，覆盖普通用户、运营权限、支付与退款，并用合成商户响应代替外部请求。

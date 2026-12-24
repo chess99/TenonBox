@@ -1,16 +1,20 @@
+import { product } from '../product.ts'
 import { check, day, log, owned, plans, requireItem, submissionPrice } from "./model.ts"
 import type { DomainState, Plan, Policy } from "./model.ts"
 import { bool, int, operation, str } from "./operation.ts"
 import { grant } from "./credits.ts"
 
-export const settings = (s: DomainState) => s.settings ?? { signupCredits: 30, signupDays: 30, submissionPrice }
+export const settings = (s: DomainState) => s.settings ?? { signupCredits: product.lifetime ? 0 : 30, signupDays: 30, submissionPrice }
 // @module affiliate
 export const policy = (s: DomainState): Policy => s.policy ??
   { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
 // @end
 
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
-  const list: Plan[] = s.catalog ?? plans.map(p => ({ ...p, enabled: true }))
+  const single = product.lifetime
+  const list: Plan[] = s.catalog ?? (single
+    ? [{ id:single.id, name:single.name, price:single.price, credits: 0, interval: 'once', enabled: true }]
+    : plans.map(p => ({ ...p, enabled: true })))
   return list.map(p => ({ ...p, cnyPrice: (p.cnyPrice ?? prices[p.id]) || undefined }))
 }
 
@@ -25,7 +29,7 @@ export function effectivePrices(s: DomainState, prices: Record<string, number>) 
 
 export function membershipPlan(s: DomainState, id: string) {
   const chosen = requireItem(catalog(s).find(p => p.enabled && p.id === id))
-  check(chosen.interval !== "once", "会员权益需要月付或年付方案")
+  check(chosen.interval !== "once" || chosen.id === product.lifetime?.id, "会员权益需要月付或年付方案")
   return chosen
 }
 
@@ -44,12 +48,12 @@ function give(s: DomainState, userId: string, now: number, planId: string, name:
   const row = { ...owned(userId, now), ...(batchId && { id: batchId }), planId, name, credits, startsAt, expiresAt, source }
   s.memberships ??= []
   s.memberships.unshift(row)
-  grant(s, userId, now, credits, source === "gift" ? "管理员赠送会员" : "会员码兑换", creditDays ? now + creditDays * day : expiresAt, undefined, batchId)
-  log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, `获得 ${name} 会员 ${days} 天和 ${credits} 点积分`, "会员权益到账")
+  if (credits) grant(s, userId, now, credits, source === "gift" ? "管理员赠送会员" : "会员码兑换", creditDays ? now + creditDays * day : expiresAt, undefined, batchId)
+  log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, credits ? `获得 ${name} 会员 ${days} 天和 ${credits} 点积分` : `获得 ${name} 会员 ${days} 天`, "会员权益到账")
   return { id: row.id, expiresAt }
 }
 
-export const expected = { expectedPrice: int(100_000_000), expectedCredits: int(),
+export const expected = { expectedPrice: int(100_000_000), expectedCredits: int(1_000_000, 0),
   expectedCnyPrice: int(100_000_000, 0) }
 export function checkQuote(order: { amount: number; currency?: string; credits: number; cnyPrice?: number },
                           input: { expectedPrice?: number; expectedCredits?: number; expectedCnyPrice?: number }) {
@@ -66,11 +70,14 @@ export function redemptionExposure(count: number, uses: number, amount: number, 
 
 export const catalogActions = [
   operation("admin", "billing.plan", "创建或更新商品，价格单位为分", {
-    id: str(32), name: str(80), price: int(100_000_000), credits: int(),
+    id: str(32), name: str(80), price: int(100_000_000), credits: int(1_000_000, 0),
     interval: str(8, ["month", "year", "once"]), enabled: bool,
   }, { cnyPrice: int(100_000_000, 0) }, (s, { user, now }, a) => {
     check(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(a.id) && a.id !== "submission" &&
       !Object.hasOwn(Object.prototype, a.id), "商品编号不符合要求")
+    if (product.lifetime) check(a.id === product.lifetime.id && a.interval === 'once' && !a.credits && !a.cnyPrice,
+      '买断站只能修改原商品的名称、美元价格及上架状态', 409)
+    else check(a.credits > 0, '积分必须大于零')
     s.catalog ??= catalog(s)
     const previous = s.catalog.find(p => p.id === a.id)
     check(!previous || previous.interval === a.interval, "不能更改已有商品的计费周期", 409)
@@ -83,6 +90,7 @@ export const catalogActions = [
   operation("admin", "billing.settings", "调整注册赠送和展示申请价格", {
     signupCredits: int(1_000_000, 0), signupDays: int(3650), submissionPrice: int(100_000_000),
   }, {}, (s, { user, now }, a) => {
+    check(!product.lifetime || !a.signupCredits, '买断站不发放注册积分')
     s.settings = a
     log(s, user.id, now, { kind: 'settings.billing' }, "已调整注册赠送和展示申请价格")
   }),
@@ -104,10 +112,11 @@ export const catalogActions = [
   }),
   operation("admin", "redeem.create", "批量创建积分码或限时会员码",
     { limit: int(100_000), days: int(3650) },
-    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650), expectedCredits: int(),
+    { amount: int(), count: int(100), planId: str(32), memberDays: int(3650), expectedCredits: int(1_000_000, 0),
       creditDays: int(3650), campaignName: str(80), campaignPolicy: str(8, ['once', 'per-code']) }, (s, { now }, a) => {
       const count = a.count ?? 1
       const campaignId = count > 1 || a.campaignName || a.campaignPolicy ? crypto.randomUUID() : undefined
+      if (product.lifetime) check(a.planId === product.lifetime.id && !a.creditDays, '请选择买断商品的会员权益')
       check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, "请选择积分或限时会员中的一项")
       const plan = a.planId ? membershipPlan(s, a.planId) : undefined
       check(a.expectedCredits === undefined || a.expectedCredits === (plan?.credits ?? a.amount), "额度已变化，请重新预览", 409)
@@ -146,14 +155,18 @@ export const catalogActions = [
       const rights = claim.rights
       check(rights, "历史兑换没有可核对的积分或会员凭证，不能自动撤销", 409)
       if (rights.revokedAt !== undefined) return { recovered: rights.recovered ?? 0, removedMs: rights.removedMs ?? 0, alreadyRevoked: true }
-      const lot = requireItem(s.batches.find(b => b.id === rights.grantId && b.userId === claim.userId && !b.orderId))
-      const recovered = lot.remaining
-      lot.remaining = 0
-      lot.expiresAt = Math.min(now, lot.expiresAt ?? now)
+      const entitlement = s.memberships?.find(m => m.id === rights.grantId && m.userId === claim.userId && m.source === "code")
+      const lot = s.batches.find(b => b.id === rights.grantId && b.userId === claim.userId && !b.orderId)
+      check(lot || entitlement?.credits === 0, "缺少兑换凭证", 409)
+      const recovered = lot?.remaining ?? 0
+      if (lot) {
+        lot.remaining = 0
+        lot.expiresAt = Math.min(now, lot.expiresAt ?? now)
+      }
       if (recovered) s.ledger.unshift({ ...owned(claim.userId, now), type: "revoke", amount: -recovered,
         sourceId: rights.grantId, reason: "兑换撤销，收回该笔未使用积分" })
       let removedMs = 0
-      const member = s.memberships?.find(m => m.id === rights.grantId && m.userId === claim.userId && m.source === "code")
+      const member = entitlement
       if (member && member.startsAt !== undefined && member.expiresAt > now) {
         let edge = member.expiresAt
         member.expiresAt = Math.max(member.startsAt, now)

@@ -9,6 +9,7 @@ import { pageStyle, titleStyle } from '../components/blocks/document-page'
 const AppDialog = lazy(() => import('../components/blocks/app-dialog'))
 
 export type User = {
+  accessLevel?: 'lifetime' | 'member' | 'trial' | 'free' | 'disabled'
   avatarId?: string
   id: string
   email: string
@@ -132,6 +133,7 @@ export type State = {
     roles?: import('./Roles').Role[]
   }
   data: Lists & {
+    lifetimeOrder?: Order | null
     plans: Plan[]
     signupCredits: number
     signupDays: number
@@ -197,6 +199,7 @@ export type Result = {
   code?: string
   codes?: string[]
   mailAccepted?: boolean
+  previewCode?: string
   previewUrl?: string
   invite?: string
   items?: { id:string; invite:string; expiresAt:number }[]

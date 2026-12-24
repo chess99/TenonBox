@@ -3,7 +3,7 @@ import { sign } from './identity/bridge.ts'
 import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
-import { enabled } from '../product.ts'
+import { enabled, product } from '../product.ts'
 import { check, context, day, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 export { derive, newPassword, verifyPassword } from './password-codec.ts'
@@ -96,6 +96,11 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
   if (name === 'admin/invitations' || name === 'admin/invitations/revoke' || name === 'admin/invitations/state')
     return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':name.endsWith('/state')?'state':'issue',input))
   if (name === 'admin/password') return Response.json(await adminPassword(store,env,req,input))
+  if (name === 'otp/send' || name === 'otp/verify') {
+    check(product.emailOtp, '接口不存在', 404)
+    return sign(store,env,req,name,input)
+  }
+  if (name === 'delete' && product.selfServiceDeletion) return closePersonalAccount(store,env,req,input)
   if (name === 'register' || name === 'login' || name === 'logout' || name === 'one-tap') return sign(store,env,req,name,input)
   if (name === 'forgot') {
     const email=emailOf(input.email)
@@ -156,4 +161,55 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     record(s, user.id, 'auth.' + name)
   }, { workspaces: [] })
   return Response.json({ ok: true })
+}
+
+// 保留独立的匿名账务主体，释放邮箱并销毁登录身份。操作与未结订单检查共享工作区锁。
+async function closePersonalAccount(store: RelationalDb, env: Settings, req: Request, input: Input) {
+  const session = await sessionDigest(req)
+  const email = emailOf(input.email)
+  await write(store, async q => {
+    await q.identity({session})
+    const user = sessionUser(q.s,session)
+    check(user && user.email === email, '请核对当前账号邮箱', 403)
+    check(user.role === 'user' && !q.s.roles.length && email !== env.ADMIN_EMAIL?.trim().toLowerCase(),
+      '请先移交管理权限', 409)
+    const id = user.id, space = await q.space(id)
+    const [fresh] = await q.repo.rows(sql`SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${id}
+      AND created_at>=${aliveAt(q.repo.pg,q.now-15*60000)}`)
+    check(fresh, '请重新登录后再删除账户', 401)
+    // @module billing
+    const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
+      UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
+    check(!open, '请先处理待付款订单或有效订阅', 409)
+    // @end
+    // @module affiliate
+    check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
+      '请先处理待结算的提现',409)
+    // @end
+    // @module agents
+    q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    // @end
+    q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
+    // 部分部署的外键未声明级联删除。子记录按实际行数核对并与身份一并提交。
+    for (const table of ['identity_sessions','identity_accounts']) {
+      const name = sql.identifier(table)
+      const [row] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM ${name} WHERE user_id=${id}`)
+      if (Number(row.n)) q.repo.writes.push({query:sql`DELETE FROM ${name} WHERE user_id=${id}`,expected:Number(row.n)})
+    }
+    q.repo.writes.push(
+      {query:sql`DELETE FROM identity_users WHERE id=${id} AND email=${email}`,expected:1},
+      {query:sql`UPDATE workspaces SET name='Deleted account' WHERE id=${space} AND owner_user_id=${id}`,expected:1},
+    )
+  },s=>{
+    const user = s.users[0]
+    user.email = crypto.randomUUID()+'@deleted.invalid'
+    user.name = 'Deleted account'
+    user.verified = false
+    delete user.avatarId
+    s.disabled[user.id] = Date.now()
+    s.codes = []
+    for (const token of s.agents) token.revokedAt = Date.now()
+    record(s,user.id,'auth.deleted')
+  },{workspaces:[]})
+  return Response.json({ok:true})
 }

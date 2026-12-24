@@ -29,7 +29,7 @@ export const trialActions = [
     check(row.status === 'invited' && row.inviteUntil > now, "邀请已结束", 409)
     noOverlap(s, user.id, now, row.id)
     row.status = 'active'; row.acceptedAt = now; row.expiresAt = now + row.memberDays * day
-    grant(s, user.id, now, row.credits, '邀请试用积分', row.expiresAt, undefined, row.id)
+    if (row.credits) grant(s, user.id, now, row.credits, '邀请试用积分', row.expiresAt, undefined, row.id)
     log(s, user.id, now, { kind: 'trial.accepted', resourceId: row.id }, `已开始 ${row.name} 试用`, "试用已开始")
     return { trialId: row.id, expiresAt: row.expiresAt }
   }),
@@ -38,7 +38,7 @@ export const trialActions = [
       const row = requireItem(s.trials?.find(v => v.id === a.id && v.userId === a.userId))
       check(row.status !== 'revoked', '邀请或试用已撤销', 409)
       let recovered = 0
-      if (row.status === 'active') {
+      if (row.status === 'active' && row.credits) {
         const batch = requireItem(s.batches.find(b => b.id === row.id && b.userId === row.userId && !b.orderId))
         recovered = batch.remaining
         batch.remaining = 0

@@ -59,7 +59,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   installLookup(store,env,req)
-  const personalRequest = (path === '/api/state' && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
+  const personalRequest = ((path === '/api/state' || path === '/api/access') && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
   await reconcile(store, personalRequest)
   const origin = requestOrigin(env, url)
   if (req.method === 'POST' && /^\/api\/(account\/avatar$|editorial(?:\/|$)|tickets\/)/.test(path)) {
@@ -205,6 +205,33 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(user.role === 'admin', '需要管理员权限', 403)
       return Response.json(serviceStatus(await requestSettings(store, deployment)))
     }
+    // @module billing
+    // 独立产品前台只读取当前账户权益与公开报价，不加载后台统计、活动历史或凭据。
+    if (path === '/api/access' && product.lifetime && enabled('billing')) {
+      check(!req.headers.has('authorization'), '需要浏览器会话', 403)
+      const session = await sessionDigest(req)
+      const s = await read(store, async q => {
+        await q.identity({session})
+        const user = sessionUser(q.s,session)
+        await q.catalogPreview()
+        if (user) await q.accessRights(await q.space(user.id))
+        if (settingsEnabled(deployment)) await q.credentials()
+      },{workspaces:[]})
+      const user = sessionUser(s,session)
+      env = await requestSettings(store,deployment,s)
+      const data = view(s.domain,context(s,env,user))
+      const plan = data.plans.find(p => p.id === product.lifetime!.id)
+      const providers = publicProviders(s.domain,env)
+      const sandboxMode = sandbox(env)
+      return Response.json({
+        user, operator:!!user && (user.role==='admin' || !!permissions(s,user)?.length),
+        oauth:oauthNames(env), emailOtp:!!product.emailOtp && accountMail(env).mode!=='unavailable',
+        sandbox:sandboxMode, plan:plan ?? null, order:data.lifetimeOrder, membership:data.membership,
+        checkout:sandboxMode ? 'sandbox' : providers.creemOneTimePlans.includes(product.lifetime.id) ? 'creem' : null,
+        site:publicPresentation(await readPresentation(store)),
+      },{headers:{'cache-control':'private, no-store'}})
+    }
+    // @end
     check(path === '/api/state', '接口不存在', 404)
     check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
     const session = await sessionDigest(req)
@@ -278,6 +305,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
   const authName = identity ? path.slice('/api/auth/'.length) : ''
   if (!identity && path !== '/api/admin/site-presentation') env = await requestSettings(store, deployment)
+  else if (authName === 'otp/send' || authName === 'otp/verify') {
+    await throttle(store,authName+':'+address,authName==='otp/send' ? 6 : 15)
+    env = await requestSettings(store,deployment)
+  }
   else if (authName === 'one-tap' || authName === 'one-tap/challenge') env = await requestSettings(store,deployment)
   else if (['register', 'forgot', 'resend'].includes(authName)) {
     try { env = await requestSettings(store, deployment) }
@@ -294,7 +325,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (path.startsWith('/api/payments/') || modelRequest) {
     check(enabled(modelRequest ? 'ai' : 'billing'), '该模块未启用', 403)
     check(!agent || webhook, '需要浏览器会话', 403)
-    check(!sandbox(env), '沙盒不允许调用外部服务', 403)
+    check(!sandbox(env) || path === '/api/payments/cancel', '沙盒不允许调用外部服务', 403)
     const session = await sessionDigest(req)
     if (!webhook) check(sessionUser(await read(store, q => q.identity({ session }), { workspaces: [] }), session), '请先登录', 401)
     return provider(req, env, (fn, target) => write(store, async q => {

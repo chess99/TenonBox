@@ -1,3 +1,4 @@
+import { product } from '../product.ts'
 import { hasStorage } from "./storage.ts" // @only ai
 import type { Context, DomainState } from "../domain/index.ts"
 export type Target = (
@@ -80,7 +81,8 @@ export function providers(env: ProviderEnv) {
   if (env.PAYPAL_CLIENT_ID && env.PAYPAL_CLIENT_SECRET && env.PAYPAL_WEBHOOK_ID) payments.push("paypal")
   recurringPlans = Object.keys(creemRecurring(env))
   oneTimePlans=Object.keys(creemOneTime(env))
-  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && (oneTimePlans.length || recurringPlans.length)) payments.push("creem")
+  if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET && (oneTimePlans.length || recurringPlans.length) &&
+    (env.PAYMENT_TEST_MODE==='true' || !env.CREEM_API_KEY.startsWith('creem_test_'))) payments.push("creem")
   cnyPrices = prices(env.CNY_PRICES)
   if (Object.keys(cnyPrices).length && env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
     if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
@@ -105,7 +107,8 @@ export function providers(env: ProviderEnv) {
   if (storage && env.FAL_KEY && queueModel("fal",env)) imageProviders.push("fal")
   if (storage && env.KIE_API_KEY && queueModel("kie",env)) imageProviders.push("kie")
   // @end
-  return { payments, recurringPlans, oneTimePlans, models,
+  const allowed = product.paymentChannels
+  return { payments: allowed ? payments.filter(key => allowed.includes(key)) : payments, recurringPlans, oneTimePlans, models,
     chatModels: chatModels(env), // @only ai
     images, imageProviders, replicate, cnyPrices, stripeAuto: env.STRIPE_AUTO_RENEW === "true" }
 }

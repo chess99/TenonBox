@@ -7,14 +7,17 @@ import { APIError } from 'better-auth/api'
 import { intake, clearIntake } from '../acquisition.ts'
 import { access } from '../db/repo.ts'
 import { read, write } from '../db/select.ts'
-import { signup, deliver } from '../auth.ts'
-import { check, cookie, cookieValue, nameOf, record, sandbox, secret, throttle, type Input, type Settings } from '../model.ts'
+import { accountMail, sendMail } from '../account-mail.ts'
+import { product } from '../../product.ts'
+import { emailOf, grantRole, signup, deliver } from '../auth.ts'
+import { check, cookie, cookieValue, nameOf, record, sandbox, secret, sha, throttle, type Input, type Settings } from '../model.ts'
 import { HttpError, type RelationalDb } from '../storage.ts'
 import { identityService } from './config.ts'
 import { clearInvite, consumeChallenge, enabledOneTap, invitation, InviteDenied, requireInvite } from './control.ts'
 import { sessionLookup } from './session.ts'
 
 const services = new WeakMap<Request, ReturnType<typeof identityService>>()
+const previews = new WeakMap<Request, string>()
 const sandboxKeys = new WeakMap<object, Promise<string>>()
 
 async function signingKey(store: RelationalDb, env: Settings, request: Request) {
@@ -57,6 +60,19 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
   const auth = identityService({ database:orm, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,oneTap:!!enabledOneTap(env)} : undefined,
     github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? {clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET} : undefined,
+    sendLoginCode: product.emailOtp ? async (email, otp) => {
+      const mail = accountMail(env)
+      if (mail.mode === 'sandbox') {
+        previews.set(req, otp)
+        return
+      }
+      check(mail.mode === 'configured', '账户邮件不可用', 503)
+      const subject = product.brand + ' · Sign-in code / 登录验证码 / ログインコード'
+      const text = product.brand + ' · ' + otp + '\n\nValid for 5 minutes. Do not share this code.\n验证码 5 分钟内有效，请勿转发。\n有効期限は5分です。コードを他人に教えないでください。'
+      const sent = await sendMail(mail, email, { subject, text, html:'<p><strong>'+otp+'</strong></p><p>'+text.slice(text.indexOf('\n')).trim().replaceAll('\n','<br>')+'</p>' }).catch(() => false)
+      if (!sent) console.error(JSON.stringify({event:'otp_mail_failed', provider:mail.provider}))
+      check(sent, '未能发送验证码', 503)
+    } : undefined,
     beforeUser: async (email,verified) => {
       const path = new URL(req.url).pathname
       if ((path === '/api/auth/one-tap' || path.startsWith('/api/identity/callback/')) && !verified)
@@ -94,6 +110,10 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
           let u = s.users[0]
           if (!u) u = signup(s,env,email,nameOf(identity.name),verified,acquired,id)
           check(u.id===id && !s.disabled[id],'登录权限已变更',403)
+          if (verified && !u.verified && new URL(req.url).pathname === '/api/auth/otp/verify') {
+            u.verified = true
+            grantRole(u,env)
+          }
           record(s,u.id,'auth.login')
         },{workspaces:[]})
       } catch (error) {
@@ -136,14 +156,33 @@ function nativeRequest(env: Settings, req: Request, path: string, body?: unknown
   return new Request(new URL('/api/identity/'+path,origin), {method:body?'POST':'GET',headers, ...(body===undefined ? {} : {body:JSON.stringify(body)})})
 }
 
-export async function sign(store: RelationalDb, env: Settings, req: Request, action: 'register'|'login'|'logout'|'one-tap', input: Input) {
+export async function sign(store: RelationalDb, env: Settings, req: Request, action: 'register'|'login'|'logout'|'one-tap'|'otp/send'|'otp/verify', input: Input) {
   if (action==='register' || action==='login') {
     check(typeof input.email==='string' && input.email.length<=254,'邮箱格式不正确')
     await throttle(store,'email:'+action+':'+input.email.toLowerCase().trim(),12,600000)
   }
   const a = await service(store,env,req,input)
   let native: Request
-  if (action==='logout') native=nativeRequest(env,req,'sign-out',{})
+  if (action==='otp/send' || action==='otp/verify') {
+    check(product.emailOtp && accountMail(env).mode !== 'unavailable','账户邮件不可用',503)
+    const email = emailOf(input.email)
+    if (action==='otp/send') {
+      const key = await sha('otp-send:'+email)
+      const now = Date.now()
+      try {
+        await store.atomic([{query:sql`INSERT INTO tenon_limits(id,hits,until_ms) VALUES(${key},1,${now+55000})
+          ON CONFLICT(id) DO UPDATE SET until_ms=excluded.until_ms WHERE tenon_limits.until_ms<=${now}`,expected:1}])
+      } catch (error) {
+        if (error instanceof HttpError && error.status===409) throw new HttpError(429,'请求过于频繁，请稍后再试')
+        throw error
+      }
+      native = nativeRequest(env,req,'email-otp/send-verification-otp',{email,type:'sign-in'})
+    } else {
+      await throttle(store,'otp-verify:'+email,5)
+      check(typeof input.otp==='string' && /^\d{6}$/.test(input.otp), '验证码无效或已过期', 400)
+      native = nativeRequest(env,req,'sign-in/email-otp',{email,otp:input.otp,name:email.split('@')[0].slice(0,60)})
+    }
+  } else if (action==='logout') native=nativeRequest(env,req,'sign-out',{})
   else if (action==='one-tap') {
     check(enabledOneTap(env),'此登录方式未启用',404)
     await consumeChallenge(store,req,input.idToken)
@@ -159,6 +198,7 @@ export async function sign(store: RelationalDb, env: Settings, req: Request, act
     throw new HttpError(code,safe || (code===401?'账号或密码错误':code===403?'未获准登录':action==='register'?'未能完成注册':'登录未完成'))
   }
   const headers = onlyCookies(result)
+  if (action==='otp/send') return Response.json({ok:true,...(sandbox(env) && {previewCode:previews.get(req)})},{headers})
   if(action==='logout') return Response.json({ok:true},{headers})
   const raw=await result.json() as {user:{id:string}}
   const projection=await read(store,q=>q.users(sql`WHERE id=${raw.user.id}`,action==='register'),{workspaces:[]})

@@ -2,6 +2,7 @@ import { useConfirmation } from '../components/ui/confirmation'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useEffect, useState } from 'react'
+import { product } from '../product'
 import { expected } from './Pricing'
 import { Link, useLocation } from '@tanstack/react-router'
 import { Rights } from './Rights'
@@ -48,7 +49,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
       void refresh()
       go(detail.value.planId === 'submission' ? '/showcase' : '/billing')
       notify(
-        detail.value.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'),
+        detail.value.status === 'canceled' ? t('订单已取消','Order canceled') : detail.value.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'),
       )
       return
     }
@@ -189,7 +190,7 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
       if (!active) return
       const status = result.status
       set(status === 'paid' || status === 'refunded' || status === 'processing' || status === 'paid-awaiting-notice' ? status : 'waiting')
-      if (['paid','refunded','processing','unconfirmed'].includes(status)) void refresh()
+      if (['paid','canceled','refunded','processing','unconfirmed'].includes(status)) void refresh()
     }).catch(() => { if (active) set('failed') })
     return () => { active = false }
   }, [id, attempt])
@@ -216,12 +217,13 @@ export function Billing() {
   const ask = useConfirmation()
   const {
     state: {
-      data: { plans, membership, subscription: s, balance, reserved },
+      data: { plans, membership, lifetimeOrder, subscription: s, balance, reserved },
       providers,
       sandbox,
     },
     run,
     t,
+    en,
     pay,
     refresh,
   } = useUi()
@@ -239,17 +241,20 @@ export function Billing() {
   const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
-      title={t('账单与积分', 'Billing')}
+      title={product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}
       action={
-        <Link to="/pricing" className={buttonVariants()}>
-          {t('充值', 'Get credits')}
-        </Link>
+        product.externalApp ? <a className={buttonVariants()} href={product.externalApp.home[en?1:0]}>{t('返回应用','Back to app')}</a> :
+        <Link to="/pricing" className={buttonVariants()}>{t('充值', 'Get credits')}</Link>
       }
     >
       <div className="grid min-w-0 gap-6">
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
-            <small className="block text-sm leading-relaxed text-muted-foreground">
+            {product.lifetime ? <>
+              <h2 className="text-xl font-bold">{lifetimeOrder?.status==='paid' ? product.lifetime.name+' · '+t('永久版','Lifetime')
+                : membership?.status==='active' ? membership.name : t('免费版','Free')}</h2>
+              {product.externalApp && lifetimeOrder?.status!=='paid' && <a className="underline" href={product.externalApp.pricing[en?1:0]}>{t('查看价格与权益','View pricing and benefits')}</a>}
+            </> : <><small className="block text-sm leading-relaxed text-muted-foreground">
               {t('可用积分', 'Available credits')}
             </small>
             <div className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
@@ -257,7 +262,7 @@ export function Billing() {
             </div>
             <small className="block text-sm leading-relaxed text-muted-foreground">
               {t('预占积分', 'Reserved credits')} {reserved}
-            </small>
+            </small></>}
             <form
               className="flex min-w-0 flex-wrap items-center gap-2"
               onSubmit={(e) => run('credits.redeem', values(e))}
@@ -273,7 +278,10 @@ export function Billing() {
             </form>
           </div>
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
-            <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('订阅', 'Subscription')}</h2>
+            {product.lifetime ? <>
+              <h2 className="text-xl font-semibold">{t('会员兑换','Membership codes')}</h2>
+              <p>{t('输入兑换码开通限时会员。一次性购买的永久版不会自动续费。','Redeem a code for temporary access. Lifetime purchases never renew.')}</p>
+            </> : <><h2 className="text-xl leading-tight font-semibold tracking-tight">{t('订阅', 'Subscription')}</h2>
             {s ? (
               <>
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
@@ -338,6 +346,7 @@ export function Billing() {
                 {t('查看订阅方案', 'View plans')}
               </Link>
             )}
+            </>}
           </div>
         </div>
         {returned && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
@@ -365,9 +374,9 @@ export function Billing() {
               <Status value={membership.status} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-              <span>
+              {!product.lifetime && <span>
                 {t('本次发放', 'Latest grant')} {membership.credits} {t('积分', 'credits')}
-              </span>
+              </span>}
               <span>
                 {t('有效期至', 'Valid until')} {stamp(membership.expiresAt)}
               </span>
@@ -417,7 +426,7 @@ export function Billing() {
               )}
         </ul>
         {orderPager}
-        <h2 id="credit-history" className="scroll-mt-20 text-xl leading-tight font-semibold tracking-tight">{t('积分明细', 'Credit history')}</h2>
+        {!product.lifetime && <><h2 id="credit-history" className="scroll-mt-20 text-xl leading-tight font-semibold tracking-tight">{t('积分明细', 'Credit history')}</h2>
         <ul
           aria-label={t('积分明细', 'Credit history')}
           className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
@@ -445,7 +454,7 @@ export function Billing() {
             </li>
           ))}
         </ul>
-        {ledgerPager}
+        {ledgerPager}</>}
       </div>
     </Layout>
   )

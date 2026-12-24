@@ -40,6 +40,7 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
   const { ledger, ...totals } = wallet(s, uid, now) // @only billing
   return {
     // @module billing
+    lifetimeOrder: s.lifetimeOrder ? publicOrder(s.lifetimeOrder) : null,
     plans: catalog(s, providers?.cnyPrices).filter(p => p.enabled), ...settings(s),
     costs, // @only ai
     membership: (() => {

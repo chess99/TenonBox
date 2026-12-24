@@ -56,7 +56,7 @@ const files = {
   '.catpaw/skills/tenon-quality-audit': 'SKILL.md',
   '.catpaw/skills/tenon-release-check': 'SKILL.md',
   '.catpaw/skills/tenon-remote-operations': 'SKILL.md',
-  tests: 'visitor-consent.spec.ts google-identity.ts auth-ui.spec.ts worker-hyperdrive.mjs mcp-transports.mjs business-insights.spec.ts chat-runtimes.mjs public-page.spec.ts admin-ui.spec.ts worker-editorial.mjs site-presentation.spec.ts launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs acquisition-gate.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs outbox-runtimes.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
+  tests: 'template-fixture.mjs visitor-consent.spec.ts google-identity.ts auth-ui.spec.ts worker-hyperdrive.mjs mcp-transports.mjs business-insights.spec.ts chat-runtimes.mjs public-page.spec.ts admin-ui.spec.ts worker-editorial.mjs site-presentation.spec.ts launch.spec.ts showcase.spec.ts acceptance.mjs matrix.mjs acquisition-gate.mjs start-gate.mjs presets.mjs upgrade-history.mjs worker-payments.mjs outbox-runtimes.mjs e2e.ts core.spec.ts billing.spec.ts stripe-refund.spec.ts rights.spec.ts ai.spec.ts content.spec.ts support.spec.ts agents.spec.ts affiliate.spec.ts',
 }
 const paths = directories => Object.entries(directories).flatMap(([dir, names]) =>
   names.split(' ').map(name => dir ? dir + '/' + name : name))

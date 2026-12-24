@@ -1,3 +1,4 @@
+import { product } from '../product.ts'
 import { check, log, mine, owned, requireItem } from "./model.ts"
 import { applyPromotion, matchPromotion, type AcceptedPromotion } from "./promotions.ts"
 import { catalog, checkQuote } from "./catalog.ts"
@@ -17,6 +18,18 @@ export function subscription(s: DomainState, userId: string, now: number) {
 export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
                          prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1] & AcceptedPromotion) {
   const plan = requireItem(catalog(s, prices).find(p => p.id === planId && p.enabled))
+  if (product.lifetime) {
+    check(planId === product.lifetime.id && !renew, '此商品不支持续订', 409)
+    const orders = mine(s.orders,userId).filter(o => o.planId === planId)
+    check(!orders.some(o => o.status === 'paid'), '已拥有永久权益', 409)
+    const pending = orders.find(o => o.status === 'pending')
+    if (pending) {
+      const discount = pending.promotion
+      checkQuote(discount ? {...pending, amount:discount.listPrice, cnyPrice:discount.listCnyPrice} : pending, expected)
+      matchPromotion(pending, expected)
+      return pending
+    }
+  }
   // 可重复购买的积分包只在渠道已确认处理中的窗口复用同一笔订单。
   const processing = mine(s.orders, userId).find(o => o.planId === planId && o.status === "pending" && o.checkout?.processing)
   if (processing && plan.interval === "once") {
@@ -58,7 +71,9 @@ export function checkout(s: DomainState, userId: string, now: number, planId: st
 
 export function pay(s: DomainState, order: Order, now: number, reference: string) {
   if (order.reference === reference) return {}
-  check(order.status === "pending", "订单已结算", 409)
+  // 收银台可能在本地取消后才发来有效的支付凭据。沙盒付款入口仍只接受待付款订单。
+  check(order.status === "pending" || (order.status === 'canceled' && order.checkout?.provider === 'creem' &&
+    reference.startsWith('creem:')), "订单已结算", 409)
   check(!s.orders.some(o => o.reference === reference), "支付凭证已使用", 409)
   order.paidAt = now
   order.status = "paid"
@@ -83,7 +98,7 @@ export function refund(s: DomainState, order: Order, now: number) {
 
 // 付款通知之前已收到全额退款。此单从未履约，不触发发货、扣回或佣金分配。
 export function refundBeforeGrant(s: DomainState, order: Order, reference: string, now: number) {
-  check(order.status === "pending" && !order.reference && !order.invoiceId && !order.checkout?.automatic &&
+  check((order.status === "pending" || order.status === "canceled") && !order.reference && !order.invoiceId && !order.checkout?.automatic &&
     !s.orders.some(o => o.reference === reference), "该订单或付款凭证已处理", 409)
   order.reference = reference
   order.paidAt = now

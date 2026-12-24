@@ -287,3 +287,51 @@ test('Creem 单次订单处理状态跨请求保留，全退先到时不发放�
   assert.equal(row.commission_json,null)
   assert.equal(row.batches,0)
 })
+
+test('买断商品共用后台目录、权限、赠送和兑换记录，支持退款后回退到限时权益', {skip:!enabled('billing')}, async t=>{
+  const { product } = await import('../product.ts')
+  const { fixture } = await import('./fixtures.ts')
+  const prior={lifetime:product.lifetime,paymentChannels:product.paymentChannels,selfServiceDeletion:product.selfServiceDeletion}
+  const planId='pro-lifetime'
+  Object.assign(product,{lifetime:{id:planId,name:'PRO',price:1500},paymentChannels:['creem'],selfServiceDeletion:true})
+  t.after(()=>{Object.assign(product,prior)})
+  const {db,execute,register}=await fixture({TENON_SANDBOX:'true',STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
+  t.after(()=>db.close())
+  const owner=await register(),buyer=await register(other)
+  const userId=buyer.user.id
+  const see=async()=>(await execute('access',undefined,buyer.headers)).json()
+  const call=async(name:string,input:object,h=buyer.headers)=>{
+    const response=await execute('actions/'+name,input,h)
+    assert.equal(response.status,200,name+' '+await response.clone().text())
+    return response.json()
+  }
+  assert.equal((await see()).operator,false)
+  assert.equal((await see()).plan.price,1500)
+  assert.deepEqual((await(await execute('state')).json()).providers.payments,[])
+  const updated={id:planId,interval:'once',name:'PRO',price:1700,enabled:true,credits:0}
+  assert.equal((await execute('actions/billing.plan',updated,buyer.headers)).status,403)
+  await call('billing.plan',updated,owner.headers)
+  assert.equal((await see()).plan.price,1700)
+  assert.equal((await execute('actions/billing.checkout',{planId,expectedPrice:1500},buyer.headers)).status,409)
+  const buy=()=>call('billing.checkout',{planId,expectedCredits:0,expectedPrice:1700})
+  const [{orderId},second]=await Promise.all([buy(),buy()])
+  assert.equal(second.orderId,orderId)
+  assert.equal((await execute('auth/delete',{email:other.email},buyer.headers)).status,409)
+  assert.equal((await execute('payments/cancel',{orderId},owner.headers)).status,404)
+  assert.equal((await execute('payments/cancel',{orderId},buyer.headers)).status,200)
+  const order=await buy()
+  assert.notEqual(order.orderId,orderId)
+  await call('billing.pay',{orderId:order.orderId})
+  assert.equal((await see()).order.status,'paid')
+  assert.equal((await execute('actions/billing.checkout',{planId},buyer.headers)).status,409)
+  await call('billing.gift',{userId,planId,memberDays:2},owner.headers)
+  await call('billing.refund',{orderId:order.orderId},owner.headers)
+  assert.equal((await see()).order.status,'refunded')
+  const gift=(await see()).membership
+  assert.equal(gift.source,'gift')
+  const {code}=await call('redeem.create',{planId,memberDays:5,limit:1,days:2,expectedCredits:0},owner.headers)
+  await call('credits.redeem',{code})
+  assert.equal((await see()).membership.expiresAt,gift.expiresAt+5*86400000)
+  await call('redeem.revoke',{code,userId},owner.headers)
+  assert.equal((await see()).membership.expiresAt,gift.expiresAt)
+})

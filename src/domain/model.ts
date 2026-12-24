@@ -60,7 +60,7 @@ export type Order = Owned & {
   cnyPrice?: number
   credits: number
   interval: "once" | "month" | "year"
-  status: "pending" | "paid" | "refunded"
+  status: "pending" | "paid" | "refunded" | "canceled"
   paidAt?: number
   refundedAt?: number
   stripeRefund?: StripeRefundRecord
@@ -156,6 +156,7 @@ export type DomainState = {
   openingBalance?: number
   paidCount?: number
   // 只读视图的汇总覆盖整个工作区，明细只保留最近一页。
+  lifetimeOrder?: Order
   walletTotals?: { balance: number; reserved: number }
   affiliateTotals?: { invited: number; earned: number; frozen: number; pending: number; paid: number }
   summary?: {

@@ -1,3 +1,4 @@
+import { product as siteProduct } from '../product.ts'
 import { reconcileCheckout } from './checkout-status.ts'
 import { checkTransaction, fullRefund, orderTotals, checkoutProduct } from './creem-amounts.ts'
 import { creemOneTime, creemRecurring } from "./types.ts"
@@ -38,19 +39,23 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
     { Authorization: "Bearer " + env.STRIPE_SECRET_KEY, "Idempotency-Key": row.checkout!.key, "Stripe-Version": stripeVersion }, body)
 }
 
-async function creem(env: ProviderEnv, row: Order, back: string) {
+async function creem(env: ProviderEnv, row: Order, back: string, email?: string) {
   const recurring = row.checkout?.automatic
   const product = row.checkout?.creemProduct ?? creemOneTime(env)[row.planId]
   ensure(typeof product === "string" && product, "未配置该套餐的商品编号", 400)
   const host = env.PAYMENT_TEST_MODE === "true" ? "test-api" : "api"
   const session = await post("https://" + host + ".creem.io/v1/checkouts", { "x-api-key": env.CREEM_API_KEY! },
-    { request_id: row.id, product_id: product, ...(recurring ? {metadata:{orderId:row.id,tenonBinding:row.checkout!.key}} : {custom_price:row.amount}), units: 1, success_url: back })
+    { request_id: row.id, product_id: product, ...(recurring ? {metadata:{orderId:row.id,tenonBinding:row.checkout!.key}} : {custom_price:row.amount}), units: 1, success_url: back,
+      ...(email && !recurring && {customer:{email}}) })
   const item = session.product ?? session.product_id
   ensure((!item || checkoutProduct(item) === product) &&
     (session.mode === undefined || session.mode === (env.PAYMENT_TEST_MODE === "true" ? "test" : "prod")) &&
     (session.request_id === undefined || session.request_id === row.id) &&
     (session.custom_price === undefined || session.custom_price === row.amount), "Creem 收银台与原订单不符", 409)
-  return { id: session.id, url: session.checkout_url }
+  const url = https(session.checkout_url)
+  ensure((url.hostname === 'creem.io' || url.hostname.endsWith('.creem.io')) && (!session.status || session.status==='pending'),
+    'Creem 收银台与原订单不符',409)
+  return { id: session.id, url: url.href }
 }
 
 export async function checkout(provider: string, env: ProviderEnv, mutate: Mutate, orderId: unknown, locale?: unknown) {
@@ -86,15 +91,19 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
       ...(provider === "stripe" && { stripeLocale: locale === "zh" ? "zh" : "en",
         ...(ctx.user?.verified && { stripeEmail: ctx.user.email }) }) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
-    return row
+    return { ...row, customerEmail: ctx.user?.verified ? ctx.user.email : undefined }
   }, { orderId })
   if (row.checkout?.url) {
     if (provider === 'creem' && !row.checkout.automatic) return reconcileCheckout(env, mutate, row.id, row.checkout.key)
     return { url: row.checkout.url }
   }
-  const back = site + ((row.checkout?.stripeLocale ?? locale) === "zh" ? "/zh" : "") + "/billing?checkout=" + encodeURIComponent(row.id)
+  const app = siteProduct.externalApp
+  const billingPath = ((row.checkout?.stripeLocale ?? locale) === "zh" ? "/zh" : "") + "/billing"
+  const destination = app && siteProduct.lifetime?.id === row.planId
+    ? app.pricing[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] ?? billingPath : billingPath
+  const back = site + destination + "?checkout=" + encodeURIComponent(row.id)
   const session = provider === "stripe" ? await stripe(env, row, back)
-    : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
+    : provider === "creem" ? await creem(env, row, back, row.customerEmail) : await paypalCheckout(env, row, back)
   const sessionId = string(session.id)
   const url = https(session.url).href
   await mutate((s, ctx) => {
@@ -190,7 +199,7 @@ export async function webhook(provider: string, req: Request, raw: string, env: 
           (!order.checkout.creemProduct || order.checkout.creemProduct === linked.product) &&
           order.amount === receipt.amount && (!order.reference || order.reference === reference),
           'Creem 退款与本站订单不符', 409)
-        if (order.status === 'pending') return refundBeforeGrant(s,order,reference,ctx.now)
+        if (order.status === 'pending' || order.status === 'canceled') return refundBeforeGrant(s,order,reference,ctx.now)
       }
       ensure(order && order.amount === receipt.amount, "退款与原支付不符，请稍后重试", 409)
       if (order.checkout?.refund && order.status === 'paid') {

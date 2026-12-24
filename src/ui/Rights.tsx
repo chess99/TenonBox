@@ -1,3 +1,4 @@
+import { product } from '../product'
 import { ChoiceField } from '../components/blocks/editorial-fields'
 import { useConfirmation } from '../components/ui/confirmation'
 import { Button } from '../components/ui/button'
@@ -50,7 +51,7 @@ export function Rights({ userId }: { userId?: string }) {
   const [inviting, set] = useState(false)
   const formId = useId()
   const plans = (state.data.admin?.plans ?? state.data.plans).filter(
-    (p) => p.enabled !== false && p.interval !== 'once',
+    (p) => p.enabled !== false && (p.interval !== 'once' || p.id===product.lifetime?.id),
   )
   return (
     <section
@@ -79,7 +80,7 @@ export function Rights({ userId }: { userId?: string }) {
             void run('trial.invite', { userId, planId, memberDays: +days }, () => set(false))
           }}
         >
-          <ChoiceField label={t('试用套餐', 'Trial plan')} name="planId" required placeholder={t('选择套餐','Choose a plan')} choices={plans.map(p=>({value:p.id,label:p.name+' · '+p.id+' · '+p.credits+' '+t('积分','credits')}))} />
+          <ChoiceField label={t('试用套餐', 'Trial plan')} name="planId" required placeholder={t('选择套餐','Choose a plan')} choices={plans.map(p=>({value:p.id,label:p.name+' · '+p.id+(p.credits?' · '+p.credits+' '+t('积分','credits'):'')}))} />
           <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
             {t('试用天数', 'Trial days')}
             <Input type="number" name="days" required min="1" max="30" defaultValue="7" />
@@ -104,7 +105,8 @@ export function Rights({ userId }: { userId?: string }) {
               const canAct =
                 ((v.kind === 'invite' && v.phase === 'invited') || (v.kind === 'trial' && v.phase === 'active')) &&
                 v.endsAt! > Date.now()
-              const name = labels[v.kind]
+              const name: [string,string] = product.lifetime && v.kind==='paid' ? ['买断付款','Lifetime purchase']
+                : product.lifetime && v.kind==='refunded' ? ['买断退款','Lifetime refund'] : labels[v.kind]
               return (
                 <div
                   className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3"
@@ -121,7 +123,7 @@ export function Rights({ userId }: { userId?: string }) {
                       {stamp(v.createdAt)}
                       {v.endsAt ? ' · ' + t('截至', 'Until') + ' ' + stamp(v.endsAt) : ''}
                     </small>
-                    {v.amount !== undefined && (
+                    {!product.lifetime && v.amount !== undefined && (
                       <small className="block text-sm leading-relaxed text-muted-foreground">
                         {v.amount} {t('积分', 'credits')}
                       </small>

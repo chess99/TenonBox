@@ -409,3 +409,59 @@ test('仅允许站内返回路径，过滤认证循环与敏感查询参数', ()
   assert.equal(siteCookieName(new URL('https://site.example:9000'),'better-auth'),'better-auth')
   assert.equal(siteCookieName(new URL('https://localhost:4511'),'__Secure-better-auth.session_token'),'__Secure-tenon-4511-better-auth.session_token')
 })
+
+test('邮箱登录只返回会话，验证码不可复用，普通用户可销毁身份并重新注册', async t=>{
+  const { product } = await import('../product.ts')
+  const prior={emailOtp:product.emailOtp,selfServiceDeletion:product.selfServiceDeletion}
+  Object.assign(product,{emailOtp:true,selfServiceDeletion:true})
+  t.after(()=>{Object.assign(product,prior)})
+  const { db, execute, register } = await fixture()
+  t.after(()=>db.close())
+  const admin=await register()
+  assert.equal((await execute('auth/delete',{email:person.email},admin.headers)).status,409)
+  const email=other.email
+  const sent=await execute('auth/otp/send',{email})
+  assert.equal(sent.status,200,await sent.clone().text())
+  const otp=(await sent.json()).previewCode
+  assert.match(otp,/^\d{6}$/)
+  assert.equal((await execute('auth/otp/send',{email})).status,429)
+  const login=await execute('auth/otp/verify',{email,otp})
+  assert.equal(login.status,200,await login.clone().text())
+  const result=await login.json()
+  assert.equal(result.token,undefined)
+  assert.equal(result.user.verified,true)
+  const headers={cookie:login.headers.getSetCookie().find(h=>h.includes('session_token='))!.split(';')[0]}
+  assert.ok(!(await execute('auth/otp/verify',{email,otp})).ok)
+  assert.equal((await execute('auth/delete',{email:person.email},headers)).status,403)
+  const deleted=await execute('auth/delete',{email},headers)
+  assert.equal(deleted.status,200,await deleted.clone().text())
+  assert.equal((await (await execute('state',undefined,headers)).json()).user,null)
+  const next=await register(other)
+  assert.notEqual(next.user.id,result.user.id)
+})
+
+test('正式邮箱验证码通过账户邮件发送，不在响应暴露验证码', async t=>{
+  const { product } = await import('../product.ts')
+  const prior=product.emailOtp
+  product.emailOtp=true
+  t.after(()=>{product.emailOtp=prior})
+  const {db,execute}=await fixture({EMAIL_FROM:'noreply@example.org',EMAIL_REPLY_TO:'support@example.org',
+    RESEND_API_KEY:'test-fixture',ADMIN_EMAIL:person.email})
+  t.after(()=>db.close())
+  let otp=''
+  t.mock.method(globalThis,'fetch',async(url:string,options:RequestInit)=>{
+    assert.equal(String(url),'https://api.resend.com/emails')
+    const body=JSON.parse(String(options.body))
+    assert.equal(body.reply_to,'support@example.org')
+    otp=body.text.match(/\b\d{6}\b/)[0]
+    return Response.json({id:'sent'})
+  })
+  const email=person.email
+  const sent=await execute('auth/otp/send',{email})
+  assert.equal(sent.status,200,await sent.clone().text())
+  assert.deepEqual(await sent.json(),{ok:true})
+  assert.ok(otp)
+  const result=await execute('auth/otp/verify',{email,otp})
+  assert.equal(result.status,200,await result.clone().text())
+  assert.equal((await result.json()).user.role,'admin')
+})
