@@ -1,3 +1,4 @@
+import { checkTransaction, fullRefund, orderTotals } from './creem-amounts.ts'
 import { creemOneTime, creemRecurring } from "./types.ts"
 import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
 import { merchantRefundEffects } from "./merchant-refund.ts"
@@ -129,19 +130,26 @@ async function creemNotice(req: Request, raw: string, env: ProviderEnv, mutate: 
   const row = object(event.object)
   if (await creemEvent(env, mutate, event.eventType, row)) return null
   if (event.eventType === "checkout.completed" && row.subscription) return null
+  const mode = env.PAYMENT_TEST_MODE === "true" ? "test" : "prod"
   if (event.eventType === "refund.created" && row.status === "succeeded") {
     const tx = object(row.transaction)
-    if (tx.status !== "refunded" || tx.amount_paid !== tx.refunded_amount) return null
-    ensure(tx.currency === "USD" && typeof tx.amount === "number", "退款金额无效", 400)
+    if (!fullRefund(row, tx, mode)) return null
+    if (row.order && !tx.subscription) {
+      const { price } = checkTransaction(object(row.order), tx, mode)
+      return { type: "refund", reference: string(tx.id), amount: price }
+    }
+    ensure(tx.currency === "USD" && typeof tx.amount === "number" && Number.isSafeInteger(tx.amount) &&
+      tx.amount > 0 && Number(tx.amount_paid) >= tx.amount, "退款金额无效", 400)
     return { type: "refund", reference: string(tx.id), amount: tx.amount }
   }
   if (event.eventType !== "checkout.completed") return null
   const order = object(row.order)
-  ensure(order.status === "paid" && order.currency === "USD" && typeof order.amount === "number" &&
-    order.amount_paid === order.amount_due && typeof order.amount_paid === "number" &&
-    order.amount_paid >= order.amount && !row.subscription && !row.discount, "订单参数无效", 400)
+  ensure(row.mode === mode && row.status === "completed" && order.status === "paid" &&
+    !row.subscription && !row.discount && (row.units === undefined || row.units === 1) &&
+    (order.type === undefined || order.type === "onetime"), "订单参数无效", 400)
+  const { price } = orderTotals(order, mode)
   return { type: "paid", reference: string(order.transaction), sessionId: string(row.id),
-    orderId: string(row.request_id), amount: order.amount }
+    orderId: string(row.request_id), amount: price }
 }
 
 export async function webhook(provider: string, req: Request, raw: string, env: ProviderEnv, mutate: Mutate) {

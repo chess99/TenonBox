@@ -1,3 +1,4 @@
+import { checkTransaction } from './creem-amounts.ts'
 import { aliRequest, cents, wxRequest } from './domestic-client.ts'
 import { domesticAccount, domesticChannel, type DomesticChannel } from './domestic-refunds.ts'
 import { pay } from '../domain/commerce.ts'
@@ -68,8 +69,7 @@ async function paidReference(env: ProviderEnv, o: Order, provider: string, sessi
   if (order.status !== 'paid') return
   const id = string(order.transaction)
   const tx = await read(base + 'transactions?transaction_id=' + encodeURIComponent(id), headers)
-  match(tx.id === id && tx.mode === p.mode && tx.currency === 'USD' && tx.order === string(order.id) &&
-    tx.amount === o.amount && tx.amount_paid === order.amount_paid)
+  checkTransaction(order, tx, live ? 'prod' : 'test')
   if (tx.status !== 'paid' || (tx.refunded_amount != null && tx.refunded_amount !== 0)) return
   return 'creem:' + id
 }

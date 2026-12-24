@@ -49,9 +49,10 @@ for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) tes
     }
     gets++
     if(u.pathname==='/v1/checkouts')return Response.json({id:'chk_test',mode:'test',status:'completed',request_id:orderId,order:{
-      id:'co',currency:'USD',amount:900,amount_due:990,amount_paid:990,status:'paid',transaction:'txn_test'}})
-    if(u.pathname==='/v1/transactions')return Response.json({id:'txn_test',mode:'test',order:'co',currency:'USD',
-      amount:wrong?1:900,amount_paid:990,refunded_amount:partial?120:refunded?990:0,status:partial?'partialRefund':refunded?'refunded':'paid'})
+      id:'co',currency:'USD',amount:900,amount_due:990,amount_paid:990,status:'paid',transaction:'txn_test',
+      fx_currency:'PLN',fx_amount:3600,fx_amount_due:3960,fx_amount_paid:3960}})
+    if(u.pathname==='/v1/transactions')return Response.json({id:'txn_test',mode:'test',order:'co',currency:'PLN',
+      amount:wrong?1:3600,amount_paid:3960,refunded_amount:partial?990:refunded?3960:0,status:partial?'partialRefund':refunded?'refunded':'paid'})
     if(u.pathname.endsWith('/orders/pporder'))return Response.json({id:'pporder',status:'COMPLETED',intent:'CAPTURE',
       purchase_units:[{custom_id:orderId,amount,payee:{merchant_id:'merchant'},payments:{captures:[{id:'capture',status:'COMPLETED',amount}]}}]})
     assert.ok(u.pathname.endsWith('/captures/capture'))

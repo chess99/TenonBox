@@ -60,7 +60,7 @@ export const modules: Record<string, ModuleSpec> = {
       'src/domain/promotions.ts', 'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
       'src/ui/PromoBuyer.tsx', 'src/ui/Promotions.tsx', 'src/ui/Pricing.tsx', 'src/routes/pricing.tsx',
-      'src/providers/creem-subscriptions.ts', 'src/providers/merchant-refund.ts', 'src/providers/checkout-status.ts', 'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/stripe-refunds.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
+      'src/providers/creem-amounts.ts', 'src/providers/creem-subscriptions.ts', 'src/providers/merchant-refund.ts', 'src/providers/checkout-status.ts', 'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/stripe-refunds.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
       'src/providers/domestic.ts', 'src/providers/domestic-client.ts', 'src/providers/domestic-refunds.ts', 'src/providers/qr.ts',
     ],
     npmDeps: [],

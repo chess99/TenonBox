@@ -49,12 +49,12 @@ test("Creem 使用商户产品、含税支付回调及全额退款", { skip: !en
   })
   await open("creem")
   const notice = (body: object) => send("payments/creem/webhook", body, { "creem-signature": hmac("creem-hook", JSON.stringify(body)) })
-  await notice({ eventType: "checkout.completed", object: { id: "ch", request_id: orderId, order: {
+  await notice({ eventType: "checkout.completed", object: { id: "ch", mode:"test", status:"completed", request_id: orderId, order: {
     amount: 900, amount_paid: 990, amount_due: 990, currency: "USD", status: "paid", transaction: "tx",
   } } })
   assert.equal(state().balance, 130)
   await notice({ eventType: "refund.created", object: { status: "succeeded", transaction: {
-    id: "tx", currency: "USD", amount: 900, amount_paid: 990, refunded_amount: 990, status: "refunded",
+    id: "tx", mode:"test", currency: "USD", amount: 900, amount_paid: 990, refunded_amount: 990, status: "refunded",
   } } })
   assert.equal(state().balance, 30)
 })
@@ -314,4 +314,34 @@ test("Stripe 仅预填已验证的本人邮箱，首次选择的语言与回跳�
   await assert.rejects(send("payments/stripe/session",{orderId,locale:"zh",customer_email:"fake@example.org"}))
   ctx.now+=61000
   await send("payments/stripe/session",{orderId,locale:"en"})
+})
+
+test('Creem 本币结账核对原单与交易，拒绝跨环境及缺少金额的退款', {skip:!enabled('billing')}, async t=>{
+  const order={id:'ord',currency:'USD',amount:900,amount_due:990,amount_paid:990,status:'paid',transaction:'txn',
+    fx_currency:'PLN',fx_amount:3600,fx_amount_due:3960,fx_amount_paid:3960}
+  const transaction={id:'txn',order:'ord',currency:'PLN',mode:'test',amount:3600,amount_paid:3960,status:'paid',refunded_amount:0}
+  const {open,orderId,state,send}=setup(t,(url,opts)=>{
+    if(opts.method==='POST')return {id:'ch',checkout_url:'https://test.creem.io/pay'}
+    if(url.includes('/checkouts?'))return {id:'ch',mode:'test',status:'completed',request_id:orderId,order}
+    assert.ok(url.endsWith('transaction_id=txn'))
+    return transaction
+  })
+  const notify=(eventType:string,object:object)=>{
+    const body={eventType,object}
+    return send('payments/creem/webhook',body,{'creem-signature':hmac('creem-hook',JSON.stringify(body))})
+  }
+  await open('creem')
+  await assert.rejects(notify('checkout.completed',{id:'ch',mode:'prod',status:'completed',request_id:orderId,order}))
+  assert.equal(state().balance,30)
+  await send('payments/status',{orderId})
+  assert.equal(state().balance,130)
+  const refund=(patch:object)=>notify('refund.created',{status:'succeeded',refund_currency:'PLN',order,
+    transaction:{...transaction,status:'refunded',refunded_amount:3960,...patch}})
+  await assert.rejects(refund({mode:'prod'}))
+  await assert.rejects(refund({amount_paid:null,refunded_amount:null}))
+  await assert.rejects(refund({order:'different'}))
+  await refund({refunded_amount:990})
+  assert.equal(state().balance,130)
+  await refund({})
+  assert.equal(state().balance,30)
 })

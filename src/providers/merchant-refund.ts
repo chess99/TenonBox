@@ -1,3 +1,4 @@
+import { checkTransaction } from './creem-amounts.ts'
 import { checkDomestic, domesticAccount, domesticChannel, domesticRefundKey, submitDomestic, type DomesticChannel } from './domestic-refunds.ts'
 import { confirmProviderRefund } from '../domain/commerce.ts'
 import type { Context, DomainState, Order, RefundPeriod, StripeRefundRecord } from '../domain/model.ts'
@@ -49,14 +50,21 @@ async function check(env:ProviderEnv, provider:Channel, orderId:string, session:
   const mode=env.PAYMENT_TEST_MODE==='true'?'test':'prod'
   match(c.id===session && c.mode===mode && c.request_id===(recurring?.source??orderId) && c.status==='completed' && (recurring ? (typeof c.subscription==='string'?c.subscription:object(c.subscription).id)===recurring.subscription : !c.subscription))
   const o=object(c.order), t=await api.read('transactions?transaction_id='+encodeURIComponent(txId))
-  match(t.id===txId && t.mode===mode && t.amount===baseAmount && t.currency==='USD' &&
-    Number.isSafeInteger(t.amount_paid) && Number(t.amount_paid)>=baseAmount)
-  if(recurring) match(t.subscription===recurring.subscription && t.type==='invoice')
-  else match(o.transaction===txId && o.amount===baseAmount && o.currency==='USD' && o.amount_due===o.amount_paid &&
-    t.order===string(o.id) && t.amount_paid===o.amount_paid)
-  const gross=Number(t.amount_paid), credit=t.refunded_amount
-  const state= t.status==='refunded' && credit===gross ? 'succeeded' :
-    t.status==='partialRefund' && Number.isSafeInteger(credit) && Number(credit)>0 && Number(credit)<gross ? 'partial' :
+  match(t.id===txId && t.mode===mode)
+  let gross: number
+  if(recurring) {
+    match(t.subscription===recurring.subscription && t.type==='invoice' && t.amount===baseAmount &&
+      t.currency==='USD' && Number.isSafeInteger(t.amount_paid) && Number(t.amount_paid)>=baseAmount)
+    gross=Number(t.amount_paid)
+  } else {
+    const totals=checkTransaction(o,t,mode)
+    match(totals.price===baseAmount)
+    gross=totals.gross
+  }
+  // 管理台展示商品币种的含税价，是否全退按实际扣款币种判断。
+  const paid=Number(t.amount_paid), credit=t.refunded_amount
+  const state= t.status==='refunded' && credit===paid ? 'succeeded' :
+    t.status==='partialRefund' && Number.isSafeInteger(credit) && Number(credit)>0 && Number(credit)<paid ? 'partial' :
     t.status==='paid' && (credit===0 || credit===null) ? 'none' : 'review'
   return { state, gross, account:mode+':'+session }
 }
