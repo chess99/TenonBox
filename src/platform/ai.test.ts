@@ -206,3 +206,37 @@ test('生产超时只释放一次，过期批次不再返还，其他工作区�
   for (const row of [...rows.credit_ledger, ...rows.tasks, ...rows.inbox_messages, ...rows.timeline_events])
     assert.equal(rows.workspaces.find(w => w.id === row.workspace_id)?.owner_user_id, row.user_id)
 })
+
+test('私有 R2 结果从任务入账到本人读取，其他会话及替换路径均不能访问', {skip:!enabled('ai')},async t=>{
+  const objects=new Map<string,Uint8Array<ArrayBuffer>>()
+  let reads=0
+  const {db,execute,register}=await fixture({OPENAI_API_KEY:'local-only', resultStorage:{
+    async put(file,bytes){objects.set(file,bytes)},
+    async get(file){reads++;return new Response(objects.get(file))},
+  }})
+  t.after(()=>db.close())
+  const {headers}=await register()
+  const someone=await register(other)
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    assert.equal(String(url),'https://api.openai.com/v1/images/generations')
+    return Response.json({data:[{b64_json:'iVBORw0KGgo='}]})
+  })
+  const {taskId}=await(await execute('actions/ai.create',{kind:'image',prompt:'paper'},headers)).json()
+  assert.ok(taskId)
+  const run=await execute('ai/run',{taskId,provider:'openai'},headers)
+  assert.equal(run.status,200,await run.clone().text())
+  assert.equal(objects.size,1)
+  const file='tasks/'+taskId+'/object/'+[...objects.keys()][0]
+  assert.equal((await execute(file)).status,401)
+  assert.equal((await execute(file,undefined,someone.headers)).status,404)
+  assert.equal((await execute('tasks/'+taskId+'/object/'+crypto.randomUUID()+'.png',undefined,headers)).status,404)
+  assert.equal(reads,0)
+  const inline=await execute(file,undefined,headers)
+  assert.equal(inline.status,200)
+  assert.match(inline.headers.get('content-disposition')!,/^inline/)
+  assert.equal((await inline.arrayBuffer()).byteLength,8)
+  const saved=await execute('tasks/'+taskId+'/download',undefined,headers)
+  assert.match(saved.headers.get('content-disposition')!,/^attachment/)
+  assert.equal((await saved.arrayBuffer()).byteLength,8)
+  assert.equal(reads,2)
+})

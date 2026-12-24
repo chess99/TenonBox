@@ -100,7 +100,9 @@ const actions = [
       const task = requireItem(s.tasks.find(t => t.id === a.taskId))
       if (a.success) {
         check(a.output, "缺少任务结果")
-        task.output = task.kind === "text" ? a.output : webUrl(a.output)
+        // 私有作品只允许本任务名下的站内对象路径，其他站外结果仍要求 HTTPS。
+        const local = /^\/api\/tasks\/([\w-]{1,128})\/object\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(?:png|jpg|webp|mp3|wav|mp4)$/.exec(a.output)
+        task.output = task.kind === "text" || local?.[1] === task.id ? a.output : webUrl(a.output)
       }
       settle(s, task, now, a.success, a.error)
     }),

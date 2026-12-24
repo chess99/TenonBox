@@ -9,7 +9,7 @@ import { downloadWork, runModel } from "./models.ts"
 import type { Mutate } from "./types.ts"
 import { enqueue, poll } from "./queue.ts"
 import type { Task } from "../domain/model.ts"
-import { signedPut } from "./storage.ts"
+import { signedPut, storeMedia } from "./storage.ts"
 import { providers } from "./index.ts"
 import { env, setup, user } from "./fixtures.ts"
 import { execute } from "../domain/index.ts"
@@ -465,4 +465,31 @@ test("作品下载仅向已配置的存储对象读取，无中转凭据，拒�
   assert.equal(get.mock.callCount(),0)
   const file=await downloadWork(env,task);assert.equal(file.headers.get('content-disposition'),'attachment; filename="mine.png"');assert.equal((await file.arrayBuffer()).byteLength,8)
   large=true;await assert.rejects(downloadWork(env,task))
+})
+
+test('R2 作品在私有路径预览、分段和下载，不信任外部任务路径，公开域名按前缀输出', {skip:!enabled('ai')},async t=>{
+  const objects=new Map<string,Uint8Array<ArrayBuffer>>()
+  const resultStorage={
+    publicUrl:undefined as string|undefined,
+    async put(file:string,bytes:Uint8Array<ArrayBuffer>){objects.set(file,bytes)},
+    async get(file:string){return new Response(objects.get(file))},
+  }
+  t.mock.method(globalThis,'fetch',async()=>{throw Error('不允许访问浏览器提供的 URL')})
+  const bytes=new Uint8Array([137,80,78,71,13,10,26,10])
+  const output=await storeMedia({resultStorage},bytes,'image/png','png','mine')
+  assert.match(output,/^\/api\/tasks\/mine\/object\/[a-f0-9-]{36}\.png$/)
+  const task={id:'mine',kind:'image',status:'succeeded',output} as Task
+  const preview=await downloadWork({resultStorage},task,true,'bytes=2-4')
+  assert.equal(preview.status,206)
+  assert.equal(preview.headers.get('content-range'),'bytes 2-4/8')
+  assert.deepEqual(new Uint8Array(await preview.arrayBuffer()),bytes.slice(2,5))
+  assert.equal((await downloadWork({resultStorage},task,true,'bytes=9-')).status,416)
+  const attachment=await downloadWork({resultStorage},task)
+  assert.equal(attachment.headers.get('content-disposition'),'attachment; filename="mine.png"')
+  await assert.rejects(downloadWork({resultStorage},{...task,id:'not-mine'},true))
+  resultStorage.publicUrl='https://media.example.org/site/works'
+  const published=await storeMedia({resultStorage},bytes,'image/png','png','mine')
+  assert.ok(published.startsWith(resultStorage.publicUrl+'/'))
+  assert.deepEqual(new Uint8Array(await (await downloadWork({resultStorage},{...task,output:published})).arrayBuffer()),bytes)
+  assert.equal(objects.size,2)
 })

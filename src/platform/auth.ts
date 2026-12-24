@@ -96,10 +96,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
   if (name === 'admin/invitations' || name === 'admin/invitations/revoke' || name === 'admin/invitations/state')
     return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':name.endsWith('/state')?'state':'issue',input))
   if (name === 'admin/password') return Response.json(await adminPassword(store,env,req,input))
-  if (name === 'otp/send' || name === 'otp/verify') {
-    check(product.emailOtp, '接口不存在', 404)
-    return sign(store,env,req,name,input)
-  }
+  if (name === 'otp/send' || name === 'otp/verify') return sign(store,env,req,name,input)
   if (name === 'delete' && product.selfServiceDeletion) return closePersonalAccount(store,env,req,input)
   if (name === 'register' || name === 'login' || name === 'logout' || name === 'one-tap') return sign(store,env,req,name,input)
   if (name === 'forgot') {

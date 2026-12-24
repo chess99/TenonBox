@@ -72,7 +72,7 @@ function save(d: Draft) {
 }
 function DownloadLink({ task }: { task: Task }) {
   const { t } = useUi()
-  const local = task.output?.startsWith('/api/tasks/')
+  const local = task.output?.startsWith('/api/tasks/') && task.output.includes('/media.')
   const href =
     task.kind === 'text' ? 'data:text/plain;charset=utf-8,' + encodeURIComponent(task.output ?? '') :
       local ? task.output + '?download=1' : '/api/tasks/' + encodeURIComponent(task.id) + '/download'
@@ -86,9 +86,9 @@ function DownloadLink({ task }: { task: Task }) {
         '.' +
         {
           text: 'txt',
-          image: local ? 'svg' : 'png',
+          image: local ? 'svg' : task.output?.match(/\.(jpg|webp)$/)?.[1] ?? 'png',
           video: local ? 'svg' : 'mp4',
-          music: local ? 'wav' : 'mp3',
+          music: task.output?.endsWith('.wav') ? 'wav' : 'mp3',
         }[task.kind]
       }
       href={href}
@@ -109,7 +109,7 @@ function Output({ task }: { task: Task }) {
       </div>
     )
   if (task.kind === 'music') return <audio className="max-w-full" src={task.output} controls preload="none" />
-  if (task.kind === 'video' && !task.output?.startsWith('/api/tasks/')) return <video className={mediaFrame} src={task.output} controls />
+  if (task.kind === 'video' && !task.output?.endsWith('/media.svg')) return <video className={mediaFrame} src={task.output} controls />
   return <img className={mediaFrame} src={task.output} alt={task.prompt} />
 }
 function mediaProviders(kind: Task['kind'], providers: State['providers']) {

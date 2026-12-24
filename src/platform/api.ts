@@ -24,8 +24,11 @@ import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary, changeSetting, probeSettingDraft } from './settings.ts'
+import { cloudflareAdmin } from './cloudflare-admin.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
+import { enabledEmailOtp, otpLimitId, OtpRetry } from './identity/otp.ts'
+import { InviteDenied } from './identity/control.ts'
 import { installLookup, social } from './identity/bridge.ts'
 import { adminInvitations, policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
 import { openapi } from './protocol.ts'
@@ -66,6 +69,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
     await throttle(store,'file-route:'+address,180)
   }
+  if (settingsEnabled(deployment) && /^\/api\/(account\/avatar|editorial|blog-images|tickets)(?:\/|$)/.test(path)) {
+    const effective = await requestSettings(store,deployment)
+    if (effective.connectedFiles) files = effective.connectedFiles
+  }
   if(path==='/api/account/avatar'||path.startsWith('/api/account/avatar/'))return avatar(store,req,files)
   if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
   if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
@@ -79,6 +86,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const effective=await requestSettings(store,deployment)
       return social(destinations(store,effective),effective,req,(start || callback)![1] as 'google'|'github',!!callback)
     }
+    if (path === '/api/admin/cloudflare' || /^\/api\/admin\/cloudflare-(email|r2)\/callback$/.test(path))
+      return cloudflareAdmin(store, deployment, req)
     if (path === '/api/admin/invitations') return Response.json(await adminInvitations(store,req,'list'))
     if (path==='/ads.txt') {
       const {adsenseId}=await readPresentation(store)
@@ -162,22 +171,24 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     // @end
     // @module ai
     const file = /^\/api\/tasks\/([\w-]+)\/media\.(svg|wav)$/.exec(path)
+    const stored = /^\/api\/tasks\/([\w-]{1,128})\/object\/([a-f0-9-]{36}\.[a-z0-9]{3,4})$/.exec(path)
     const download = /^\/api\/tasks\/([\w-]{1,128})\/download$/.exec(path)
-    if ((file && sandbox(env) || download) && enabled('ai')) {
+    if ((file && sandbox(env) || stored || download) && enabled('ai')) {
       check(!req.headers.has('authorization'), '需要浏览器会话', 403)
       const session = await sessionDigest(req)
       const s = await read(store, async q => {
         await q.identity({ session })
         const user = sessionUser(q.s, session)
         check(user, '请先登录', 401)
-        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${(download ?? file)![1]}
+        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${(stored ?? download ?? file)![1]}
           AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`)
       }, { workspaces: [] })
       const task = s.domain.tasks[0]
-      if (download) {
+      if (stored || download) {
+        if(stored)check(task?.output===path,'作品不存在',404)
         check(task, '作品不存在', 404)
         await throttle(store,'download:'+task.userId,30)
-        return downloadWork(await requestSettings(store,deployment),task)
+        return downloadWork(await requestSettings(store,deployment),task,!!stored && url.searchParams.get('download')!=='1',req.headers.get('range'))
       }
       check(file && task && mediaType(task) === file[2], '作品不存在', 404)
       const headers = new Headers({
@@ -225,7 +236,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const sandboxMode = sandbox(env)
       return Response.json({
         user, operator:!!user && (user.role==='admin' || !!permissions(s,user)?.length),
-        oauth:oauthNames(env), emailOtp:!!product.emailOtp && accountMail(env).mode!=='unavailable',
+        oauth:oauthNames(env), emailOtp:enabledEmailOtp(env),
         sandbox:sandboxMode, plan:plan ?? null, order:data.lifetimeOrder, membership:data.membership,
         checkout:sandboxMode ? 'sandbox' : providers.creemOneTimePlans.includes(product.lifetime.id) ? 'creem' : null,
         site:publicPresentation(await readPresentation(store)),
@@ -275,7 +286,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     const presentation = await readPresentation(store)
     const site = publicPresentation(presentation)
     return Response.json({
-      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, ...(account && {account}), permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
+      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, ...(account && {account}), permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, emailOtpEnabled:enabledEmailOtp(env), registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
       providers: publicProviders(s.domain, env),
       data: {
         ...data, ...summary,
@@ -286,7 +297,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         admin: {
           ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
           auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },
-          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user,requestLanguage(req)) : undefined,
+          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user,requestLanguage(req),env) : undefined,
           roles: s.roleSummary,
         }
       }),
@@ -304,9 +315,9 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   const identity = path.startsWith('/api/auth/')
   await throttle(store, (identity ? 'auth:' : 'post:') + address, identity ? 40 : 240)
   const authName = identity ? path.slice('/api/auth/'.length) : ''
-  if (!identity && path !== '/api/admin/site-presentation') env = await requestSettings(store, deployment)
+  if (!identity && path !== '/api/admin/site-presentation' && path !== '/api/admin/cloudflare') env = await requestSettings(store, deployment)
   else if (authName === 'otp/send' || authName === 'otp/verify') {
-    await throttle(store,authName+':'+address,authName==='otp/send' ? 6 : 15)
+    await throttle(store,authName+':'+await otpLimitId(env,'ip',address),authName==='otp/send' ? 6 : 15)
     env = await requestSettings(store,deployment)
   }
   else if (authName === 'one-tap' || authName === 'one-tap/challenge') env = await requestSettings(store,deployment)
@@ -358,6 +369,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
     return Response.json(await siteEditor(store, req, input))
   }
+  if (path === '/api/admin/cloudflare') return cloudflareAdmin(store, deployment, req, input)
   if (path === '/api/admin/settings/test') return Response.json(await probeSettingDraft(store,deployment,req,input))
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
@@ -387,7 +399,14 @@ export function createApi(db: RelationalDb, env: Settings, options: { files?: Fi
       const known = error instanceof HttpError || (error instanceof Error && 'status' in error &&
         typeof error.status === 'number' && error.status >= 400 && error.status < 500)
       if (!known) console.error('请求处理失败', error instanceof Error ? error.name : 'unknown')
-      response = Response.json({ error: errorText(known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500) }, { status: known ? Number(error.status) : 500 })
+      const otp = new URL(req.url).pathname.startsWith('/api/auth/otp/')
+      const retryAfter = otp && error instanceof HttpError && error.status===429 ?
+        error instanceof OtpRetry ? error.retryAfter : 60 - Math.floor(Date.now()/1000)%60 : undefined
+      response = Response.json({
+        error: errorText(known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500),
+        ...(otp && error instanceof InviteDenied && { errorCode:'invitation_required' }),
+        ...(retryAfter && { retryAfter }),
+      }, { status: known ? Number(error.status) : 500, headers: retryAfter ? {'Retry-After':String(retryAfter)} : undefined })
     }
     if (enabled('agents')) await finishCredentialUsage(store,req).catch(()=>console.warn('Credential usage timestamp unavailable')) // @only agents
     if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'no-store')

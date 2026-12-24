@@ -12,6 +12,8 @@
 | TENON_SANDBOX | 显式设为 true 启用本机沙盒。生产和沙盒数据强制隔离 |
 | ADMIN_EMAIL | 生产站点所有者邮箱，验证后获得管理员权限 |
 | APP_URL | HTTPS 公开根地址，决定邮件、OAuth、支付回跳和同源校验 |
+| EMAIL_OTP_ENABLED | [邮箱验证码登录](identity.md)，生产环境默认关闭 |
+| CLOUDFLARE_OAUTH_CLIENT_ID、CLOUDFLARE_OAUTH_CLIENT_SECRET | [Cloudflare Email 和 R2 授权](cloudflare-connect.md) |
 | EMAIL_FROM、EMAIL_REPLY_TO、RESEND_API_KEY | 已验证的发件地址、可选回复地址（默认回退 `product.json` 的 `supportEmail`）与 Resend 密钥 |
 | BETTER_AUTH_SECRET、BETTER_AUTH_URL | 必需的正式签名密钥；可选的固定认证原点须与 APP_URL 同源 |
 | TENON_REGISTRATION、TENON_BOOTSTRAP_INVITE | open 或 invite；后者仅允许无用户时站点所有者邮箱使用初始邀请码 |
@@ -82,4 +84,4 @@ SQLite、PostgreSQL、D1 和 Turso 采用相同的关系表结构。业务变更
 
 站点页面选择语言，浏览器请求优先发送 `X-Tenon-Language: en|zh`；同源页面来源和 `Accept-Language` 是后备。两者都没有的旧 API 客户端保留中文。验证、找回邮件及链接跟随请求语言。后台客服回复只通知仍启用、已验证邮箱的工单所有者，使用该账户最近一次提交工单时的语言，旧账户无记录时用英文。提醒信不包含工单标题、正文、附件或客户邮箱以外的业务数据。通知按事务提交后投递，失败可重试；渠道受理不代表送达。未确认回执时仍可能重复收到提醒。
 
-正式环境需要有效的 HTTPS 站点根地址与 `EMAIL_FROM`。可选 `EMAIL_REPLY_TO` 设置事务邮件回复地址，未配置时默认回退到 `src/product.json` 中的公开 `supportEmail`（同时展示在页脚）。Resend 使用 `RESEND_API_KEY`；Worker 可在自己的配置中加入 `"send_email":[{"name":"EMAIL"}]` 并把 `EMAIL_PROVIDER` 设为 `cloudflare`。先在提供商验证发信域并开通发送服务；只配置 Email Routing 不等于能向站点用户发事务邮件。配置了绑定时默认选择 Cloudflare；显式选定服务不可用时不自动换渠道。验证、找回与客服信均含品牌 HTML 与纯文本。不要把真实收件人、邮件令牌或服务密钥写入日志或回归用例。
+正式环境需要有效的 HTTPS 站点根地址与发件地址，可使用 `EMAIL_FROM` 或[后台授权](cloudflare-connect.md)。可选 `EMAIL_REPLY_TO` 设置事务邮件回复地址，未配置时默认回退到 `src/product.json` 中的公开 `supportEmail`（同时展示在页脚）。Resend 使用 `RESEND_API_KEY`；Worker 可在自己的配置中加入 `"send_email":[{"name":"EMAIL"}]` 并把 `EMAIL_PROVIDER` 设为 `cloudflare`。先在提供商验证发信域并开通发送服务；只配置 Email Routing 不等于能向站点用户发事务邮件。配置了绑定时默认选择 Cloudflare；显式选定服务不可用时不自动换渠道。验证、找回与客服信均含品牌 HTML 与纯文本。不要把真实收件人、邮件令牌或服务密钥写入日志或回归用例。

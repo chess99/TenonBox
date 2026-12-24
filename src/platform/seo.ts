@@ -8,6 +8,7 @@ import { publicPresentation, readPresentation } from './site-presentation.ts'
 import type { PublicSite } from '../contracts/site-presentation.ts'
 import { read, reconcile } from './db/select.ts'
 import { policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
+import { enabledEmailOtp } from './identity/otp.ts'
 import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
 import { view, type DomainState } from '../domain/index.ts'
@@ -85,7 +86,7 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   const effectiveEnv = await requestSettings(store, env, records)
   const domain = visible(records.domain)
   const state = {
-    site, user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode, registration:registrationPolicy(effectiveEnv), googleOneTapClient:enabledOneTap(effectiveEnv),
+    site, user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode, emailOtpEnabled: enabledEmailOtp(effectiveEnv), registration:registrationPolicy(effectiveEnv), googleOneTapClient:enabledOneTap(effectiveEnv),
     providers: publicProviders(domain, effectiveEnv),
     data: view(domain, context(records, effectiveEnv, null)),
   }

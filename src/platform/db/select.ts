@@ -1013,6 +1013,7 @@ export async function maintain(db: RelationalDb) {
       ['identity_sessions', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],
       ['identity_verifications', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],
       ['identity_challenges', 'id', sql`expires_at<=${now}`],
+      ['credentials', 'id', sql`id IN ('pending:email','pending:r2') AND updated_at<=${now-600000}`],
       ['verification_codes', 'digest', sql`expires_at<=${now}`],
       ['idempotency_receipts', 'key', sql`expires_at<=${now}`],
       ['outbox_deliveries', 'id', sql`id IN (SELECT id FROM outbox_deliveries WHERE status='sent' ${newest} LIMIT 100 OFFSET 100)`],

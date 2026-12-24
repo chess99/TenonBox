@@ -122,6 +122,7 @@ export type State = {
   sandbox: boolean
   account?: {hasPassword:boolean; providers:string[]}
   accountMail: 'sandbox' | 'configured' | 'unavailable'
+  emailOtpEnabled?: boolean
   oauth: string[]
   registration?: 'open' | 'invite'
   googleOneTapClient?: string

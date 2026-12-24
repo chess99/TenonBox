@@ -10,6 +10,7 @@ import { Alert, Badge } from '../components/ui/feedback'
 import { paperStyle, titleStyle } from '../components/blocks/document-page'
 import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values, type Result } from './common'
 import { AuthSocial } from './AuthSocial'
+import { EmailOtp } from './EmailOtp'
 
 const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }))) // @only support
 const Keys = lazy(() => import('./Keys').then(m => ({ default: m.Keys }))) // @only agents
@@ -28,8 +29,9 @@ const panel = paperStyle + ' grid content-start gap-5'
 export function Auth() {
   const {
     t,
-    state: { registration, data, accountMail },
+    state: { registration, data, accountMail, emailOtpEnabled },
     en,
+    busy,
     path,
     run,
     go,
@@ -43,6 +45,11 @@ export function Auth() {
   const login = !(register || forgot || reset || verify)
   const inviteOnly = register && registration === 'invite'
   const [invite, setInvite] = useState('')
+  const [email, setEmail] = useState('')
+  const [useCode, setUseCode] = useState(false)
+  const [otpPending, setOtpPending] = useState(false)
+  const canUseCode = (login || register) && emailOtpEnabled && accountMail !== 'unavailable'
+  const otp = canUseCode && useCode
   const [ready, setReady] = useState(false)
   useEffect(() => setReady(true), [])
   const navigate = useNavigate()
@@ -57,8 +64,6 @@ export function Auth() {
     }
     void navigate({ to, search: Object.fromEntries(new URLSearchParams(query)) })
   }
-  const [otpEmail, setOtpEmail] = useState('')
-  const [previewCode, setPreviewCode] = useState('')
   const title = register
     ? t('创建账户', 'Create account')
     : forgot
@@ -73,6 +78,12 @@ export function Auth() {
   const query = new URLSearchParams(search)
   const ref = query.get('ref') || undefined,
     token = query.get('token')
+  const invitationField = <label className={field}>
+    {t('邀请码','Invitation code')}
+    <Input id="auth-invite" value={invite} onChange={e=>setInvite(e.target.value)} autoComplete="off"
+      spellCheck={false} maxLength={128} required disabled={otpPending} />
+    <small className="font-normal text-muted-foreground">{t('本站仅接受邀请注册；推广链接不包含注册权限。','An invitation is required. A referral link does not grant access.')}</small>
+  </label>
   return (
     <main aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
       <img src="/tenon.svg" alt="" width="40" height="42" />
@@ -93,8 +104,22 @@ export function Auth() {
       )}
       {/* @end */}
       {(login || register || forgot) && accountMail === 'unavailable' && <Alert>{t(unavailableZh, unavailableEn)}</Alert>}
-      {(register || forgot) && accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
-      {forgot && accountMail === 'unavailable' ? null : message ? (
+      {!otp && (register || forgot) && accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
+      {canUseCode && <fieldset className="grid min-w-0 grid-cols-2 gap-1 rounded-control bg-muted p-1" disabled={!ready || busy || otpPending}>
+        <legend className="sr-only">{t('邮箱验证方式', 'Email sign-in method')}</legend>
+        {[false, true].map(byCode=>
+          <label key={String(byCode)} className="relative cursor-pointer">
+            <input type="radio" name="email-method" className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default" value={byCode ? 'code' : 'password'}
+              checked={useCode === byCode} onChange={()=>setUseCode(byCode)} />
+            <span className="flex min-h-11 items-center justify-center rounded-md px-1 text-center text-sm font-semibold text-muted-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-paper peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+              {byCode ? t('邮箱验证码','Email code') : t('使用密码','Use password')}
+            </span>
+          </label>
+        )}
+      </fieldset>}
+      {otp ? <EmailOtp key={path} register={register} email={email} onEmail={setEmail} invite={invite.trim()}
+        invitationField={invitationField} referral={ref} onPending={setOtpPending} onSignedIn={()=>signedIn({})} />
+      : forgot && accountMail === 'unavailable' ? null : message ? (
         <>
           <Alert>{message}</Alert>
           {url && (
@@ -127,11 +152,7 @@ export function Auth() {
               { ...fields, ref, ...(inviteOnly && { invite:invite.trim() }) }, signedIn)
           }}
         >
-          {inviteOnly && <label className={field}>
-            {t('邀请码','Invitation code')}
-            <Input value={invite} onChange={e=>setInvite(e.target.value)} autoComplete="off" spellCheck={false} maxLength={128} required />
-            <small className="font-normal text-muted-foreground">{t('本站仅接受邀请注册；推广链接不包含注册权限。','An invitation is required. A referral link does not grant access.')}</small>
-          </label>}
+          {inviteOnly && invitationField}
           {register && (
             <label className={field}>
               {t('昵称', 'Name')}
@@ -141,7 +162,8 @@ export function Auth() {
           {!reset && !verify && (
             <label className={field}>
               {t('邮箱', 'Email')}
-              <Input type="email" name="email" autoComplete="email" required placeholder="name@example.com" />
+              <Input type="email" name="email" autoComplete="email" required placeholder="name@example.com"
+                defaultValue={email} onChange={e=>setEmail(e.target.value)} />
             </label>
           )}
           {!forgot && !verify && (
@@ -169,32 +191,7 @@ export function Auth() {
           </Send>
         </form>
       )}
-      {(login || register) && product.emailOtp && accountMail !== 'unavailable' && (
-        <details className="rounded-control border border-border p-4">
-          <summary className="cursor-pointer font-semibold">{t('邮箱验证码登录','Sign in with an email code')}</summary>
-          <form method="post" className="mt-3 grid gap-3" onSubmit={e=>{
-            const fields=values(e)
-            if (otpEmail) void run('auth/otp/verify',{email:otpEmail,otp:fields.otp,invite:invite || undefined},signedIn)
-            else void run('auth/otp/send',{email:fields.email},r=>{
-              setOtpEmail(fields.email)
-              setPreviewCode(r.previewCode ?? '')
-            })
-          }}>
-            <label className={field}>{t('邮箱地址','Email address')}
-              <Input required name="email" type="email" autoComplete="email" readOnly={!!otpEmail} />
-            </label>
-            {otpEmail && <>
-              <label className={field}>{t('6 位验证码，5 分钟内有效','6-digit code, valid for 5 minutes')}
-                <Input required name="otp" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"/>
-              </label>
-              {previewCode && <small>{t('本机沙盒验证码','Local sandbox code')} · {previewCode}</small>}
-              <Button type="button" variant="outline" onClick={()=>setOtpEmail('')}>{t('重新发送或更换邮箱','Resend or change email')}</Button>
-            </>}
-            <Send disabled={!ready || (inviteOnly && !invite)}>{otpEmail ? t('验证并登录','Verify and sign in') : t('发送验证码','Send code')}</Send>
-          </form>
-        </details>
-      )}
-      {(login || register) && <AuthSocial callbackUrl={after.callbackUrl} register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
+      {(login || register) && !otpPending && <AuthSocial key={otp ? 'otp' : 'password'} callbackUrl={after.callbackUrl} register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
       {!verify && (
         <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'} search={after}>
           {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}
@@ -206,7 +203,7 @@ export function Auth() {
 
 export function Account() {
   const {
-    state: { user, account, accountMail },
+    state: { user, account, accountMail, emailOtpEnabled },
     busy,
     run,
     t,
@@ -268,8 +265,8 @@ export function Account() {
         <section className={panel}>
           <h2 className={heading}>{t('已绑定的登录方式', 'Connected sign-in methods')}</h2>
           <ul className="grid gap-2">
-            {product.emailOtp && accountMail!=='unavailable' && <li>{t('邮箱验证码','Email code')}</li>}
             {account?.hasPassword && <li>{t('邮箱与密码', 'Email and password')}</li>}
+            {emailOtpEnabled && accountMail !== 'unavailable' && <li>{t('邮箱验证码', 'Email code')}</li>}
             {account?.providers.map(provider => <li key={provider}>{provider === 'github' ? 'GitHub' : 'Google'}</li>)}
           </ul>
         </section>
@@ -303,7 +300,7 @@ export function Account() {
           <Send>{t('修改密码', 'Update password')}</Send>
         </form> : account && <section className={panel}>
           <h2 className={heading}>{t('账户密码', 'Account password')}</h2>
-          <p>{t('你使用第三方账户登录，尚未设置本站密码。', 'You sign in with a connected account and haven’t set a password here.')}</p>
+          <p>{t('你还没有设置账户密码。', 'You haven’t set a password yet.')}</p>
           {accountMail === 'unavailable' ? <Alert>{t(unavailableZh, unavailableEn)}</Alert> :
             <Link className={textLink} to="/forgot">{t('通过邮箱设置初始密码', 'Set your first password by email')}</Link>}
         </section>}
@@ -313,9 +310,9 @@ export function Account() {
 }
 
 function AccountOverview() {
-  const { state:{user, data, account, accountMail}, t } = useUi()
+  const { state:{user, data, account, emailOtpEnabled, accountMail}, t } = useUi()
   const u = user!
-  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword) + Number(!!product.emailOtp && accountMail!=='unavailable')
+  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword) + Number(!!emailOtpEnabled && accountMail !== 'unavailable')
   return <Layout title={t('账户概览','Account overview')}>
     <section className={panel}>
       <h2 className={heading}>{u.name}</h2>

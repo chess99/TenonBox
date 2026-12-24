@@ -10,6 +10,10 @@
 
 站点身份、APP_URL、数据库连接、OAuth 回调原点及主密钥由部署环境决定。Google/GitHub 的客户端 ID、客户端密钥和 One Tap 开关可单独委托给下述凭据管理。公共页面只接收显示字段、可用登录方式、注册策略和启用 One Tap 所必需的公开 Google 客户端 ID。此页不能更改回调或外部请求的目标，也不会公开后台分页选项或凭据。
 
+## Cloudflare 快速连接
+
+在「服务配置」可分别连接 Cloudflare Email 和 R2。支持自有 OAuth 客户端、受信任的授权服务和手动配置。发信测试只发给已验证的所有者，存储测试在桶内写入、核对并清理临时文件。详见[授权、权限与迁移](cloudflare-connect.md)。
+
 ## 后台凭据管理
 
 此功能默认关闭，仅面向正式部署的站点所有者。普通管理员、权限组、API 令牌和 MCP 都没有配置权限。沙盒不开放此入口。设置、替换和删除均要求重新验证当前账户密码。
@@ -19,7 +23,7 @@
 1. 用部署环境配置 HTTPS 的 APP_URL、ADMIN_EMAIL 和发信服务。先完成所有者邮箱验证，并确认账户已设置密码。仅通过 OAuth 登录的账户可先使用邮件重置流程设置密码。
 2. 生成独立的 32 字节随机密钥，以 64 个十六进制字符保存为 TENON_SETTINGS_KEY。请使用安全的密钥生成和托管工具。不要复用数据库密码、备份口令或任何服务商令牌，也不要将它写进源码、公开配置、前端变量或日志。所有运行实例应使用同一密钥。
 3. 在运行环境设置 TENON_SETTINGS_ENABLED=true，确保 TENON_SANDBOX 未开启。Node 及框架适配器使用服务进程环境，Workers 使用后台变量和 Secrets。部署后由站点所有者登录管理后台的凭据设置页。
-4. 每次只保存一个字段。凭据值需为 8–2048 个可见 ASCII 字符，不能包含空格或换行；群机器人 URL 只接受各区域固定主机和路径，语言只接受 en/en-US/zh/zh-CN；`GOOGLE_ONE_TAP` 只接受小写 `true` 或 `false`。已存在于部署环境的同名变量始终优先且锁定，包括显式设置为空的变量。若需改用数据库保存，先评估停机影响，备妥原凭据，再从所有实例移除对应环境变量。
+4. 普通凭据每次只保存一个字段，Cloudflare 连接按服务整组保存。凭据值需为 8–2048 个可见 ASCII 字符，不能包含空格或换行；群机器人 URL 只接受各区域固定主机和路径，语言只接受 en/en-US/zh/zh-CN；`GOOGLE_ONE_TAP` 和 `EMAIL_OTP_ENABLED` 只接受小写 `true` 或 `false`。已存在于部署环境的同名变量始终优先且锁定，包括显式设置为空的变量。若需改用数据库保存，先评估停机影响，备妥原凭据，再从所有实例移除对应环境变量。
 
 ## 支持范围
 
@@ -34,10 +38,11 @@
 | fal、Kie | FAL_KEY、KIE_API_KEY |
 | Google、GitHub OAuth | GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、GITHUB_CLIENT_ID、GITHUB_CLIENT_SECRET |
 | Google One Tap | GOOGLE_ONE_TAP |
+| 邮箱验证码登录 | EMAIL_OTP_ENABLED |
 | Resend | RESEND_API_KEY |
 | 飞书、Lark | FEISHU_WEBHOOK_URL / LARK_WEBHOOK_URL，对应区域的 *_SIGNING_SECRET、*_LOCALE |
 
-页面按产品启用的功能筛选字段。部署指定了 OPENAI_BASE_URL 时，OpenAI 凭据不在后台开放，已加密的数据库值也不会发往该地址。不接受自定义身份提供商或回调目标。Google/GitHub 登录需成对配置 ID 和密钥，回调由可信站点原点固定为 /api/identity/callback/google 或 /api/identity/callback/github。仅当正式 HTTPS 站点配置了 Google 且显式启用 One Tap 时才向前台提供 Google 客户端 ID，客户端密钥从不回显。数据库、认证签名主密钥、站点所有者、邀请注册策略、发信地址、支付测试开关、人民币收款配置、除白名单群机器人以外的服务地址和存储桶仍由部署环境管理。详见 [认证与恢复](identity.md)。商品映射、模型版本、结果存储等前置条件详见 [服务商配置](providers.md)。
+页面按产品启用的功能筛选字段。部署指定了 OPENAI_BASE_URL 时，OpenAI 凭据不在后台开放，已加密的数据库值也不会发往该地址。不接受自定义身份提供商或回调目标。Google/GitHub 登录需成对配置 ID 和密钥，回调由可信站点原点固定为 /api/identity/callback/google 或 /api/identity/callback/github。仅当正式 HTTPS 站点配置了 Google 且显式启用 One Tap 时才向前台提供 Google 客户端 ID，客户端密钥从不回显。数据库、认证签名主密钥、站点所有者、邀请注册策略、支付测试开关、人民币收款配置、OAuth 客户端及中转服务地址由部署环境管理。Cloudflare 连接仅使用经校验的发件人、端点和存储桶。详见 [认证与恢复](identity.md)。商品映射、模型版本、结果存储等前置条件详见 [服务商配置](providers.md)。
 
 ## 安全与恢复
 

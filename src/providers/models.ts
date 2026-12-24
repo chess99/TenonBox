@@ -6,11 +6,11 @@ import { ensure, first, https, object, post, string } from "./http.ts"
 import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
 import { isOpenRouter, providers, type Mutate, type ProviderEnv } from "./types.ts"
 
-async function storePng(base64: string, env: ProviderEnv) {
+async function storePng(base64: string, env: ProviderEnv, taskId:string) {
   ensure(base64.length < 28_000_000)
   const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
   ensure([137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n))
-  return storeMedia(env, bytes, "image/png", "png")
+  return storeMedia(env, bytes, "image/png", "png", taskId)
 }
 
 async function generate(env: ProviderEnv, task: Task, model: string, messages: ReturnType<typeof history>) {
@@ -34,7 +34,7 @@ async function generate(env: ProviderEnv, task: Task, model: string, messages: R
       model: env.OPENAI_IMAGE_MODEL ?? "gpt-image-1.5", prompt: prompt + "\nStyle: " + task.style,
       size, n: 1, output_format: "png", quality: "medium",
     }, 150000)
-    return storePng(string(first(reply.data).b64_json), env)
+    return storePng(string(first(reply.data).b64_json), env, task.id)
   }
   const reply = await post(base + "/chat/completions", headers, {
     model: env.OPENAI_MODEL ?? "gpt-4.1-mini", messages,
@@ -162,8 +162,30 @@ async function readMedia(task: Task, response: Response, read: <T>(p:Promise<T>)
 }
 
 // Resolve from a trusted storage prefix, never fetch an arbitrary task URL or forward request credentials.
-export async function downloadWork(env: ProviderEnv, task: Task) {
+export async function downloadWork(env: ProviderEnv, task: Task, preview=false, range?:string|null) {
   ensure(task.status === 'succeeded' && task.output && task.kind !== 'text', '作品不存在', 404)
+  const filename=task.output.split('/').at(-1)!
+  const bucket=env.resultStorage
+  const internal='/api/tasks/'+task.id+'/object/'
+  if (bucket && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(?:png|jpg|webp|mp3|wav|mp4)$/.test(filename) &&
+      (task.output===internal+filename || (bucket.publicUrl && task.output===bucket.publicUrl+'/'+filename))) {
+    const data=await readMedia(task,await bucket.get(filename),p=>p)
+    ensure(data.bytes && data.mime && data.ext,'文件不可用',502)
+    const headers=new Headers({'content-type':data.mime,'cache-control':'private, no-store','accept-ranges':'bytes',
+      'content-disposition':(preview?'inline':'attachment')+`; filename="${task.id}.${data.ext}"`,
+      'x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox"})
+    const size=data.bytes.length
+    if(preview && range){
+      const match=/^bytes=(\d*)-(\d*)$/.exec(range)
+      const first=match?.[1]?Number(match[1]):Math.max(0,size-Number(match?.[2]))
+      const last=match?.[1] && match[2]?Math.min(Number(match[2]),size-1):size-1
+      if(!match || !Number.isSafeInteger(first) || first>last)return new Response(null,{status:416,headers:{'content-range':'bytes */'+size}})
+      headers.set('content-range',`bytes ${first}-${last}/${size}`)
+      return new Response(data.bytes.slice(first,last+1),{headers,status:206})
+    }
+    return new Response(data.bytes,{headers})
+  }
+  ensure(!preview,'作品不存在',404)
   let target: URL
   try {
     const source = https(task.output)
@@ -245,7 +267,7 @@ export async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown,
       if (media?.retry) { pending = true; progress = media.retry }
       else if (media?.bytes && await checkpoint("storing")) {
         progress = "storage_unconfirmed"
-        try { output = await storeMedia(env, media.bytes, media.mime, media.ext) }
+        try { output = await storeMedia(env, media.bytes, media.mime, media.ext, task.id) }
         catch { /* PUT 可能已落盘。不二次写入或扣积分。 */ }
       }
     }

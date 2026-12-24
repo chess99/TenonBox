@@ -86,7 +86,9 @@ async function readTables(rows: Reader, names: string[]) {
   const data: Data = Object.create(null)
   for (const name of names) {
     if (name === 'identity_sessions' || name === 'identity_verifications' || name === 'identity_challenges' || name === 'verification_codes') { data[name] = []; continue }
-    const records = await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
+    const records = name==='credentials'
+      ? await rows(sql`SELECT * FROM credentials WHERE id NOT IN ('pending:email','pending:r2')`)
+      : await rows(sql`SELECT * FROM ${sql.identifier(name)}`)
     data[name] = keys.has(name) ? normalize(name, name==='app_config'?records.filter(row=>row.key!=='identity:sandbox-key'):records) : records
   }
   return data

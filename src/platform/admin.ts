@@ -109,6 +109,7 @@ export async function testService(env: Settings, id: unknown, singleDraft=false)
   if(id==='webhook') valid=secureURL(env.NOTIFY_WEBHOOK_URL) && (env.NOTIFY_SECRET?.length??0)>=8
   if(id==='google'||id==='github') valid=!!configuredOrigin(env)
   // @module ai
+  if(id==='images' && env.testR2) return {ok:true,evidence:'configuration' as const}
   if(id==='images') valid=hasBucket(env) ? secureURL(env.S3_ENDPOINT,true) && secureURL(env.S3_PUBLIC_URL) &&
     /^[a-z0-9][a-z0-9.-]+$/.test(env.S3_BUCKET!) && /^[a-z0-9-]+$/.test(env.S3_REGION!)
     : secureURL(env.IMAGE_PUT_URL) && secureURL(env.IMAGE_PUBLIC_URL)

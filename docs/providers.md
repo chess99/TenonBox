@@ -1,5 +1,7 @@
 # 服务商配置与结算
 
+[Cloudflare Email 与 R2 配置和测试](cloudflare-connect.md)支持 OAuth、授权中转和手动接入。
+
 本机沙盒（TENON_SANDBOX=true）拒绝外部支付和模型请求。要联调供应商测试环境，请使用独立数据库、HTTPS 的 APP_URL、TENON_SANDBOX=false 和 PAYMENT_TEST_MODE=true，并使用各自测试凭据。PAYMENT_TEST_MODE 只切换 Creem、PayPal 地址和 Stripe 事件环境校验，Stripe API 实际环境由密钥决定。模型接口没有此测试模式，配置真实凭据会产生费用。优先使用服务端环境变量，部分字段也支持由站点所有者[加密配置](settings.md)。离线协议测试替换了 fetch，未连接真实账号，未验证商户开通状态、审核、线上税费、模型权限或额度。
 
 ## 收款与退款

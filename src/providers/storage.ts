@@ -16,7 +16,7 @@ export function hasBucket(env: ProviderEnv) {
 }
 
 export function hasStorage(env: ProviderEnv) {
-  return hasBucket(env) || Boolean(env.IMAGE_PUT_URL && env.IMAGE_WRITE_TOKEN && env.IMAGE_PUBLIC_URL)
+  return !!env.resultStorage || hasBucket(env) || Boolean(env.IMAGE_PUT_URL && env.IMAGE_WRITE_TOKEN && env.IMAGE_PUBLIC_URL)
 }
 
 // S3 路径式 PUT，桶名和文件名只使用无需额外路径转义的字符，签名范围与实际请求一致。
@@ -47,9 +47,14 @@ export async function signedPut(env: ProviderEnv, file: string, mime: string,
   return { target, headers: { ...labels, authorization } }
 }
 
-export async function storeMedia(env: ProviderEnv, bytes: Uint8Array<ArrayBuffer>, mime: string, ext: string) {
+export async function storeMedia(env: ProviderEnv, bytes: Uint8Array<ArrayBuffer>, mime: string, ext: string, taskId?:string) {
   ensure(hasStorage(env))
   const file = crypto.randomUUID() + "." + ext
+  if (env.resultStorage) {
+    ensure(taskId && /^[a-zA-Z0-9_-]{1,128}$/.test(taskId) && /^(png|jpg|webp|mp3|wav|mp4)$/.test(ext))
+    await env.resultStorage.put(file,bytes,mime)
+    return (env.resultStorage.publicUrl ?? '/api/tasks/'+taskId+'/object')+'/'+file
+  }
   const read = https(hasBucket(env) ? env.S3_PUBLIC_URL : env.IMAGE_PUBLIC_URL)
   read.pathname = read.pathname.replace(/\/?$/, "/" + file)
   let target: URL, headers: Record<string, string>

@@ -1,18 +1,20 @@
-import { configuredOrigin } from '../contracts/site-origin.ts'
+import { derive, open, seal, type Sealed } from './credential-seal.ts'
+import { resolveCloudflare, type ConnectionKey } from './cloudflare-connect.ts'
 import { testService } from './admin.ts'
 import { botEndpoint } from './service-probes.ts'
 import { read, write } from './db/select.ts'
-import { enabled } from '../product.ts'
+import { enabled, product } from '../product.ts'
 import type { User } from '../domain/index.ts'
 import { sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import {
-  check, day, hex, record, sandbox, throttle,
+  check, day, record, sandbox, throttle,
   type Input, type Settings, type SelectedRecords,
 } from './model.ts'
 import { HttpError, type RelationalDb } from './storage.ts'
 
 // Allowlisted service settings only. Bot URLs have fixed vendor hosts; arbitrary endpoints and deployment identity are immutable.
 const fields = [
+  ['EMAIL_OTP_ENABLED', 'Email OTP', 'Enabled (true/false)', 'identity'],
   // @module billing
   ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
   ['STRIPE_WEBHOOK_SECRET', 'Stripe', '回调签名密钥', 'billing'],
@@ -43,8 +45,7 @@ const fields = [
   ['RESEND_API_KEY', 'Resend', 'API 密钥', 'email'],
 ] as const
 type Field = typeof fields[number][0]
-type Sealed = { iv: string; box: string }
-export type CredentialVault = Partial<Record<Field, Sealed>>
+export type CredentialVault = Partial<Record<Field | ConnectionKey, Sealed>>
 
 export function settingsEnabled(env: Settings) {
   return !sandbox(env) && env.TENON_SETTINGS_ENABLED === 'true'
@@ -53,7 +54,7 @@ function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
     (module === 'notify' || module === 'email' || module === 'identity' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
 }
-function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
+export function isOwner(s: SelectedRecords, env: Settings, user: User | null): user is User {
   return !!user && user.role === 'admin' && user.verified && !s.disabled[user.id] &&
     user.email === env.ADMIN_EMAIL?.trim().toLowerCase() && !!s.passwords[user.id]
 }
@@ -66,53 +67,17 @@ const bilingualLabels:Record<string,[string,string]>={
   'Bot webhook':['机器人 Webhook','Bot webhook'],'Bot signing secret':['机器人签名密钥','Bot signing secret'],
   'Bot language (en/zh)':['机器人语言（en/zh）','Bot language (en/zh)'],
 }
-export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null,language:'en'|'zh'='zh') {
+export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null,language:'en'|'zh'='zh',effective:Settings=env) {
   if (!settingsEnabled(env) || !isOwner(s, env, user)) return undefined
   return {
     fields: active(env).map(([id, service, label]) => ({
+      ...(id==='EMAIL_OTP_ENABLED' && {enabled:effective.EMAIL_OTP_ENABLED===undefined?!!product.emailOtp:effective.EMAIL_OTP_ENABLED==='true'}),
+      ...(id==='GOOGLE_ONE_TAP' && {enabled:effective.GOOGLE_ONE_TAP==='true'}),
       id, service, label:bilingualLabels[label]?.[language==='en'?1:0]??label,
       source: env[id] !== undefined ? 'environment' : s.credentials?.[id] ? 'database' : 'unset',
       configured: env[id] !== undefined ? !!env[id] : !!s.credentials?.[id],
     })),
   }
-}
-
-const encode = (text: string) => new TextEncoder().encode(text)
-const decode = (text: string) => {
-  if (!/^(?:[\da-f]{2})+$/i.test(text)) throw new Error('encoding')
-  return Uint8Array.from(text.match(/../g)!, v => parseInt(v, 16))
-}
-const aad = (id: Field) => encode('tenonbox:settings:v1:' + id)
-
-async function derive(env: Settings) {
-  const raw = env.TENON_SETTINGS_KEY
-  check(raw && /^[\da-f]{64}$/i.test(raw) && configuredOrigin(env)?.startsWith('https://') && env.ADMIN_EMAIL?.trim(),
-    '凭据管理的部署配置不完整', 503)
-  const root = await crypto.subtle.importKey('raw', decode(raw), 'HKDF', false, ['deriveKey'])
-  const params = (scope: string) => ({
-    name: 'HKDF', hash: 'SHA-256', salt: encode('tenonbox:settings:v1'), info: encode(scope),
-  })
-  const key = await crypto.subtle.deriveKey(params('seal'), root,
-    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
-  async function sign(parts: unknown[]) {
-    const mac = await crypto.subtle.deriveKey(params('receipt'), root,
-      { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
-    return hex(await crypto.subtle.sign('HMAC', mac, encode(JSON.stringify(parts))))
-  }
-  return { key, sign }
-}
-
-async function seal(key: CryptoKey, id: Field, value: string): Promise<Sealed> {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const box = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(id) }, key, encode(value))
-  return { iv: hex(iv.buffer), box: hex(box) }
-}
-
-async function open(key: CryptoKey, id: Field, entry: Sealed) {
-  const plain = await crypto.subtle.decrypt({
-    name: 'AES-GCM', iv: decode(entry.iv), additionalData: aad(id),
-  }, key, decode(entry.box))
-  return new TextDecoder('utf-8', { fatal: true }).decode(plain)
 }
 
 // 每次请求从数据库加载一份独立快照。任何解密错误都中止本请求，不使用陈旧值。
@@ -127,13 +92,14 @@ export async function requestSettings(store: RelationalDb, deployment: Settings,
       if (deployment[id] !== undefined || !Object.hasOwn(credentials, id)) continue
       resolved[id] = await open(key, id, credentials[id]!)
     }
+    await resolveCloudflare(store, resolved, credentials, key)
   } catch { throw new HttpError(503, '服务凭据无法解密，请检查部署配置') }
   return resolved
 }
 
 function validFieldValue(id:Field,value:unknown):value is string {
   if(typeof value!=='string') return false
-  if(id==='GOOGLE_ONE_TAP') return ['true','false'].includes(value)
+  if(id==='GOOGLE_ONE_TAP' || id==='EMAIL_OTP_ENABLED') return ['true','false'].includes(value)
   if(id==='LARK_LOCALE' || id==='FEISHU_LOCALE') return ['en','zh','en-US','zh-CN'].includes(value)
   if(id==='LARK_WEBHOOK_URL' || id==='FEISHU_WEBHOOK_URL') return botEndpoint(id==='LARK_WEBHOOK_URL'?'lark':'feishu',value)
   return /^[!-~]{8,2048}$/.test(value)

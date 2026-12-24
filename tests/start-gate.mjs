@@ -19,7 +19,7 @@ const signer=acquisition ? (await import('./google-identity.ts')).googleFixture(
 const oidc=signer ? {key:signer.key,token:signer.issue()} : null
 const bootInvite=randomUUID()+randomUUID()
 const authGate=option==='--identity'
-const identity = authGate ? {TENON_REGISTRATION:'invite',TENON_BOOTSTRAP_INVITE:bootInvite,ADMIN_EMAIL:'owner@example.invalid'} : acquisition ? {GOOGLE_CLIENT_ID:'gate-client',GOOGLE_CLIENT_SECRET:'fixture-only'} : {}
+const identity = authGate ? {EMAIL_OTP_ENABLED:'true',TENON_REGISTRATION:'invite',TENON_BOOTSTRAP_INVITE:bootInvite,ADMIN_EMAIL:'owner@example.invalid'} : acquisition ? {GOOGLE_CLIENT_ID:'gate-client',GOOGLE_CLIENT_SECRET:'fixture-only'} : {}
 assert(entry && ['node','d1'].includes(target), 'Usage: node tests/start-gate.mjs (node|d1) BUILT_ENTRY_OR_CONFIG')
 const marker = randomUUID()
 const socket = createServer().listen(0,'127.0.0.1')
@@ -95,7 +95,16 @@ async function api(path, input, cookie='', status=200) {
   })
   assert.equal(res.status,status,path+' HTTP '+res.status)
   const data=await res.json()
-  if (status===200 && (path === 'auth/register' || path === 'auth/login')) {
+  if (path.startsWith('auth/otp/')) {
+    assert.match(res.headers.get('cache-control') ?? '',/no-store/i)
+    assert.equal(data.token,undefined)
+    if (status!==200) assert.equal(res.headers.has('set-cookie'),false)
+    if (status===429) {
+      assert.equal(Number(res.headers.get('retry-after')),data.retryAfter)
+      assert.ok(data.retryAfter > 0 && data.retryAfter <= 60)
+    }
+  }
+  if (status===200 && ['auth/register','auth/login','auth/otp/verify'].includes(path)) {
     const value=res.headers.getSetCookie().find(v=>v.startsWith(siteCookieName(new URL(origin),'better-auth.session_token')+'='))
     assert.match(value ?? '', /;\s*HttpOnly\b/i, 'Expected an HTTP-only login session')
     assert.equal(data.token,undefined)
@@ -194,7 +203,24 @@ try {
     assert.equal((await api('state',undefined,cookie)).user,null)
     await api('auth/login',person,'',401)
     const logged=await api('auth/login',{...person,password:replacement})
+    assert.equal((await api('state')).emailOtpEnabled,true)
+    const email='otp-reader@example.invalid'
+    const {previewCode:otp}=await api('auth/otp/send',{email})
+    assert.match(otp,/^\d{6}$/)
+    await api('auth/otp/send',{email},'',429)
+    await api('auth/otp/verify',{email,otp:otp==='000000'?'111111':'000000'},'',401)
+    const gated=await api('auth/otp/verify',{email,otp},'',403)
+    assert.equal(gated.errorCode,'invitation_required')
+    const extra=await api('auth/admin/invitations',{days:1},a.cookie)
     await stop();await start()
+    const verified=await api('auth/otp/verify',{email,otp,invite:extra.invite})
+    assert.equal(verified.user.email,email)
+    assert.equal(verified.user.verified,true)
+    assert.equal((await api('state',undefined,verified.cookie)).user.id,verified.user.id)
+    await api('auth/otp/verify',{email,otp},'',401)
+    await api('auth/logout',{},verified.cookie)
+    assert.equal((await api('state',undefined,verified.cookie)).user,null)
+    console.log('  Email OTP cooldown, invitation, restart, secure session, single use, logout')
     assert.equal((await api('state',undefined,logged.cookie)).user.id,user.id)
     await api('auth/logout',{},logged.cookie)
     assert.equal((await api('state',undefined,logged.cookie)).user,null)

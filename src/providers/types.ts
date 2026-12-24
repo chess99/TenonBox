@@ -19,7 +19,13 @@ export type ProviderEnv = Partial<Record<
   "REPLICATE_VIDEO_VERSION" | "CNY_PRICES" | "ALIPAY_APP_ID" | "ALIPAY_SELLER_ID" |
   "ALIPAY_PRIVATE_KEY" | "ALIPAY_PUBLIC_KEY" | "WECHAT_APP_ID" | "WECHAT_MCH_ID" |
   "WECHAT_PRIVATE_KEY" | "WECHAT_CERT_SERIAL" | "WECHAT_PUBLIC_KEY_ID" |
-  "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>>
+  "WECHAT_PUBLIC_KEY" | "WECHAT_API_V3_KEY" | "WECHAT_TRUSTED_PROXY_IP", string>> & {
+  resultStorage?: {
+    put(file: string, bytes: Uint8Array<ArrayBuffer>, mime: string): Promise<void>
+    get(file: string): Promise<Response>
+    publicUrl?: string
+  }
+}
 
 // @module billing
 export function creemOneTime(env:ProviderEnv){ return productMap(env.CREEM_PRODUCTS) }
