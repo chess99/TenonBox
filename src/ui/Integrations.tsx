@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link } from '@tanstack/react-router'
-import { enabled } from '../product'
+import { enabled, product } from '../product'
 import { useUi } from './common'
 const Consent=lazy(()=>import('./VisitorConsent').then(m=>({default:m.VisitorConsent})))
 export function Footer({identityReady}:{identityReady:boolean}) {
@@ -11,6 +11,7 @@ export function Footer({identityReady}:{identityReady:boolean}) {
     <Link to="/help">{t('帮助中心','Help')}</Link>
     {enabled('content') && site.journalVisible && <Link to="/cases">{t('应用案例','Use cases')}</Link>}
     <Link to="/changelog">{t('更新日志','Changelog')}</Link><Link to="/privacy">{t('隐私条款','Privacy')}</Link><Link to="/terms">{t('服务约定','Terms')}</Link>
+    {product.supportEmail?.trim() && <a href={'mailto:' + product.supportEmail.trim()}>{product.supportEmail.trim()}</a>}
     {site.integrations && <Suspense fallback={null}><Consent key={JSON.stringify(site.integrations)} services={site.integrations} guest={identityReady && !user}/></Suspense>}
   </footer>
 }

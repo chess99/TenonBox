@@ -2,7 +2,7 @@ import config from './product.json' with { type: 'json' }
 
 // 仅放入前后端都允许公开的配置。
 type Pair = [string, string]
-export const product: { brand: string; brandZh: string; home: string; preset: string; features: string[]; blocks?: string[]; launchTestimonial?: { author: string; quote: string[] }; launchCopy?: { title: string[]; summary: string[] } } = config
+export const product: { brand: string; brandZh: string; home: string; preset: string; supportEmail?: string; features: string[]; blocks?: string[]; launchTestimonial?: { author: string; quote: string[] }; launchCopy?: { title: string[]; summary: string[] } } = config
 export type Feature = 'ai' | 'billing' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
 export const enabled = (feature: Feature) => product.features.includes(feature)
 

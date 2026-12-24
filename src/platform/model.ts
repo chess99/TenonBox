@@ -16,7 +16,7 @@ export type Settings = import('./media-s3.ts').MediaS3Config & ProviderEnv & {
   NOTIFY_WEBHOOK_URL?: string; NOTIFY_SECRET?: string
   FEISHU_WEBHOOK_URL?: string; FEISHU_SIGNING_SECRET?: string; LARK_WEBHOOK_URL?: string; LARK_SIGNING_SECRET?: string; LARK_LOCALE?: string; WECOM_WEBHOOK_URL?: string
   TELEGRAM_BOT_TOKEN?: string; TELEGRAM_CHAT_ID?: string
-  RESEND_API_KEY?: string; EMAIL_FROM?: string; EMAIL_PROVIDER?: string
+  RESEND_API_KEY?: string; EMAIL_FROM?: string; EMAIL_REPLY_TO?: string; EMAIL_PROVIDER?: string
   EMAIL?: Pick<import('@cloudflare/workers-types').SendEmail, 'send'>
   /** Internal adapters, never serialized into the client state or persisted. */
   fileReadChecks?: Partial<Record<'blog'|'tickets'|'avatars',()=>Promise<void>>>

@@ -38,6 +38,44 @@ test('account mail checks configuration locally and conservatively', () => {
     assert.equal(accountMail({ ...configured, EMAIL_FROM }).mode, 'unavailable', EMAIL_FROM)
   }
   assert.equal(accountMail({ ...configured, RESEND_API_KEY: 'invalid key' }).mode, 'unavailable')
+  for (const EMAIL_REPLY_TO of ['bad', 'Sender <a@example.org>', 'a@x.test,b@y.test', 'a@x.test\r\n']) {
+    assert.equal(accountMail({ ...configured, EMAIL_REPLY_TO }).mode, 'unavailable', EMAIL_REPLY_TO)
+  }
+  const withReply = accountMail({ ...configured, EMAIL_REPLY_TO: 'support@example.org' })
+  assert.equal(withReply.mode, 'configured')
+  assert.equal(withReply.replyTo, 'support@example.org')
+})
+
+test('sendMail forwards EMAIL_REPLY_TO as reply_to for Resend and replyTo for Cloudflare', async t => {
+  const { sendMail } = await import('./account-mail.ts')
+  const content = mailTemplate({ brand: 'Site', brandZh: '' }, 'en', 'verify', new URL('https://example.org/verify'))
+  const resendBodies: Record<string, unknown>[] = []
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    resendBodies.push(JSON.parse(String(init.body)))
+    return new Response(null, { status: 202 })
+  })
+  const resendConfig = accountMail({ ...configured, EMAIL_REPLY_TO: 'support@example.org' })
+  assert.equal(resendConfig.mode, 'configured')
+  assert.equal(await sendMail(resendConfig, 'user@example.org', content), true)
+  assert.equal(resendBodies[0].reply_to, 'support@example.org')
+
+  const cfMessages: Record<string, unknown>[] = []
+  const EMAIL = {
+    send: async (message: unknown) => {
+      cfMessages.push(message as Record<string, unknown>)
+      return { messageId: 'msg_1' }
+    },
+  }
+  const cfConfig = accountMail({
+    ...configured,
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL,
+    RESEND_API_KEY: '',
+    EMAIL_REPLY_TO: 'support@example.org',
+  })
+  assert.equal(cfConfig.mode, 'configured')
+  assert.equal(await sendMail(cfConfig, 'user@example.org', content), true)
+  assert.equal(cfMessages[0].replyTo, 'support@example.org')
 })
 
 test('account mail changes affect issuance without invalidating existing tokens or ordinary login', async t => {

@@ -1,15 +1,21 @@
 import { configuredOrigin } from '../contracts/site-origin.ts'
+import { product } from '../product.ts'
 import { sandbox, type Settings } from './model.ts'
 
 // This is a local configuration check, never a provider or delivery check.
 export function accountMail(env: Settings) {
   if (sandbox(env)) return { mode: 'sandbox' } as const
   const from = env.EMAIL_FROM?.trim(), key = env.RESEND_API_KEY?.trim()
+  const rawReplyTo = env.EMAIL_REPLY_TO ?? product.supportEmail
+  const replyTo = rawReplyTo?.trim()
   const provider = env.EMAIL_PROVIDER || (env.EMAIL ? 'cloudflare' : 'resend')
   const binding = env.EMAIL
   const app = configuredOrigin(env)
   const mailbox = from?.match(/^(?:[^<>\u0000-\u001f\u007f]+ <([^<>]+)>|([^<>]+))$/)
   const address = mailbox?.[1] ?? mailbox?.[2]
+  if (rawReplyTo && /[\u0000-\u001f\u007f<>]/.test(rawReplyTo)) return { mode: 'unavailable' } as const
+  if (replyTo && (replyTo.length > 254 ||
+      !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(replyTo))) return { mode: 'unavailable' } as const
   if (!app || !from || !address || address.length > 254 ||
       !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(address) ||
       !['resend','cloudflare'].includes(provider) ||
@@ -19,8 +25,8 @@ export function accountMail(env: Settings) {
     if (!/^https:\/\/[^/?#\\\s]+\/?$/i.test(app) || url.protocol !== 'https:' ||
         url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
         app.includes('@')) return { mode: 'unavailable' } as const
-    return provider === 'cloudflare' ? { mode:'configured',origin:url.origin,from:address,provider:'cloudflare',binding:binding! } as const
-      : { mode:'configured',origin:url.origin,from,provider:'resend',key:key! } as const
+    return provider === 'cloudflare' ? { mode:'configured',origin:url.origin,from:address,provider:'cloudflare',binding:binding!,replyTo } as const
+      : { mode:'configured',origin:url.origin,from,provider:'resend',key:key!,replyTo } as const
   } catch {
     return { mode: 'unavailable' } as const
   }
@@ -51,12 +57,12 @@ export function mailTemplate(site:Brand,lang:Language,kind:MailKind,url:URL) {
 }
 export async function sendMail(config:Config,to:string,content:ReturnType<typeof mailTemplate>,key?:string) {
   if(config.provider==='cloudflare') {
-    const result=await config.binding.send({from:config.from,to,...content})
+    const result=await config.binding.send({from:config.from,to,...(config.replyTo&&{replyTo:config.replyTo}),...content})
     return !!result?.messageId
   }
   const res=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'content-type':'application/json',authorization:'Bearer '+config.key,...(key&&{'Idempotency-Key':key})},
-    body:JSON.stringify({from:config.from,to:[to],...content})})
+    body:JSON.stringify({from:config.from,to:[to],...(config.replyTo&&{reply_to:config.replyTo}),...content})})
   await res.body?.cancel()
   return res.ok
 }
