@@ -120,6 +120,9 @@ test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和�
   ctx.now += span * 1000
   await assert.rejects(invoice(1))
   await invoice(0)
+  await event("customer.subscription.updated", {id:"sub_x", current_period_start:now+span, current_period_end:now+2*span, cancel_at_period_end:false, metadata:{tenonBinding:binding}})
+  assert.equal(state().orders.length, 1)
+  assert.equal(state().subscription?.expiresAt, (now + span) * 1000)
   await invoice(1)
   await invoice(0)
   await invoice(1)
@@ -189,20 +192,65 @@ test('PayPal 回跳不会捕获，仅核对绑定的订单和完整 Capture', { 
   assert.equal(state().balance,130)
 })
 
-test('Creem 回跳核对合法环境和含税交易，已退和待付不会发货', { skip: !enabled('billing') }, async t=>{
-  let refunded=true
+test('Creem 主动查单已全退，迟到的付款事件不得再发货', { skip: !enabled('billing') }, async t=>{
+  const order = {id:'ord_x',currency:'USD',amount:900,status:'paid',amount_due:990,amount_paid:990,transaction:'tx_x'}
   const {state,orderId,open,send}=setup(t,(url,opts)=>{
     if(opts.method==='POST') return {id:'chk_x',checkout_url:'https://test.creem.io/start'}
-    if(url.endsWith('/checkouts?checkout_id=chk_x')) return {id:'chk_x',mode:'test',request_id:orderId,status:'completed',
-      order:{id:'ord_x',currency:'USD',amount:900,status:'paid',amount_due:990,amount_paid:990,transaction:'tx_x'}}
+    if(url.endsWith('/checkouts?checkout_id=chk_x')) return {id:'chk_x',mode:'test',request_id:orderId,status:'completed',order}
     assert.ok(url.endsWith('/transactions?transaction_id=tx_x'))
-    return {id:'tx_x',mode:'test',currency:'USD',order:'ord_x',amount:900,amount_paid:990,status:refunded?'refunded':'paid',refunded_amount:refunded?990:0}
+    return {id:'tx_x',mode:'test',currency:'USD',order:'ord_x',amount:900,amount_paid:990,status:'refunded',refunded_amount:990}
   })
   await open('creem')
-  assert.equal((await (await send('payments/status',{orderId})).json()).status,'unconfirmed')
-  refunded=false
-  assert.equal((await (await send('payments/status',{orderId})).json()).status,'paid')
+  assert.equal((await (await send('payments/status',{orderId})).json()).status,'refunded')
+  const body={eventType:'checkout.completed',object:{id:'chk_x',mode:'test',request_id:orderId,status:'completed',order}}
+  await send('payments/creem/webhook',body,{'creem-signature':hmac('creem-hook',JSON.stringify(body))})
+  assert.equal(state().balance,30)
+  assert.equal(state().orders[0].status,'refunded')
+})
+
+test('Creem 漏收付款通知后查到部分退款，只按有效的实付币种金额补发一次', {skip:!enabled('billing')}, async t=>{
+  let refunded=3960
+  const order={id:'ord',currency:'USD',amount:900,amount_due:990,amount_paid:990,status:'paid',transaction:'txn',
+    fx_currency:'PLN',fx_amount:3600,fx_amount_due:3960,fx_amount_paid:3960}
+  const {state,orderId,open,send}=setup(t,(url,opts)=>{
+    if(opts.method==='POST')return {id:'chk',checkout_url:'https://test.creem.io/start'}
+    if(url.endsWith('checkout_id=chk'))return {id:'chk',mode:'test',request_id:orderId,product:'prod_1',status:'completed',order}
+    assert.ok(url.endsWith('transaction_id=txn'))
+    return {id:'txn',order:'ord',currency:'PLN',mode:'test',amount:3600,amount_paid:3960,status:'partialRefund',refunded_amount:refunded}
+  })
+  await open('creem')
+  const check=async()=>(await (await send('payments/status',{orderId})).json()).status
+  assert.equal(await check(),'processing')
+  assert.equal(state().balance,30)
+  refunded=1500
+  assert.equal(await check(),'paid')
+  assert.equal(await check(),'paid')
   assert.equal(state().balance,130)
+})
+
+test('Creem 处理中不重复下单，恢复待付后可续付，会话过期后允许更换渠道', {skip:!enabled('billing')}, async t=>{
+  let status='pending'
+  const {state,orderId,open,send,run}=setup(t,(url,opts)=>{
+    if(opts.method==='POST')return {id:'chk',checkout_url:'https://test.creem.io/start'}
+    assert.ok(url.endsWith('checkout_id=chk'))
+    return {id:'chk',mode:'test',request_id:orderId,product:'prod_1',status}
+  })
+  await open('creem')
+  const check=async()=>(await (await send('payments/status',{orderId})).json()).status
+  assert.equal(await check(),'unconfirmed')
+  status='processing'
+  assert.deepEqual(await (await open('creem')).json(),{status:'processing'})
+  assert.equal(await check(),'processing')
+  assert.equal(state().orders[0].paymentProcessing,true)
+  assert.equal(run('billing.checkout',{planId:'spark'}).orderId,orderId)
+  await assert.rejects(open('creem'),/处理中/)
+  status='pending'
+  assert.equal(await check(),'unconfirmed')
+  assert.equal((await (await open('creem')).json()).url,'https://test.creem.io/start')
+  status='expired'
+  assert.deepEqual(await (await open('creem')).json(),{status:'unconfirmed'})
+  assert.equal(state().orders[0].paymentProvider,undefined)
+  assert.equal(state().balance,30)
 })
 
 test('Creem 自动续期核对商品与每期资金；乱序、重复通知和期末取消不重收费', {skip:!enabled('billing')}, async t=>{

@@ -1,7 +1,7 @@
-import { checkTransaction } from './creem-amounts.ts'
+import { checkTransaction, checkoutProduct } from './creem-amounts.ts'
 import { aliRequest, cents, wxRequest } from './domestic-client.ts'
 import { domesticAccount, domesticChannel, type DomesticChannel } from './domestic-refunds.ts'
-import { pay } from '../domain/commerce.ts'
+import { pay, refundBeforeGrant } from '../domain/commerce.ts'
 import type { Context, DomainState, Order } from '../domain/model.ts'
 import { ensure, first, object, string } from './http.ts'
 import { paypalCents, paypalClient } from './paypal.ts'
@@ -61,17 +61,28 @@ async function paidReference(env: ProviderEnv, o: Order, provider: string, sessi
   const headers = { 'x-api-key': env.CREEM_API_KEY! }
   const p = await read(base + 'checkouts?checkout_id=' + key, headers)
   match(p.id === session && p.request_id === o.id && p.mode === (live ? 'prod' : 'test'))
-  if (p.status !== 'completed') return
+  match(!p.subscription && (p.units == null || p.units === 1) &&
+    (!p.product || !o.checkout?.creemProduct || checkoutProduct(p.product) === o.checkout.creemProduct))
+  if (p.status === 'expired') return {state:'expired' as const}
+  if (p.status === 'pending' && (!p.order || object(p.order).status === 'pending')) return {state:'pending' as const}
+  if (p.status === 'processing' || (p.status === 'completed' && (!p.order || object(p.order).status !== 'paid')))
+    return {state:'processing' as const}
+  match(p.status === 'completed')
   const order = object(p.order)
-  match(!p.subscription && !p.discount && !order.discount && !order.discount_amount && order.currency === 'USD' &&
+  match((order.type == null || order.type === 'onetime') && !p.discount && !order.discount &&
+    (!order.product || !o.checkout?.creemProduct || order.product === o.checkout.creemProduct) && order.currency === 'USD' &&
     order.amount === o.amount && order.amount_paid === order.amount_due && Number.isSafeInteger(order.amount_paid) &&
     Number(order.amount_paid) >= o.amount)
   if (order.status !== 'paid') return
   const id = string(order.transaction)
   const tx = await read(base + 'transactions?transaction_id=' + encodeURIComponent(id), headers)
-  checkTransaction(order, tx, live ? 'prod' : 'test')
-  if (tx.status !== 'paid' || (tx.refunded_amount != null && tx.refunded_amount !== 0)) return
-  return 'creem:' + id
+  const totals = checkTransaction(order, tx, live ? 'prod' : 'test')
+  if (tx.status === 'refunded' && tx.refunded_amount === totals.paid)
+    return {state:'refunded' as const, reference:'creem:' + id}
+  const partial = tx.status === 'partialRefund' && Number.isSafeInteger(tx.refunded_amount) &&
+    Number(tx.refunded_amount) > 0 && Number(tx.refunded_amount) < totals.paid
+  if (partial || (tx.status === 'paid' && (tx.refunded_amount == null || tx.refunded_amount === 0))) return 'creem:' + id
+  return {state:'processing' as const}
 }
 
 // 复用经过渠道验证的发票处理器。每一个事务仍重新核对当前会话及已有归属，不接受浏览器的发票 ID。
@@ -153,10 +164,11 @@ async function domesticReturn(env:ProviderEnv,mutate:Mutate,start:Order,p:Domest
   },{orderId:start.id,settlement:true})
 }
 
-export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string) {
+export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: string, resumeKey?: string) {
   const start = await mutate((s, c) => owned(s, c, id), { orderId: id })
   const binding = start.checkout, p = binding?.provider, session = binding?.sessionId
   if (start.status !== 'pending') return { status: start.status }
+  if (resumeKey) match(p === 'creem' && binding?.key === resumeKey && !binding.automatic && session)
   if(p && domesticChannel(p)){
     ensure(providers(env).payments.includes(p),'该渠道暂不可查询',409)
     return domesticReturn(env,mutate,start,p)
@@ -164,14 +176,31 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
   if (!p || !session || !['stripe', 'paypal', 'creem'].includes(p)) return { status: 'awaiting-notice' }
   ensure(providers(env).payments.includes(p), '该渠道暂不可查询', 409)
   if (binding?.automatic) return recurringReturn(env,mutate,start,p,session)
-  const reference = await paidReference(env, start, p, session)
-  if (!reference) return { status: 'unconfirmed' }
+  const observed = await paidReference(env, start, p, session)
+  if (!observed) return { status: 'unconfirmed' }
   return mutate((s, c) => {
     const current = owned(s, c, id)
     match(current.checkout?.provider === p && current.checkout?.sessionId === session &&
       current.checkout?.key === binding?.key && !current.checkout?.automatic && (current.currency ?? 'USD') === 'USD' &&
-      current.amount === start.amount && (!current.reference || current.reference === reference))
-    if (current.status === 'pending') pay(s, current, c.now, reference)
+      current.amount === start.amount && current.planId === start.planId)
+    if (current.status !== 'pending') return {status:current.status}
+    if (typeof observed === 'string') pay(s, current, c.now, observed)
+    else if (observed.state === 'refunded') refundBeforeGrant(s, current, observed.reference, c.now)
+    else {
+      // 只信同一会话的结果。过期由渠道确认后才释放；处理中不得重新打开收银台。
+      match(current.checkout.processing === binding?.processing)
+      if (observed.state === 'processing') {
+        current.checkout.processing = true
+        return {status:'processing'}
+      }
+      if (observed.state === 'expired') delete current.checkout
+      else {
+        delete current.checkout.processing
+        // 只有重开收银台且渠道仍明确待付时，才返回当前会话地址。普通查单不输出地址。
+        if (resumeKey) return { status:'unconfirmed', url:current.checkout.url }
+      }
+      return {status:'unconfirmed'}
+    }
     return { status: current.status }
   }, { orderId: id, settlement: true })
 }

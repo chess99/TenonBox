@@ -1,3 +1,4 @@
+import {siteCookieName} from '../src/contracts/site-origin.ts'
 // 构建完后分别运行：node tests/start-gate.mjs node <Nitro Node 入口>
 //                   node tests/start-gate.mjs d1 <Nitro Worker 的 wrangler.json>
 // 只启动临时本地沙盒。首次请求到重启后的复读均经过真实 HTTP，不 mock 应用路由。
@@ -95,7 +96,7 @@ async function api(path, input, cookie='', status=200) {
   assert.equal(res.status,status,path+' HTTP '+res.status)
   const data=await res.json()
   if (status===200 && (path === 'auth/register' || path === 'auth/login')) {
-    const value=res.headers.getSetCookie().find(v=>v.startsWith('better-auth.session_token='))
+    const value=res.headers.getSetCookie().find(v=>v.startsWith(siteCookieName(new URL(origin),'better-auth.session_token')+'='))
     assert.match(value ?? '', /;\s*HttpOnly\b/i, 'Expected an HTTP-only login session')
     assert.equal(data.token,undefined)
     return {...data, cookie:value.split(';')[0]}
@@ -164,6 +165,12 @@ async function publicPages() {
 try {
   await start()
   assert.equal((await api('state')).sandbox,true)
+  for (const asset of ['/assets/missing-9a12.js','/assets/missing-9a12.css']) {
+    const missing = await fetch(origin+asset)
+    assert.equal(missing.status,404)
+    assert.match(missing.headers.get('cache-control')??'',/no-store/i)
+    await missing.body?.cancel()
+  }
   // SSR 失败也继续验证账户与重启持久化；任何一项失败都不能通过总验收。
   if(authGate) {
     const owner={email:'owner@example.invalid',name:'Owner',password:randomUUID()}
@@ -179,7 +186,7 @@ try {
     assert.equal(states.filter(s=>s.status===200).length,1,'Only one invitation can grant a workspace')
     assert(states.every(s=>[200,403,409].includes(s.status)),states.map(s=>s.status).join(','))
     const {r,person}=states.find(s=>s.status===200)
-    const cookie=r.headers.getSetCookie().find(v=>v.startsWith('better-auth.session_token=')).split(';')[0]
+    const cookie=r.headers.getSetCookie().find(v=>v.startsWith(siteCookieName(new URL(origin),'better-auth.session_token')+'=')).split(';')[0]
     const {user}=await r.json()
     assert.equal((await api('state',undefined,cookie)).user.id,user.id)
     const replacement=randomUUID()

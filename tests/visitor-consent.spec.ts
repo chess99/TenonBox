@@ -56,7 +56,7 @@ test('visitor appearance, route visibility, granular consent and withdrawal are 
     expect(hits.filter(h=>h.url.includes('googlesyndication.com') || h.url.includes('clarity.ms') || h.url.includes('crisp.chat'))).toEqual([])
     // Marketing SDKs must be gone before rendering the sign-in form.
     await g.getByRole('link',{name:'Log in',exact:true}).first().click()
-    await expect(g).toHaveURL(/\/login$/)
+    await expect(g).toHaveURL(/\/login\?callbackUrl=%2Fwelcome$/)
     expect(await g.evaluate(()=>typeof (window as Window & {gtag?:unknown}).gtag)).toBe('undefined')
     expect(hits.length).toBe(prior+1)
     await g.getByRole('button',{name:'Privacy settings',exact:true}).click()

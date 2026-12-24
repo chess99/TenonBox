@@ -1,3 +1,4 @@
+import {siteCookieName} from '../src/contracts/site-origin.ts'
 import {expect,request as playwrightRequest,type APIRequestContext,type BrowserContext,type FullConfig,type Page} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 
@@ -12,7 +13,7 @@ export default async function prepareOperator(config:FullConfig) {
     expect(state.ok()).toBeTruthy()
     expect((await state.json()).sandbox).toBe(true)
     await ensureAdmin(request,baseURL)
-    const cookie=(await request.storageState()).cookies.find(item=>item.name==='better-auth.session_token')
+    const cookie=(await request.storageState()).cookies.find(item=>item.name===siteCookieName(new URL(baseURL!),'better-auth.session_token'))
     expect(cookie).toBeTruthy()
     // One real sandbox sign-in per run; reuse it for fixture setup, not for login coverage.
     process.env.TENON_E2E_OPERATOR_SESSION=JSON.stringify({baseURL,cookie})
@@ -23,7 +24,7 @@ export async function ensureAdmin(request:APIRequestContext,baseURL:string|undef
   const saved=process.env.TENON_E2E_OPERATOR_SESSION
   if(saved) {
     const {baseURL:origin,cookie}=JSON.parse(saved)
-    if(origin===baseURL && cookie?.name==='better-auth.session_token') {
+    if(origin===baseURL && cookie?.name===siteCookieName(new URL(baseURL!),'better-auth.session_token')) {
       if(!context) return
       await context.addCookies([cookie])
       const state=await request.get('/api/state')
@@ -34,7 +35,7 @@ export async function ensureAdmin(request:APIRequestContext,baseURL:string|undef
         data:{email:'operator@example.org',password:adminPassword}})
       expect(fresh.ok(),'operator fixture sign-in after session eviction (HTTP '+fresh.status()+')').toBeTruthy()
       expect((await fresh.json()).user?.role).toBe('admin')
-      const current=(await context.cookies([baseURL!])).find(item=>item.name==='better-auth.session_token')
+      const current=(await context.cookies([baseURL!])).find(item=>item.name===siteCookieName(new URL(baseURL!),'better-auth.session_token'))
       expect(current,'renewed operator cookie').toBeTruthy()
       process.env.TENON_E2E_OPERATOR_SESSION=JSON.stringify({baseURL,cookie:current})
       return

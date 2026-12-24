@@ -1,5 +1,12 @@
 // System-authored messages only. Never translate customer content or provider payloads.
 export const english: Record<string, string> = {
+  "此订单在开通前已全额退款": "This order was fully refunded before fulfillment.",
+  "付款正在处理中，请先查单": "Payment is processing. Check the order status first.",
+  "Creem 退款与本站订单不符": "The Creem refund does not match the order.",
+  "Creem 收银台与原订单不符": "The Creem checkout does not match the order.",
+  "Creem 退款与原会话不符": "The Creem refund does not match the original checkout.",
+  "Creem 商品不匹配": "The Creem product does not match.",
+  "该订单或付款凭证已处理": "The order or payment has already been processed.",
   "无效的外观选项": "Invalid appearance option",
   "无效的功能可见性选项": "Invalid visibility setting",
   "无效的公开集成标识": "Invalid public integration identifier",

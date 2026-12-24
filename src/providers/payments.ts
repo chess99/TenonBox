@@ -1,8 +1,9 @@
-import { checkTransaction, fullRefund, orderTotals } from './creem-amounts.ts'
+import { reconcileCheckout } from './checkout-status.ts'
+import { checkTransaction, fullRefund, orderTotals, checkoutProduct } from './creem-amounts.ts'
 import { creemOneTime, creemRecurring } from "./types.ts"
 import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
 import { merchantRefundEffects } from "./merchant-refund.ts"
-import { confirmProviderRefund } from "../domain/commerce.ts"
+import { confirmProviderRefund, refundBeforeGrant } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
 import { execute } from "../domain/index.ts"
@@ -12,8 +13,8 @@ import { paypalCheckout, paypalWebhook } from "./paypal.ts"
 import type { Mutate, ProviderEnv } from "./types.ts"
 
 export type Receipt =
-  | { type: "paid"; sessionId: string; reference: string; orderId: string; amount: number }
-  | { type: "refund"; reference: string; amount: number }
+  | { type: "paid"; sessionId: string; reference: string; orderId: string; amount: number; product?: string }
+  | { type: "refund"; reference: string; amount: number; binding?: { orderId:string; sessionId:string; product:string } }
   | null
 
 async function stripe(env: ProviderEnv, row: Order, back: string) {
@@ -39,11 +40,16 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
 
 async function creem(env: ProviderEnv, row: Order, back: string) {
   const recurring = row.checkout?.automatic
-  const product = recurring ? row.checkout?.creemProduct : creemOneTime(env)[row.planId]
+  const product = row.checkout?.creemProduct ?? creemOneTime(env)[row.planId]
   ensure(typeof product === "string" && product, "未配置该套餐的商品编号", 400)
   const host = env.PAYMENT_TEST_MODE === "true" ? "test-api" : "api"
   const session = await post("https://" + host + ".creem.io/v1/checkouts", { "x-api-key": env.CREEM_API_KEY! },
     { request_id: row.id, product_id: product, ...(recurring ? {metadata:{orderId:row.id,tenonBinding:row.checkout!.key}} : {custom_price:row.amount}), units: 1, success_url: back })
+  const item = session.product ?? session.product_id
+  ensure((!item || checkoutProduct(item) === product) &&
+    (session.mode === undefined || session.mode === (env.PAYMENT_TEST_MODE === "true" ? "test" : "prod")) &&
+    (session.request_id === undefined || session.request_id === row.id) &&
+    (session.custom_price === undefined || session.custom_price === row.amount), "Creem 收银台与原订单不符", 409)
   return { id: session.id, url: session.checkout_url }
 }
 
@@ -66,6 +72,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     ensure(row, "订单不存在", 404)
     ensure(row.status === "pending", "订单已结束", 409)
     if (row.checkout) {
+      ensure(!row.checkout.processing, "付款正在处理中，请先查单", 409)
       ensure(row.checkout.provider === provider, "订单已绑定其他渠道", 409)
       ensure(provider!=='creem' || !row.checkout.automatic || row.checkout.url,
         '订阅结账结果未知，请先核对商户记录，勿重复创建',409)
@@ -75,13 +82,16 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     const automatic = (provider === "stripe" && env.STRIPE_AUTO_RENEW === "true" || provider === "creem" && !!product) &&
       row.interval !== "once" && !row.subscriptionId && !row.promotion
     // 固定首次请求参数，重试时沿用相同的 Stripe 幂等键、回跳语言和已验证邮箱。
-    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(product && {creemProduct:product}),
+    row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(provider === "creem" && {creemProduct:product ?? creemOneTime(env)[row.planId]}),
       ...(provider === "stripe" && { stripeLocale: locale === "zh" ? "zh" : "en",
         ...(ctx.user?.verified && { stripeEmail: ctx.user.email }) }) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return row
   }, { orderId })
-  if (row.checkout?.url) return { url: row.checkout.url }
+  if (row.checkout?.url) {
+    if (provider === 'creem' && !row.checkout.automatic) return reconcileCheckout(env, mutate, row.id, row.checkout.key)
+    return { url: row.checkout.url }
+  }
   const back = site + ((row.checkout?.stripeLocale ?? locale) === "zh" ? "/zh" : "") + "/billing?checkout=" + encodeURIComponent(row.id)
   const session = provider === "stripe" ? await stripe(env, row, back)
     : provider === "creem" ? await creem(env, row, back) : await paypalCheckout(env, row, back)
@@ -135,7 +145,17 @@ async function creemNotice(req: Request, raw: string, env: ProviderEnv, mutate: 
     const tx = object(row.transaction)
     if (!fullRefund(row, tx, mode)) return null
     if (row.order && !tx.subscription) {
-      const { price } = checkTransaction(object(row.order), tx, mode)
+      const order = object(row.order)
+      const { price } = checkTransaction(order, tx, mode)
+      const parent = row.checkout ? object(row.checkout) : null
+      if (parent && parent.request_id) {
+        ensure(parent.mode === mode && !parent.subscription && parent.status === 'completed' &&
+          (parent.units == null || parent.units === 1) && order.type === 'onetime' &&
+          checkoutProduct(parent.product) === order.product, 'Creem 退款与原会话不符', 409)
+        return { type:"refund", reference:string(tx.id), amount:price, binding:{
+          orderId:string(parent.request_id), sessionId:string(parent.id), product:string(order.product),
+        }}
+      }
       return { type: "refund", reference: string(tx.id), amount: price }
     }
     ensure(tx.currency === "USD" && typeof tx.amount === "number" && Number.isSafeInteger(tx.amount) &&
@@ -148,8 +168,10 @@ async function creemNotice(req: Request, raw: string, env: ProviderEnv, mutate: 
     !row.subscription && !row.discount && (row.units === undefined || row.units === 1) &&
     (order.type === undefined || order.type === "onetime"), "订单参数无效", 400)
   const { price } = orderTotals(order, mode)
+  const product = row.product ? checkoutProduct(row.product) : undefined
+  ensure(!product || !order.product || product === order.product, 'Creem 商品不匹配', 409)
   return { type: "paid", reference: string(order.transaction), sessionId: string(row.id),
-    orderId: string(row.request_id), amount: price }
+    orderId: string(row.request_id), amount: price, product:product ?? (order.product ? string(order.product) : undefined) }
 }
 
 export async function webhook(provider: string, req: Request, raw: string, env: ProviderEnv, mutate: Mutate) {
@@ -160,7 +182,16 @@ export async function webhook(provider: string, req: Request, raw: string, env: 
   await mutate((s, ctx) => {
     ensure(!ctx.user, "仅允许支付回调", 403)
     if (receipt.type === "refund") {
-      const order = s.orders.find(o => o.reference === reference)
+      const linked = receipt.binding
+      const order = s.orders.find(o => linked ? o.id === linked.orderId : o.reference === reference)
+      if (linked) {
+        ensure(order?.checkout?.provider === 'creem' && !order.checkout.automatic &&
+          order.checkout.sessionId === linked.sessionId && (order.currency ?? 'USD') === 'USD' &&
+          (!order.checkout.creemProduct || order.checkout.creemProduct === linked.product) &&
+          order.amount === receipt.amount && (!order.reference || order.reference === reference),
+          'Creem 退款与本站订单不符', 409)
+        if (order.status === 'pending') return refundBeforeGrant(s,order,reference,ctx.now)
+      }
       ensure(order && order.amount === receipt.amount, "退款与原支付不符，请稍后重试", 409)
       if (order.checkout?.refund && order.status === 'paid') {
         ensure(merchantRefundEffects(order), '请先恢复订单原有的权益模块，再核对退款', 409)
@@ -172,10 +203,12 @@ export async function webhook(provider: string, req: Request, raw: string, env: 
       } else execute(s, ctx, "system.refund", { orderId: order.id })
     } else {
       const order = s.orders.find(o => o.id === receipt.orderId)
-      ensure(order?.checkout?.provider === provider && !order.checkout.automatic && order.checkout.sessionId === receipt.sessionId,
+      ensure(order?.checkout?.provider === provider && !order.checkout.automatic && order.checkout.sessionId === receipt.sessionId &&
+        (!receipt.product || !order.checkout.creemProduct || receipt.product === order.checkout.creemProduct),
         "会话与订单不匹配", 409)
       execute(s, ctx, "system.pay", { orderId: order.id, currency: "USD", amount: receipt.amount, reference })
     }
-  }, receipt.type === "refund" ? { reference } : { orderId: receipt.orderId, settlement: true })
+  }, receipt.type === "paid" ? { orderId: receipt.orderId, settlement: true }
+    : receipt.binding ? {orderId:receipt.binding.orderId,settlement:true} : {reference})
   return { ok: true }
 }

@@ -1,4 +1,4 @@
-import { configuredOrigin } from '../contracts/site-origin.ts'
+import { configuredOrigin, siteCookieName } from '../contracts/site-origin.ts'
 import type { EventFacts } from '../domain/model.ts'
 import type { CredentialVault } from './settings.ts'
 import type { RoleGroup } from './roles.ts'
@@ -105,10 +105,11 @@ export function run(s: SelectedRecords, ctx: Context, name: string, input: Input
   }
 }
 export function cookieValue(req: Request, name: string) {
+  name = siteCookieName(new URL(req.url), name)
   return req.headers.get('cookie')?.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='))?.slice(name.length + 1)
 }
 export function cookie(req: Request, name: string, value: string, age: number) {
-  return name + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age +
+  return siteCookieName(new URL(req.url), name) + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age +
     (new URL(req.url).protocol === 'https:' ? '; Secure' : '')
 }
 export const day = 86_400_000

@@ -1,6 +1,7 @@
+import { authSearch } from '../../auth-return'
 import { surfaceVisible } from '../../contracts/site-presentation'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useLocation, useRouter } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun } from 'lucide-react'
 import { enabled, product } from '../../product'
 import { visible } from '../../ui/routes'
@@ -17,6 +18,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     go,
   } = useUi()
   const router = useRouter()
+  const after = authSearch(path, useLocation({select: location => location.searchStr}))
   const [menu, show] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -91,10 +93,10 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
           </>
         ) : (
           <>
-            <Link to="/login" className="whitespace-nowrap hover:text-accent-foreground">
+            <Link to="/login" search={after} className="whitespace-nowrap hover:text-accent-foreground">
               {t('登录', 'Log in')}
             </Link>
-            <Link to="/register" className={buttonVariants({variant:'secondary',size:'sm',className:'max-[600px]:hidden'})}>
+            <Link to="/register" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'max-[600px]:hidden'})}>
               {t('免费注册', 'Sign up')}
             </Link>
           </>
@@ -150,7 +152,6 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
                           'prompt-video',
                           'prompt-music',
                           'prompt-image',
-                          'return',
                           'chat-id',
                           'chat-draft',
                         ])
@@ -164,7 +165,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
                   </Button>
                 </>
               ) : (
-                <Link to="/register">{t('免费注册', 'Sign up')}</Link>
+                <Link to="/register" search={after}>{t('免费注册', 'Sign up')}</Link>
               )}
             </div>
           )}

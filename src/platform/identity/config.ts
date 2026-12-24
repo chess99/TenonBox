@@ -1,3 +1,4 @@
+import { siteCookieName } from '../../contracts/site-origin.ts'
 import { betterAuth } from 'better-auth/minimal'
 import { drizzleAdapter } from '@better-auth/drizzle-adapter'
 import { oneTap } from 'better-auth/plugins/one-tap'
@@ -49,6 +50,7 @@ export function identityService(config: IdentityConfig) {
     session: { expiresIn: 14 * 86400, cookieCache: { enabled: false } },
     account: { accountLinking: { enabled: true, trustedProviders:[], requireLocalEmailVerified: true, allowDifferentEmails: false }, encryptOAuthTokens: true },
     advanced: {
+      cookiePrefix: siteCookieName(origin, 'better-auth'),
       ipAddress: { disableIpTracking: true },
       database: { generateId: ({model}) => {
         const id=crypto.randomUUID()

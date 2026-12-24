@@ -17,6 +17,14 @@ export function subscription(s: DomainState, userId: string, now: number) {
 export function checkout(s: DomainState, userId: string, now: number, planId: string, renew: boolean,
                          prices: Record<string, number> | undefined, expected: Parameters<typeof checkQuote>[1] & AcceptedPromotion) {
   const plan = requireItem(catalog(s, prices).find(p => p.id === planId && p.enabled))
+  // 可重复购买的积分包只在渠道已确认处理中的窗口复用同一笔订单。
+  const processing = mine(s.orders, userId).find(o => o.planId === planId && o.status === "pending" && o.checkout?.processing)
+  if (processing && plan.interval === "once") {
+    const promotion = processing.promotion
+    checkQuote(promotion ? {...processing, amount:promotion.listPrice, cnyPrice:promotion.listCnyPrice} : processing, expected)
+    matchPromotion(processing, expected)
+    return processing
+  }
   const row: Order = {
     ...owned(userId, now), planId, planName: plan.name, credits: plan.credits, amount: plan.price, currency: "USD", ...(plan.cnyPrice && { cnyPrice: plan.cnyPrice }),
     interval: plan.interval, status: "pending",
@@ -69,9 +77,29 @@ export function refund(s: DomainState, order: Order, now: number) {
   order.refundedAt = now
   fulfill("refunded", s, order, now)
   if (!order.credits) log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id }, "订单已退款")
+  recordRefund(s, order, now)
+  return {}
+}
+
+// 付款通知之前已收到全额退款。此单从未履约，不触发发货、扣回或佣金分配。
+export function refundBeforeGrant(s: DomainState, order: Order, reference: string, now: number) {
+  check(order.status === "pending" && !order.reference && !order.invoiceId && !order.checkout?.automatic &&
+    !s.orders.some(o => o.reference === reference), "该订单或付款凭证已处理", 409)
+  order.reference = reference
+  order.paidAt = now
+  order.refundedAt = now
+  order.status = "refunded"
+  // @module showcase
+  const entry = s.submissions.find(item => item.orderId === order.id)
+  if (entry?.status === "unpaid") entry.status = "rejected"
+  // @end
+  log(s, order.userId, now, {kind:"order.refunded", resourceId:order.id}, "此订单在开通前已全额退款")
+  recordRefund(s, order, now)
+}
+
+function recordRefund(s: DomainState, order: Order, now: number) {
   s.events.push({ eventType: "order.refunded", userId: order.userId, aggregateId: order.id, occurredAt: now,
     facts: { amount: order.amount, currency: order.currency ?? "USD", provider: order.checkout?.provider, actorId: order.userId, actorRole: 'customer' } })
-  return {}
 }
 
 // 只在渠道全额退款已核实后调用，与订单、权益、佣金和通知同一事务提交。

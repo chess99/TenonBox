@@ -232,3 +232,58 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
   const final=await rec('check');assert.equal(final.state,'succeeded');assert.equal(final.local,'refunded');assert.equal(final.effects.credits,100);assert.equal(posts,1)
   assert.equal((await rec('submit')).effects.credits,100);assert.equal(posts,1)
 })
+
+test('Creem 单次订单处理状态跨请求保留，全退先到时不发放积分或佣金', {skip:!enabled('billing')}, async t=>{
+  const db=await sqliteStore(':memory:','production')
+  t.after(()=>db.close())
+  const env={BETTER_AUTH_SECRET:crypto.randomUUID(),APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'only-fixture',
+    CREEM_WEBHOOK_SECRET:'only-fixture-hook',CREEM_PRODUCTS:'{"spark":"prod_once"}'}
+  const api=createApi(db,env)
+  const post=(path:string,body:object,headers:Record<string,string>={})=>api(new Request(origin+'/api/'+path,{
+    method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':crypto.randomUUID(),...headers},body:JSON.stringify(body),
+  }))
+  const signup=await post('auth/register',person)
+  const auth={cookie:signup.headers.get('set-cookie')!.split(';')[0]}
+  const buy=async()=>(await (await post('actions/billing.checkout',{planId:'spark'},auth)).json()).orderId
+  const orderId=await buy()
+  const checkout={id:'ch_fixture',mode:'test',product:'prod_once',request_id:orderId,units:1,status:'completed'}
+  const order={id:'order_1',mode:'test',type:'onetime',product:'prod_once',currency:'USD',status:'paid',amount:900,
+    amount_due:990,amount_paid:990,transaction:'tx_bound'}
+  const transaction={id:'tx_bound',mode:'test',order:'order_1',currency:'USD',amount:900,amount_paid:990,
+    status:'refunded',refunded_amount:990}
+  let created=0
+  t.mock.method(globalThis,'fetch',async (url:string,opts:RequestInit)=>{
+    if(opts.method==='POST'){
+      created++
+      return Response.json({...checkout,status:'pending',checkout_url:'https://test.creem.io/checkout'})
+    }
+    assert.ok(url.endsWith('/checkouts?checkout_id=ch_fixture'))
+    return Response.json({...checkout,status:'processing'})
+  })
+  const notice=(eventType:string,object:object)=>{
+    const body={eventType,object}
+    return post('payments/creem/webhook',body,{'creem-signature':createHmac('sha256',env.CREEM_WEBHOOK_SECRET).update(JSON.stringify(body)).digest('hex')})
+  }
+  const read=async()=>(await (await post('actions/billing.order',{orderId},auth)).json())
+  const balance=async()=>(await (await post('actions/workspace.read',{},auth)).json()).balance
+  const before=await balance()
+  assert.equal((await post('payments/creem/session',{orderId},auth)).status,200)
+  assert.equal((await (await post('payments/status',{orderId},auth)).json()).status,'processing')
+  assert.equal((await read()).paymentProcessing,true)
+  assert.equal(await buy(),orderId)
+  assert.equal((await post('payments/creem/session',{orderId},auth)).status,409)
+  assert.equal(created,1)
+  const full={status:'succeeded',checkout,order,transaction}
+  const wrong=await notice('refund.created',{...full,checkout:{...checkout,id:'another'}})
+  assert.equal(wrong.status,409)
+  assert.equal((await read()).status,'pending')
+  for(const type of ['refund.created','refund.created','checkout.completed','checkout.completed']){
+    const result=await notice(type,type==='refund.created'?full:{...checkout,order})
+    assert.equal(result.status,200,await result.text())
+  }
+  assert.equal((await read()).status,'refunded')
+  assert.equal(await balance(),before)
+  const [row]=await db.unit(tx=>tx.rows(sql`SELECT commission_json, (SELECT count(*) FROM credit_batches WHERE order_id=${orderId}) AS batches FROM orders WHERE id=${orderId}`))
+  assert.equal(row.commission_json,null)
+  assert.equal(row.batches,0)
+})

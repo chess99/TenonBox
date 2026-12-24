@@ -2,7 +2,7 @@ import { surfaceVisible } from '../contracts/site-presentation'
 import { Link } from '@tanstack/react-router'
 import { ArrowUpRight } from 'lucide-react'
 import { enabled, landingCopy, product } from '../product'
-import { money, useUi } from './common'
+import { paymentOptions, useUi } from './common'
 import { Button, buttonVariants } from '../components/ui/button'
 import { LaunchPrint } from '../components/blocks/launch-print'
 const kicker = 'font-mono text-xs font-semibold tracking-widest text-accent-foreground'
@@ -35,9 +35,8 @@ export function Launch() {
     ...(enabled('showcase') ? [{title:t('项目目录','Project directory'),text:t('浏览通过审核的项目，直接访问作者的网站。','Browse reviewed projects and visit their creators’ sites.'),href:'/showcase'}] : []),
   ]
   const quote=product.launchTestimonial
-  const usd=sandbox||providers.payments.some(p=>p!=='alipay'&&p!=='wechat')
-  const cny=!sandbox&&providers.payments.some(p=>p==='alipay'||p==='wechat')
-  const plans=(data.plans??[]).filter(p=>p.enabled!==false&&(usd||(cny&&p.cnyPrice))).slice(0,3)
+  const plans=(data.plans??[]).filter(p=>p.enabled!==false)
+    .map(plan=>({plan,price:paymentOptions(providers,sandbox,plan).price})).filter(item=>item.price).slice(0,3)
   return <main className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
     <section data-block="hero" className="grid items-center gap-[clamp(24px,6vw,80px)] min-[691px]:grid-cols-[1.4fr_1fr]">
       <div>
@@ -71,9 +70,9 @@ export function Launch() {
     </section>
     {billing && <section className={section} data-block="pricing">
       <p className={kicker}>03 / {t('价格','PRICING')}</p><h2 className={heading}>{t('按需选择方案。','Choose a plan that fits.')}</h2>
-      {plans.length ? <div className="mt-4 grid gap-3 sm:grid-cols-3">{plans.map(p=><article key={p.id} className="rounded-control border border-border bg-card p-4">
+      {plans.length ? <div className="mt-4 grid gap-3 sm:grid-cols-3">{plans.map(({plan:p,price})=><article key={p.id} className="rounded-control border border-border bg-card p-4">
         <h3 className="font-semibold">{p.name}</h3>
-        <p className="my-2 font-mono text-xl font-bold">{[usd?money(p.price):'',cny&&p.cnyPrice?money(p.cnyPrice,'CNY'):''].filter(Boolean).join(' / ')}</p>
+        <p className="my-2 font-mono text-xl font-bold">{price}</p>
         <p className="text-sm text-muted-foreground">{p.credits} {t('积分','credits')} · {p.interval==='month'?t('每月','Monthly'):p.interval==='year'?t('每年','Yearly'):t('一次性','One-time')}</p>
       </article>)}</div> : <p className={body}>{t('当前没有可购买的方案。','No plans are currently available for purchase.')}</p>}
       {sandbox && <p className="mt-3 text-sm text-muted-foreground">{t('沙盒支付不会实际扣费。','Sandbox payments do not charge a card.')}</p>}

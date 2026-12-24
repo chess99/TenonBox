@@ -1,3 +1,5 @@
+import { authReturn } from '../auth-return.ts'
+import { siteCookieName } from '../contracts/site-origin.ts'
 import { googleFixture } from '../../tests/google-identity.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -76,8 +78,8 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
 test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
   const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', BETTER_AUTH_URL: origin })
   t.after(()=>db.close())
-  const begin=async () => {
-    const r=await execute('auth/oauth/google?lang=zh')
+  const begin=async (target='') => {
+    const r=await execute('auth/oauth/google?lang=zh'+(target?'&callbackUrl='+encodeURIComponent(target):''))
     assert.equal(r.status,302,await r.clone().text())
     const go=new URL(r.headers.get('location')!)
     assert.equal(go.origin,'https://accounts.google.com')
@@ -99,6 +101,9 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
     assert(!r.headers.getSetCookie().some(v=>v.includes('better-auth.session_token=')))
     assert.equal(await r.text(),'')
   }
+  const fallback=await begin('/zh/billing?order=t_01&token=discard')
+  const error=await execute('identity/callback/google?'+new URLSearchParams({state:fallback.state,error:'access_denied'}),undefined,{cookie:fallback.cookie})
+  assert.equal(error.headers.get('location'),'/zh/login?error=oauth&callbackUrl=%2Fbilling%3Forder%3Dt_01')
   const a=await begin();await fail(a,new URLSearchParams({state:a.state,error:'access_denied'}))
   const b=await begin();await fail(b,new URLSearchParams({code:'local-code',state:'wrong'}))
   assert.equal(outbound.length,0)
@@ -110,6 +115,12 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   const response=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:d.state}),undefined,{cookie:d.cookie})
   assert.equal(response.headers.get('location'),'/zh/')
   assert(response.headers.getSetCookie().some(v=>v.startsWith('__Secure-better-auth.session_token=')))
+  for (const [path,dest] of [['/zh/billing?checkout=ord_a&token=private','/zh/billing?checkout=ord_a'],
+    ['/pricing','/zh/pricing'],['//outside.invalid','/zh/'],['/zh/login','/zh/']]) {
+    const next=await begin(path)
+    const callback=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:next.state}),undefined,{cookie:next.cookie})
+    assert.equal(callback.headers.get('location'),dest)
+  }
   const rows = await snapshot(db)
   assert.equal(rows.workspaces.length, 1)
   assert.equal(rows.workspaces[0].kind, 'personal')
@@ -367,4 +378,34 @@ test('分别委派同期群和期间汇总，不授予订单/账务写权或再�
   assert.equal((await send('role.assign',{...report,userId:analyst.user.id,assigned:true})).status,200)
   assert.equal((await send('billing.periodReport',subject,analyst.headers)).status,200)
   assert.equal((await send('billing.signupCohorts',{...subject,days:7},analyst.headers)).status,403)
+})
+
+test('回环地址不同端口的注册会话可以并存，不互认也不覆盖', async t => {
+  const { db } = await fixture()
+  t.after(() => db.close())
+  const api = createApi(db, {TENON_SANDBOX:'true', BETTER_AUTH_SECRET:crypto.randomUUID()})
+  async function sign(port:number,email:string) {
+    const origin='http://127.0.0.1:'+port
+    const response=await api(new Request(origin+'/api/auth/register',{method:'POST',
+      headers:{origin,'content-type':'application/json'},body:JSON.stringify({...person,email})}))
+    assert.equal(response.status,200)
+    const value=response.headers.getSetCookie().find(v=>v.includes('better-auth.session_token='))!
+    assert.ok(value.startsWith('tenon-'+port+'-better-auth.session_token='))
+    return value.split(';')[0]
+  }
+  const first=await sign(4101,person.email), second=await sign(4102,other.email)
+  const read=async(port:number,cookie:string)=>(await (await api(new Request('http://127.0.0.1:'+port+'/api/state',{headers:{cookie}}))).json()).user
+  assert.equal(await read(4101,second),null)
+  assert.equal((await read(4101,first+'; '+second)).email,person.email)
+  assert.equal((await read(4102,first+'; '+second)).email,other.email)
+})
+
+test('仅允许站内返回路径，过滤认证循环与敏感查询参数', () => {
+  for(const path of ['https://outside.invalid','//outside.invalid','/zh//outside.invalid','/\\outside.invalid','/%2fexample','/zh/../login','/zh/reset?token=secret','/verify','/api/auth/logout','/_serverFn/x','/login?callbackUrl=/pricing'])
+    assert.equal(authReturn(path),undefined,path)
+  assert.equal(authReturn('/zh/support?ticket=T_1&token=x&ref=bad'),'/support?ticket=T_1')
+  assert.equal(authReturn('/billing?order=O-123&email=test'),'/billing?order=O-123')
+  assert.equal(authReturn('/zh/'),'/')
+  assert.equal(siteCookieName(new URL('https://site.example:9000'),'better-auth'),'better-auth')
+  assert.equal(siteCookieName(new URL('https://localhost:4511'),'__Secure-better-auth.session_token'),'__Secure-tenon-4511-better-auth.session_token')
 })

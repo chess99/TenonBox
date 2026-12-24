@@ -51,6 +51,7 @@ export type Order = Entry & {
   interval: string
   currency?: 'USD' | 'CNY'
   paymentProvider?: string
+  paymentProcessing?: boolean
   paymentMode?: "pc" | "h5"
   cnyPrice?: number
   planId: string
@@ -225,6 +226,32 @@ export const Context = createContext<Ui | null>(null)
 export const useUi = () => useContext(Context)!
 export const money = (n: number, currency?: 'USD' | 'CNY') =>
   (currency === 'CNY' ? '¥' : '$') + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
+export const domestic = (key: string) => key === 'wechat' || key === 'alipay'
+
+// 按商品选择可用渠道。已开始结账的订单沿用原渠道，不能用新商品映射替换它。
+export function paymentOptions(
+  providers: State['providers'],
+  sandbox: boolean,
+  item: Pick<Plan, 'id' | 'interval' | 'price' | 'cnyPrice'> | Order,
+  prepaid = false,
+) {
+  const order = 'planId' in item ? item : undefined
+  const planId = order?.planId ?? item.id
+  const usdPrice = 'price' in item ? item.price : item.amount
+  if (sandbox) return { channels: [], price: money(usdPrice) }
+  const channels = (providers.payments ?? []).filter(key => {
+    if (order?.paymentProvider && order.paymentProvider !== key) return false
+    if (domestic(key)) return !!item.cnyPrice
+    if (key !== 'creem' || order?.paymentProvider === key) return true
+    return providers.creemOneTimePlans?.includes(planId) ||
+      (item.interval !== 'once' && !prepaid && !order?.manualRenewal && providers.creemAutoPlans?.includes(planId))
+  })
+  const prices = []
+  if (channels.some(key => !domestic(key))) prices.push(money(usdPrice))
+  if (item.cnyPrice && channels.some(domestic)) prices.push(money(item.cnyPrice, 'CNY'))
+  return { channels, price: prices.join(' / ') }
+}
+
 const locale = () => typeof document === 'undefined' ? 'zh-CN' : document.documentElement.lang
 export const date = (time: number) => new Date(time).toLocaleDateString(locale())
 export const stamp = (time: number) => new Date(time).toLocaleString(locale())

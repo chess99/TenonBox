@@ -2,7 +2,7 @@ import { useConfirmation } from '../components/ui/confirmation'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useEffect, useState } from 'react'
-import { domestic, expected, price } from './Pricing'
+import { expected } from './Pricing'
 import { Link, useLocation } from '@tanstack/react-router'
 import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
@@ -20,6 +20,8 @@ import {
   Status,
   date,
   money,
+  domestic,
+  paymentOptions,
   stamp,
   useUi,
   values,
@@ -60,13 +62,8 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
         {detail.error ? <Retry {...detail} /> : <Busy />}
       </Modal>
     )
-  const channels = providers.payments.filter(
-    (key) => (!order.paymentProvider || order.paymentProvider === key) && (!domestic(key) || order.cnyPrice) &&
-      (key !== 'creem' || order.paymentProvider === key || providers.creemOneTimePlans?.includes(order.planId) ||
-        (order.interval !== 'once' && !order.manualRenewal && providers.creemAutoPlans?.includes(order.planId))),
-  )
+  const { channels, price } = paymentOptions(providers, sandbox, order)
   const deviceMode = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? "h5" : "pc"
-  const hasDomestic = !sandbox && channels.some(domestic)
   const repeat = order.interval !== 'once'
   const period = order.interval === 'month' ? t('按月', 'monthly') : t('按年', 'yearly')
   return (
@@ -82,13 +79,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
             )}
           </div>
           <h2 className="text-2xl font-semibold tracking-tight tabular-nums">
-            {hasDomestic
-              ? price(
-                  order.amount,
-                  order.cnyPrice,
-                  channels.some((key) => !domestic(key)),
-                )
-              : money(order.amount, order.currency)}
+            {price || (order.paymentProvider && money(order.amount, order.currency))}
           </h2>
         </div>
         <small className="break-all font-mono text-xs text-muted-foreground">{id}</small>
@@ -115,6 +106,11 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
             >
               {t('确认支付', 'Confirm payment')} {money(order.amount)}
             </Button>
+          </>
+        ) : order.paymentProcessing ? (
+          <>
+            <p>{t('付款正在处理中，请勿重复支付。', 'Your payment is processing. Please do not pay again.')}</p>
+            <ReturnedPayment id={id} />
           </>
         ) : qr ? (
           <>
@@ -184,7 +180,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
 function ReturnedPayment({ id, initialCheck = false }: { id: string; initialCheck?: boolean }) {
   const { t, refresh } = useUi()
   const [attempt, checkAgain] = useState(initialCheck ? 1 : 0)
-  const [state, set] = useState<'loading' | 'paid' | 'refunded' | 'paid-awaiting-notice' | 'waiting' | 'failed' | ''>('')
+  const [state, set] = useState<'loading' | 'paid' | 'refunded' | 'processing' | 'paid-awaiting-notice' | 'waiting' | 'failed' | ''>('')
   useEffect(() => {
     if (!attempt) return
     let active = true
@@ -192,8 +188,8 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
     void request('payments/status', { orderId: id }).then(result => {
       if (!active) return
       const status = result.status
-      set(status === 'paid' || status === 'refunded' || status === 'paid-awaiting-notice' ? status : 'waiting')
-      if (status === 'paid' || status === 'refunded') void refresh()
+      set(status === 'paid' || status === 'refunded' || status === 'processing' || status === 'paid-awaiting-notice' ? status : 'waiting')
+      if (['paid','refunded','processing','unconfirmed'].includes(status)) void refresh()
     }).catch(() => { if (active) set('failed') })
     return () => { active = false }
   }, [id, attempt])
@@ -203,6 +199,7 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
     </Button>
     {state && state !== 'loading' && <small role="status" className="text-muted-foreground">
       {state === 'paid' ? t('支付已确认，权益已入账。', 'Payment confirmed. Benefits have been recorded.')
+        : state === 'processing' ? t('付款正在处理中，请勿重复支付。', 'Your payment is processing. Please do not pay again.')
         : state === 'refunded' ? t('此订单已退款。', 'This order has been refunded.')
         : state === 'paid-awaiting-notice' ? t('渠道已查到付款，本站仍需核对回执再发放权益。请勿重复支付。','The provider found your payment. Benefits are pending confirmation; do not pay again.')
         : state === 'waiting' ? t('尚无足够的付款凭据。请勿再次付款，可稍后复查。', 'Payment is not confirmed yet. Do not pay again; check later.')
@@ -290,7 +287,7 @@ export function Billing() {
                   {(!s.automatic || (s.status === 'expired' && s.cancelRequested)) && (
                     <Button
                       variant="outline"
-                      disabled={!renewing || (!sandbox && !providers.payments.length)}
+                      disabled={!renewing || !paymentOptions(providers, sandbox, renewing, s.status !== 'expired').price}
                       onClick={() =>
                         renewing && run('billing.renew', expected(renewing), (r) => pay(r.orderId!, r.order))
                       }
@@ -388,18 +385,14 @@ export function Billing() {
           className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
         >
           {orders.length
-            ? orders.map((o) => (
+            ? orders.map((o) => {
+                const price = o.status === 'pending' ? paymentOptions(providers, sandbox, o).price : money(o.amount, o.currency)
+                return (
                 <li className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6" key={o.id}>
                   <div className="min-w-36 flex-1">
                     <b>
                       {o.planName ?? o.planId} ·{' '}
-                      {o.paymentProvider || sandbox
-                        ? money(o.amount, o.currency)
-                        : price(
-                            o.amount,
-                            providers.payments.some(domestic) ? o.cnyPrice : undefined,
-                            providers.payments.some((key) => !domestic(key)),
-                          )}
+                      {price || (o.paymentProvider ? money(o.amount, o.currency) : t('暂未开放', 'Currently unavailable'))}
                     </b>
                     <small className="block text-sm leading-relaxed text-muted-foreground">
                       {stamp(o.createdAt)} · {o.id}
@@ -408,13 +401,15 @@ export function Billing() {
                   <Status value={o.status} />
                   {!sandbox && o.id !== returned && o.status === 'pending' && o.paymentProvider &&
                     ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
-                  {o.status === 'pending' && (
+                  {o.paymentProcessing && <small>{t('付款处理中', 'Payment processing')}</small>}
+                  {o.status === 'pending' && price && !o.paymentProcessing && (
                     <Button variant="outline" onClick={() => pay(o.id, o)}>
                       {t('继续支付', 'Pay')}
                     </Button>
                   )}
                 </li>
-              ))
+                )
+              })
             : !loading && (
                 <li>
                   <Empty />

@@ -1,3 +1,4 @@
+import {siteCookieName} from '../src/contracts/site-origin.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 
@@ -16,6 +17,7 @@ export async function syntheticIdentity(req, testIdentity) {
 }
 
 export async function acquisitionGate({browser,origin,api,query,outbound,target}) {
+  const cookieName = name => siteCookieName(new URL(origin),name)
   const person=name=>({email:name+'@example.invalid',name,password:randomUUID()})
   const admin=await api('auth/register',person('bootstrap'))
   const partner=await api('auth/register',person('partner'))
@@ -48,12 +50,12 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       {referer:'https://github.com/private/'+sentinel})
     assert.equal(page.url(),origin+'/zh/docs')
     assert(!await page.locator('html').innerHTML().then(s=>s.includes(sentinel)))
-    const stamp=(await nojs.cookies()).find(c=>c.name==='tenon_invite')
+    const stamp=(await nojs.cookies()).find(c=>c.name===cookieName('tenon_invite'))
     assert(stamp?.httpOnly && stamp.sameSite==='Lax' && stamp.path==='/')
     assert(stamp.expires-Date.now()/1000>29.9*86400)
     const first=stamp.value
     await page.goto(origin+'/pricing?ref='+own)
-    assert.equal((await nojs.cookies()).find(c=>c.name==='tenon_invite').value,first)
+    assert.equal((await nojs.cookies()).find(c=>c.name===cookieName('tenon_invite')).value,first)
     await page.goto(origin+'/zh/help')
     console.log('  localized landing persisted first invitation')
     const store=await nojs.storageState()
@@ -79,17 +81,17 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       assert.equal(capture.country,target==='node'?'unknown':'CA')
     } finally {await c.close()}
     console.log('  password signup attributed through browser')
-    async function oauth(c) {
-      const first=await c.request.get(origin+'/api/auth/oauth/google',{maxRedirects:0})
+    async function oauth(c, target='/') {
+      const first=await c.request.get(origin+'/api/auth/oauth/google'+(target==='/'?'':'?lang=zh&callbackUrl='+encodeURIComponent(target)),{maxRedirects:0})
       assert.equal(first.status(),302)
       const dest=new URL(first.headers().location)
       assert.equal(dest.origin,'https://accounts.google.com')
       assert(!dest.href.includes(sentinel) && !dest.href.includes(channel))
       const done=await c.request.get(origin+'/api/identity/callback/google?'+new URLSearchParams({code:'gate-code',state:dest.searchParams.get('state')}),{maxRedirects:0})
-      assert.equal(done.headers().location,'/')
+      assert.equal(done.headers().location,target)
     }
     const social=await context(false,store)
-    try {await oauth(social)} finally {await social.close()}
+    try {await oauth(social,'/zh/billing?checkout=order_12')} finally {await social.close()}
     const [u]=await query('SELECT id FROM users WHERE email=?','social-gate@example.invalid')
     assert.equal((await query('SELECT invited_by FROM referrals WHERE user_id=?',u.id))[0].invited_by,partner.user.id)
     const clean=await context()
@@ -113,7 +115,7 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
     for(const k of ['measure','referral'])await page.locator('input[name='+k+'][value="0"]').check()
     await page.locator('form[action="/api/acquisition/preferences"] button').click()
     await page.goto(origin+'/docs?ref='+own+'&utm_source=github')
-    assert(!(await nojs.cookies()).some(c=>['tenon_invite','tenon_origin'].includes(c.name)))
+    assert(!(await nojs.cookies()).some(c=>['tenon_invite','tenon_origin'].map(cookieName).includes(c.name)))
     assert.equal((await nojs.request.post(origin+'/api/auth/register',{headers:{origin},data:{...person('optout'),ref:own}})).status(),200)
     assert.equal((await query('SELECT invited_by FROM referrals JOIN users ON users.id=user_id WHERE email=?','optout@example.invalid'))[0].invited_by,null)
     const today=new Date().toISOString().slice(0,10)

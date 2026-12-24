@@ -36,3 +36,7 @@ export function fullRefund(refund: Row, tx: Row, mode: string) {
     tx.refunded_amount <= tx.amount_paid, 'Creem 退款金额无效', 400)
   return tx.refunded_amount === tx.amount_paid
 }
+
+export function checkoutProduct(value: unknown) {
+  return typeof value === 'string' ? string(value) : string((value as Row | null)?.id)
+}

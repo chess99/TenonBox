@@ -239,3 +239,36 @@ test('账户概览可进入设置；OAuth-only 不显示当前密码，初始密
   await expect(page.getByRole('heading',{name:'找回密码'})).toBeVisible()
   await fit(page)
 })
+
+test('认证表单在脚本加载前使用 POST 且不能提交，登录目标不携带凭证', async ({browser,baseURL})=>{
+  const noJS=await browser.newContext({baseURL,javaScriptEnabled:false})
+  try {
+    const p=await noJS.newPage()
+    for(const path of ['/login','/zh/register','/reset?token=fixture','/zh/forgot']) {
+      await p.goto(path)
+      const form=p.locator('main form')
+      await expect(form).toHaveAttribute('method','post')
+      await expect(form.locator('button[type=submit]')).toBeDisabled()
+    }
+  } finally {await noJS.close()}
+})
+
+test('密码、One Tap、OAuth 共享本地返回位置，切换语言和注册方式仍保留目标',async({page})=>{
+  await stateAs(page,s=>({...s,sandbox:false,oauth:['google','github'],googleOneTapClient:'client.example.invalid'}))
+  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({
+    contentType:'application/javascript',
+    body:`window.google={accounts:{id:{initialize(o){this.reply=o.callback},prompt(){this.reply({credential:'test-token'})},cancel(){}}}}`,
+  }))
+  await page.route('**/api/auth/one-tap/challenge',route=>route.fulfill({json:{nonce:'dummy'}}))
+  await page.route('**/api/auth/one-tap',route=>route.fulfill({json:{ok:true}}))
+  await page.goto('/zh/login?callbackUrl='+encodeURIComponent('/zh/docs?token=secret'))
+  await expect(page.getByRole('link',{name:'用 Google 登录'})).toHaveAttribute('href','/api/auth/oauth/google?lang=zh&callbackUrl=%2Fdocs')
+  await page.getByRole('link',{name:'没有账户？免费注册'}).click()
+  await expect(page.getByRole('link',{name:'用 GitHub 注册'})).toHaveAttribute('href','/api/auth/oauth/github?lang=zh&callbackUrl=%2Fdocs')
+  await page.locator('a[hreflang=en]').first().click()
+  await expect(page.getByRole('link',{name:'Continue with Google'})).toHaveAttribute('href','/api/auth/oauth/google?callbackUrl=%2Fdocs')
+  await page.getByRole('button',{name:'Google One Tap'}).click()
+  await expect(page).toHaveURL(/\/docs$/)
+  await page.goto('/zh/login?callbackUrl='+encodeURIComponent('//outside.invalid'))
+  await expect(page.getByRole('link',{name:'用 Google 登录'})).toHaveAttribute('href','/api/auth/oauth/google?lang=zh')
+})

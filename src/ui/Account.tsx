@@ -1,7 +1,8 @@
+import { authSearch } from '../auth-return'
 import { AvatarEditor } from './AvatarEditor'
-import { lazy, useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { enabled } from '../product'
-import { Link, useLocation } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -41,13 +42,15 @@ export function Auth() {
   const login = !(register || forgot || reset || verify)
   const inviteOnly = register && registration === 'invite'
   const [invite, setInvite] = useState('')
-  function signedIn(r:Result){
+  const [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
+  const navigate = useNavigate()
+  const search = useLocation({ select: l => l.searchStr })
+  const after = authSearch(path, search)
+  function signedIn(r: Result) {
     setPreviewUrl(r.previewUrl || '')
-    const prior = sessionStorage.getItem('return')
-    sessionStorage.removeItem('return')
-    const target = prior && prior.startsWith('/') && !prior.startsWith('//') && !prior.includes('\\')
-      ? prior : login && path !== '/login' ? path : '/'
-    go(target)
+    const [to, query] = (after.callbackUrl ?? '/').split('?')
+    void navigate({ to, search: Object.fromEntries(new URLSearchParams(query)) })
   }
   const title = register
     ? t('创建账户', 'Create account')
@@ -60,7 +63,7 @@ export function Auth() {
           : t('登录', 'Log in')
   const [message, set] = useState(''),
     [url, preview] = useState('')
-  const query = new URLSearchParams(useLocation({ select: l => l.searchStr }))
+  const query = new URLSearchParams(search)
   const ref = query.get('ref') || undefined,
     token = query.get('token')
   return (
@@ -153,15 +156,15 @@ export function Auth() {
               {t('忘记密码？', 'Forgot password?')}
             </Link>
           )}
-          <Send>
+          <Send disabled={!ready}>
             {forgot ? (accountMail === 'sandbox' ? t('预览重置链接', 'Preview reset link') : t('请求重置链接', 'Request reset link')) : title}
             <ArrowRight />
           </Send>
         </form>
       )}
-      {(login || register) && <AuthSocial register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
+      {(login || register) && <AuthSocial callbackUrl={after.callbackUrl} register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
       {!verify && (
-        <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'}>
+        <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'} search={after}>
           {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}
         </Link>
       )}
@@ -238,6 +241,7 @@ export function Account() {
           </ul>
         </section>
         {account?.hasPassword ? <form
+          method="post"
           className={panel}
           onSubmit={(e) => {
             const form = e.currentTarget

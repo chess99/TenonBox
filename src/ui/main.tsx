@@ -1,3 +1,4 @@
+import { authSearch } from '../auth-return'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   useLocation,
@@ -98,8 +99,7 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   const pay = (id: string, order?: Order) => setCheckout(id ? { id, order } : undefined)
   const go = (to: string) => void navigate({ to })
   const login = (redirect = path) => {
-    sessionStorage.setItem('return', redirect)
-    go('/register')
+    void navigate({ to: '/register', search: authSearch(redirect, redirect === path ? window.location.search : '') })
   }
   const refresh = async () => {
     try {

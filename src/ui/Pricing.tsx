@@ -4,15 +4,10 @@ import { Check, Coins } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { Alert } from '../components/ui/feedback'
 import { paperStyle } from '../components/blocks/document-page'
-import { Empty, Layout, money, useUi, type Plan } from './common'
+import { Empty, Layout, paymentOptions, useUi, type Plan } from './common'
 
 export function expected(plan: Plan) {
   return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }
-}
-export const domestic = (key: string) => key === 'wechat' || key === 'alipay'
-export function price(usd: number, cny?: number, showUsd = true) {
-  if (!cny) return money(usd)
-  return (showUsd ? money(usd) + ' / ' : '') + money(cny, 'CNY')
 }
 
 export function Pricing() {
@@ -24,12 +19,8 @@ export function Pricing() {
     login,
     busy,
   } = useUi()
-  const usd = sandbox || providers.payments.some((key) => !domestic(key))
-  const cny =
-    !sandbox && providers.payments.some(domestic)
-      ? Object.fromEntries(data.plans.filter((p) => p.cnyPrice).map((p) => [p.id, p.cnyPrice]))
-      : {}
-  const enabled = usd || Object.keys(cny).length > 0
+  const plans = data.plans.map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
+  const enabled = plans.some(item => item.price)
   return (
     <Layout title={t('定价', 'Pricing')}>
       <div className="grid min-w-0 gap-6">
@@ -50,7 +41,7 @@ export function Pricing() {
         {!enabled && <Alert>{t('在线支付尚未开放。', 'Payments are currently unavailable.')}</Alert>}
         {!data.plans.length && <Empty>{t('暂无可用套餐', 'No plans are currently available')}</Empty>}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
-          {data.plans.map((p) => (
+          {plans.map(({ plan: p, price }) => (
             <section
               key={p.id}
               aria-labelledby={'plan-' + p.id}
@@ -63,9 +54,9 @@ export function Pricing() {
               <h2 id={'plan-' + p.id} className="text-xl font-semibold tracking-tight">
                 {p.name}
               </h2>
-              <div className="flex flex-wrap items-baseline gap-x-2">
+              {price ? <div className="flex flex-wrap items-baseline gap-x-2">
                 <strong className="text-3xl font-bold tracking-tight tabular-nums">
-                  {price(p.price, cny[p.id], usd)}
+                  {price}
                 </strong>
                 <span className="text-sm text-muted-foreground">
                   {p.interval === 'once'
@@ -74,7 +65,7 @@ export function Pricing() {
                       ? t('/ 月', '/ month')
                       : t('/ 年', '/ year')}
                 </span>
-              </div>
+              </div> : <p className="text-muted-foreground">{t('暂未开放', 'Currently unavailable')}</p>}
               <ul className="grid w-full gap-2 border-t border-border pt-4 text-sm [&_li]:flex [&_li]:items-start [&_li]:gap-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-foreground">
                 <li>
                   <Coins aria-hidden="true" />
@@ -97,7 +88,7 @@ export function Pricing() {
               <Button
                 className="mt-auto w-full"
                 variant={p.interval === 'month' ? 'default' : 'outline'}
-                disabled={busy || (!usd && !cny[p.id])}
+                disabled={busy || !price}
                 onClick={() =>
                   user
                     ? run('billing.checkout', { planId: p.id, ...expected(p) }, (r) => pay(r.orderId!, r.order))
@@ -110,8 +101,7 @@ export function Pricing() {
                     ? t('按月订阅', 'Subscribe monthly')
                     : t('按年订阅', 'Subscribe yearly')}
               </Button>
-              {user && enabled && (sandbox || providers.payments.some(key=> key==='creem' ? providers.creemOneTimePlans?.includes(p.id)
-                : domestic(key) ? !!cny[p.id] : true)) && <PromoBuyer plan={p} />}
+              {user && paymentOptions(providers, sandbox, p, true).price && <PromoBuyer plan={p} />}
             </section>
           ))}
         </div>

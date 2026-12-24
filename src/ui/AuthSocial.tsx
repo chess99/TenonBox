@@ -47,16 +47,21 @@ function loadGoogle() {
 }
 
 export function AuthSocial({
+  callbackUrl,
   register,
   invite,
   onSignedIn,
 }: {
+  callbackUrl?: string
   register: boolean
   invite: string
   onSignedIn: (result: Result) => void
 }) {
   const { t, state, run, busy, en } = useUi()
-  const oauthHref = (provider: string) => '/api/auth/oauth/' + provider + (en ? '' : '?lang=zh')
+  const params = new URLSearchParams()
+  if (!en) params.set('lang', 'zh')
+  if (callbackUrl) params.set('callbackUrl', callbackUrl)
+  const oauthHref = (provider: string) => '/api/auth/oauth/' + provider + (params.size ? '?' + params : '')
   const gated = register && state.registration === 'invite'
   const client = state.sandbox ? undefined : state.googleOneTapClient
   const allowTap = !!client && !state.user && (register || state.registration !== 'invite')
@@ -86,7 +91,7 @@ export function AuthSocial({
     setPending(null)
     setMessage('')
     return () => stop(false)
-  }, [invite, register, client, state.registration, en])
+  }, [invite, register, client, state.registration, en, callbackUrl])
   async function begin(provider: string) {
     if (busy || transport.current || pending || !ready) return
     const id = ++generation.current

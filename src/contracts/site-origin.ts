@@ -11,3 +11,10 @@ export function configuredOrigin(env: { APP_URL?:string; BETTER_AUTH_URL?:string
   }
   return base
 }
+
+// 浏览器不按端口隔离 Cookie。只对显式端口的回环地址加前缀，部署域名仍使用原名称。
+export function siteCookieName(url: URL, name: string) {
+  if (!url.port || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return name
+  const prefix = 'tenon-' + url.port + '-'
+  return name.startsWith('__Secure-') ? '__Secure-' + prefix + name.slice(9) : prefix + name
+}

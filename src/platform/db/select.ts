@@ -413,7 +413,10 @@ export class Selection {
         if (name === 'billing.cancel') break
         const planId = name === 'billing.renew' ? d.subscriptions[0]?.planId : text(input.planId)
         await this.plan(planId ?? '')
-        if (d.catalog?.[0]?.interval !== 'once') d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
+        if (d.catalog?.[0]?.interval === 'once') {
+          d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId ?? ''}
+            AND status='pending' AND ${repo.json('checkout_json','processing')} IS NOT NULL LIMIT 1`)
+        } else d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
           AND "interval"<>'once' AND (status='pending' OR (status='paid' AND period_start>${this.now}))`)
         break
       }

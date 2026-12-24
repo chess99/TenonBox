@@ -2,7 +2,7 @@ import { useConfirmation } from '../components/ui/confirmation'
 import { useState } from 'react'
 import { ArrowUpRight, Plus } from 'lucide-react'
 import {
-  Busy, Empty, Modal, Pager, Retry, Send, Status, money,
+  Busy, Empty, Modal, Pager, Retry, Send, Status, paymentOptions,
   useHistoryPage, useRemote, useUi, values, type Submission, type ShowcasePage,
 } from './common'
 
@@ -35,15 +35,14 @@ export function Showcase() {
   const remote = useRemote<ShowcasePage>(initial ? '' : 'showcase?' + params, undefined, user && data, query.trim() ? 200 : 0)
   const result = initial ? { ...remote, value: initial } : remote
   const submissions = useHistoryPage('submissions', t('我的提交', 'My submissions'))
-  const domestic = (key: string) => key === 'alipay' || key === 'wechat'
-  const cny = !sandbox && providers.payments.some(domestic) && providers.cnyPrices?.submission
-  const usd = sandbox || providers.payments.some((p) => !domestic(p))
-  const price = [usd && money(data.submissionPrice), cny && money(cny, 'CNY')].filter(Boolean).join(' / ')
+  const { price } = paymentOptions(providers, sandbox, {
+    id: 'submission', interval: 'once', price: data.submissionPrice, cnyPrice: providers.cnyPrices?.submission,
+  })
   return (
     <DocumentPage
       title={t('发现', 'Explore')}
       action={
-        <Button variant="secondary" onClick={() => (user ? set(true) : login())}>
+        <Button variant="secondary" disabled={!price} onClick={() => (user ? set(true) : login())}>
           <Plus />
           {t('提交项目', 'Submit a project')}
         </Button>

@@ -1,3 +1,5 @@
+import { authReturn, loginFailure } from '../../auth-return.ts'
+import { localized, isChinese } from '../../locale.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { requestLanguage } from '../request-locale.ts'
 import { sql } from 'drizzle-orm'
@@ -174,15 +176,24 @@ export async function social(store:RelationalDb, env:Settings, req:Request, prov
     const h=onlyCookies(r)
     const location=r.headers.get('location')
     const base = sandbox(env)?new URL(req.url).origin:configuredOrigin(env)!
-    const uri=location ? new URL(location,base) : undefined, zh=cookieValue(req,'tenon_oauth_lang')==='zh'
-    const success=uri?.origin===base && (uri.pathname==='/' || uri.pathname==='/zh/')
-    h.set('location',success?uri!.pathname:(zh?'/zh/login?error=oauth':'/login?error=oauth'))
+    const uri = location && URL.canParse(location, base) ? new URL(location, base) : undefined
+    const local = uri?.origin === base ? uri : undefined
+    const target = local && authReturn(local.pathname + local.search)
+    const success = !!target && !local?.searchParams.has('error') &&
+      h.getSetCookie().some(value => /better-auth\.session_token=[^;]/.test(value))
+    const zh = cookieValue(req, 'tenon_oauth_lang') === 'zh'
+    h.set('location', success ? localized(target!, isChinese(local!.pathname)) :
+      loginFailure(zh, authReturn(local?.searchParams.get('callbackUrl'))))
     h.append('set-cookie',cookie(req,'tenon_oauth_lang','',0))
     if(success) { clearInvite(req,h);clearIntake(req,h) }
     return new Response(null,{status:302,headers:h})
   }
-  const zh=new URL(req.url).searchParams.get('lang')==='zh'
-  const out=await a.handler(nativeRequest(env,req,'sign-in/social',{provider,callbackURL:zh?'/zh/':'/',errorCallbackURL:zh?'/zh/login?error=oauth':'/login?error=oauth',disableRedirect:true}))
+  const params = new URL(req.url).searchParams
+  const zh = params.get('lang') === 'zh'
+  const target = authReturn(params.get('callbackUrl'))
+  const out = await a.handler(nativeRequest(env,req,'sign-in/social',{
+    provider, callbackURL: localized(target ?? '/', zh), errorCallbackURL: loginFailure(zh, target), disableRedirect:true,
+  }))
   check(out.ok,'此登录方式不可用',404)
   const payload=await out.json() as {url?:string}
   check(payload.url,'未能启动第三方登录',503)

@@ -394,3 +394,78 @@ test('正式模式回跳显示独立商户核实结果；篡改网址价格或 s
     expect([exact.status,exact.amount]).toEqual(['paid',900])
   } finally { globalThis.fetch=native;await db.close() }
 })
+
+test('登录和注册保留订单定位与语言，登录后在原账单查单', async({page})=>{
+  await page.goto('/zh/billing?checkout=return_7&token=discard')
+  await page.getByRole('link',{name:'没有账户？免费注册'}).click()
+  await expect(page.getByRole('heading',{name:'创建账户'})).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('callbackUrl')).toBe('/billing?checkout=return_7')
+  expect(page.url()).not.toContain('discard')
+  await page.locator('input[name=name]').fill('读者')
+  await page.locator('input[name=email]').fill(randomUUID()+'@example.invalid')
+  await page.locator('input[name=password]').fill(randomUUID())
+  await page.locator('form button[type=submit]').click()
+  await expect(page).toHaveURL(/\/zh\/billing\?checkout=return_7$/)
+  await expect(page.getByRole('heading',{name:'账单与积分'})).toBeVisible()
+})
+
+test('商品逐一匹配渠道，促销仅显示可预付币种，处理中订单只能查单', async({page,baseURL})=>{
+  const registered = await page.request.post('/api/auth/register',{headers:{Origin:baseURL!},
+    data:{name:'Buyer',email:randomUUID()+'@example.org',password:randomUUID()}})
+  expect(registered.ok()).toBeTruthy()
+  // 复用本机账户，只替换商户配置和订单快照，不连接外部收银台。
+  await page.route('**/api/state?*',async route=>{
+    const response=await route.fetch()
+    const state=await response.json()
+    state.sandbox=false
+    Object.assign(state.providers,{payments:['creem','alipay'],creemOneTimePlans:['spark'],creemAutoPlans:[],cnyPrices:{}})
+    const plans=state.data.plans
+    state.data.plans=[
+      {...plans.find((p:{id:string})=>p.id==='spark'),name:'USD only',cnyPrice:undefined},
+      {...plans.find((p:{id:string})=>p.id==='studio-month'),name:'CNY only',cnyPrice:9900},
+      {...plans.find((p:{id:string})=>p.id==='studio-year'),name:'Unmapped',cnyPrice:undefined},
+    ]
+    state.data.orders=[{id:'awaiting_creem',status:'pending',paymentProvider:'creem',paymentProcessing:true,
+      planId:'spark',planName:'USD only',amount:900,currency:'USD',credits:100,interval:'once',createdAt:Date.now()}]
+    state.data.subscription={status:'active',automatic:false,planId:'studio-year',expiresAt:Date.now()+86400000}
+    await route.fulfill({response,json:state})
+  })
+  await page.route('**/api/actions/billing.promoQuote',route=>route.fulfill({json:{
+    code:'SAVE10',basisPoints:1000,listPrice:1900,listCnyPrice:9900,amount:1710,cnyPrice:8910,
+  }}))
+  await page.route('**/api/payments/status',route=>route.fulfill({json:{status:'processing'}}))
+  await page.goto('/zh/pricing')
+  const card=(name:string)=>page.getByRole('region',{name,exact:true})
+  await expect(card('USD only')).toContainText('$9')
+  await expect(card('CNY only')).toContainText('¥99')
+  await expect(card('CNY only')).not.toContainText('$')
+  await expect(card('Unmapped').getByRole('button')).toBeDisabled()
+  await expect(card('Unmapped')).not.toContainText('$')
+  await expect(card('Unmapped').locator('details')).toHaveCount(0)
+  await card('CNY only').locator('summary').click()
+  await card('CNY only').getByRole('textbox').fill('SAVE10')
+  await card('CNY only').getByRole('button',{name:'核对折后价'}).click()
+  await expect(card('CNY only').getByRole('status')).toContainText('¥89.10')
+  await expect(card('CNY only')).not.toContainText('$')
+  await card('USD only').getByRole('button',{name:'购买积分'}).click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.getByRole('button',{name:/creem/})).toBeEnabled()
+  await expect(dialog.getByRole('button',{name:/支付宝/})).toHaveCount(0)
+  await dialog.getByRole('button',{name:'稍后支付'}).click()
+  await page.goto('/welcome')
+  const preview=page.locator('[data-block="pricing"]')
+  await expect(preview).toContainText('¥99')
+  await expect(preview).not.toContainText('Unmapped')
+  await expect(preview).not.toContainText('$19')
+  if(enabled('showcase')){
+    await page.goto('/showcase')
+    await expect(page.getByRole('button',{name:'Submit a project'})).toBeDisabled()
+  }
+  await page.goto('/billing')
+  const row=page.getByRole('listitem').filter({hasText:'awaiting_creem'})
+  await expect(row).toContainText('Payment processing')
+  await expect(row.getByRole('button',{name:'Pay',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Renew',exact:true})).toBeDisabled()
+  await row.getByRole('button',{name:'Check with payment provider'}).click()
+  await expect(row).toContainText('Please do not pay again.')
+})
