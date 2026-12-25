@@ -33,7 +33,7 @@ npm run db -- status
 - `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 按模块列出待登记版本、缺失表（`missingTables`）和缺失列（`missingColumns`）。新库按当前结构建表。如果已有表缺列，初始化会停止，先核查目标库与版本，再执行对应的显式迁移。
 - `migrate` 和服务启动使用相同的初始化流程。`appliedNow` 列出本次处理的编号，`alreadyApplied` 列出此前已完成的编号。再次执行会保留原时间戳。迁移完成后确认 `pendingMigrations` 为空。
 
-`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 沙盒允许本地自动初始化。生产 Worker 仅在冷启动校验环境、结构版本、受管表和迁移记录，缺失时拒绝启动。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。安装模块时补建该模块的表，移除后保留旧表和历史记录。
+`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 冷启动用一次查询校验环境、结构版本、受管表、模块触发器和迁移记录。生产环境缺少结构时拒绝启动，沙盒仅在缺失时初始化。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。安装模块时补建该模块的表，移除后保留旧表和历史记录。
 
 结构版本为 2。账户和认证共用 `users`，原来的 v1 库不能直接使用。建立新的空库进行开发。备份命令会拒绝只包含初始化元数据、迁移记录和限流记录的空库。恢复保留目标库自己的迁移记录。
 
@@ -145,7 +145,7 @@ npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 - 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内通过专用视图 `tenon_assert` 检查 `changes()`。影响行数不符时由触发器中止批次，每条写入额外需要一条不存储数据的断言。
 - PostgreSQL、Turso 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。已安装推广模块时，`src/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
 
 ### 备份与驱动协议
 

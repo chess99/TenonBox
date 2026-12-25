@@ -3,21 +3,21 @@ import type { Extension } from '../../platform/db/migrations.ts'
 export default {
   module: 'billing', version: 1, name: '商品与积分',
   derivedTables: ['credit_balances'],
-  sqlite: [
-    `CREATE INDEX IF NOT EXISTS orders_partner_status ON orders(json_extract(commission_json, '$.userId'), status)`,
-    `CREATE TRIGGER IF NOT EXISTS wallet_insert AFTER INSERT ON credit_ledger BEGIN
+  sqlite: {
+    orders_partner_status: `CREATE INDEX IF NOT EXISTS orders_partner_status ON orders(json_extract(commission_json, '$.userId'), status)`,
+    wallet_insert: `CREATE TRIGGER IF NOT EXISTS wallet_insert AFTER INSERT ON credit_ledger BEGIN
       INSERT INTO credit_balances(workspace_id,balance) VALUES(NEW.workspace_id,NEW.amount)
       ON CONFLICT(workspace_id) DO UPDATE SET balance=balance+NEW.amount;
     END`,
-    `CREATE TRIGGER IF NOT EXISTS wallet_delete AFTER DELETE ON credit_ledger BEGIN
+    wallet_delete: `CREATE TRIGGER IF NOT EXISTS wallet_delete AFTER DELETE ON credit_ledger BEGIN
       UPDATE credit_balances SET balance=balance-OLD.amount WHERE workspace_id=OLD.workspace_id;
     END`,
-    `CREATE TRIGGER IF NOT EXISTS wallet_update AFTER UPDATE OF amount, workspace_id ON credit_ledger BEGIN
+    wallet_update: `CREATE TRIGGER IF NOT EXISTS wallet_update AFTER UPDATE OF amount, workspace_id ON credit_ledger BEGIN
       UPDATE credit_balances SET balance=balance-OLD.amount WHERE workspace_id=OLD.workspace_id;
       INSERT INTO credit_balances(workspace_id,balance) VALUES(NEW.workspace_id,NEW.amount)
       ON CONFLICT(workspace_id) DO UPDATE SET balance=balance+NEW.amount;
     END`,
-  ],
+  },
   postgres: [
     `CREATE INDEX IF NOT EXISTS orders_partner_status ON orders((commission_json::jsonb ->> 'userId'), status)`,
     `CREATE OR REPLACE FUNCTION sync_wallet_balance() RETURNS trigger LANGUAGE plpgsql AS $wallet$

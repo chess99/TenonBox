@@ -8,7 +8,7 @@ export type Extension = {
   module: string
   version: number
   name: string
-  sqlite?: string[]
+  sqlite?: Record<string, string>
   postgres?: string[]
   derivedTables?: string[]
   invalidReferences?: string[]

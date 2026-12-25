@@ -7,6 +7,7 @@ import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
 import { ensureReferral, maintain, reconcileModules, write } from './db/select.ts'
 import { backup, restore, snapshot, verify } from './backup.ts'
+import { openPostgres } from './db/runtime.node.ts'
 import { openD1 } from './db/runtime.ts'
 import type { D1Database } from '@cloudflare/workers-types'
 import { checkDisabled, fixture, fixtureDb, read, other } from './fixtures.ts'
@@ -14,12 +15,29 @@ import { checkDisabled, fixture, fixtureDb, read, other } from './fixtures.ts'
 test('停用 affiliate 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('affiliate') }, () =>
   checkDisabled('affiliate', 'affiliate.withdraw'))
 
-for (const kind of ['sqlite','d1']) test(kind+' 渠道申请、注册归因、逐单分摊、退款冲回与现金对账', {skip: !enabled('affiliate')}, async t => {
+const connectionString = process.env.TEST_POSTGRES_URL
+for (const kind of ['sqlite','d1','postgres']) test(kind+' 渠道申请、注册归因、逐单分摊、退款冲回与现金对账', {
+  skip: !enabled('affiliate') || (kind === 'postgres' && !connectionString && '未设置 TEST_POSTGRES_URL'),
+}, async t => {
   const fixtureState = async () => {
     if (kind === 'sqlite') {
       const result = await fixture()
       t.after(()=>result.db.close())
       return result
+    }
+    if (kind === 'postgres') {
+      const { Pool } = await import('pg')
+      const namespace = 'affiliate_test_' + crypto.randomUUID().replaceAll('-', '')
+      const owner = new Pool({ connectionString })
+      const pool = new Pool({ connectionString, options: '-c search_path=' + namespace })
+      t.after(async () => {
+        await pool.end()
+        try { await owner.query('DROP SCHEMA IF EXISTS ' + namespace + ' CASCADE') }
+        finally { await owner.end() }
+      })
+      await owner.query('CREATE SCHEMA ' + namespace)
+      assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, namespace)
+      return fixtureDb(await openPostgres(pool, 'sandbox'), { TENON_SANDBOX: 'true' })
     }
     const {getPlatformProxy}=await import('wrangler')
     const proxy=await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})

@@ -59,7 +59,7 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
 }
 
 export const [metaDDL, ...sqliteDDL] = createDDL(Object.values(sqlite).map(getTableConfig))
-sqliteDDL.push(...extensions.flatMap(ext => ext.sqlite ?? []))
+sqliteDDL.push(...extensions.flatMap(ext => Object.values(ext.sqlite ?? {})))
 export { version }
 // 限流表与用户表可识别已初始化的应用库。环境标识丢失时拒绝重新认领。
 export const insertMeta = 'INSERT INTO tenon_meta (id, env_mode, schema_version, updated_at)'
@@ -93,21 +93,25 @@ const d1DDL = [...sqliteDDL, ...Object.values(d1Infra)]
 // 已安装模块由构建时的 schema 注册表确定。生产连接只读一次元数据，缺失时拒绝启动。
 const expectedTables = Object.values(sqlite).map(t => literal(getTableName(t)))
 const expectedIds = migrations.map(m => literal(m.id))
-const infraNames = Object.keys(d1Infra).map(literal)
+const infraNames = [...Object.keys(d1Infra), ...extensions.flatMap(ext => Object.keys(ext.sqlite ?? {}))].map(literal)
 const checkD1 = `SELECT env_mode, schema_version,
   (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (${expectedTables.join(',')})) AS installed,
-  (SELECT count(*) FROM sqlite_schema WHERE type IN ('view','trigger') AND name IN (${infraNames.join(',')})) AS infrastructure,
+  (SELECT count(*) FROM sqlite_schema WHERE type IN ('view','trigger','index') AND name IN (${infraNames.join(',')})) AS infrastructure,
   (SELECT count(*) FROM schema_migrations WHERE id IN (${expectedIds.join(',')})) AS applied
   FROM tenon_meta WHERE id=1`
 
+export class MissingSchema extends HttpError {
+  constructor() { super(503, '数据库尚未完成迁移') }
+}
+
 export async function verifyD1(db: D1Database, mode: EnvMode) {
   const row = await db.prepare(checkD1).first().catch((error: unknown) => {
-    if (error instanceof Error && error.message.includes('no such table')) throw new HttpError(503, '数据库尚未完成迁移')
+    if (error instanceof Error && error.message.includes('no such table')) throw new MissingSchema()
     throw error
   })
   ensureEnvMode(mode, row)
   if (row?.infrastructure !== infraNames.length || row.installed !== expectedTables.length || row?.applied !== expectedIds.length)
-    throw new HttpError(503, '数据库尚未完成迁移')
+    throw new MissingSchema()
 }
 
 // 交由 Wrangler 在部署阶段执行。环境不符时由 CHECK 约束中止，避免接管已有库。

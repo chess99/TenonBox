@@ -76,7 +76,10 @@ test('SQLite 只读事务不获取写锁，批量写入和原始变更均受限'
     assert.throws(() => repo.writes.push({query:sql`DELETE FROM tenon_limits`, expected:1}))
     await assert.rejects(async () => repo.rows(sql`DELETE FROM tenon_limits`), /只读/)
   })
+  await assert.rejects(readOnly(target, repo => repo.rows(sql`WITH candidate AS (SELECT id FROM tenon_limits)
+    DELETE FROM tenon_limits WHERE id IN (SELECT id FROM candidate)`)), /readonly/)
   assert.equal(db.prepare('SELECT count(*) AS n FROM tenon_limits').get()?.n, 1)
+  assert.equal(await target.count('other', 9), 2)
 })
 
 test('账本余额与写入同事务提交和回滚，佣金热查询命中表达式索引', {
@@ -236,12 +239,18 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   const db = await openD1(DB, 'production')
   assert.deepEqual(await migrationHistory(db), history)
   await assert.rejects(openD1(DB, 'sandbox'), status(503))
+  await assert.rejects(connectD1(DB, 'sandbox'), status(503))
   assert.equal((await db.orm.select().from(sqlite.tenonMeta).get())?.envMode, 'production')
   await contract(db)
   assert.equal(await DB.prepare('SELECT count(*) FROM tenon_assert').first('count(*)'), 0)
   await DB.prepare('DROP TRIGGER tenon_assert_rows').run()
   await assert.rejects(connectD1(DB, 'production'), status(503))
   await openD1(DB, 'production')
+  if (installed.includes('billing')) {
+    await DB.prepare('DROP TRIGGER wallet_insert').run()
+    await assert.rejects(connectD1(DB, 'production'), status(503))
+    await openD1(DB, 'production')
+  }
   await DB.prepare(projectSql).run()
   await db.orm.batch([db.orm.insert(projectSQLite).values({id:'one',title:'first'}),
     db.orm.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))])

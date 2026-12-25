@@ -7,7 +7,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
-import { bootstrapD1, verifyD1, type EnvMode } from './bootstrap.ts'
+import { bootstrapD1, MissingSchema, verifyD1, type EnvMode } from './bootstrap.ts'
 import * as schema from './schema.sqlite.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
@@ -83,8 +83,11 @@ export async function openD1(db: D1Database, mode: EnvMode) {
 }
 
 export async function connectD1(db: D1Database, mode: EnvMode) {
-  if (mode === 'sandbox') return openD1(db, mode)
-  await verifyD1(db, mode)
+  try { await verifyD1(db, mode) }
+  catch (error) {
+    if (mode === 'sandbox' && error instanceof MissingSchema) return openD1(db, mode)
+    throw error
+  }
   return bindD1(db, mode)
 }
 

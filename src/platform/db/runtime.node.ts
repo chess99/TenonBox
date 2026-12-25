@@ -55,10 +55,13 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
   return {
     kind: 'sqlite' as const, mode,
     read<T>(work: (rows: Reader) => Promise<T>) {
-      return transaction(async () => work(async query => {
-        const stmt = sqliteQuery(query)
-        return db.prepare(stmt.sql).all(...stmt.params)
-      }), { behavior: 'deferred' })
+      return transaction(async () => {
+        // WITH 也可以引导写语句。让 SQLite 自身限制此连接的写入，退出事务前恢复原状态。
+        const locked = db.prepare('PRAGMA query_only').get()?.query_only === 1
+        if (!locked) db.exec('PRAGMA query_only=ON')
+        try { return await work(sqliteUnit().rows) }
+        finally { if (!locked) db.exec('PRAGMA query_only=OFF') }
+      }, { behavior: 'deferred' })
     },
     sqliteUnit,
     unit<T>(work: (unit: Unit) => Promise<T>) {
