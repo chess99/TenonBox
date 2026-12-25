@@ -46,6 +46,7 @@
     "@cloudflare/workers-types": "5.20261208.1",
     "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "^1.66.0",
+    "@stacksjs/ts-webp": "0.1.7",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-generator": "1.169.1",
     "@types/node": "^24.19.5",
@@ -53,19 +54,12 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "drizzle-kit": "^0.31.11",
-    "nitro": "3.0.261211-rc",
+    "jpeg-js": "0.4.4",
+    "nitro": "3.0.26122300",
     "tailwindcss": "4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
-    "wrangler": "^4.173.1",
-    "jpeg-js": "0.4.4",
-    "@stacksjs/ts-webp": "0.1.7"
-  },
-  "overrides": {
-    "@esbuild-kit/core-utils": {
-      "esbuild": "0.25.12"
-    }
+    "wrangler": "^4.173.1"
   }
 }
