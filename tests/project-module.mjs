@@ -65,6 +65,7 @@ export const projectStores: ModuleStore[] = [{
   bind(s, unit) { unit.append('reviews', () => reviews(s.domain)) },
   reports: ['review.mine'],
   search: {
+    accountFields: () => sql\`, (SELECT CAST(COUNT(*) AS INTEGER) FROM reviews WHERE user_id=users.id) AS review_count\`,
     lists: {
       'review.list': ({filter}) => list('reviews', sql\`id,body\`, ['body'], {
         where: filter.pinned ? sql\`pinned=1\` : undefined,
@@ -151,9 +152,22 @@ async function exercise() {
     assert.deepEqual(await request('actions/review.mine', {}, admin.headers), { items: [] })
     assert.deepEqual(await request('actions/review.list', {}, admin.headers), {...result,total:1})
     assert.deepEqual(await request('actions/review.list', {pinned:true}, admin.headers), {items:[],total:0})
+    const account = async (action, userId, headers) => {
+      const page = await request('actions/' + action, {userId}, headers)
+      assert.equal(page.total, 1)
+      return page.items[0]
+    }
+    assert.equal((await account('admin.accounts', member.user.id, admin.headers)).reviewCount, 1)
+    assert.equal((await account('admin.accounts', admin.user.id, admin.headers)).reviewCount, 0)
+    assert(!Object.hasOwn(await account('admin.users', member.user.id, admin.headers), 'reviewCount'))
+    const reader = await request('actions/agent.create', {name:'Accounts', scopes:['admin.accounts']}, admin.headers)
+    const machine = {authorization:'Bearer ' + reader.token}
+    assert(!Object.hasOwn(await account('admin.accounts', member.user.id, machine), 'reviewCount'))
+    assert.equal((await execute('actions/admin.accounts', {}, member.headers)).status, 403)
     const role = await request('actions/role.save', {name:'Reviewers', scopes:['review.list']}, admin.headers)
     const revision = await request('actions/role.assign', {...role,userId:member.user.id,assigned:true}, admin.headers)
     assert.equal((await request('actions/review.list',{query:'查找'},member.headers)).total,1)
+    assert.equal((await execute('actions/admin.accounts', {}, member.headers)).status, 403)
     assert.equal((await request('actions/review.list',{query:'absent'},member.headers)).total,0)
     assert.equal((await execute('actions/review.list', {}, agent)).status,403)
     await request('actions/role.assign', {...revision,userId:member.user.id,assigned:false}, admin.headers)

@@ -37,11 +37,17 @@ function timeline({ repo, filter, adminSession }: SearchContext) {
   })
 }
 
+const modules: ReadonlyArray<readonly [string, SearchModule]> = [
+  ...searchModules,
+  ...projectStores.flatMap(store => store.search ? [[store.name, store.search] as const] : []),
+]
+
 const core: SearchModule = {
   lists: {
     'admin.users': ctx => users(ctx, false),
     'admin.accounts': ctx => {
-      const fields = searchModules.flatMap(([id, mod]) => enabled(id) && mod.accountFields ? [mod.accountFields(ctx)] : [])
+      if (!ctx.adminSession) return users(ctx, true)
+      const fields = modules.flatMap(([id, mod]) => enabled(id) && mod.accountFields ? [mod.accountFields(ctx)] : [])
       return users(ctx, true, sql.join(fields, sql` `))
     },
     'admin.roles': () => list('roles', roleFields, ['id', 'name', 'scopes_json']),
@@ -73,8 +79,7 @@ function register(id: string, mod: SearchModule) {
   }
 }
 register('', core)
-for (const [id, mod] of searchModules) register(id, mod)
-for (const store of projectStores) if (store.search) register(store.name, store.search)
+for (const [id, mod] of modules) register(id, mod)
 
 function required(type: Slot, name: string) {
   const entry = providers.get(slot(type, name))
@@ -91,7 +96,6 @@ function service<K extends keyof Services>(key: K): Services[K] {
 export const article: Services['article'] = (...args) => service('article')(...args)
 export const showcase: Services['showcase'] = (...args) => service('showcase')(...args)
 export const conversationPage: Services['conversationPage'] = (...args) => service('conversationPage')(...args)
-export const conversationRows: Services['conversationRows'] = (...args) => service('conversationRows')(...args)
 
 export async function search(repo: Repo, name: string, filter: Filter, adminSession = false, workspace?: string) {
   const ctx = { repo, filter, adminSession }
@@ -130,7 +134,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   return { total: Number(count.n), items, ...(spec.categories && { categories: await spec.categories(repo) }) }
 }
 
-type History = Pick<DomainState, Exclude<HistoryKey, 'notifications'>> & { notifications: DomainState['outbox'] }
+export type History = Pick<DomainState, Exclude<HistoryKey, 'notifications'>> & { notifications: DomainState['outbox'] }
 function history(key: HistoryKey) {
   const definition = required('history', key).history?.[key]
   check(definition, '操作不存在', 404)
