@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -300,6 +302,123 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   assert.equal(JSON.parse(invalid.stdout).ok, false)
 })
 
+test('源码按原发行基线三方合并，预演、冲突和伪造基线均不写项目', t => {
+  const root = temporaryRoot(t), dir = join(root,'site'), source = join(root,'release')
+  assert(run('create', source).ok)
+  assert(run('create', dir, '--brand', 'Local project').ok)
+  const read = (name:string) => readFileSync(join(dir, name),'utf8')
+  const write = (name:string, body:string) => writeFileSync(join(dir,name),body)
+  const upgrade = (action:string,...args:string[]) => run('upgrade', action, '--dir',dir, '--source',source,...args)
+  const names = ['src/domain/view.ts','src/ui/common.tsx']
+  const manifest = '.tenonbox.json', before = read(manifest)
+  const meta = JSON.parse(before)
+  for (const key of Object.keys(meta.sources)) {
+    assert.match(key,/^src\/.*\.(?:tsx?|css|mjs)$/)
+    assert(!starterFiles.includes(key as typeof starterFiles[number]))
+    const original = inflateRawSync(Buffer.from(meta.sources[key],'base64'))
+    assert.equal(createHash('sha256').update(original).digest('hex'),meta.files[key])
+  }
+  const bases = names.map(read)
+  const saved = names.map((name,i) => {
+    const local = '// 本地 ' + i + '\n' + bases[i]
+    write(name,i ? local.replaceAll('\n','\r\n') : local)
+    writeFileSync(join(source,name),bases[i]+'\n// 发行更新 '+i+'\n')
+    return read(name)
+  })
+  const planned = upgrade('apply','--dry-run')
+  assert(planned.ok)
+  assert.deepEqual(planned.plan.merged.sort(),[...names].sort())
+  assert.deepEqual(names.map(read),saved)
+  assert.equal(read(manifest),before)
+  write('src/domain/index.ts',read('src/domain/index.ts')+'\n// 本地结尾')
+  writeFileSync(join(source,'src/domain/index.ts'),readFileSync(join(source,'src/domain/index.ts'),'utf8')+'\n// 发行结尾')
+  assert.deepEqual(upgrade('apply').plan.conflicts,['src/domain/index.ts'])
+  assert.deepEqual(names.map(read),saved)
+  assert.equal(read(manifest),before)
+  assert(!upgrade('apply','--resolved','../outside').ok)
+  assert.equal(read(manifest),before)
+  assert(upgrade('apply','--resolved','src/domain/index.ts').ok)
+  assert(read('src/domain/index.ts').endsWith('// 本地结尾'))
+  const updated = JSON.parse(read(manifest))
+  for (const [i,name] of names.entries()) {
+    const remote = readFileSync(join(source,name),'utf8')
+    assert.equal(read(name).replaceAll('\r\n','\n'),'// 本地 '+i+'\n'+remote)
+    assert.equal(inflateRawSync(Buffer.from(updated.sources[name],'base64')).toString(),remote)
+    assert.equal(updated.files[name],createHash('sha256').update(remote).digest('hex'))
+  }
+  assert(read(names[1]).includes('\r\n'))
+  assert(upgrade('verify').ok)
+  assert.deepEqual(upgrade('plan').plan.preserve.sort(),[...names,'src/domain/index.ts'].sort())
+  const merged = names.map(read)
+  for (const [path,content] of [
+    ['../outside',updated.sources[names[0]]],
+    [names[0],updated.sources[names[1]]],
+    [names[0],deflateRawSync(Buffer.alloc(1024*1024+1)).toString('base64')],
+  ]) {
+    const invalid=JSON.stringify({...updated,sources:{...updated.sources,[path]:content}})
+    write(manifest,invalid)
+    assert(!upgrade('verify').ok)
+    assert(!upgrade('apply').ok)
+    assert.equal(read(manifest),invalid)
+    assert.deepEqual(names.map(read),merged)
+  }
+})
+
+test('依赖、版本、脚本按发行字段合并，双方争用同一字段须逐项解决', t => {
+  const root = temporaryRoot(t), dir = join(root,'site'), source = join(root,'release')
+  assert(run('create', source).ok)
+  assert(run('create', dir).ok)
+  const read = (name:string) => readFileSync(join(dir,name),'utf8')
+  const write = (target:string, pkg:object) => writeFileSync(join(target,'package.json'),JSON.stringify(pkg))
+  const upgrade = (...args:string[]) => run('upgrade','apply','--dir',dir,'--source',source,...args)
+  const pkg = JSON.parse(read('package.json')), incoming = structuredClone(pkg)
+  const prior = read('.tenonbox.json'), lock = read('package-lock.json')
+  pkg.name = 'my-product'
+  pkg.scripts.custom = 'echo local-only-configuration'
+  pkg.scripts.build = 'echo local-build'
+  pkg.dependencies['lucide-react'] = '~1.93.0'
+  pkg.engines.application = '>=1'
+  pkg.overrides.local = { custom:'^1.0.0' }
+  write(dir,pkg)
+  incoming.version = '0.5.0'
+  incoming.scripts.build = 'echo new-build'
+  incoming.scripts.new = 'echo new-task'
+  incoming.dependencies['lucide-react'] = '1.93.0'
+  delete incoming.scripts['worker:dev']
+  write(source,incoming)
+  const report = upgrade()
+  const conflicts = ['package.json#dependencies.lucide-react','package.json#scripts.build']
+  assert.deepEqual(report.plan.conflicts,conflicts)
+  assert.deepEqual(upgrade('--resolved',conflicts[1]).plan.conflicts,conflicts.slice(0,1))
+  assert.equal(read('.tenonbox.json'),prior)
+  assert.equal(read('package-lock.json'),lock)
+  assert.deepEqual(JSON.parse(read('package.json')),pkg)
+  const resolutions = conflicts.flatMap(key => ['--resolved',key])
+  assert(upgrade(...resolutions,'--dry-run').ok)
+  assert.equal(read('.tenonbox.json'),prior)
+  assert(upgrade(...resolutions).ok)
+  const merged = JSON.parse(read('package.json'))
+  assert.equal(merged.name,pkg.name)
+  assert.equal(merged.version,incoming.version)
+  assert.equal(merged.scripts.new,incoming.scripts.new)
+  assert.equal(merged.scripts.build,pkg.scripts.build)
+  assert.equal(merged.scripts.custom,pkg.scripts.custom)
+  assert(!Object.hasOwn(merged.scripts,'worker:dev'))
+  assert.equal(merged.dependencies['lucide-react'],pkg.dependencies['lucide-react'])
+  assert.deepEqual(merged.overrides,pkg.overrides)
+  assert.deepEqual(merged.engines,pkg.engines)
+  assert(!read('.tenonbox.json').includes('local-only-configuration'))
+  assert.equal(JSON.parse(read('package-lock.json')).packages[''].version,incoming.version)
+  assert(upgrade().ok)
+  merged.version = '12.0.0'
+  incoming.version = '0.6.0'
+  write(dir,merged)
+  write(source,incoming)
+  assert(upgrade().ok)
+  assert.equal(JSON.parse(read('package.json')).version,merged.version)
+  assert.equal(JSON.parse(read('.tenonbox.json')).version,incoming.version)
+})
+
 test('拒绝无字段基线的清单，检查生成项目不得接管品牌文件', t => {
   const root = temporaryRoot(t)
   assert(run('create', root, '--preset', 'minimal').ok)
@@ -503,6 +622,11 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert.equal(removed.status, 0, removed.stdout)
   assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts', 'post_works', 'post_revisions', 'post_images', 'post_categories'])
   assert(!existsSync(file(journal)))
+  assert(!Object.hasOwn(JSON.parse(read('.tenonbox.json')).sources,journal))
+  const offline = spawnSync(process.execPath, ['cli/tenonbox.mjs','add','content','--json'],
+    { cwd:root,encoding:'utf8',windowsHide:true })
+  assert.equal(offline.status,1)
+  assert.match(JSON.parse(offline.stdout).error,/--source/)
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert.ok(JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
   assert(!read('src/platform/db/schema.sqlite.ts').includes('/content/'))
@@ -601,7 +725,12 @@ test('模块安装保持本地源码、部署标识、工作流、脚本和自�
   save('src/domain/index.ts', load('src/domain/index.ts') + '\n// local')
   assert(!existsSync(join(dest, '.claude')))
   assert(run('init-skills', 'claude', '--dir', dest).ok)
-  assert(existsSync(join(dest,'.claude/skills/tenon-quality-audit/SKILL.md')))
+  const wrapper = load('.claude/skills/tenon-quality-audit/SKILL.md')
+  assert.match(wrapper,/^---\nname: tenon-quality-audit\ndescription:/)
+  assert(wrapper.includes('../../../skills/tenon-quality-audit/SKILL.md'))
+  assert(wrapper.length < load('skills/tenon-quality-audit/SKILL.md').length)
+  assert(!existsSync(join(dest,'tests/project-module.mjs')))
+  assert.deepEqual(run('init-skills','claude','--dir',dest).added,[])
   const add = () => run('add','billing','--dir',dest,'--source',source)
   assert(add().ok)
   assert(load('src/domain/index.ts').endsWith('// local'))

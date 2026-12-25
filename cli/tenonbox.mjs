@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, parse, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { distribution, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
-import { json, templatePackage, packageBase, mergePackage, lockfile, workflow } from './assemble.mjs'
+import {
+  json, hash, templatePackage, packageBase, validatePackageBase, modulePackageBase, mergePackage,
+  needsLock, lockfile, workflow, sourceBase, readSourceBases, mergeSource,
+} from './assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
 import { starterFiles, generatedFiles, fileOwnership } from '../src/contracts/ownership.ts'
 import { configuredOrigin } from '../src/contracts/site-origin.ts'
@@ -43,7 +46,7 @@ function applyBrand(data, config) {
 }
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
-const hash = data => data && createHash('sha256').update(data).digest('hex')
+const manifestLimit = 16 * 1024 * 1024
 const fail = message => { throw new Error(message) }
 const stat = file => lstatSync(file, { throwIfNoEntry: false })
 
@@ -64,6 +67,7 @@ function read(root, name) {
   const info = stat(path)
   if (!info) return null
   if (!info.isFile() || info.nlink > 1) fail('仅允许独立常规文件 ' + name)
+  if (name === manifest && info.size > manifestLimit) fail('项目清单过大')
   return readFileSync(path)
 }
 
@@ -193,7 +197,17 @@ function readManifest(original) {
     fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
   if (project.framework !== 'start')
     fail('项目框架无效')
-  return project
+  validateModules(project.modules)
+  validatePackageBase(project.package)
+  const known = new Set(distribution(project.framework, project.modules))
+  const generated = registries(project.modules)
+  const bases = readSourceBases(project.sources, project.files, name => trackedSource(name, known, generated))
+  return { ...project, bases }
+}
+
+function trackedSource(name, known, generated) {
+  return known.has(name) && fileOwnership(name, known) === 'managed' && !Object.hasOwn(generated, name) &&
+    /^src\/.*\.(?:tsx?|mjs|css)$/.test(name)
 }
 
 function inspectProject(root, project, config, distributed) {
@@ -255,10 +269,15 @@ function verifyProject(root) {
 
 function run(argv) {
   const opts = {}
+  const resolved = new Set()
   const args = []
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]
-    if (['--json', '--dry-run', '--production'].includes(key)) opts[key] = true
+    if (key === '--resolved') {
+      const path = argv[++i]
+      if (!path || path.startsWith('--')) fail('请指定已合并的文件或依赖字段')
+      resolved.add(path)
+    } else if (['--json', '--dry-run', '--production'].includes(key)) opts[key] = true
     else if (['--source', '--dir', '--preset', '--framework', '--with', '--without', '--database', '--brand', '--brand-zh', '--blocks'].includes(key)) {
       const value = argv[++i]
       if (!value || value.startsWith('--')) fail('参数缺少值 ' + key)
@@ -269,7 +288,7 @@ function run(argv) {
   const [command, ...values] = args
   if (!command || command === '--help') return {
     ok: true, usage: 'node cli/tenonbox.mjs create <目录> --preset ' + Object.keys(presets).join('|'),
-    commands: ['init-skills agents|claude|catpaw', 'doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--dry-run]',
+    commands: ['init-skills agents|claude|catpaw', 'doctor [--production]', 'inspect', 'upgrade check|plan|apply|verify [--source <发行源>] [--resolved <冲突项>] [--dry-run]',
       'enable <功能...>', 'disable <功能...>', 'add <功能...> [--source <发行源>]', 'remove <功能...>', 'check --source <发行源>', 'update --source <发行源> [--dry-run]'],
     options: ['--dir <目标项目>', '--framework start', '--database sqlite|pg|d1|turso', '--with <模块,...>', '--without <模块,...>', '--brand <品牌>', '--brand-zh <中文副名>', '--blocks story,workflow,faq', '--json', '--dry-run'],
   }
@@ -278,6 +297,7 @@ function run(argv) {
   const root = safe(resolve(create ? values[0] : opts['--dir'] || '.'))
   const upgrade = command === 'upgrade'
   const subcommand = upgrade ? values.shift() : undefined
+  if (resolved.size && (!upgrade || subcommand === 'verify')) fail('--resolved 仅适用于 upgrade check、plan 或 apply')
   if (upgrade && !['check', 'plan', 'apply', 'verify'].includes(subcommand)) fail('请指定 upgrade check、plan、apply 或 verify')
   const dryRun = !!opts['--dry-run'] || command === 'check' || (upgrade && subcommand !== 'apply')
   if (command === 'init-skills') {
@@ -286,8 +306,10 @@ function run(argv) {
     const paths = [...new Set(values)].flatMap(ide => entries.map(file => ({ name: '.' + ide + '/' + file, file })))
     const writes = []
     for (const { name, file } of paths) {
-      const content = read(root, file)
-      if (!content) fail('缺少项目指南 ' + file)
+      const guide = read(root, file)?.toString().replaceAll('\r\n','\n')
+      const end = guide?.indexOf('\n---\n', 4) ?? -1
+      if (!guide?.startsWith('---\n') || end < 0 || end > 4096) fail('缺少项目指南或元数据无效 ' + file)
+      const content = Buffer.from(guide.slice(0, end + 5) + '\n请按[项目指南](../../../' + file + ')执行。\n')
       const before = read(root, name)
       if (before && !before.equals(content)) fail('目标文件已有定制 ' + name)
       if (!before) writes.push([name, content, null])
@@ -373,7 +395,9 @@ function run(argv) {
   const data = change ? new Map() : sourceFiles(source, framework, selected)
   if (create && (opts['--brand'] || opts['--brand-zh'])) applyBrand(data, config)
   if (create) data.set('.github/workflows/verify.yml', workflow({database}))
-  const incomingPackage = local ? old.package : JSON.parse(read(source, 'package.json'))
+  const incomingPackage = local ? null : JSON.parse(data.get('package.json') ?? read(source, 'package.json'))
+  if (!local && (incomingPackage?.name !== 'tenonbox' || typeof incomingPackage.version !== 'string' ||
+      !incomingPackage.version || secretPattern.test(JSON.stringify(incomingPackage)))) fail('无效或不安全的发行包配置')
   const version = local ? old.version : incomingPackage.version
   if (command === 'add') {
     if (version !== old.version) fail('模块来源与项目版本不同，请单独升级后再安装')
@@ -389,23 +413,19 @@ function run(argv) {
   const files = change ? {...old.files} : {}
   const plan = { add: [], replace: [], remove: [], preserve: [], starter: [], conflicts: [] }
   const writes = []
-  const template = templatePackage(incomingPackage, selected)
-  if (command === 'add') {
-    // 仅引入新增模块专属的依赖，同版本的其它源码和依赖变化须显式升级。
-    const added = selected.filter(key => !installed.includes(key)).flatMap(key => modules[key].npmDeps)
-    for (const group of ['dependencies','devDependencies','scripts'])
-      template[group] = { ...old.package[group], ...Object.fromEntries(Object.entries(template[group]).filter(([k]) => added.includes(k))) }
-  }
+  const sources = change ? { ...old.sources } : {}
   const oldPackage = read(root, 'package.json'), oldLock = read(root, 'package-lock.json')
   if (!create && (!oldPackage || !oldLock)) fail('项目缺少 package.json 或 package-lock.json')
-  const pkg = create ? template : mergePackage(old.package, JSON.parse(oldPackage), template, plan.conflicts)
-  const pkgBytes = !create && JSON.stringify(pkg) === JSON.stringify(JSON.parse(oldPackage)) ? oldPackage : json(pkg)
+  const currentPackage = oldPackage && JSON.parse(oldPackage)
+  const template = local ? null : templatePackage(incomingPackage, selected)
+  const nextBase = change ? modulePackageBase(old.package, template, installed, selected) : packageBase(template)
+  const pkg = create ? template : mergePackage(old.package, currentPackage, template, nextBase, plan.conflicts, resolved)
+  // 仅项目仍跟随发行版本时更新版本号。用户产品版本与框架版本可独立演进。
+  if (!create && currentPackage.version === old.version) pkg.version = version
+  const pkgBytes = !create && JSON.stringify(pkg) === JSON.stringify(currentPackage) ? oldPackage : json(pkg)
   const seed = create ? data.get('package-lock.json') : oldLock
-  const dependencies = pkg => JSON.stringify([pkg.dependencies, pkg.devDependencies, pkg.overrides, pkg.optionalDependencies])
-  const changed = create ? dependencies(template) !== dependencies(incomingPackage) :
-    dependencies(pkg) !== dependencies(JSON.parse(oldPackage))
   data.set('package.json', pkgBytes)
-  data.set('package-lock.json', changed && !plan.conflicts.length ? lockfile(pkgBytes, seed) : seed)
+  data.delete('package-lock.json')
   for (const [name, incoming] of data) {
     const before = name === localConfig ? previous : read(root, name)
     if (fileOwnership(name, distributed) === 'starter') {
@@ -419,24 +439,56 @@ function run(argv) {
     }
     const current = hash(before), baseline = old?.files[name], next = hash(incoming)
     files[name] = next
+    const sourceFile = trackedSource(name, distributed, generated)
+    if (sourceFile) {
+      const packed = old?.files[name] === next ? old.sources[name] : sourceBase(incoming)
+      if (packed) sources[name] = packed
+    }
     if (current === next) continue
     if (!current && !baseline) plan.add.push(name)
     else if (current === baseline || name === 'package.json' || name === 'package-lock.json') plan.replace.push(name)
     else if (baseline === next && current) { plan.preserve.push(name); continue }
-    else { plan.conflicts.push(name); continue }
+    else if (sourceFile && current && baseline) {
+      const merged = mergeSource(old.bases.get(name), before, incoming)
+      if (merged === null) {
+        if (resolved.delete(name)) plan.preserve.push(name)
+        else plan.conflicts.push(name)
+        continue
+      }
+      ;(plan.merged ??= []).push(name)
+      if (!merged.equals(before)) writes.push([name, merged, before])
+      continue
+    } else { plan.conflicts.push(name); continue }
     writes.push([name, incoming, before])
   }
   for (const name of previousFiles) {
     if (distributed.has(name) || starterFiles.includes(name)) continue
     delete files[name]
+    delete sources[name]
     const before = read(root, name)
     if (before === null) continue
     if (hash(before) !== old.files[name]) { plan.conflicts.push(name); continue }
     plan.remove.push(name)
     writes.push([name, null, before])
   }
+  if (resolved.size) fail('只可确认本次冲突中的受管源码或 package.json 字段')
   const ok = plan.conflicts.length === 0
+  let metadata
+  if (ok) {
+    const lock = needsLock(pkg, create ? incomingPackage : currentPackage, seed) ? lockfile(pkgBytes, seed) : seed
+    files['package-lock.json'] = hash(lock)
+    if (hash(oldLock) !== files['package-lock.json']) {
+      (oldLock ? plan.replace : plan.add).push('package-lock.json')
+      writes.push(['package-lock.json', lock, oldLock])
+    }
+    metadata = json({ format: 4, version, framework, database, modules: selected, files, package: nextBase, sources })
+    if (metadata.length > manifestLimit) fail('项目清单过大')
+  }
   if (!dryRun && ok) {
+    // npm 或 git 规划期间若文件发生变化，写入前整批停止。
+    for (const [name, , before] of [...writes, [manifest, null, original]]) {
+      if (hash(read(root, name)) !== hash(before)) fail('文件在检查后发生变化 ' + name)
+    }
     for (const [name, incoming, before] of writes) {
       if (incoming) put(root, name, incoming, before)
       else {
@@ -444,10 +496,10 @@ function run(argv) {
         unlinkSync(safe(join(root, name)))
       }
     }
-    put(root, manifest, json({ format: 4, version, framework, database, modules: selected, files, package: packageBase(template) }), original)
+    put(root, manifest, metadata, original)
   }
   if (upgrade) {
-    const summary = { adds: plan.add.length, replacements: plan.replace.length, removals: plan.remove.length,
+    const summary = { ...(plan.merged && { merged: plan.merged.length }), adds: plan.add.length, replacements: plan.replace.length, removals: plan.remove.length,
       preserved: plan.preserve.length, starterUntouched: plan.starter.length, conflicts: plan.conflicts.length }
     const nextAction = !ok ? '合并冲突后重新运行 upgrade plan' : dryRun ? 'upgrade apply' : 'upgrade verify'
     return { ...result, ok, subcommand, fromFramework: old.framework ?? 'vite', fromFormat: old.format, fromVersion: old.version, toVersion: version, plan, summary, nextAction }
