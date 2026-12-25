@@ -1,3 +1,4 @@
+import { projectLists } from '../contracts/capabilities.ts'
 import { siteFetch } from './common'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { Table as DataTable,TableHeader,TableBody,TableRow,TableHead,TableCell } from '../components/ui/table'
@@ -8,8 +9,15 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { Busy, Empty, statusLabel, useUi } from './common'
 
 type Local<T> = { rows: T[]; search: (item: T) => string; status?: (item: T) => string }
+export type ProjectList = string & { readonly projectList: unique symbol }
+export function projectList(name:string): ProjectList {
+  if (!projectLists.has(name)) throw Error('未登记的项目列表 ' + name)
+  return name as ProjectList
+}
+
 type Remote = {
   operation:
+    | ProjectList
     | 'admin.accounts'
     | 'admin.activity'
     | 'admin.roles'
@@ -37,6 +45,7 @@ type Remote = {
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'
+  filters?: Record<string, string | number | boolean>
   onCategories?: (categories: string[]) => void
   roleId?: string
   userId?: string
@@ -92,6 +101,7 @@ export function AdminList<T>(props: Table<T>) {
   const campaignId = 'operation' in props ? props.campaignId : undefined
   const code = 'operation' in props ? props.code : undefined
   const roleId = 'operation' in props ? props.roleId : undefined
+  const filters = 'filters' in props && props.filters ? JSON.stringify(props.filters) : '{}'
   const key = q.trim().toLocaleLowerCase()
   useEffect(() => {
     if (!operation) return
@@ -105,6 +115,7 @@ export function AdminList<T>(props: Table<T>) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
             body: JSON.stringify({
+              ...JSON.parse(filters),
               query: key || undefined,
               status: status || undefined,
               userId,
@@ -132,7 +143,7 @@ export function AdminList<T>(props: Table<T>) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [operation, key, status, userId, roleId, campaignId, code, size, page, state, retry, onCategories])
+  }, [operation, key, status, userId, roleId, campaignId, code, filters, size, page, state, retry, onCategories])
   const filtered =
     'rows' in props
       ? props.rows.filter(

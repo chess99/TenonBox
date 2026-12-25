@@ -1,3 +1,4 @@
+import { delegations } from '../contracts/capabilities.ts'
 import { failure } from '../contracts/messages.ts'
 import { check } from "./model.ts"
 import type { Context, DomainState, User } from "./model.ts"
@@ -17,14 +18,7 @@ export const int = (maximum = 1_000_000, minimum = 1) => ({ type: "integer" as c
 export const bool = { type: "boolean" as const }
 
 // 仅允许明确列出的管理操作被委托。新增管理功能默认保持超级管理员专用。
-export const delegable = new Set([
-  "admin.users", "admin.timeline", "site.health",
-  "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger",
-  "billing.signupCohorts", "billing.periodReport",
-  "ai.tasks",
-  "ticket.list", "ticket.respond", "ticket.resolve", "ticket.reopenAny",
-  "post.publish", "post.remove",
-])
+export const delegable = new Set(delegations.keys())
 type Role = "user" | "admin" | "system"
 export type Operation = {
   name: string

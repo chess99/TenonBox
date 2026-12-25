@@ -9,6 +9,12 @@
 
 容器使用仓库的多阶段 Dockerfile。镜像构建前确认上下文无个人数据，运行时将具备写权限的持久卷挂载到 /data。SQLite 使用单机本地磁盘，多个实例应共用 PostgreSQL。PostgreSQL 初次运行需要建表权限。
 
+## 代理和页面缓存
+
+在反向代理终结 TLS 时，设置 `APP_URL` 为浏览器实际访问的 HTTPS 源。若同时配置 `BETTER_AUTH_URL`，两者必须同源。SSR 和浏览器接口均按配置的来源选择 Cookie 名称、链接和安全字段，忽略来自客户端的转发主机头。
+
+Workers 默认禁止共享 HTML 缓存。Cloudflare 和其他 CDN 不能仅依赖 `Vary: Cookie` 进行隔离。只有确认边缘缓存规则会对带 Cookie、Authorization、Referer、查询串的请求绕过缓存，尊重 `private, no-store` 及 `Set-Cookie`，且不会缓存 `/api/*`、`/_serverFn/*`、登录及后台页面时，才可在 Worker 上显式设置 `TENON_SHARED_HTML=true`。Node 如位于无法正确区分请求的共享代理后，设置 `TENON_SHARED_HTML=false`。上线前交替使用匿名和已登录会话访问同一地址，核对响应头、用户信息和重定向。
+
 ## Workers
 
 默认 `npm run worker:dev` 使用本地 D1。要改用 Hyperdrive，先在独立 PG 上完成迁移，再按[数据库指南](databases.md)替换绑定。构建和验证命令见 [验证手册](testing.md)。部署前为独立环境创建 D1，将 wrangler.jsonc 中的全零数据库编号替换为绑定目标的真实编号，并检查 Worker 名称、定时任务和路由归属。根配置管理 DB 和 Cron；构建产物的配置会补上运行时入口和 ASSETS 绑定。

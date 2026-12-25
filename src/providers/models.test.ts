@@ -1,3 +1,4 @@
+import { message } from '../contracts/messages.ts'
 import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -69,7 +70,7 @@ test("派发后回写中断不重复计费，维护按首次派发时间释放�
   assert.equal(after.credit_ledger.filter(r => r.type === "release").length, 4)
   assert.equal(after.credit_batches[0].remaining, 26)
   for (const task of interrupted) assert.deepEqual(await runModel(settings, mutate, task),
-    { taskId: task.taskId, status: "failed", pending: false, error: "等待生成超时" })
+    { taskId: task.taskId, status: "failed", pending: false, error: message("error.task.timeout") })
   now = start + 3_600_000
   await maintain(db)
   assert.deepEqual(await runModel(settings, mutate, queued), { taskId: queued.taskId, status: "pending", pending: true })

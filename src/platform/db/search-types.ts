@@ -6,7 +6,7 @@ import type { Row } from './runtime.ts'
 
 export const likePattern = (query: string) => '%' + query.toLowerCase().replace(/[!%_]/g, '!$&') + '%'
 
-export type SearchContext = { repo: Repo; filter: Filter; adminSession: boolean }
+export type SearchContext = { repo: Repo; filter: Filter & { [key:string]:unknown }; adminSession: boolean }
 type Page = { total: number; items: Row[]; categories?: string[] }
 type Hydrate = (repo: Repo, items: Row[], preview?: boolean) => Promise<void>
 type List = {

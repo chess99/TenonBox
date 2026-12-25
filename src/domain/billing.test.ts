@@ -1,3 +1,4 @@
+import { validateDomainModules } from './module.ts'
 import assert from "node:assert/strict"
 import test from "node:test"
 import { a, b, admin, start, setup } from "./fixtures.ts"
@@ -344,4 +345,12 @@ test("admin deduction leaves reserved tasks untouched and cannot create debt", {
   assert.throws(()=>run(admin,'credits.deduct',{...input,amount:67}))
   run(a,'ai.finish',{taskId:held.taskId,success:false})
   assert.equal(state().balance,70)
+})
+
+test('装配阶段拒绝重复的履约处理器，停用状态不释放处理器编号', {skip:!enabled('billing')}, () => {
+  const handler = builtins(name => name === 'billing')[0]
+  const entry = {name:'first',actions:[],queries:[],fulfillment:[handler]}
+  assert.throws(() => validateDomainModules([entry,{...entry,name:'second'}]), /已注册/)
+  assert.throws(() => validateDomainModules([{...entry,fulfillment:[{...handler,id:' '}]}]), /为空/)
+  assert.throws(() => registerFulfillment(handler), /已注册/)
 })

@@ -1,7 +1,9 @@
 import { failure, message, type StoredMessage } from '../contracts/messages.ts'
 import type { Fulfillment } from "./fulfillment.ts"
 import { check, log, mine, owned, requireItem } from "./model.ts"
-import type { Batch, DomainState, Task } from "./model.ts"
+import type { Batch, DomainState } from "./model.ts"
+
+type Reservation = { id:string; userId:string; cost:number; holds:{batchId:string; amount:number}[] }
 
 type Entry = DomainState["ledger"][number]
 
@@ -30,14 +32,13 @@ export function expire(s: DomainState, now: number) {
   }
 }
 
-export function wallet(s: DomainState, userId: string, now: number) {
+export function wallet(s: DomainState, userId: string, now: number, reserved = 0) {
   const ledger = mine(s.ledger, userId)
   for (const batch of mine(s.batches, userId)) {
     if (batch.remaining > 0 && expired(batch, now)) ledger.push(expiry(batch))
   }
   ledger.sort((a, b) => b.createdAt - a.createdAt)
   if (s.walletTotals) return { ...s.walletTotals, ledger }
-  const reserved = mine(s.tasks, userId).reduce((n, t) => t.status === "pending" ? n + t.cost : n, 0)
   return { balance: ledger.reduce((n, e) => n + e.amount, s.openingBalance ?? 0), reserved, ledger }
 }
 
@@ -85,35 +86,24 @@ export function deduct(s: DomainState, userId: string, now: number, amount: numb
   return id
 }
 
-export function reserve(s: DomainState, task: Task, now: number) {
-  const { userId, cost } = task
+export function reserve(s: DomainState, reservation: Reservation, now: number) {
+  const { userId, cost } = reservation
   check(wallet(s, userId, now).balance >= cost, failure('error.credits.insufficient'), 409)
   let left = cost
   for (const lot of available(s, userId)) {
     const amount = Math.min(left, lot.remaining)
-    task.holds.push({ batchId: lot.id, amount })
+    reservation.holds.push({ batchId: lot.id, amount })
     lot.remaining -= amount
     left -= amount
     if (left === 0) break
   }
   check(left === 0, failure('error.credits.unavailable'), 409)
-  record(s, userId, now, "reserve", -cost, message('ledger.reserve'), task.id)
+  record(s, userId, now, "reserve", -cost, message('ledger.reserve'), reservation.id)
 }
 
-export function settle(s: DomainState, task: Task, now: number, success: boolean, error?: string) {
-  check(task.status === "pending", failure('error.task.ended'), 409)
-  if (task.progress) {
-    if (success) task.progress = "delivered"
-    else if (task.progress === "storing" || task.progress === "legacy_inflight") task.progress = "storage_unconfirmed"
-    else if (error === "等待生成超时") task.progress = task.progress === "dispatching" ? "dispatch_unconfirmed" : "timed_out"
-    else if (error === "付款已退回，任务取消") task.progress = "cancelled"
-  }
-  delete task.nextPollAt
-  delete task.pollingAt
-  task.finishedAt = now
-  task.status = success ? "succeeded" : "failed"
+export function settleCredits(s: DomainState, reservation: Reservation, now: number, success: boolean) {
   let returned = 0, withdrawn = 0
-  for (const { batchId, amount } of task.holds) {
+  for (const { batchId, amount } of reservation.holds) {
     const lot = requireItem(s.batches.find(b => b.id === batchId))
     if (success) lot.spent += amount
     else if (lot.refunded) withdrawn += amount
@@ -122,27 +112,21 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
       returned += amount
     }
   }
-  const { userId, cost } = task
+  const { userId, cost } = reservation
   if (success) {
-    record(s, userId, now, "consume", 0, message('ledger.consume', { amount: cost }), task.id)
-    log(s, userId, now, { kind: 'task.succeeded', resourceId: task.id }, undefined, 'title.ready')
+    record(s, userId, now, "consume", 0, message('ledger.consume', { amount: cost }), reservation.id)
+    return
   } else {
-    task.error = error ?? "生成失败"
     const loss = { withdrawn, expired: cost - returned - withdrawn }
-    record(s, userId, now, "release", returned, message('task.failed', loss), task.id)
+    record(s, userId, now, "release", returned, message('task.failed', loss), reservation.id)
     offset(s, userId, now)
-    log(s, userId, now, { kind: 'task.failed', resourceId: task.id }, loss, 'title.failed')
+    return loss
   }
 }
 
-export function reclaim(s: DomainState, orderId: string, now: number) {
+function reclaim(s: DomainState, orderId: string, now: number) {
   const batch = s.batches.find(b => b.orderId === orderId)
   if (!batch || batch.refunded) return
-  for (const task of mine(s.tasks, batch.userId)) {
-    if (task.status === "pending" && task.holds.some(h => h.batchId === batch.id)) {
-      settle(s, task, now, false, "付款已退回，任务取消")
-    }
-  }
   record(s, batch.userId, now, "refund", -(batch.remaining + batch.spent), message('ledger.refund'), orderId)
   batch.remaining = 0
   batch.refunded = true

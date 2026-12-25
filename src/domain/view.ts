@@ -1,4 +1,4 @@
-import { services } from './modules.gen.ts'
+import { domainModules, services } from './modules.gen.ts'
 import { costs, historySize, mine } from './model.ts'
 import type { Context, ConversationSummary, DomainState, Order } from './model.ts'
 import type { HistoryKey } from './query.ts'
@@ -26,7 +26,8 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
   const { render, catalog, wallet, subscription, settings, membership, conversations, affiliate } = services
   const chats: (ConversationSummary & { turns?: ReturnType<NonNullable<typeof render>>[] })[] =
     s.conversationSummaries?.userId === uid ? s.conversationSummaries.items : conversations?.(mine(s.tasks, uid)) ?? []
-  const { ledger, ...totals } = wallet?.(s, uid, now) ?? { ledger: [], balance: 0, reserved: 0 }
+  const held = s.walletTotals?.reserved ?? domainModules.reduce((sum, m) => sum + (m.creditHolds?.reserved(s, uid) ?? 0), 0)
+  const { ledger, ...totals } = wallet?.(s, uid, now, held) ?? { ledger: [], balance: 0, reserved: 0 }
   return {
     lifetimeOrder: s.lifetimeOrder ? publicOrder(s.lifetimeOrder) : null,
     plans: catalog?.(s, providers?.cnyPrices).filter(p => p.enabled) ?? [], ...settings?.(s),

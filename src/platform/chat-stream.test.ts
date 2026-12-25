@@ -100,3 +100,37 @@ test('流式对话：预占回执丢失与重复连接仅生成一次；断开�
   const counts=await db.unit(tx=>tx.rows(sql`SELECT type,COUNT(*) AS n FROM credit_ledger WHERE source_id IN (${turn.taskId},${bad.taskId},${stranded.taskId}) GROUP BY type`))
   assert.deepEqual(Object.fromEntries(counts.map(r=>[r.type,Number(r.n)])),{consume:1,release:2,reserve:3})
 })
+
+test('已领取的流式任务在退出登录后仍保存回答、只扣一次，重连必须重新授权',opt,async t => {
+  const {db,execute,register} = await fixture(env)
+  t.after(() => db.close())
+  const {headers} = await register()
+  const stranger = await register(other)
+  const created = await execute('actions/ai.chat',{prompt:'Question',model:'openai:text-small'},headers)
+  const {taskId} = await created.json()
+  let finish!: () => void, calls = 0
+  const gate = new Promise<void>(resolve => {finish = resolve})
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return new Response(new ReadableStream({async start(controller) {
+      controller.enqueue(chunk(delta('First')))
+      await gate
+      controller.enqueue(chunk(delta(' answer')))
+      controller.enqueue(chunk(end))
+      controller.enqueue(chunk('[DONE]'))
+      controller.close()
+    }}), {headers:{'content-type':'text/event-stream'}})
+  })
+  const stream = await execute('ai/stream',{taskId},headers)
+  const settled = stream.text()
+  try {
+    assert.equal((await execute('auth/logout',{},headers)).status,200)
+    assert.equal((await execute('ai/stream',{taskId},headers)).status,401)
+    assert.equal((await execute('ai/stream',{taskId},stranger.headers)).status,404)
+  } finally { finish() }
+  assert.match(await settled, /"status":"succeeded"/)
+  const [row] = await db.read(rows => rows(sql`SELECT status,output,
+    (SELECT COUNT(*) FROM credit_ledger WHERE source_id=${taskId} AND type='consume') AS n
+    FROM tasks WHERE id=${taskId}`))
+  assert.deepEqual([row.status,row.output,row.n,calls],['succeeded','First answer',1,1])
+})

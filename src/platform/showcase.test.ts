@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { enabled } from '../product.ts'
+import { enabled, product } from '../product.ts'
 import { write } from './db/select.ts'
 import { fixture, origin, other } from './fixtures.ts'
 import { sqliteStore } from './local.ts'
@@ -140,4 +140,27 @@ test('恢复保留表时拒绝缺列，完整快照保留投稿订单和审核�
   const saved = (await snapshot(target)).submissions[0]
   assert.deepEqual([saved.id, saved.status, saved.order_id, saved.cover, saved.review_note, saved.review_version],
     [id, 'approved', orderId, original.cover, original.review_note, original.review_version])
+})
+
+test('停用展示入口后仍能完成在途订单，已发布稿退款后不重新上架', {skip:!enabled('showcase')}, async t => {
+  const {db,execute,register} = await fixture()
+  const features = product.features
+  t.after(async () => { product.features = features; await db.close() })
+  const admin = await register(), buyer = await register(other)
+  const call = async (action:string,input:object,headers = buyer.headers) => {
+    const response = await execute('actions/' + action,input,headers)
+    assert.equal(response.status,200,await response.clone().text())
+    return response.json()
+  }
+  const {id,orderId} = await call('submission.create',{title:'Example',body:'Test',url:'https://example.org'})
+  product.features = features.filter(name => name !== 'showcase')
+  await call('billing.pay',{orderId})
+  product.features = features
+  await call('submission.review',{id,approve:true},admin.headers)
+  assert.equal((await (await execute('showcase')).json()).total,1)
+  product.features = features.filter(name => name !== 'showcase')
+  await call('billing.refund',{orderId},admin.headers)
+  product.features = features
+  assert.equal((await (await execute('showcase')).json()).total,0)
+  assert.equal((await call('submission.mine',{id})).status,'rejected')
 })

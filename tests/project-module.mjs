@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { sql } from 'drizzle-orm'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -20,19 +20,22 @@ const node = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, encod
 const cli = (...args) => JSON.parse(node(source, 'cli/tenonbox.mjs', ...args, '--json'))
 
 const files = {
-  'src/contracts/project.ts': `import type { ModuleSpec } from './modules.ts'
+  'src/contracts/project.ts': `import type { ProjectModule } from './capabilities.ts'
 
-export const projectModules: Record<string, Pick<ModuleSpec,
-  'tables' | 'operations' | 'platformActions' | 'routes' | 'deps'> & { version: number }> = {
+export const projectModules: Record<string, ProjectModule> = {
   reviews: {
-    version: 2, deps: [], routes: [], tables: ['reviews'],
+    version: 2, deps: [], routes: ['/reviews'], tables: ['reviews'],
+    publicPages:[{path:'/reviews',title:['评价','Reviews'],description:['全部公开评价','Published reviews']}],
+    delegations:[{operation:'review.list',section:'reviews',label:['读取全部评价','Read all reviews']}],
+    lists:['review.list'],
     operations: ['review.submit', 'review.mine', 'review.list'],
   },
 }
 `,
   'src/domain/project.ts': `import type { TenonModule } from './module.ts'
 import type { DomainState } from './model.ts'
-import { operation, str } from './operation.ts'
+import { bool, operation, str } from './operation.ts'
+import { page } from './query.ts'
 
 type Review = { id: string; userId: string; body: string; createdAt: number }
 export function reviews(state: DomainState) {
@@ -48,18 +51,26 @@ export const projectDomain: TenonModule[] = [{
   })],
   queries: [
     operation('user', 'review.mine', '读取自己的评价', {}, {}, () => ({}), {read: true}),
-    operation('admin', 'review.list', '读取全部评价', {}, {}, () => ({}), {read: true}),
+    operation('admin', 'review.list', '读取全部评价', {}, {...page, pinned:bool}, (_s,_ctx,args) => args, {read: true}),
   ],
 }]
 `,
   'src/platform/project.ts': `import type { ModuleStore } from './module.ts'
 import { reviews } from '../domain/project.ts'
+import { list } from './db/search-types.ts'
 import { sql } from 'drizzle-orm'
 
 export const projectStores: ModuleStore[] = [{
   name: 'reviews',
   bind(s, unit) { unit.append('reviews', () => reviews(s.domain)) },
-  reports: ['review.mine', 'review.list'],
+  reports: ['review.mine'],
+  search: {
+    lists: {
+      'review.list': ({filter}) => list('reviews', sql\`id,body\`, ['body'], {
+        where: filter.pinned ? sql\`pinned=1\` : undefined,
+      }),
+    },
+  },
   async query(repo, name, _raw, _now, userId) {
     const where = name === 'review.mine' ? sql\`WHERE user_id=\${userId}\` : sql\`\`
     return {items: await repo.list('reviews', sql\`\${where} ORDER BY created_at, id LIMIT 20\`, sql\`id,body\`)}
@@ -75,11 +86,15 @@ export const projectMigrations: readonly ProjectMigration[] = [
   'src/ui/project.ts': `import { createElement } from 'react'
 import { Star } from 'lucide-react'
 import type { InstalledUi } from './module.ts'
+import { AdminList, projectList } from './AdminList.tsx'
 
 export const projectUi: InstalledUi[] = [{
-  feature: 'reviews', routes: [],
+  feature: 'reviews', routes: ['/reviews'],
   menu: [['content', 'reviews', '评价', 'Reviews', Star]],
-  Panel: () => createElement('h2', null, 'Reviews'),
+  Panel: () => createElement(AdminList<{id:string; body:string}>, {
+    operation:projectList('review.list'), filters:{pinned:true}, placeholder:'Search reviews',
+    render: rows => rows.map(row => createElement('p',{key:row.id},row.body)),
+  }),
 }]
 `,
 }
@@ -134,7 +149,29 @@ async function exercise() {
     assert.equal((await execute('actions/review.submit', { body: 'changed' }, replay)).status, 409)
     const result = { items: [{ id, body: input.body }] }
     assert.deepEqual(await request('actions/review.mine', {}, admin.headers), { items: [] })
-    assert.deepEqual(await request('actions/review.list', {}, admin.headers), result)
+    assert.deepEqual(await request('actions/review.list', {}, admin.headers), {...result,total:1})
+    assert.deepEqual(await request('actions/review.list', {pinned:true}, admin.headers), {items:[],total:0})
+    const role = await request('actions/role.save', {name:'Reviewers', scopes:['review.list']}, admin.headers)
+    const revision = await request('actions/role.assign', {...role,userId:member.user.id,assigned:true}, admin.headers)
+    assert.equal((await request('actions/review.list',{query:'查找'},member.headers)).total,1)
+    assert.equal((await request('actions/review.list',{query:'absent'},member.headers)).total,0)
+    assert.equal((await execute('actions/review.list', {}, agent)).status,403)
+    await request('actions/role.assign', {...revision,userId:member.user.id,assigned:false}, admin.headers)
+    assert.equal((await execute('actions/review.list', {}, member.headers)).status,403)
+    const { pageInfo } = await load('src/platform/seo.ts')
+    for (const [path, title] of [['/reviews','Reviews'],['/zh/reviews','评价']]) {
+      const page = await pageInfo(new URL(path,'https://localhost'), db, { TENON_SANDBOX:'true' })
+      assert.equal(page.publicPage,true)
+      assert(page.heading.startsWith(title))
+      assert.equal(page.canonical,'https://localhost'+path)
+    }
+    const {createApi} = await load('src/platform/api.ts')
+    const api = createApi(db, {TENON_SANDBOX:'true'})
+    for (const file of ['sitemap.xml','llms.txt']) {
+      const document = await (await api(new Request('https://localhost/'+file))).text()
+      assert.match(document, /localhost\/reviews/)
+      assert.match(document, /localhost\/zh\/reviews/)
+    }
     assert.deepEqual((await rpc('tools/call', { name: 'review.mine', arguments: {} })).structuredContent, result)
     const state = await snapshot(db)
     assert.equal(state.reviews.length, 1)
@@ -227,14 +264,35 @@ try {
     assert(!Object.hasOwn(manifest.files, file), '项目入口不应由发行源接管 ' + file)
   }
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
+  const moduleDir = 'src/modules/reviews'
+  mkdirSync(path(moduleDir), { recursive:true })
+  const implementation = files['src/domain/project.ts'].replaceAll("from './", "from '../../domain/")
+  writeFileSync(path(moduleDir + '/domain.ts'), implementation)
+  writeFileSync(path('src/domain/project.ts'), "export { projectDomain, reviews } from '../modules/reviews/domain.ts'\n")
   mkdirSync(dirname(path(nested)))
   writeFileSync(path(nested), schema)
+  writeFileSync(path('src/routes/{-$locale}.reviews.tsx'), `import { createFileRoute } from '@tanstack/react-router'
+import { pageLoader, routeHead } from '../ssr.ts'
+export const Route = createFileRoute('/{-$locale}/reviews')({
+  loader:pageLoader,
+  head:({ loaderData }) => routeHead(loaderData),
+  component:() => <h1>Reviews</h1>,
+})
+`)
   node(root, 'scripts/generate-schema.mjs')
   assert.match(read(pg), /from '\.\/reviews\/feedback\.pg\.ts'/)
   const generated = read(nested.replace('.sqlite.ts', '.pg.ts'))
   assert.match(generated, /from '\.\.\/columns\.pg\.ts'/)
   assert.match(generated, /table\('reviews'/)
   node(root, 'scripts/check-arch.mjs')
+  const badUi = path(moduleDir + '/ui.tsx')
+  writeFileSync(badUi, "import './store.ts'\n")
+  writeFileSync(path(moduleDir + '/store.ts'), 'export {}')
+  const mixed = spawnSync(process.execPath, ['scripts/check-arch.mjs'], {cwd:root,encoding:'utf8',windowsHide:true})
+  assert.equal(mixed.status,1)
+  assert.match(mixed.stderr,/前端层禁止依赖 .*store\.ts/)
+  rmSync(badUi)
+  rmSync(path(moduleDir + '/store.ts'))
   node(root, 'scripts/generate-routes.mjs')
   node(root, join(source, 'node_modules/typescript/bin/tsc'), '--noEmit')
   node(root, '--test', '--test-name-pattern=两种方言', 'src/platform/db/schema.test.ts')
@@ -248,7 +306,7 @@ try {
   assert(upgrade('apply').ok)
   assert(upgrade('verify').ok)
   assert.deepEqual(starters.map(read), before)
-  console.log('项目模块验证通过，已核对嵌套表、项目增量和降级保护、双向权限、审计、幂等、OpenAPI、MCP、备份恢复和升级。')
+  console.log('项目模块验证通过，已核对公开页面、列表筛选、委派撤回、嵌套表、项目增量和降级保护、双向权限、审计、幂等、OpenAPI、MCP、备份恢复和升级。')
 } finally {
   const target = realpathSync(root)
   assert.equal(dirname(target), parent)

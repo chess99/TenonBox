@@ -1,6 +1,6 @@
 import type { Context, DomainState, Order, RefundPeriod, StripeRefundRecord } from '../domain/model.ts'
 import { confirmProviderRefund } from '../domain/commerce.ts'
-import { enabled } from '../product.ts'
+import { canSettle } from '../domain/fulfillment.ts'
 import { ensure } from './http.ts'
 
 export type RefundAction = 'record' | 'check' | 'submit'
@@ -14,7 +14,7 @@ export function refundInput(input: Record<string, unknown>) {
 }
 
 export function merchantRefundEffects(order: Order) {
-  return (!order.commission || enabled('affiliate')) && (order.planId !== 'submission' || enabled('showcase'))
+  return canSettle(order)
 }
 
 // 仅在同一商户、原始金额和交易已由独立查单核实后，才可能重送原幂等键。

@@ -3,6 +3,7 @@ import { check, historySize, type DomainState } from '../../domain/model.ts'
 import type { Filter, HistoryKey } from '../../domain/query.ts'
 import { enabled } from '../../product.ts'
 import { decode, type Repo } from './repo.ts'
+import { projectStores } from '../project.ts'
 import { searchModules } from './search.gen.ts'
 import { likePattern, list, type SearchContext, type SearchModule, type Services } from './search-types.ts'
 
@@ -73,6 +74,7 @@ function register(id: string, mod: SearchModule) {
 }
 register('', core)
 for (const [id, mod] of searchModules) register(id, mod)
+for (const store of projectStores) if (store.search) register(store.name, store.search)
 
 function required(type: Slot, name: string) {
   const entry = providers.get(slot(type, name))

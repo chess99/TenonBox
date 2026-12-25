@@ -79,8 +79,7 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
       if (name === 'ai.finish' || name === 'ai/run') {
         notifySuccess = false
         if (result.status === 'failed')
-          notify(t(result.error || '任务已失败，预占积分已释放',
-            result.error === '等待生成超时' ? 'Task timed out. Reserved credits released.' : 'Task failed. Reserved credits released.'))
+          notify(result.error || t('任务已失败，预占积分已释放', 'Task failed. Reserved credits released.'))
         else if (!then && result.status === 'succeeded') notify(t('已保存到作品库', 'Saved to library'))
       }
       if (notifySuccess) notify(t('操作成功', 'Done'))

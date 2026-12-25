@@ -35,6 +35,8 @@ export function instance() {
 }
 
 
+export const shareHtml = (_request: Request) => process.env.TENON_SHARED_HTML !== 'false'
+
 export async function runtime(request: Request) {
   const node = (request as Request & { runtime?: {node?: {req?: {socket?: {remoteAddress?: string}}}} }).runtime?.node
   const address = (process.env.TENON_TRUST_PROXY === 'true' && request.headers.get('x-real-ip')) || node?.req?.socket?.remoteAddress || 'node'

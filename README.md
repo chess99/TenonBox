@@ -64,7 +64,7 @@ node cli/tenonbox.mjs create ../my-site --preset launch --brand "Field Notes" --
 
 ## 升级已有项目
 
-当前模板采用项目清单格式 4 和数据库结构版本 2。首次开发使用新目录和空库。旧格式项目需另行导出业务数据，不能直接覆盖原库。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
+当前模板采用项目清单格式 5 和数据库结构版本 2。请把 `.tenonbox.json` 与 `.tenonbox-base/` 一同提交，后者保存三方合并所需的发行基线。首次开发使用新目录和空库。旧格式项目需另行导出业务数据，不能直接覆盖原库。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
 
 从新发行目录运行 `node cli/tenonbox.mjs inspect --dir ../my-studio` 查看文件归属。升级会比较受管源码（`managed`）和生成配置（`generated`）的指纹。初始文件（`starter`）交给项目维护者定制，已有的品牌、首页和说明会保留。自建文件（`user`）不参与更新。
 

@@ -1,3 +1,4 @@
+import { projectPages } from '../contracts/capabilities.ts'
 import { DomainError } from '../contracts/messages.ts'
 import { moduleStores } from './modules.gen.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
@@ -57,7 +58,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
     await throttle(store,'file-route:'+address,180)
   }
-  if (settingsEnabled(deployment) && /^\/api\/(account\/avatar|editorial|blog-images|tickets)(?:\/|$)/.test(path)) {
+  if (settingsEnabled(deployment) && /^\/api\/(auth\/delete|account\/avatar|editorial|blog-images|tickets)(?:\/|$)/.test(path)) {
     const effective = await requestSettings(store,deployment)
     if (effective.connectedFiles) files = effective.connectedFiles
   }
@@ -88,7 +89,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
       const site = publicPresentation(await readPresentation(store))
-      const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
+      const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help', ...projectPages.keys()]
       if (enabled('billing')) paths.push('/pricing')
       if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase')
       if (enabled('content') && site.journalVisible) {
@@ -280,7 +281,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {
     check(!agent, '身份接口不接受令牌', 403)
-    return auth(store, env, req, authName, input)
+    return auth(store, env, req, authName, input, files)
   }
   check(path.startsWith('/api/actions/'), '接口不存在', 404)
   return Response.json(await action(store, env, req, path.slice('/api/actions/'.length), input,

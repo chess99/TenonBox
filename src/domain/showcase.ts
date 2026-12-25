@@ -13,10 +13,15 @@ export const submission: Fulfillment = {
     entry.status = "pending"
     log(s, order.userId, now, { kind: 'submission.queued', resourceId: entry.id }, undefined, 'title.paid')
   },
-  refunded(s, order, now) {
+  refundedBeforeGrant(s, order) {
+    const entry = s.submissions.find(item => item.orderId === order.id)
+    if (entry?.status === 'unpaid') entry.status = 'rejected'
+  },
+  refunded(s, order, now, effects) {
     const entry = s.submissions.find(e => e.orderId === order.id)
     if (!entry) return
     entry.status = "rejected"
+    if (effects) effects.showcase = true
     log(s, order.userId, now, { kind: 'submission.refunded', resourceId: entry.id }, undefined, 'title.refunded')
   },
 }

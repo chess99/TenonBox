@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { sql } from 'drizzle-orm'
+import { shareHtml } from './runtime.worker.server.ts'
 import { fixture, identityTestConfig, origin, other, person } from './fixtures.ts'
 import { pageCache, loadPage } from './page.ts'
 
@@ -9,14 +11,16 @@ test('公开 HTML 只缓存没有身份、参数、来源或 Set-Cookie 的页�
     headers = {},
     response = {},
     publicPage = true,
+    allowShared = true,
   }: {
     path?: string
     headers?: Record<string, string>
     response?: Record<string, string>
     publicPage?: boolean
+    allowShared?: boolean
   } = {}) {
     const output = new Headers(response)
-    pageCache(new Request(origin + path, { headers }), output, publicPage)
+    pageCache(new Request(origin + path, { headers }), output, publicPage, allowShared)
     return output
   }
   const shared = policy({ response: { vary: 'Accept-Encoding' } })
@@ -27,6 +31,7 @@ test('公开 HTML 只缓存没有身份、参数、来源或 Set-Cookie 的页�
   for (const output of [
     policy({ path: '/docs?ref=abc' }),
     policy({ publicPage: false }),
+    policy({ allowShared: false }),
     policy({ headers: { cookie: 'sample=1' } }),
     policy({ headers: { authorization: 'Bearer token' } }),
     policy({ headers: { referer: 'https://search.example/' } }),
@@ -70,4 +75,37 @@ test('服务端和浏览器导航共用会话，只有后台概览包含统计�
   for (const page of ['//example.invalid', '/docs?token=test', '/a#b', '/a\\b']) {
     assert.equal((await execute('session?' + new URLSearchParams({ page }))).status, 400)
   }
+})
+
+test('Worker 的 HTML 缓存默认关闭，只有明确允许后才可共享', () => {
+  const worker = (value?:string) => Object.assign(new Request(origin + '/docs'), {
+    runtime:{ cloudflare:{env:{TENON_SHARED_HTML:value}} },
+  })
+  assert.equal(shareHtml(worker()),false)
+  assert.equal(shareHtml(worker('false')),false)
+  assert.equal(shareHtml(worker('true')),true)
+})
+
+test('TLS 反代后的 SSR 以配置站点识别会话，不信任客户端转发头和回环端口', async t => {
+  const env = { ...identityTestConfig, APP_URL:origin }
+  const { db, register, execute } = await fixture(env)
+  t.after(() => db.close())
+  const { headers, user } = await register()
+  await db.atomic([{query:sql`UPDATE users SET role='admin', verified=1,verified_at=created_at WHERE id=${user.id}`,expected:1}])
+  const request = new Request('http://127.0.0.1:8787/admin', {
+    headers:{ ...headers, 'x-forwarded-host':'other.invalid', 'x-forwarded-proto':'http' },
+  })
+  const ssr = await loadPage(db, env, request, '/admin')
+  const client = await (await execute('session?page=/admin', undefined, headers)).json()
+  assert.equal(ssr.page.info.origin, origin)
+  assert.equal(ssr.user?.id, client.user.id)
+  assert.ok('admin' in ssr && ssr.admin)
+  assert.equal(ssr.admin.auth.invitations, true)
+  assert.equal(ssr.admin?.listPageSize, client.admin.listPageSize)
+  assert.ok(ssr.admin?.listPageSize)
+  const wrongPort = new Request(request.url, {
+    headers:{ cookie:headers.cookie.replace('better-auth.', 'tenon-8787-better-auth.') },
+  })
+  assert.equal((await loadPage(db,env,wrongPort,'/account')).user, null)
+  await assert.rejects(loadPage(db, {...env,APP_URL:'https://other.invalid'},request,'/account'), /站点地址/)
 })

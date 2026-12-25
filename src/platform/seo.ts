@@ -1,3 +1,4 @@
+import { projectPages } from '../contracts/capabilities.ts'
 import { surfaceVisible } from '../contracts/site-presentation.ts'
 import { isChinese, localized, unprefixed } from '../locale.ts'
 import { readOnly } from './db/repo.ts'
@@ -49,12 +50,13 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   }
   const article = await findArticle()
   const english = new Map([['/', 'AI Studio'], ['/welcome', 'Home'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', 'Documentation']])
-  const title = article?.title || (route === '/welcome' ? landingCopy().title[zh ? 0 : 1] : (zh ? titles : english).get(route))
+  const page = projectPages.get(route)
+  const title = page?.title[zh ? 0 : 1] || article?.title || (route === '/welcome' ? landingCopy().title[zh ? 0 : 1] : (zh ? titles : english).get(route))
   const publicPage = available && !!title && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [site.brand, zh ? site.brandZh : ''].filter(Boolean).join(' ')
   const heading = publicPage ? title + ' · ' + brand : brand
-  const description = !available ? brand : article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[zh ? 0 : 1] : route === '/' && enabled('ai')
+  const description = !available ? brand : page?.description[zh ? 0 : 1] || article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy().summary[zh ? 0 : 1] : route === '/' && enabled('ai')
     ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
   const origin = requestOrigin(env, url)
   const canonicalPath = route === home ? '/' : route

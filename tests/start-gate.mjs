@@ -130,6 +130,7 @@ async function publicPages() {
       const chinese = path === zh
       const response = await page.goto(origin+path)
       assert.equal(response.status(),200,path)
+      if (target === 'd1') assert.match(response.headers()['cache-control'] ?? '', /private, no-store/i)
       assert.equal(page.url(),origin+path,path+' changed URL')
       assert.match(response.headers()['content-type'],/^text\/html\b/i)
       assert.match(await page.locator('html').getAttribute('lang'),chinese ? zhTag : enTag)

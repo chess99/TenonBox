@@ -1,7 +1,7 @@
 import { requestLanguage, errorText } from './request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { history, sandboxChat } from '../domain/generation.ts'
-import { settle } from '../domain/credits.ts'
+import { settle, timeout } from '../modules/ai/settlement.ts'
 import { taskTimedOut, type Task } from '../domain/model.ts'
 import { streamAnswer } from '../providers/chat-stream.ts'
 import { chatModels } from '../modules/ai/config.ts'
@@ -87,7 +87,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     const claim = await write(store, load(true), s => {
       const task = owned(s), now = Date.now()
       if (task.status !== 'pending') return {task}
-      if (taskTimedOut(task, now)) { settle(s.domain, task, now, false, '等待生成超时'); return {task} }
+      if (taskTimedOut(task, now)) { timeout(s.domain, task, now); return {task} }
       if (task.dispatchedAt !== undefined) return {task}
       if (!(sandbox(env) ? task.chatModel === 'sandbox:local' : chatModels(env).includes(task.chatModel!))) {
         task.progress = 'model_unavailable'; settle(s.domain, task, now, false, '所选模型已停用'); return {task}
@@ -99,6 +99,8 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     t = claim.task
     if (claim.messages) {
       // 外部请求在领取提交后只发一次。HTTP 观察者断开不终止生成；宿主若被终止，稍后释放预占而不重发。
+      // 结算权限来自已提交的领取记录。退出或轮换会话只影响观察和重连。
+      const { userId, dispatchedAt, conversationId, chatModel } = claim.task
       const feed: Feed = { current: snapshot(t), listeners: new Set(), done: false }
       feeds.set(key, feed)
       const job = (async () => {
@@ -124,15 +126,20 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
           confirmed = Boolean(answer.trim())
         } catch { /* 不记录原始响应、提示词、用户信息或密钥。无完整结束帧则释放。 */ }
         finally { clearTimeout(timer); abort.abort() }
-        const terminal = await write(store, load(true), s => {
-          const current = owned(s), now = Date.now()
-          if (current.status !== 'pending' || current.dispatchedAt !== t.dispatchedAt) return snapshot(current)
-          const ok = confirmed && !taskTimedOut(current, now)
-          if (ok) current.output = answer.trim()
-          else current.progress = 'stream_interrupted'
-          settle(s.domain, current, now, ok, !ok ? (taskTimedOut(current,now) ? '等待生成超时' : '生成未完整结束，预占已释放') : undefined)
+        const terminal = await write(store, q => q.wallet(userId, { task:id }), s => {
+          const current = s.domain.tasks.find(item => item.id === id && item.userId === userId)
+          check(current && current.kind === 'text' && current.chatModel === chatModel &&
+            current.conversationId === conversationId && current.dispatchedAt === dispatchedAt, '对话任务不存在', 404)
+          if (current.status !== 'pending') return snapshot(current)
+          const now = Date.now()
+          if (taskTimedOut(current, now)) timeout(s.domain, current, now)
+          else {
+            if (confirmed) current.output = answer.trim()
+            else current.progress = 'stream_interrupted'
+            settle(s.domain, current, now, confirmed, confirmed ? undefined : '生成未完整结束，预占已释放')
+          }
           return snapshot(current)
-        }, scope)
+        }, { ...scope, queueKey:userId })
         publish(feed, terminal)
       })().catch(() => { console.error('对话结算未确认，等待读取或超时核查') }).finally(() => {
         feed.done = true

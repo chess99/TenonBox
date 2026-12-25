@@ -2,7 +2,7 @@ import { failure } from '../../contracts/messages.ts'
 import { conversations } from '../../domain/generation.ts'
 import { render } from '../../domain/render.ts'
 import { generation, sandboxChat } from "../../domain/generation.ts"
-import { settle } from "../../domain/credits.ts"
+import { creditHolds, settle, timeout } from './settlement.ts'
 import { taskResult, taskTimedOut } from "../../domain/model.ts"
 import { check, mine, requireItem } from "../../domain/model.ts"
 import { bool, operation, sandbox, str, webUrl } from '../../domain/operation.ts'
@@ -42,13 +42,14 @@ const queries = [
 export default {
   name: 'ai',
   actions, queries,
-  services: { render, conversations, settle },
+  creditHolds,
+  services: { render, conversations, timeout },
   beforeWrite(s, ctx, name, input) {
     if (ctx.sandbox) return
     for (const task of s.tasks) {
       if (task.status === 'pending' && taskTimedOut(task, ctx.now) &&
           !(name === 'system.finish' && input.taskId === task.id))
-        settle(s, task, ctx.now, false, '等待生成超时')
+        timeout(s, task, ctx.now)
     }
   },
 } satisfies TenonModule

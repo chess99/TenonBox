@@ -7,7 +7,9 @@ import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { allowed, distribution, secretPattern } from '../cli/files.mjs'
+import { verifyBases, baseDirectory } from '../cli/assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
+import { checkMessages } from './check-messages.mjs'
 import { projectModules } from '../src/contracts/project.ts'
 import { allModules, core, catalog as modules, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
@@ -20,7 +22,7 @@ function fail(file, line, message) {
 }
 
 // 同时检查未入库的源码和已跟踪的文件。生成项目也可在 Git 之外运行。
-const ignored = new Set(['.git', 'node_modules', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'test-results', 'playwright-report'])
+const ignored = new Set([baseDirectory, '.git', 'node_modules', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'test-results', 'playwright-report'])
 const generated = new Set(['src/routeTree.gen.ts'])
 const files = new Set()
 function walk(dir = '') {
@@ -33,7 +35,7 @@ function walk(dir = '') {
 walk()
 const listed = new Set(allowed)
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
-if (files.has('.tenonbox.json') && (project?.format !== 4 || typeof project.version !== 'string' || !project.version ||
+if (files.has('.tenonbox.json') && (project?.format !== 5 || Object.hasOwn(project, 'sources') || typeof project.version !== 'string' || !project.version ||
     project.framework !== 'start' ||
     !['sqlite', 'pg', 'd1', 'turso'].includes(project.database) || !Array.isArray(project.modules) ||
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
@@ -58,11 +60,15 @@ const features = JSON.parse(read('src/product.json')).features
 validateModules(selected)
 validateModules(features)
 if (features.some(key => !selected.includes(key))) fail('src/product.json', 1, '启用了未安装的模块')
+const messages = checkMessages()
+errors.push(...messages.errors)
 const expectedFiles = new Set(distribution(project?.framework, selected))
 for (const [name, content] of Object.entries(registries(selected))) {
   if (!files.has(name) || read(name) !== content) fail(name, 1, '静态注册表与安装模块不符，请运行 node scripts/generate-modules.mjs')
 }
 if (project) {
+  try { verifyBases(process.cwd(), project.files, expectedFiles, registries(selected)) }
+  catch (error) { fail('.tenonbox.json',1,error.message) }
   const untracked = new Set(starterFiles)
   const workflow = '.github/workflows/verify.yml'
   if (files.has(workflow) && read(workflow).includes('adapters/'))
@@ -92,6 +98,23 @@ for (const file of expectedFiles) {
 const config = ts.readConfigFile('tsconfig.json', ts.sys.readFile)
 const options = ts.convertCompilerOptionsFromJson(config.config.compilerOptions, process.cwd()).options
 const local = path => relative('.', path).split(sep).join('/')
+const ownFiles = new Map(), sharedFiles = new Map()
+for (const [name, spec] of Object.entries(modules)) {
+  for (const file of spec.files) ownFiles.set(file, name)
+  for (const file of spec.shared ?? []) {
+    if (!sharedFiles.has(file)) sharedFiles.set(file, new Set())
+    sharedFiles.get(file).add(name)
+  }
+}
+const routePath = route => 'src/routes/{-$locale}.' + route.slice(1).replaceAll('/', '.') + (route === '/blog' ? '.index' : '') + '.tsx'
+for (const [name, spec] of Object.entries(projectModules))
+  for (const route of spec.routes) if (!listed.has(routePath(route))) ownFiles.set(routePath(route), name)
+
+const projectEntries = new Set(starterFiles.filter(name => /\/project(?:\.[a-z]+)?\.ts$/.test(name)))
+const moduleServer = path => /^src\/modules\/[^/]+\/(?:platform|providers?|config|store|search|migrations?|schema|mcp|server|publication)(?:[./]|$)/.test(path)
+const moduleUi = path => /^src\/modules\/[^/]+\/(?:ui\/|.*\.tsx$)/.test(path)
+const ownerOf = file => ownFiles.get(file) ?? /^src\/modules\/([^/]+)\//.exec(file)?.[1]
+const assemblies = new Set(Object.keys(registries(selected)))
 const parsed = new Map()
 function imports(file) {
   if (parsed.has(file)) return parsed.get(file)
@@ -103,7 +126,7 @@ function imports(file) {
       edges.push({ line, name: '' })
       return
     }
-    const name = node.text.replace(/[?#].+$/, '')
+    const name = node.text.startsWith('#') ? node.text : node.text.replace(/[?#].+$/, '')
     const resolved = ts.resolveModuleName(name, resolve(file), options, ts.sys).resolvedModule
     const path = resolved && !resolved.isExternalLibraryImport ? local(resolved.resolvedFileName)
       : name.startsWith('.') ? local(resolve(dirname(file), name)) : name.replace(/^\/(?=src\/|cli\/)/, '')
@@ -133,18 +156,28 @@ const matches = (name, packages) => packages.some(p => name === p || name.starts
 for (const file of files) {
   if (!/^src\/.*\.[cm]?[jt]sx?$/.test(file)) continue
   for (const { line, name, path } of imports(file)) {
+    if (path && !assemblies.has(file)) {
+      const owner = ownerOf(file), dependency = ownerOf(path)
+      const sources = sharedFiles.get(file) ?? [owner]
+      const targets = sharedFiles.get(path) ?? (dependency ? new Set([dependency]) : undefined)
+      if (targets) for (const source of sources) {
+        if (projectEntries.has(file) && dependency && Object.hasOwn(projectModules, dependency)) continue
+        if (targets.has(source) || modules[source]?.deps.some(dep => targets.has(dep))) continue
+        fail(file, line, (source ?? 'core') + ' 未声明对 ' + [...targets].join(' / ') + ' 的模块依赖 ' + name)
+      }
+    }
     if (path && matches(path, ['cli'])) fail(file, line, 'src 禁止依赖 CLI ' + name)
     if (file.startsWith('src/contracts/') && (!path || !path.startsWith('src/contracts/')))
       fail(file, line, '共享契约禁止外部依赖 ' + name)
   }
-  if (!/^src\/(domain|ui|components|lib)\//.test(file) && !/^src\/modules\/[^/]+\/(domain\.ts|.*\.tsx)$/.test(file)) continue
-  const ui = /^src\/(ui|components|lib)\//.test(file) || file.endsWith('.tsx')
+  const ui = /^src\/(ui|components|lib)\//.test(file) || moduleUi(file)
+  if (!ui && !/^src\/domain\//.test(file) && !/^src\/modules\/[^/]+\/(?:domain[./]|settlement\.ts$)/.test(file)) continue
   const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
-    else if (matches(path, ['src/platform', 'src/providers']) || matches(name, ['drizzle-orm', ...drivers]) ||
+    else if (moduleServer(path) || matches(path, ['src/platform', 'src/providers']) || matches(name, ['drizzle-orm', ...drivers]) ||
       (nodeOnly(name) && !(domainTest && ['node:assert/strict', 'node:test'].includes(name))) ||
-      (!ui && (matches(path, ['src/ui', 'src/components', 'src/lib']) || matches(name, domain))))
+      (!ui && (moduleUi(path) || matches(path, ['src/ui', 'src/components', 'src/lib']) || matches(name, domain))))
       fail(file, line, (ui ? '前端层' : '领域层') + '禁止依赖 ' + name)
   }
 }
@@ -224,6 +257,15 @@ async function checkModules() {
   const { domainModules } = await import('../src/domain/modules.gen.ts')
   for (const list of [domainModules, moduleStores]) compare(new Set(active), list.map(mod => mod.name), '模块')
   for (const mod of moduleStores) {
+    if (Object.hasOwn(projectModules, mod.name)) {
+      const spec = projectModules[mod.name]
+      const matches = name => operations.find(action => action.name === name && owners.operations.get(name) === mod.name)
+      for (const {operation} of spec.delegations ?? [])
+        if (matches(operation)?.role !== 'admin') issue(operation,'只允许委派本模块的管理操作')
+      const handlers = [...Object.keys(mod.search?.lists ?? {}), ...Object.keys(mod.search?.reports ?? {})]
+      for (const name of handlers) if (matches(name)?.write !== false || mod.reports?.includes(name)) issue(name,'查询归属或注册冲突')
+      for (const name of spec.lists ?? []) if (!handlers.includes(name) && !mod.reports?.includes(name)) issue(name,'列表缺少检索实现')
+    }
     compare(new Set(modules[mod.name].platformActions ?? []), Object.keys(mod.commands ?? {}), '平台动作')
     for (const name of mod.reports ?? []) if (owners.operations.get(name) !== mod.name) issue(name, '报表归属不符')
   }
@@ -257,10 +299,14 @@ async function checkModules() {
   compare(new Set(local.edges), remote.edges, '外键')
   const routes = [...owners.routes.keys()]
   for (const path of routes) {
-    if (path === '/') continue
-    const file = 'src/routes/{-$locale}.' + path.slice(1).replaceAll('/', '.') + (path === '/blog' ? '.index' : '') + '.tsx'
+    if (path === '/') {
+      if (Object.hasOwn(projectModules, owners.routes.get(path))) issue(path,'项目路由不能遮蔽根页面')
+      continue
+    }
+    const file = routePath(path)
+    if (Object.hasOwn(projectModules, owners.routes.get(path)) && (listed.has(file) || /^\/(?:api|_serverFn|zh)(?:\/|$)/.test(path))) issue(path, '项目路由不能遮蔽已有入口')
     if ((!Object.hasOwn(projectModules, owners.routes.get(path)) && owners.files.get(file) !== owners.routes.get(path)) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
   }
   if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + active.length + ' 个模块，' + local.names.length + ' 张表，' +
-    local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
+    local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口，' + messages.checked + ' 条静态提示')
 }

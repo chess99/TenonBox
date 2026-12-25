@@ -20,6 +20,7 @@ export type ModuleSpec = {
   operations: string[]
   platformActions?: string[]
   routes: string[]
+  settlement?: { plans?: string[]; recorded?: 'commission' }
   shared?: string[]
   files: string[]
   npmDeps: string[]
@@ -35,7 +36,7 @@ export const modules: Record<string, ModuleSpec> = {
     ],
     routes: ['/', '/create', '/chat', '/studio'],
     files: [
-      'src/modules/ai/domain.ts', 'src/modules/ai/store.ts', 'src/modules/ai/search.ts', 'src/modules/ai/schema.sqlite.ts',
+      'src/modules/ai/domain.ts', 'src/modules/ai/settlement.ts', 'src/modules/ai/store.ts', 'src/modules/ai/search.ts', 'src/modules/ai/schema.sqlite.ts',
       'src/modules/ai/schema.pg.ts', 'src/modules/ai/migrations.ts', 'src/modules/ai/ui.tsx',
       'src/modules/ai/admin.tsx', 'src/modules/ai/config.ts', 'src/modules/ai/providers.ts',
       'src/routes/{-$locale}.chat.tsx', 'src/routes/{-$locale}.studio.tsx', 'src/routes/{-$locale}.create.tsx',
@@ -95,6 +96,7 @@ export const modules: Record<string, ModuleSpec> = {
     npmDeps: ['mdast-util-from-markdown'],
   },
   showcase: {
+    settlement: { plans: ['submission'] },
     deps: ['billing'],
     tables: ['submissions'],
     operations: ['submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
@@ -109,6 +111,7 @@ export const modules: Record<string, ModuleSpec> = {
     npmDeps: [],
   },
   affiliate: {
+    settlement: { recorded:'commission' },
     deps: ['billing'],
     tables: ['referrals', 'withdrawals', 'affiliate_partners', 'affiliate_channels', 'affiliate_sources', 'affiliate_payments', 'affiliate_allocations'],
     operations: ['affiliate.apply', 'affiliate.review', 'affiliate.channel', 'affiliate.channelState', 'affiliate.portal', 'affiliate.applications', 'affiliate.payoutExport', 'affiliate.lines', 'affiliate.myLines', 'affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
@@ -165,6 +168,12 @@ export const operationOwners = new Map(Object.entries(catalog).flatMap(([key, sp
   [...spec.operations, ...spec.platformActions ?? []].map(name => [name, key] as const)))
 export const tableOwners: ReadonlyMap<string, string> = new Map(Object.entries(catalog)
   .flatMap(([key, spec]) => spec.tables.map(table => [table, key])))
+
+// 即使项目移除了实现，也要能从订单快照识别必需的履约模块。
+export function settlementOwners(order: { planId:string; commission?:unknown }) {
+  return Object.entries(catalog).flatMap(([key, {settlement}]) =>
+    settlement?.plans?.includes(order.planId) || (settlement?.recorded && order[settlement.recorded]) ? [key] : [])
+}
 
 export function validateModules(names: readonly string[]) {
   if (!Array.isArray(names) || names.some(key => !allModules.includes(key)) || new Set(names).size !== names.length)

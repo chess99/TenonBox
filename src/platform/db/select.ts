@@ -8,7 +8,7 @@ import { historySize, type DomainState, type Order, type Plan, type Task, type U
 import type { HistoryKey } from '../../domain/queries.ts'
 import { services } from '../../domain/modules.gen.ts'
 import { installed } from '../../modules.gen.ts'
-import { operationOwners } from '../../contracts/modules.ts'
+import { operationOwners, settlementOwners } from '../../contracts/modules.ts'
 import { moduleStores } from '../modules.gen.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
@@ -327,20 +327,11 @@ export class Selection {
         d.orders = unique([...d.orders, ...others])
       }
     }
-    if (enabled('showcase') && row.planId === 'submission') d.submissions = await this.repo.list('submissions', sql`WHERE order_id=${row.id}`)
-    if (!enabled('affiliate')) return
-    if (row.status === 'pending' || invoice?.invoiceId) {
-      d.referrals = await this.repo.list('referrals', sql`WHERE user_id=${id}`)
-      if (d.referrals[0]?.invitedBy) {
-        // 同时锁定推广人的账户：付款、退款和线下打款不可基于不一致的余额。
-        await this.space(d.referrals[0].invitedBy)
-        d.sources = await this.repo.list('affiliateSources', sql`WHERE user_id=${id}`)
-        await this.config('policy')
-        const [count] = await this.repo.rows(sql`SELECT COUNT(*) AS n FROM orders WHERE workspace_id=${w}
-          AND currency='USD' AND paid_at IS NOT NULL`)
-        d.paidCount = Number(count.n)
-      }
-    } else if (row.commission) await this.commissions(row.commission.userId, row)
+    const required = settlementOwners(row)
+    for (const module of moduleStores) {
+      if (enabled(module.name) || required.includes(module.name))
+        await module.settlement?.(this, row, w, !!invoice?.invoiceId)
+    }
   }
 
   async provider(id: string | undefined, target: Target) {

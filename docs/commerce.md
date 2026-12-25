@@ -15,6 +15,8 @@
 
 ## 目录与结算
 
+商品与返佣模块通过结算钩子读取关联记录并处理回执。停用展示入口后，在途订单仍然完成支付或退款，退款会撤下已发布的投稿。已有佣金仍按原单处理。物理移除相关实现后，缺少必要履约能力的结算请求返回 409，需要恢复同版本模块后重新核对。履约处理器编号在所有已安装模块间唯一。
+
 - data.plans 返回在售商品。data.admin.plans 包括下架商品。每项含 id、name、price、credits、interval、enabled、可选 cnyPrice。price 为美元分，cnyPrice 为人民币分。data.signupCredits、data.signupDays、data.submissionPrice 分别为注册积分、有效天数和展示申请价格。
 - 页面按商品和收款渠道显示可支付的币种，切换语言不改变报价。Creem 只展示配置了对应商品的方案。促销、到期前预付续费和付费投稿都需要单次付款渠道。仅配置自动续费商品时，不提供该商品的促销入口。没有可用渠道时暂停新购，已付款的投稿仍可修改送审。
 - 管理员 billing.plan 接收 `{id,name,price,credits,interval,enabled,cnyPrice?}`。id 最长 32 个字符，仅用小写英文字母、数字、连字符，首字符须为字母。submission 为保留字。名字最长 80 个字符。interval 取 once、month、year，创建后不可变。价格在 1 至 100000000 之间，credits 在 1 至 1000000 之间。cnyPrice 省略时保留原配置，0 表示取消人民币报价。国内渠道另需满足 [商户配置](domestic.md)。

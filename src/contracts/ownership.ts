@@ -2,7 +2,7 @@ export type OwnershipTier = 'starter' | 'generated' | 'managed' | 'user'
 
 export const starterFiles = [
   'src/contracts/project.ts', 'src/domain/project.ts', 'src/platform/project.ts', 'src/ui/project.ts',
-  'src/platform/db/project.sqlite.ts', 'src/platform/db/project.pg.ts',
+  'src/platform/db/project.migrations.ts', 'src/platform/db/project.sqlite.ts', 'src/platform/db/project.pg.ts',
   'src/product.json', 'src/ui/site.json', 'public/tenon.svg', 'public/social.svg', 'README.md', 'wrangler.jsonc', '.github/workflows/verify.yml',
 ] as const
 export const generatedFiles = ['package.json', 'package-lock.json', '.tenonbox.json'] as const

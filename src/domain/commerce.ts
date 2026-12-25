@@ -4,9 +4,9 @@ import { check, log, mine, owned, requireItem } from "./model.ts"
 import { applyPromotion, matchPromotion, type AcceptedPromotion } from "./promotions.ts"
 import { catalog, checkQuote } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
-import { services } from "./modules.gen.ts"
+import type { RefundEffects } from "./module.ts"
 import { expire } from "./credits.ts"
-import { fulfill } from "./fulfillment.ts"
+import { fulfill, requireSettlement } from "./fulfillment.ts"
 
 export function subscription(s: DomainState, userId: string, now: number) {
   const current = s.subscriptions.find(sub => sub.userId === userId)
@@ -76,6 +76,7 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   check(order.status === "pending" || (order.status === 'canceled' && order.checkout?.provider === 'creem' &&
     reference.startsWith('creem:')), failure('error.order.settled'), 409)
   check(!s.orders.some(o => o.reference === reference), failure('error.payment.referenceUsed'), 409)
+  requireSettlement(order)
   order.paidAt = now
   order.status = "paid"
   order.reference = reference
@@ -86,12 +87,13 @@ export function pay(s: DomainState, order: Order, now: number, reference: string
   return {}
 }
 
-export function refund(s: DomainState, order: Order, now: number) {
+export function refund(s: DomainState, order: Order, now: number, effects?: RefundEffects) {
   if (order.status === "refunded") return {}
   check(order.status === "paid", failure('error.refund.notPaid'), 409)
+  requireSettlement(order)
   order.status = "refunded"
   order.refundedAt = now
-  fulfill("refunded", s, order, now)
+  fulfill("refunded", s, order, now, effects)
   if (!order.credits) log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id })
   recordRefund(s, order, now)
   return {}
@@ -101,12 +103,12 @@ export function refund(s: DomainState, order: Order, now: number) {
 export function refundBeforeGrant(s: DomainState, order: Order, reference: string, now: number) {
   check((order.status === "pending" || order.status === "canceled") && !order.reference && !order.invoiceId && !order.checkout?.automatic &&
     !s.orders.some(o => o.reference === reference), failure('error.order.processed'), 409)
+  requireSettlement(order)
   order.reference = reference
   order.paidAt = now
   order.refundedAt = now
   order.status = "refunded"
-  const entry = s.submissions.find(item => item.orderId === order.id)
-  if (entry?.status === "unpaid") entry.status = "rejected"
+  fulfill("refundedBeforeGrant", s, order, now)
   log(s, order.userId, now, {kind:"order.refunded", resourceId:order.id}, { beforeGrant: true })
   recordRefund(s, order, now)
 }
@@ -125,18 +127,12 @@ export function confirmProviderRefund(s: DomainState, order: Order, now: number,
   check(proof?.state === "succeeded" && order.status === "paid", failure('error.refund.unconfirmed'), 409)
   expire(s, now)
   const credits = s.batches.filter(b => b.orderId === order.id && !b.refunded).reduce((sum, b) => sum + b.remaining, 0)
-  const pending = s.withdrawals.filter(w => w.userId === order.commission?.userId && w.status === "pending")
-  const entry = s.submissions.find(item => item.orderId === order.id)
-  refund(s, order, now)
-  proof.effects = { credits, commission: order.commission?.amount ?? 0,
-    period: order.subscriptionId ? proof.request?.period ?? "keep" : "none",
-    rejectedWithdrawals: pending.filter(w => (w.status as string) === "rejected").length,
-    showcase: entry?.status === "rejected" }
-  if (order.commission && services.affiliate) {
-    proof.effects.frozenCommission = (order.commission.availableAt ?? 0) > now
-    // 提现按账户汇总；仅报告退款后尚待未来佣金抵扣的余额，不把某笔转账归因于此订单。
-    proof.effects.futureOffset = Math.max(0, -services.affiliate(s, order.commission.userId, now).available)
+  const effects: RefundEffects = {
+    credits, period: order.subscriptionId ? proof.request?.period ?? 'keep' : 'none',
+    commission: 0, rejectedWithdrawals: 0, showcase: false,
   }
+  refund(s, order, now, effects)
+  proof.effects = effects
 }
 
 export type Invoice = {

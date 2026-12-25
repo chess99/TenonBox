@@ -8,6 +8,21 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 
 export default {
   name: 'affiliate',
+  async settlement(q, row, w, renewal) {
+    const d = q.s.domain, id = row.userId
+    if (row.status === 'pending' || renewal) {
+      d.referrals = await q.repo.list('referrals', sql`WHERE user_id=${id}`)
+      if (d.referrals[0]?.invitedBy) {
+        // 同时锁定推广人的账户：付款、退款和线下打款不可基于不一致的余额。
+        await q.space(d.referrals[0].invitedBy)
+        d.sources = await q.repo.list('affiliateSources', sql`WHERE user_id=${id}`)
+        await q.config('policy')
+        const [count] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM orders WHERE workspace_id=${w}
+          AND currency='USD' AND paid_at IS NOT NULL`)
+        d.paidCount = Number(count.n)
+      }
+    } else if (row.commission) await q.commissions(row.commission.userId, row)
+  },
   reports: ['affiliate.portal', 'affiliate.payoutExport', 'affiliate.myLines', 'affiliate.lines'],
   async query(repo, name, raw, now, userId) {
     if (name === 'affiliate.portal') {

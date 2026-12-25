@@ -142,7 +142,7 @@ export type RedemptionClaim = {
   code: string; userId: string; claimedAt: number
   rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
 }
-export type Article = Owned & { version?: number; title: string; body: string; slug: string; category?: string; updatedAt: number }
+export type Article = Owned & { cover?: string; version?: number; title: string; body: string; slug: string; category?: string; updatedAt: number }
 export type DomainState = {
   conversationSummaries?: { userId: string; items: ConversationSummary[] }
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。

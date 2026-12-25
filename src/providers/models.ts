@@ -1,3 +1,4 @@
+import { timeout } from '../modules/ai/settlement.ts'
 import { hasBucket, storeMedia } from "./storage.ts"
 import { history } from "../domain/generation.ts"
 import { execute } from "../domain/index.ts"
@@ -47,7 +48,7 @@ async function generate(env: ProviderEnv, task: Task, model: string, messages: R
 // 领取和回写都检查时限，防止迟到的结果延长预占或在超时后扣款。
 function finishOverdue(s: DomainState, ctx: Context, task: Task) {
   if (!taskTimedOut(task, ctx.now)) return false
-  execute(s, { ...ctx, user: null }, "system.finish", { taskId: task.id, success: false, error: "等待生成超时" })
+  timeout(s, task, ctx.now)
   return true
 }
 

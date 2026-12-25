@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite dev",
     "check:arch": "node scripts/check-arch.mjs",
-    "typecheck": "node scripts/generate-routes.mjs && tsc --noEmit",
+    "typecheck": "node scripts/generate-routes.mjs && tsc --noEmit && node scripts/check-worker.mjs",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "build": "vite build && tsc --noEmit && node scripts/check-bundle.mjs Start .output/public",
     "start": "node .output/server/index.mjs",
@@ -18,7 +18,7 @@
     "worker:deploy": "npm run build:worker && wrangler deploy --config .output-worker/server/wrangler.json",
     "test:e2e": "playwright test",
     "db": "node src/platform/backup.ts",
-    "build:worker": "vite build --mode worker && tsc -p tsconfig.worker.json --noEmit && node scripts/check-bundle.mjs Start .output-worker/public"
+    "build:worker": "vite build --mode worker && node scripts/check-worker.mjs && node scripts/check-bundle.mjs Start .output-worker/public"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

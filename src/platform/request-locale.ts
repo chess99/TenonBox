@@ -46,6 +46,7 @@ export function localizedRows(rows: unknown, type:'timeline'|'notifications'|'ta
 export function localizedResults(name:string,result:unknown,lang:Language) {
   if (!result || typeof result!=='object') return
   const r=result as Record<string,unknown>
+  if (name === 'ai.finish' && typeof r.error === 'string') r.error = errorText(r.error,lang)
   const ledger = name==='my.ledger' || name==='billing.creditLedger' ? r.items : (name==='state' || name==='workspace.read') ? r.ledger : null
   if (Array.isArray(ledger)) for (const item of ledger)
     if (typeof item.reason === 'string') item.reason = renderMessage(item.reason, lang) ?? item.reason

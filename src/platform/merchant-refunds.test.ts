@@ -302,7 +302,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
     ...product, lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,
   }))
   const { fixture }: typeof import('./fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
-  const {db,execute,register}=await fixture({TENON_SANDBOX:'true',STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
+  const {db,execute,register}=await fixture({TENON_SANDBOX:'true',CNY_PRICES:JSON.stringify({[planId]:9900}),STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
   t.after(()=>db.close())
   const owner=await register(),buyer=await register(other)
   const userId=buyer.user.id
@@ -319,6 +319,11 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   assert.equal((await execute('actions/billing.plan',updated,buyer.headers)).status,403)
   await call('billing.plan',updated,owner.headers)
   assert.equal((await see()).plan.price,1700)
+  assert.equal((await see()).plan.cnyPrice,9900)
+  await call('billing.plan',{...updated,cnyPrice:0},owner.headers)
+  assert.equal((await see()).plan.cnyPrice,9900)
+  const [stored] = await db.read(rows => rows(sql`SELECT cny_price FROM plans WHERE id=${planId}`))
+  assert.equal(stored.cny_price,null)
   assert.equal((await execute('actions/billing.checkout',{planId,expectedPrice:1500},buyer.headers)).status,409)
   const buy=()=>call('billing.checkout',{planId,expectedCredits:0,expectedPrice:1700})
   const [{orderId},second]=await Promise.all([buy(),buy()])

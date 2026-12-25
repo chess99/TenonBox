@@ -109,7 +109,7 @@ export const commission: Fulfillment = {
       log(s, inviter, now, { kind: 'commission.accrued' }, { days: rules.freezeDays }, 'title.reward')
     }
   },
-  refunded(s, order, now) {
+  refunded(s, order, now, effects) {
     if (!order.commission) return
     const { userId, amount, availableAt } = order.commission
     if (s.affiliateTotals) s.affiliateTotals[(availableAt ?? 0) > now ? 'frozen' : 'earned'] -= amount
@@ -119,9 +119,15 @@ export const commission: Fulfillment = {
       if (available >= 0) break
       if (w.status !== "pending") continue
       w.status = "rejected"
+      if (effects) effects.rejectedWithdrawals++
       available += w.amount
       if (s.affiliateTotals) s.affiliateTotals.pending -= w.amount
       log(s, userId, now, { kind: 'withdrawal.canceled', resourceId: w.id }, undefined, 'title.withdrawal')
+    }
+    if (effects) {
+      effects.commission = amount
+      effects.frozenCommission = (availableAt ?? 0) > now
+      effects.futureOffset = Math.max(0, -available)
     }
     log(s, userId, now, { kind: 'commission.reversed' }, undefined, 'title.commission')
   },

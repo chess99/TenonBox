@@ -11,7 +11,7 @@ export function catalog(s: DomainState, prices: Record<string, number> = {}): Pl
   const list: Plan[] = s.catalog ?? (single
     ? [{ id:single.id, name:single.name, price:single.price, credits: 0, interval: 'once', enabled: true }]
     : plans.map(p => ({ ...p, enabled: true })))
-  return list.map(p => ({ ...p, cnyPrice: (p.cnyPrice ?? prices[p.id]) || undefined }))
+  return list.map(p => ({ ...p, cnyPrice: ((single && p.id === single.id ? undefined : p.cnyPrice) ?? prices[p.id]) || undefined }))
 }
 
 export function effectivePrices(s: DomainState, prices: Record<string, number>) {
@@ -78,6 +78,11 @@ export const catalogActions = [
     const previous = s.catalog.find(p => p.id === a.id)
     check(!previous || previous.interval === a.interval, failure('error.plan.fixedInterval'), 409)
     const next = { ...a, interval: a.interval as Plan["interval"] }
+    // 买断商品的人民币报价由渠道配置提供。历史写入的 0 也不能屏蔽当前配置。
+    if (product.lifetime) {
+      delete next.cnyPrice
+      if (previous) delete previous.cnyPrice
+    }
     if (previous) Object.assign(previous, next)
     else s.catalog.push(next)
     log(s, user.id, now, { kind: 'plan.updated', resourceId: a.id }, { name: a.id })

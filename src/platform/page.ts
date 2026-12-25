@@ -1,5 +1,5 @@
 import { choices } from './acquisition.ts'
-import { check, cookieValue, type Settings } from './model.ts'
+import { check, cookieValue, requestOrigin, sandbox, type Settings } from './model.ts'
 import { jsonLd, pageInfo, publicCollections, publicPageData } from './seo.ts'
 import { pageState } from './session-state.ts'
 import type { RelationalDb } from './storage.ts'
@@ -21,9 +21,11 @@ export async function loadPage(
     '无效页面路径',
   )
   check(!request.headers.has('authorization'), '需要浏览器会话', 403)
-  const url = new URL(request.url)
+  const incoming = new URL(request.url)
+  if (sandbox(env)) check(['127.0.0.1','localhost','[::1]'].includes(incoming.hostname), '沙盒仅支持本机访问', 403)
+  const url = new URL(requestOrigin(env, incoming))
   url.pathname = pathname
-  url.search = ''
+  const pageRequest = new Request(url, { headers: request.headers, signal: request.signal })
   async function personal() {
     const info = await pageInfo(url, store, env)
     const headers = new Headers(request.headers)
@@ -40,17 +42,18 @@ export async function loadPage(
     return { info, state, ...(await publicCollections(info, store)) }
   }
   const signed =
-    cookieValue(request, 'better-auth.session_token') || cookieValue(request, '__Secure-better-auth.session_token')
+    cookieValue(pageRequest, 'better-auth.session_token') || cookieValue(pageRequest, '__Secure-better-auth.session_token')
   const { state, info, ...lists } = await (signed ? personal() : publicPageData(url, store, env))
   return {
     ...state,
-    page: { ...lists, info, schema: jsonLd(info), choices: info.route === '/privacy' ? choices(request) : undefined },
+    page: { ...lists, info, schema: jsonLd(info), choices: info.route === '/privacy' ? choices(pageRequest) : undefined },
   }
 }
 
-export function pageCache(request: Request, response: Headers, publicPage: boolean) {
+export function pageCache(request: Request, response: Headers, publicPage: boolean, allowShared: boolean) {
   const url = new URL(request.url)
   const shared =
+    allowShared &&
     publicPage &&
     request.method === 'GET' &&
     !url.search &&

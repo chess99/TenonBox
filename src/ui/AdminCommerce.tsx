@@ -159,7 +159,7 @@ export function Catalog() {
                   enabled: fields.enabled === 'yes',
                   price: cents(fields.price),
                   credits: product.lifetime ? 0 : +fields.credits,
-                  cnyPrice: product.lifetime ? 0 : cents(fields.cnyPrice),
+                  ...(!product.lifetime && { cnyPrice: cents(fields.cnyPrice) }),
                 },
                 () => {
                   set(undefined)

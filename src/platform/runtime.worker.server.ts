@@ -38,6 +38,9 @@ function database(env: Bindings) {
 }
 type Cf = {env: Bindings; context?: {waitUntil(task: Promise<void>): void}}
 function cloud(request: Request) { return (request as Request & {runtime?: {cloudflare?: Cf}}).runtime?.cloudflare }
+// Workers 前面的共享缓存可能忽略 Vary: Cookie。仅显式配置旁路规则后允许缓存。
+export const shareHtml = (request: Request) => cloud(request)?.env.TENON_SHARED_HTML === 'true'
+
 export async function requestScope(request: Request, run: () => Response | Promise<Response>) {
   const cf = cloud(request)
   return cf?.env.HYPERDRIVE ? withHyperdrive(run, request.signal, cf.context?.waitUntil.bind(cf.context)) : run()

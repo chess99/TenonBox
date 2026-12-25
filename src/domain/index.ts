@@ -1,3 +1,4 @@
+import { projectLists } from '../contracts/capabilities.ts'
 import { queries } from './queries.ts'
 import { community } from './community.ts'
 import { requireItem, type Context, type DomainState } from './model.ts'
@@ -21,6 +22,9 @@ const actions = [
 
 const byName = new Map(actions.map(action => [action.meta.name, action]))
 if (byName.size !== actions.length) throw new Error('重复注册领域操作')
+for (const name of projectLists) {
+  if (!queries.some(query => query.meta.name === name && !query.meta.write)) throw Error('项目列表未绑定只读查询 ' + name)
+}
 export const operations = actions.map(action => action.meta)
 
 export function execute(s: DomainState, ctx: Context, name: string, input: Record<string, unknown>): unknown {

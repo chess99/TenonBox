@@ -7,13 +7,18 @@ import {
 } from '@tanstack/react-router/ssr/server'
 import { pageCache } from './platform/page.ts'
 import { landing } from './platform/acquisition.ts'
-import { runtime, requestScope } from './platform/runtime.server.ts'
+import { runtime, requestScope, shareHtml } from './platform/runtime.server.ts'
 import type { RouteData } from './ssr.ts'
 
 const fetch = createStartHandler(async ({ request, router, responseHeaders }) => {
   const page = router.state.matches.at(-1)?.loaderData as RouteData | undefined
   if (page && !page.missing) {
-    const touch = await landing(request, async () => (await runtime(request)).store)
+    const incoming = new URL(request.url)
+    const visitor = incoming.origin === page.info.origin ? request : new Request(
+      page.info.origin + incoming.pathname + incoming.search,
+      { method: request.method, headers: request.headers, signal: request.signal },
+    )
+    const touch = await landing(visitor, async () => (await runtime(request)).store)
     if (touch?.redirect) return touch.redirect
     for (const value of touch?.headers.getSetCookie() ?? []) responseHeaders.append('set-cookie', value)
     responseHeaders.set('referrer-policy', 'no-referrer')
@@ -22,6 +27,7 @@ const fetch = createStartHandler(async ({ request, router, responseHeaders }) =>
     request,
     responseHeaders,
     !!page && !page.missing && page.info.publicPage && !page.state.user && !page.choices,
+    shareHtml(request),
   )
   // Resolve the route chunk before opening the shell. Public content remains visible
   // without JavaScript while nested, nonessential Suspense boundaries can still stream.

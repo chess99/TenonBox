@@ -4,6 +4,10 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'showcase',
+  async settlement(q, order) {
+    if (order.planId === 'submission')
+      q.s.domain.submissions = await q.repo.list('submissions', sql`WHERE order_id=${order.id} AND user_id=${order.userId}`)
+  },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)
     switch (name) {
