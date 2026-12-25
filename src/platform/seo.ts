@@ -1,9 +1,9 @@
 import { surfaceVisible } from '../contracts/site-presentation.ts'
 import { isChinese, localized, unprefixed } from '../locale.ts'
-import { access } from './db/repo.ts'
+import { readOnly } from './db/repo.ts'
 import { enabled, landingCopy, product } from '../product.ts'
-import { article as findPost, search } from './db/search.ts' // @only content
-import { showcase as searchShowcase } from './db/search.ts' // @only showcase
+import { article as findPost, search } from './db/search.ts'
+import { showcase as searchShowcase } from './db/search.ts'
 import { publicPresentation, readPresentation } from './site-presentation.ts'
 import type { PublicSite } from '../contracts/site-presentation.ts'
 import { read, reconcile } from './db/select.ts'
@@ -11,6 +11,7 @@ import { policy as registrationPolicy, enabledOneTap } from './identity/control.
 import { enabledEmailOtp } from './identity/otp.ts'
 import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
+import type { Article as ArticleRecord } from '../domain/model.ts'
 import { view, type DomainState } from '../domain/index.ts'
 import { publicProviders, visible } from './features.ts'
 import { check, context, requestOrigin, oauthNames, sandbox, type Settings } from './model.ts'
@@ -23,7 +24,7 @@ const titles = new Map([
   ['/docs', '使用文档'],
 ])
 
-type Post = Omit<DomainState['posts'][number], 'userId'>
+type Post = Omit<ArticleRecord, 'userId'>
 type Summary = Omit<Post, 'body'> & { excerpt: string; cover?: string }
 type PostsPage = { total: number; items: Summary[]; categories: string[] }
 type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
@@ -38,14 +39,12 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   const route = path === '/' ? home : path.replace(/\/$/, '')
   const available=surfaceVisible(route,site)
   async function findArticle(): Promise<Article | undefined> {
-    // @module content
     if (available && enabled('content') && route.startsWith('/blog/')) {
       let slug: string
       try { slug = decodeURIComponent(route.slice(6)) } catch { return }
       if (!slug || slug.length > 120) return
-      return await access(store, repo => findPost(repo, slug), { global: true }) as Article | undefined
+      return await readOnly(store, repo => findPost(repo, slug), { global: true }) as Article | undefined
     }
-    // @end
     return undefined
   }
   const article = await findArticle()
@@ -78,7 +77,7 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   const site = publicPresentation(await readPresentation(store))
   const info = await pageInfo(url, store, env, site)
-  if ((info.route === '/pricing' || info.route === '/welcome') && enabled('billing')) await reconcile(store, true) // @only billing
+  if ((info.route === '/pricing' || info.route === '/welcome') && enabled('billing')) await reconcile(store, true)
   const records = await read(store, async q => {
     await q.publicView(info.available ? info.route : '/help')
     if (settingsEnabled(env)) await q.credentials()
@@ -90,17 +89,17 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
     providers: publicProviders(domain, effectiveEnv),
     data: view(domain, context(records, effectiveEnv, null)),
   }
+  return { info, state, ...await publicCollections(info, store) }
+}
+
+export async function publicCollections(info: Awaited<ReturnType<typeof pageInfo>>, store: RelationalDb) {
   let posts: PostsPage | undefined
-  // @module content
   if (info.available && enabled('content') && info.route === '/blog') {
-    posts = await access(store, repo => search(repo, 'post.list', { limit: 10, offset: 0 }), { global: true }) as PostsPage
+    posts = await readOnly(store, repo => search(repo, 'post.list', { limit: 10, offset: 0 }), { global: true }) as PostsPage
   }
-  // @end
   let showcase: { total: number; items: ShowcaseItem[] } | undefined
-  // @module showcase
   if (info.available && enabled('showcase') && info.route === '/showcase') {
-    showcase = await access(store, repo => searchShowcase(repo, { limit: 12, offset: 0 }), { global: true })
+    showcase = await readOnly(store, repo => searchShowcase(repo, { limit: 12, offset: 0 }), { global: true })
   }
-  // @end
-  return { info, state, posts, showcase }
+  return { posts, showcase }
 }

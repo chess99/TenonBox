@@ -50,10 +50,16 @@ export function paymentConfig(env: ProviderEnv, allowed: readonly string[] | und
     stripeAuto: env.STRIPE_AUTO_RENEW === 'true' }
 }
 
+// 仅共享模块加载，不缓存请求、凭据或模型结果。
+let loaded: Promise<typeof import('./providers.ts')> | undefined
+function implementation() {
+  return loaded ??= import('./providers.ts').catch(error => { loaded = undefined; throw error })
+}
+
 export default {
   describe: paymentConfig,
   matches: path => path.startsWith('/api/payments/'),
-  async handle(...args) { return (await import('./providers.ts')).handle(...args) },
+  async handle(...args) { return (await implementation()).handle(...args) },
   onError(path, error) {
     const route = /^\/api\/payments\/(?:(stripe|creem|paypal|alipay|wechat)\/)?(status|refund|cancel|session|webhook)$/.exec(path)
     if (route) {

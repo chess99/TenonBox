@@ -1,51 +1,39 @@
-import { requestLanguage, errorText, localizedResults } from './request-locale.ts'
-// @module ai
-import { downloadWork } from '../providers/models.ts'
-import { media, mediaType } from '../domain/render.ts'
-import type { Task } from '../domain/model.ts'
-// @end
-import { article, search } from './db/search.ts' // @only content
-import { showcase as searchShowcase } from './db/search.ts' // @only showcase
-import { access } from './db/repo.ts'
-import { chatStream } from './chat-stream.ts' // @only ai
+import { DomainError } from '../contracts/messages.ts'
+import { moduleStores } from './modules.gen.ts'
+import { requestLanguage, errorText } from './request-locale.ts'
+import { article, search } from './db/search.ts'
+import { showcase as searchShowcase } from './db/search.ts'
+import { readOnly } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
-import { ensureReferral } from './db/select.ts' // @only affiliate
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { permissions } from './roles.ts'
-import { publicProviders, visible } from './features.ts'
+import { publicProviders } from './features.ts'
 import { view } from '../domain/index.ts'
-import { provider } from '../providers/index.ts' // @only billing
+import { provider } from '../providers/index.ts'
 import { action, identify, permitted } from './actions.ts'
-import { publicAgent, finishCredentialUsage } from './actions.ts' // @only agents
+import { finishCredentialUsage } from './actions.ts'
 import { services as serviceStatus } from './admin.ts'
 import { recordPublicEvent, saveChoices } from './acquisition.ts'
-import { accountMail } from './account-mail.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, oauthNames, object, record, sandbox, throttle, type Settings } from './model.ts'
-import { requestSettings, settingsEnabled, settingsSummary, changeSetting, probeSettingDraft } from './settings.ts'
+import { requestSettings, settingsEnabled, changeSetting, probeSettingDraft } from './settings.ts'
 import { cloudflareAdmin } from './cloudflare-admin.ts'
 import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
 import { enabledEmailOtp, otpLimitId, OtpRetry } from './identity/otp.ts'
 import { InviteDenied } from './identity/control.ts'
 import { installLookup, social } from './identity/bridge.ts'
-import { adminInvitations, policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
+import { adminInvitations } from './identity/control.ts'
 import { openapi } from './protocol.ts'
-import { mcp } from './protocol.ts' // @only agents
 import { HttpError, type RelationalDb } from './storage.ts'
 import { avatar } from './avatar.ts'
 import type { FileStores } from './media-files.ts'
-import { editorial } from './editorial.ts' // @only content
-import { ticketFiles } from './ticket-files.ts' // @only support
 export type { Settings }
 
-// 沙盒允许本地预览找回链接，禁止两个环境复用同一份账户和会话。
-export function isolated(store: RelationalDb, env: Settings): RelationalDb {
-  return { ...store, policy: sandbox(env) ? undefined : {
-    channels: channels(env), adminEmail: env.ADMIN_EMAIL?.trim().toLowerCase(),
-  } }
-}
+import { browserState, isolated } from './session-state.ts'
+import { loadPage } from './page.ts'
+export { isolated }
 
 // Select the actual destinations from this request's resolved settings; never queue
 // secret URLs in jobs. Scheduled retries independently reload the latest credentials.
@@ -62,8 +50,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   installLookup(store,env,req)
-  const personalRequest = ((path === '/api/state' || path === '/api/access') && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
-  await reconcile(store, personalRequest)
+  const personalRequest = ((path === '/api/state' || path === '/api/session' || path === '/api/access') && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
+  if (!(path === '/api/session' && url.searchParams.has('page'))) await reconcile(store, personalRequest)
   const origin = requestOrigin(env, url)
   if (req.method === 'POST' && /^\/api\/(account\/avatar$|editorial(?:\/|$)|tickets\/)/.test(path)) {
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
@@ -74,9 +62,14 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if (effective.connectedFiles) files = effective.connectedFiles
   }
   if(path==='/api/account/avatar'||path.startsWith('/api/account/avatar/'))return avatar(store,req,files)
-  if (enabled('content') && (path==='/api/editorial' || path.startsWith('/api/editorial/') || path.startsWith('/api/blog-images/'))) return editorial(store,req,files) // @only content
-  if (enabled('support') && path.startsWith('/api/tickets/')) return ticketFiles(store,req,files) // @only support
-  if (enabled('agents') && path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}}) // @only agents
+  const http = { store, env, req, path, url, files, defer }
+  for (const module of moduleStores) {
+    if (!enabled(module.name) || !module.route) continue
+    // 普通 JSON 写入统一在同源、限流与解析之后进入 post 钩子。
+    if (req.method !== 'GET' && !(req.method === 'POST' && /^\/api\/(editorial|tickets)(?:\/|$)/.test(path))) continue
+    const response = await module.route(http)
+    if (response) return response
+  }
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
   if (path === '/api/events') return recordPublicEvent(store,req,origin,Date.now(),()=>throttle(store,'public-events:'+address,90))
   if (req.method === 'GET') {
@@ -96,14 +89,12 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
       const site = publicPresentation(await readPresentation(store))
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help']
-      if (enabled('billing')) paths.push('/pricing') // @only billing
-      if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase') // @only showcase
-      // @module content
+      if (enabled('billing')) paths.push('/pricing')
+      if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase')
       if (enabled('content') && site.journalVisible) {
         paths.push('/blog', '/cases')
-        for (const post of await access(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
+        for (const post of await readOnly(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
-      // @end
       const pages = ['/', ...paths.filter(path => path !== product.home)]
       const locales = (path:string) => [origin + path, origin + '/zh' + path]
       if (path === '/robots.txt') {
@@ -112,7 +103,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       }
       if (path === '/llms.txt') {
         let guide = ''
-        if (enabled('agents')) guide = '\n## Agents\n\n- [Agent guide]('+origin+'/api/agents/SKILL.md)\n' // @only agents
+        if (enabled('agents')) guide = '\n## Agents\n\n- [Agent guide]('+origin+'/api/agents/SKILL.md)\n'
         return new Response('# '+site.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n'+guide,{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
       const xml = (s:string) => s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
@@ -123,7 +114,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       }).join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
     }
-    if (enabled('agents') && path === '/api/agents/SKILL.md') return new Response((await import('./mcp-guide.mjs')).skill, {headers:{'content-type':'text/markdown; charset=utf-8'}}) // @only agents
     if (path === '/api/openapi.json') return openapi()
     if (path === '/api/operations') {
       const actor = await identify(req)
@@ -134,7 +124,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         return Response.json({siteName:(await readPresentation(store)).brand, operations})
       return Response.json(operations)
     }
-    // @module showcase
     if (enabled('showcase') && path === '/api/showcase') {
       check((await readPresentation(store)).showcaseVisible,'Not found',404)
       const params = url.searchParams
@@ -143,10 +132,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(!query || query.length <= 254, '搜索词过长')
       check(Number.isSafeInteger(limit) && limit > 0 && limit <= 50 && Number.isSafeInteger(offset) && offset >= 0,
         '分页参数无效')
-      return Response.json(await access(store, repo => searchShowcase(repo, { query, limit, offset }), { global: true }))
+      return Response.json(await readOnly(store, repo => searchShowcase(repo, { query, limit, offset }), { global: true }))
     }
-    // @end
-    // @module content
     if (enabled('content') && path === '/api/posts') {
       check((await readPresentation(store)).journalVisible,'Not found',404)
       const params = url.searchParams
@@ -156,7 +143,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(!category || category.length <= 40, '分类过长')
       check(Number.isSafeInteger(limit) && limit > 0 && limit <= 100 && Number.isSafeInteger(offset) && offset >= 0,
         '分页参数无效')
-      return Response.json(await access(store, repo => search(repo, 'post.list', { query, category, limit, offset }), { global: true }))
+      return Response.json(await readOnly(store, repo => search(repo, 'post.list', { query, category, limit, offset }), { global: true }))
     }
     if (enabled('content') && path.startsWith('/api/posts/')) {
       check((await readPresentation(store)).journalVisible,'Not found',404)
@@ -164,43 +151,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       try { slug = decodeURIComponent(path.slice('/api/posts/'.length)) }
       catch { throw new HttpError(400, '文章路径无效') }
       check(slug && slug.length <= 120, '文章不存在', 404)
-      const post = await access(store, repo => article(repo, slug), { global: true })
+      const post = await readOnly(store, repo => article(repo, slug), { global: true })
       check(post, '文章不存在', 404)
       return Response.json(post)
     }
-    // @end
-    // @module ai
-    const file = /^\/api\/tasks\/([\w-]+)\/media\.(svg|wav)$/.exec(path)
-    const stored = /^\/api\/tasks\/([\w-]{1,128})\/object\/([a-f0-9-]{36}\.[a-z0-9]{3,4})$/.exec(path)
-    const download = /^\/api\/tasks\/([\w-]{1,128})\/download$/.exec(path)
-    if ((file && sandbox(env) || stored || download) && enabled('ai')) {
-      check(!req.headers.has('authorization'), '需要浏览器会话', 403)
-      const session = await sessionDigest(req)
-      const s = await read(store, async q => {
-        await q.identity({ session })
-        const user = sessionUser(q.s, session)
-        check(user, '请先登录', 401)
-        q.s.domain.tasks = await q.repo.list<Task>('tasks', sql`WHERE id=${(stored ?? download ?? file)![1]}
-          AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`)
-      }, { workspaces: [] })
-      const task = s.domain.tasks[0]
-      if (stored || download) {
-        if(stored)check(task?.output===path,'作品不存在',404)
-        check(task, '作品不存在', 404)
-        await throttle(store,'download:'+task.userId,30)
-        return downloadWork(await requestSettings(store,deployment),task,!!stored && url.searchParams.get('download')!=='1',req.headers.get('range'))
-      }
-      check(file && task && mediaType(task) === file[2], '作品不存在', 404)
-      const headers = new Headers({
-        'content-type': file[2] === 'wav' ? 'audio/wav' : 'image/svg+xml; charset=utf-8',
-        'cache-control': 'private, max-age=3600', vary: 'Cookie, Authorization',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-      })
-      if (url.searchParams.get('download') === '1')
-        headers.set('content-disposition', `attachment; filename="${task.id}.${file[2]}"`)
-      return new Response(media(task), { headers })
-    }
-    // @end
     if (path === '/api/admin/site-presentation') {
       check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
       return Response.json(await siteEditor(store, req))
@@ -216,7 +170,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       check(user.role === 'admin', '需要管理员权限', 403)
       return Response.json(serviceStatus(await requestSettings(store, deployment)))
     }
-    // @module billing
     // 独立产品前台只读取当前账户权益与公开报价，不加载后台统计、活动历史或凭据。
     if (path === '/api/access' && product.lifetime && enabled('billing')) {
       check(!req.headers.has('authorization'), '需要浏览器会话', 403)
@@ -234,78 +187,30 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const plan = data.plans.find(p => p.id === product.lifetime!.id)
       const providers = publicProviders(s.domain,env)
       const sandboxMode = sandbox(env)
+      const checkouts = !plan ? [] : sandboxMode ? ['sandbox'] : providers.payments.filter(channel =>
+        channel === 'creem' ? providers.creemOneTimePlans.includes(plan.id)
+          : ['wechat','alipay'].includes(channel) ? !!plan.cnyPrice : true)
       return Response.json({
         user, operator:!!user && (user.role==='admin' || !!permissions(s,user)?.length),
         oauth:oauthNames(env), emailOtp:enabledEmailOtp(env),
         sandbox:sandboxMode, plan:plan ?? null, order:data.lifetimeOrder, membership:data.membership,
-        checkout:sandboxMode ? 'sandbox' : providers.creemOneTimePlans.includes(product.lifetime.id) ? 'creem' : null,
+        checkout:checkouts[0] ?? null, checkouts,
         site:publicPresentation(await readPresentation(store)),
       },{headers:{'cache-control':'private, no-store'}})
     }
-    // @end
-    check(path === '/api/state', '接口不存在', 404)
-    check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
-    const session = await sessionDigest(req)
-    let account: { hasPassword:boolean; providers:string[] } | undefined
-    const s = await read(store, async q => {
-      await q.identity({ session }, true)
-      const user = sessionUser(q.s, session)
-      account = undefined
-      if (user) {
-        const rows = await q.repo.rows(sql`SELECT DISTINCT provider_id FROM identity_accounts WHERE user_id=${user.id} AND provider_id IN ('github','google') ORDER BY provider_id`)
-        account = { hasPassword:!!q.s.passwords[user.id], providers:rows.map(r=>String(r.provider_id)) }
-      }
-      await q.repo.window?.global(user?.role === 'admin')
-      if (settingsEnabled(deployment)) await q.credentials()
-      const offset = Number(url.searchParams.get('offset'))
-      await q.view(user?.id, user?.role === 'admin', true,
-        Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0)
-    }, { workspaces: [] })
-    const user = sessionUser(s, session)
-    // @module affiliate
-    if (user && enabled('affiliate') && !s.domain.referrals.length) {
-      const referral = await ensureReferral(store, user.id)
-      if (referral) s.domain.referrals.push(referral)
+    check(path === '/api/state' || path === '/api/session', '接口不存在', 404)
+    if (path === '/api/session' && url.searchParams.has('page')) {
+      const page = url.searchParams.get('page')!
+      check(page.startsWith('/') && page.length <= 4096, '无效页面路径')
+      return Response.json(await loadPage(store, env, req, page, url.searchParams.get('section') ?? '',
+        Number(url.searchParams.get('offset'))), { headers: { 'cache-control': 'private, no-store' } })
     }
-    // @end
-    env = await requestSettings(store, deployment, s)
-    const agents = enabled('agents') ? s.agents : [] // @only agents
-    const data = view(visible(s.domain), context(s, env, user))
-    // 浏览器首屏已包含用户身份。逐项归属及流水关联编号由 my.* 分页查询提供。
-    const summary = {
-      // @module ai
-      tasks: data.tasks.map(({ userId, finishedAt, style, ...item }) =>
-        item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
-      // @end
-      ledger: data.ledger.map(({ userId, sourceId, ...item }) => item), // @only billing
-      submissions: data.submissions.map(({ body, ...item }) => item), // @only showcase
-      notifications: data.notifications.map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
-      timeline: data.timeline.map(({ id, body, createdAt }) => ({ id, body, createdAt })),
-    }
-    localizedResults('state',summary,requestLanguage(req))
-    const presentation = await readPresentation(store)
-    const site = publicPresentation(presentation)
-    return Response.json({
-      site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, ...(account && {account}), permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, emailOtpEnabled:enabledEmailOtp(env), registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
-      providers: publicProviders(s.domain, env),
-      data: {
-        ...data, ...summary,
-        ...(!enabled('billing') && { plans: [] }), // @only billing
-      },
-      agents: agents.filter(v => v.userId === user?.id).map(publicAgent), // @only agents
-      ...(user?.role === 'admin' && {
-        admin: {
-          ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
-          auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },
-          settings: url.protocol === 'https:' ? settingsSummary(s, deployment, user,requestLanguage(req),env) : undefined,
-          roles: s.roleSummary,
-        }
-      }),
-    })
+    const route = path === '/api/state' ? undefined : url.searchParams.get('route') ?? ''
+    return Response.json(await browserState(store, deployment, req, route,
+      url.searchParams.get('section') ?? '', Number(url.searchParams.get('offset'))))
   }
   check(req.method === 'POST', '不支持的请求方式', 405)
-  let webhook = false
-  webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path) // @only billing
+  const webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path)
   const agent = req.headers.has('authorization')
   if (!webhook) {
     const source = req.headers.get('origin')
@@ -330,9 +235,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
   }
   store=destinations(store,env)
-  // @module billing
-  let modelRequest = false
-  modelRequest = path === '/api/ai/run' // @only ai
+  const modelRequest = path === '/api/ai/run'
   if (path.startsWith('/api/payments/') || modelRequest) {
     check(enabled(modelRequest ? 'ai' : 'billing'), '该模块未启用', 403)
     check(!agent || webhook, '需要浏览器会话', 403)
@@ -358,13 +261,16 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return result
     }, { workspaces: [] }), address)
   }
-  // @end
   const body = await req.text()
   check(body.length <= 256 * 1024, '请求体过大', 413)
   let input: unknown
   try { input = JSON.parse(body) } catch { throw new HttpError(400, '请求体无法解析') }
   check(object(input), '请提交 JSON 对象')
-  if (enabled('ai') && path === '/api/ai/stream') return chatStream(store, env, req, input.taskId, defer) // @only ai
+  for (const module of moduleStores) {
+    if (!enabled(module.name) || !module.post) continue
+    const response = await module.post({ ...http, store, env }, input)
+    if (response) return response
+  }
   if (path === '/api/admin/site-presentation') {
     check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
     return Response.json(await siteEditor(store, req, input))
@@ -376,7 +282,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(!agent, '身份接口不接受令牌', 403)
     return auth(store, env, req, authName, input)
   }
-  if (path === '/api/mcp') return mcp(store, env, req, input) // @only agents
   check(path.startsWith('/api/actions/'), '接口不存在', 404)
   return Response.json(await action(store, env, req, path.slice('/api/actions/'.length), input,
     req.headers.get('idempotency-key'), req.headers.get('x-preview') === 'true'))
@@ -403,12 +308,12 @@ export function createApi(db: RelationalDb, env: Settings, options: { files?: Fi
       const retryAfter = otp && error instanceof HttpError && error.status===429 ?
         error instanceof OtpRetry ? error.retryAfter : 60 - Math.floor(Date.now()/1000)%60 : undefined
       response = Response.json({
-        error: errorText(known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500),
+        error: errorText(error instanceof DomainError ? error.payload : known ? error.message : '服务暂时不可用',language,known ? Number(error.status):500),
         ...(otp && error instanceof InviteDenied && { errorCode:'invitation_required' }),
         ...(retryAfter && { retryAfter }),
       }, { status: known ? Number(error.status) : 500, headers: retryAfter ? {'Retry-After':String(retryAfter)} : undefined })
     }
-    if (enabled('agents')) await finishCredentialUsage(store,req).catch(()=>console.warn('Credential usage timestamp unavailable')) // @only agents
+    if (enabled('agents')) await finishCredentialUsage(store,req).catch(()=>console.warn('Credential usage timestamp unavailable'))
     if (!response.headers.has('cache-control')) response.headers.set('cache-control', 'no-store')
     response.headers.set('x-content-type-options', 'nosniff')
     return response

@@ -1,5 +1,6 @@
 // 由 scripts/generate-schema.mjs 生成。
 export * from './core.sqlite.ts'
+export * from './project.sqlite.ts'
 export * from '../../modules/affiliate/schema.sqlite.ts'
 export * from '../../modules/agents/schema.sqlite.ts'
 export * from '../../modules/ai/schema.sqlite.ts'

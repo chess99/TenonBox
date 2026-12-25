@@ -80,7 +80,7 @@ npm run db -- reconcile --batch-size 100 --drain
 npm run db -- reconcile
 ```
 
-`inspect` 返回数据库类型、环境、结构版本和行数。当前结构中的表列在 `installedTables`，已移除模块的历史表列在 `retainedTables` 并标注归属，其余表列在 `unmanagedTables`。请单独备份这些未纳入项目结构的自定义表。
+`inspect` 返回数据库类型、环境、结构版本和行数。当前结构中的表列在 `installedTables`，已移除模块的历史表列在 `retainedTables` 并标注归属，其余表列在 `unmanagedTables`。请单独备份这些未纳入项目结构的自定义表。通过[项目自有入口](presets.md#自有业务模块)登记并导出的表会进入 `installedTables`，参与统一加密备份和恢复。
 
 `reconcile` 只处理已启用的模块。已有用户且商品目录从未初始化时写入三个默认商品，已有商品保持原样。初始化后清空目录，前台和后台都显示空目录。推广模块按注册时间和用户编号排序，仅给有个人工作区且缺少邀请码的用户分配新码，不追溯邀请关系。空库不写入模块数据。
 

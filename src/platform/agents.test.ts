@@ -1,3 +1,4 @@
+import { readOnly as inspectRows } from './db/repo.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
@@ -162,9 +163,9 @@ test('Agent 范围与运营权限取交集，审批执行重验，撤销后重�
     const request = await call('tools/call', { name: 'post.publish', arguments: post })
     assert.equal(request.structuredContent.status, 'pending')
     const approve = (id: string) => execute('actions/approval.decide', { id, approve: true }, owner.headers)
-    assert.equal((await read(store)).domain.posts.length, 0)
+    assert.equal((await inspectRows(store, r => r.rows(sql`SELECT id FROM posts`))).length, 0)
     assert.equal((await approve(request.structuredContent.approvalId)).status, 200)
-    assert.equal((await read(store)).domain.posts.length, 1)
+    assert.equal((await inspectRows(store, r => r.rows(sql`SELECT id FROM posts`))).length, 1)
     const waiting = await (await execute('actions/post.publish', { ...post, slug: 'second' }, agent)).json()
     const reduced = await assign(group, false)
     assert.deepEqual(await list(), ['billing.orders'])
@@ -174,7 +175,7 @@ test('Agent 范围与运营权限取交集，审批执行重验，撤销后重�
     const restored = await assign(reduced)
     assert.deepEqual(await list(), ['billing.orders'])
     assert.equal((await approve(waiting.approvalId)).status, 409)
-    assert.equal((await read(store)).domain.posts.length, 1)
+    assert.equal((await inspectRows(store, r => r.rows(sql`SELECT id FROM posts`))).length, 1)
     await manage('revoke', overlap)
     assert.deepEqual(await list(), ['billing.orders'])
     await manage('revoke', restored)
@@ -199,7 +200,6 @@ test('审计超过千条仍保留；按 UTC 日界线私有导出，不覆盖、
   assert(!rows.some(r=>r.id==='boundary'))
   await assert.rejects(archiveAudit(env,output,'1970-01-02'))
 })
-
 
 test('仅已授权机器读取留审计；浏览器校验失败、未授权访问与预演不落审计', {skip:!enabled('agents')}, async t=>{
   const {db,execute,register}=await fixture()

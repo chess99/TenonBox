@@ -17,6 +17,6 @@ test("文章分类可选、可清空，最长 40 字符", { skip: !enabled("cont
   assert.equal(result.category, "更新")
   assert.equal(run(a, "post.get", { slug: post.slug }).category, "更新")
   assert.throws(() => run(admin, "post.publish", { ...post, id: result.id, category: "序".repeat(41) }))
-  assert.deepEqual(run(admin, "post.publish", { ...post, id: result.id, category: " " }), { id: result.id })
+  assert.deepEqual(run(admin, "post.publish", { ...post, id: result.id, version: 1, category: " " }), { id: result.id, version: 2 })
   assert.equal(run(a, "post.get", { slug: post.slug }).category, undefined)
 })

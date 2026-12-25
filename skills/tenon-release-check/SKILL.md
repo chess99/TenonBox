@@ -18,7 +18,7 @@ description: 为 TenonBox 做发布前本地验收，区分 Node 和 workerd 的
 | 公开认证或账户权限 | 上述两个 Start 门禁各追加 `--identity`；OAuth 变更另跑 `--acquisition` 和 `src/platform/identity/google.test.ts` | 验收一次性邀请并发、改密即撤权、退出、重启登录及无意外联网；本地签名的 OAuth/One Tap 测试不能替代提供方实际配置。见[认证与恢复](../../docs/identity.md)。 |
 | 后台通知投递 | `node tests/outbox-runtimes.mjs` | 本地接收端和 workerd 绑定接收已提交事件；核对响应与确认时机。真实渠道是否收到消息另记。 |
 | 支付／退款 | `node tests/worker-payments.mjs` | 合成商户回包丢失后，重启并查回结果，不重复退款或冲销。真实商户结算另验。 |
-| 存储或模块升级 | `node --import tsx tests/upgrade-history.mjs`，分发变更再跑 `node tests/presets.mjs` | 保留旧库记录、重复初始化不重放；完整发行测试需要其 Git 历史。 |
+| 存储或模块升级 | `node tests/project-module.mjs`，分发变更另跑 `node tests/presets.mjs` | 检查项目操作、版本登记、预演、恢复及重新安装后的数据，验证 npm 全新安装。 |
 
 **备份要能恢复。** `node --import tsx --test src/platform/databases.test.ts` 可在本机演练合成数据库快照校验和空库恢复。业务演练另开同模式、同模块的空目标；先按[存储与迁移](../../docs/databases.md)核对停写、一致性快照和备份密钥，再恢复。含私有文件的应用还要恢复同批对象字节；数据库 `verify` 成功不代表文件或环境密钥已恢复。重新登录核对历史业务记录、权限和待处理投递，不让恢复副本向真实渠道重发。远端 D1 或其他服务端数据库必须在其独立恢复环境另验，不能拿 SQLite 的恢复结果代替。
 

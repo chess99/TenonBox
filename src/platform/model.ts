@@ -1,3 +1,4 @@
+import { DomainError } from '../contracts/messages.ts'
 import { configuredOrigin, siteCookieName } from '../contracts/site-origin.ts'
 import type { EventFacts } from '../domain/model.ts'
 import type { CredentialVault } from './settings.ts'
@@ -107,6 +108,7 @@ export function nameOf(name: unknown) {
 export function run(s: SelectedRecords, ctx: Context, name: string, input: Input) {
   try { return execute(s.domain, ctx, name, input) ?? {} }
   catch (error) {
+    if (error instanceof DomainError) throw new HttpError(error.status, error.payload)
     if (!(error instanceof Error) || error instanceof TypeError) throw error
     const status = 'status' in error && typeof error.status === 'number' ? error.status : 400
     throw new HttpError(status, error.message)
@@ -120,7 +122,7 @@ export function cookie(req: Request, name: string, value: string, age: number) {
   return siteCookieName(new URL(req.url), name) + '=' + value + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age +
     (new URL(req.url).protocol === 'https:' ? '; Secure' : '')
 }
-export const day = 86_400_000
+export { day } from '../domain/model.ts'
 export const secret = () => crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '')
 const encoder = new TextEncoder()
 export function hex(buffer: ArrayBuffer) {

@@ -87,14 +87,12 @@ test('投稿管理仅限作者和管理员，公开投影排除修改意见；�
     assert((await call('submission.mine', { id }, headers)).status >= 400)
     assert((await call('submission.review', { id, approve: true }, headers)).status >= 400)
   }
-  // @module agents
   if (enabled('agents')) {
     const key = await (await call('agent.create', { name: '作者查询', scopes: ['submission.mine'] }, author.headers)).json()
     const headers = { authorization: 'Bearer ' + key.token }
     assert.equal((await call('submission.mine', { id }, headers)).status, 200)
     assert.equal((await call('submission.review', { id, approve: true }, headers)).status, 403)
   }
-  // @end
   assert.equal((await call('submission.review', { id, approve: false, reason: '仅作者可见的修改说明' }, admin.headers)).status, 200)
   assert.deepEqual(await (await execute('showcase')).json(), { total: 0, items: [] })
   const rev = { ...fields, id, revision: 1, title: '新刊修订版' }

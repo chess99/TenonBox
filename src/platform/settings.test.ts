@@ -12,7 +12,7 @@ import { newPassword } from './auth.ts'
 import { sqliteStore } from './local.ts'
 import { sha, type Settings } from './model.ts'
 import { requestSettings } from './settings.ts'
-import { publicPageData } from './seo.ts' // @only billing
+import { publicPageData } from './seo.ts'
 
 const read = (db: RelationalDb) => select(db, async q => {
   await q.credentials()
@@ -40,8 +40,7 @@ async function fixture() {
     assert.equal(res.status,200,await res.clone().text())
     cookies[name]=res.headers.getSetCookie().find(c=>c.includes('better-auth.session_token='))!.split(';')[0]
     const {user}=await res.json()
-    await db.atomic([{query:sql`UPDATE users SET verified=1,role=${name==='member'?'user':'admin'} WHERE id=${user.id}`,expected:1},
-      {query:sql`UPDATE identity_users SET email_verified=1 WHERE id=${user.id}`,expected:1}])
+    await db.atomic([{query:sql`UPDATE users SET verified=1,role=${name==='member'?'user':'admin'} WHERE id=${user.id}`,expected:1}])
   }
   function client(config: Settings = env) {
     const api = createApi(db, config)
@@ -58,7 +57,6 @@ async function fixture() {
   return { env, store, db, client }
 }
 
-// @module billing
 test('定价页与访客状态使用同一组数据库支付凭据，只公开能力', { skip: !enabled('billing') }, async t => {
   const { db, env, client } = await fixture()
   t.after(async () => db.close?.())
@@ -75,7 +73,6 @@ test('定价页与访客状态使用同一组数据库支付凭据，只公开�
   for (const { box, iv } of Object.values((await read(db)).credentials!))
     assert(!serialized.includes(box) && !serialized.includes(iv))
 })
-// @end
 
 test('管理开关关闭不读取额外数据，只有密码所有者可写固定字段', async t => {
   const { env, store, db, client } = await fixture()

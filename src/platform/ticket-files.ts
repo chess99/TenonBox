@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { access, type Repo } from './db/repo.ts'
+import { readOnly, type Repo } from './db/repo.ts'
 import { check } from './model.ts'
 import { actor, audit, fileSession, imageResponse, uid, upload, type FileStores } from './media-files.ts'
 import type { RelationalDb } from './storage.ts'
@@ -21,11 +21,11 @@ export async function ticketFiles(db:RelationalDb,req:Request,stores:FileStores)
     return user.id
   }
   if(req.method==='GET'){
-    if(!file)return Response.json(await access(db,async repo=>{await authorize(repo)
+    if(!file)return Response.json(await readOnly(db,async repo=>{await authorize(repo)
       return {items:await repo.rows(sql`SELECT id,size,created_at FROM ticket_files WHERE ticket_id=${ticket} ORDER BY created_at,id`)}
     }))
     check(uid.test(file),'附件不存在',404)
-    const row=await access(db,async repo=>{await authorize(repo);return (await repo.rows(sql`SELECT size,digest FROM ticket_files WHERE ticket_id=${ticket} AND id=${file}`))[0]})
+    const row=await readOnly(db,async repo=>{await authorize(repo);return (await repo.rows(sql`SELECT size,digest FROM ticket_files WHERE ticket_id=${ticket} AND id=${file}`))[0]})
     check(row,'附件不存在',404)
     return imageResponse(stores.tickets,file,{size:row.size,digest:row.digest},true)
   }

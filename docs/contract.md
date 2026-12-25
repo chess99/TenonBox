@@ -13,6 +13,7 @@
 
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
+| `GET /api/session?page=/zh/account` | 浏览器 | 当前页面需要的会话、站点配置和业务数据。管理概览统计仅在概览页读取 |
 | `GET /api/state` | 浏览器 | 当前用户、站点公开配置、个人历史首屏及管理员概要 |
 | `GET /api/tasks/:id/media.svg`、`GET /api/tasks/:id/media.wav` | 本人浏览器会话 | 沙盒成功任务的矢量图、动态图或音频，支持 `?download=1` |
 | `POST /api/ai/stream` | 本人浏览器会话、同源 JSON | 领取或续读已有对话轮次；`snapshot` 是该轮已保存全文，详见[生成服务](providers.md)。不能预占新任务或更改模型。 |
@@ -31,7 +32,7 @@
 
 内容模块启用时，`GET /api/posts?query=版画&category=设计&limit=10&offset=0` 返回 `{items,total,categories}`。`query` 最长 254 字符，匹配标题、正文、分类或路径中的字面子串。`category` 最长 40 字符，精确匹配。两者留空表示不限。`limit` 默认 25，范围 1–100，`offset` 默认 0，须为非负整数。结果按更新时间和编号倒序，`total` 为筛选后的总数，`categories` 为全部已发布文章的非空分类去重列表。
 
-摘要字段为 `id、slug、title、category、createdAt、updatedAt、excerpt`，未分类时省略 `category`。`GET /api/posts/:slug` 按编码后的路径查找，直接返回单篇文章对象，含 `body` 和最多三条 `related` 摘要，未命中返回 404。两种响应均排除作者账户编号。登录会话和已授权令牌可调用 `post.list` 查询同样的摘要页，或用 `post.get {slug}` 获取单篇正文，后者不附关联列表。
+摘要字段为 `id、slug、title、category、createdAt、updatedAt、excerpt`，未分类时省略 `category`。`GET /api/posts/:slug` 按编码后的路径查找，直接返回单篇文章对象，含 `body` 和最多三条 `related` 摘要，未命中返回 404。两种响应均排除作者账户编号。登录会话和已授权令牌可调用 `post.list` 查询同样的摘要页，或用 `post.get {slug}` 获取单篇正文，后者不附关联列表。`post.publish` 创建或发布新修订，返回 `id` 和正整数 `version`。再次编辑时同时提交这两个字段。`post.remove` 按 `id` 和 `version` 归档，保留修订。`post.get` 仅在公开版本也是最新修订时返回可提交的版本号。另有草稿时请从编辑器读取并合并，过期写入返回 409。
 
 ## 公开项目
 

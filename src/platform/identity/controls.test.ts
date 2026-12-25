@@ -61,7 +61,7 @@ test('邀请不可替代现账号登录；一次使用及撤销；管理员改�
   } finally {await db.close()}
 })
 
-test('账户改名在同一事务同步身份表，重放请求不覆盖后续改名', async t => {
+test('账户改名写入统一用户表，重放请求不覆盖后续改名', async t => {
   const db=await sqliteStore(':memory:','sandbox'); t.after(()=>db.close())
   const {execute,register}=fixtureDb(db,{TENON_SANDBOX:'true'}), {user,headers}=await register()
   const rename=(name:string,key:string)=>execute('actions/account.update',{name},{...headers,'idempotency-key':key})
@@ -69,8 +69,8 @@ test('账户改名在同一事务同步身份表，重放请求不覆盖后续�
   assert.equal((await rename('Last','rename-2')).status,200)
   assert.equal((await rename('First','rename-1')).status,200)
   assert.equal((await rename('Wrong','rename-1')).status,409)
-  const rows=await db.unit(tx=>tx.rows(sql`SELECT u.name,i.name AS identity_name FROM users u JOIN identity_users i ON i.id=u.id WHERE u.id=${user.id}`))
-  assert.deepEqual({...rows[0]},{name:'Last',identity_name:'Last'})
+  const rows=await db.unit(tx=>tx.rows(sql`SELECT name FROM users WHERE id=${user.id}`))
+  assert.deepEqual({...rows[0]},{name:'Last'})
   const state=await (await execute('state',undefined,headers)).json()
   assert.equal(state.user.name,'Last');assert.deepEqual(state.account,{hasPassword:true,providers:[]})
 })
@@ -122,23 +122,12 @@ test('邀请码批量签发、单码暂停及并发名额；恢复保留用量�
   } finally { await clone.close() }
 })
 
-test('从 0.2.0 旧邀请表升级：已用码保持耗尽、未用码仍只有一席',()=>{
-  const db=new DatabaseSync(':memory:')
-  try{
-    bootstrapSQLite(db,'sandbox')
-    db.exec(`DROP TABLE identity_invitations;
-      DELETE FROM schema_migrations WHERE id='0082_invitation_uses';
-      CREATE TABLE identity_invitations(id TEXT PRIMARY KEY NOT NULL,digest TEXT NOT NULL,created_by TEXT NOT NULL,
-        created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,used_at INTEGER,revoked_at INTEGER,
-        FOREIGN KEY(created_by) REFERENCES users(id));
-      INSERT INTO users (id,email,name,verified,role,created_at) VALUES('owner','invite@example.test','Owner',1,'admin',1);
-      INSERT INTO identity_invitations VALUES ('used','u','owner',1,999,2,NULL),('unused','n','owner',1,999,NULL,NULL);`)
-    bootstrapSQLite(db,'sandbox')
-    bootstrapSQLite(db,'sandbox') // idempotent
-    const rows=db.prepare('SELECT id,max_uses,used_count,disabled_at FROM identity_invitations ORDER BY id').all()
-    assert.deepEqual(rows.map(row=>({...row})),[
-      {id:'unused',max_uses:1,used_count:0,disabled_at:null},
-      {id:'used',max_uses:1,used_count:1,disabled_at:null},
-    ])
+test('身份数据库版本不符时拒绝接管，保留原数据', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    bootstrapSQLite(db, 'sandbox')
+    db.exec('UPDATE tenon_meta SET schema_version=1')
+    assert.throws(() => bootstrapSQLite(db, 'sandbox'))
+    assert.equal(db.prepare('SELECT schema_version FROM tenon_meta').get()?.schema_version, 1)
   } finally { db.close() }
 })

@@ -1,6 +1,7 @@
+import { installed } from '../../modules.gen.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { sql } from 'drizzle-orm'
-import { access, type Repo } from '../db/repo.ts'
+import { readOnly, type Repo } from '../db/repo.ts'
 import { read, write } from '../db/select.ts'
 import { sessionDigest, sessionUser, verifyPassword, newPassword } from '../auth.ts'
 import { check, cookie, cookieValue, day, record, sandbox, secret, sha, throttle, type Input, type Settings } from '../model.ts'
@@ -31,9 +32,9 @@ export async function requireInvite(repo: Repo, env: Settings, token: string, em
   invitationCheck(token, '需要当前有效的邀请码')
   const digest = await sha(token)
   if (env.TENON_BOOTSTRAP_INVITE && token.length >= 32 && digest === await sha(env.TENON_BOOTSTRAP_INVITE)) {
-    const [existing] = await repo.rows(sql`SELECT 1 FROM users LIMIT 1`)
+    const [existing] = await repo.rows(sql`SELECT 1 FROM users WHERE provisioned_at IS NOT NULL LIMIT 1`)
     invitationCheck(!existing && (!email || email === env.ADMIN_EMAIL?.trim().toLowerCase()), '邀请码无效或已使用')
-    repo.window?.guard(sql`NOT EXISTS(SELECT 1 FROM users)`)
+    repo.window?.guard(sql`NOT EXISTS(SELECT 1 FROM users WHERE provisioned_at IS NOT NULL)`)
     return
   }
   const now = Date.now()
@@ -45,7 +46,7 @@ export async function requireInvite(repo: Repo, env: Settings, token: string, em
 export async function stageInvite(store: RelationalDb, env: Settings, req: Request, input: Input) {
   const token = invitation(req, input.invite)
   check(token, '请输入有效的邀请码', 400)
-  await access(store, r => requireInvite(r, env, token), { workspaces: [] })
+  await readOnly(store, r => requireInvite(r, env, token), { workspaces: [] })
   return Response.json({ ok: true }, { headers: { 'set-cookie': cookie(req, inviteCookie, token, 600) } })
 }
 
@@ -158,7 +159,7 @@ export async function adminPassword(store: RelationalDb, _env:Settings, req: Req
     await q.identity({session},true)
     await q.users(sql`WHERE id=${id}`,true)
     await q.security(id)
-    q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`) // @only agents
+    if (installed('agents')) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`)
   }, s=>{
     const owner=sessionUser(s,session), user=s.users.find(u=>u.id===id)
     check(owner?.id===actor.id && owner.role==='admin' && owner.verified && s.passwords[owner.id]===previous.passwords[actor.id] &&
@@ -166,8 +167,8 @@ export async function adminPassword(store: RelationalDb, _env:Settings, req: Req
       '权限或账户已变化，请重试',409)
     s.passwords[id]=replacement
     s.sessions=s.sessions.filter(v=>v.userId!==id);s.codes=s.codes.filter(v=>v.userId!==id)
-    for(const a of s.agents) if(a.userId===id) a.revokedAt ??= Date.now() // @only agents
-    for(const p of s.approvals) {p.status='rejected';p.decidedAt=Date.now()} // @only agents
+    for(const a of s.agents) if(a.userId===id) a.revokedAt ??= Date.now()
+    for(const p of s.approvals) {p.status='rejected';p.decidedAt=Date.now()}
     record(s,actor.id,'auth.admin.password',undefined,{targetUserId:id})
   },{workspaces:[]})
   return {ok:true}

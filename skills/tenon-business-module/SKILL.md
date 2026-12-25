@@ -3,64 +3,20 @@ name: tenon-business-module
 description: 为 TenonBox 新增可选业务模块或项目自建的 Drizzle 表；用于权限、持久化与发布清单设计。
 ---
 
-# tenon-business-module
+# 新增业务模块
 
-先判断属于**项目私有自定义业务**还是**框架可分发模块**。项目私有表与 SQL 迁移放在项目自有目录，不占用受管表名，也不会被升级覆盖。
+## 项目自有模块
 
-## 分层与架构约束（`scripts/check-arch.mjs` 强制校验）
+1. 在 `src/contracts/project.ts` 声明名称、结构版本、依赖、操作、表名和页面。详见[自有模块示例](../../docs/presets.md#自有业务模块)。
+2. 使用 `src/domain/project.ts` 注册领域操作，`src/platform/project.ts` 注入查询与写入策略，`src/ui/project.ts` 注册可选页面。自定义逻辑可以放在独立目录，从对应的项目入口导入。纯领域禁止导入 UI、服务端和数据库代码。
+3. 从 `src/platform/db/columns.sqlite.ts` 使用共享列构建器，在 `src/platform/db/project.sqlite.ts` 导出 Drizzle 表，执行 `node scripts/generate-schema.mjs`。将生成的 PG 文件一同提交。结构变化需要设计升级脚本，先在独立副本验证。
+4. 通过 `operation` 明确角色、归属、参数和审批。`prepare` 在同一事务里读取记录及归属，`bind` 注册追加和保存规则。手动 SQL 使用参数绑定与预期行数保护。所有外部 I/O 均在事务外执行，支付只认已核验的服务端回执。
+5. 运行 `npm run db -- migrate --dry-run`，确认项目表属于 `installedTables`。在本机沙盒运行迁移、加密备份和空库恢复。仅使用 `withSchema` 临时装载的外部表仍要单独备份。
 
-- `src/domain/`：纯业务状态与规则；禁止导入 `src/platform`、`src/providers`、`src/ui`、React、Drizzle 或 `node:*`。
-- `src/ui/`、`src/components/`、`src/lib/`、`src/contracts/`：禁止导入服务端驱动、`src/platform`、`src/providers` 或 Drizzle。
-- `src/platform/`：HTTP 路由、数据库驱动、鉴权、事务、外部 I/O。Workers 依赖闭包内严禁引入 `node:*` 原生数据库驱动。
+## 可分发模块
 
-## 自建 Drizzle 业务表通道
-
-项目自建表直接通过运行时暴露的 `store.orm` 与 `store.withSchema(extra)` 查询，无需修改 `src/platform/db/select.ts`、`repo.ts` 或 `src/domain/model.ts`：
-
-```ts
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
-import { pgTable, text as pgText, bigint } from 'drizzle-orm/pg-core'
-import { eq } from 'drizzle-orm'
-
-const notesSqlite = sqliteTable('app_notes', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull(),
-  title: text('title').notNull(),
-  createdAt: integer('created_at').notNull(),
-})
-const notesPg = pgTable('app_notes', {
-  id: pgText('id').primaryKey(),
-  userId: pgText('user_id').notNull(),
-  title: pgText('title').notNull(),
-  createdAt: bigint('created_at', { mode: 'number' }).notNull(),
-})
-
-// 按 store.kind === 'postgres' 选择方言；关系查询用 store.withSchema({ appNotes })
-const table = store.kind === 'postgres' ? notesPg : notesSqlite
-const rows = await store.orm.select().from(table).where(eq(table.userId, userId))
-```
-
-- **事务与并发**：SQLite / PostgreSQL 可用 `store.orm.transaction` 或 `store.unit`；Cloudflare D1 不支持跨往返交互式事务，多语句原子写请用 `store.orm.batch(...)` 或 `store.atomic(...)`。
-- **事务内禁止副作用**：不要在事务或可重试回调内发邮件、请求外部 HTTP 或写入文件。
-- **备份提醒**：框架加密快照（`npm run db -- backup`）默认跳过 `unmanagedTables`，自建表需单独纳入备份恢复计划。
-
-## 数据库状态与迁移命令
-
-```sh
-npm run db -- inspect
-npm run db -- status
-npm run db -- migrate --dry-run
-npm run db -- migrate
-```
-
-## 新增可分发模块时的额外步骤
-
-1. 在 `src/contracts/modules.ts` 登记表名、操作、依赖、独占文件与可选 npm 依赖。
-2. 在 `cli/files.mjs` 登记新增源码、路由与测试文件，并在共享文件中用 `// @module <name> ... // @end` 或 `// @only <name>` 标注。
-3. 验证启用、停用（`disable`）、移除（`remove`）和加装（`add --source`）四态下 `check:arch`、`typecheck`、`test` 均通过。
-
-## 验收检查清单
-
-- 覆盖允许、拒绝、跨账户/跨工作区越权、重复幂等键、并发竞争和失败回滚（不留半写）。
-- 区分功能开关与服务端鉴权：隐藏菜单或禁用模块不能替代后端权限校验。
-- 新增表分别在 SQLite 与 PostgreSQL（以及 Workers 场景下的 D1）验证建表、读写与恢复。
+1. 在 `src/contracts/modules.ts` 以唯一名称声明 `deps`、`tables`、`operations`、`routes`、`files`、`npmDeps`。跨模块共享文件登记到每个使用方的 `shared`。仅在新增公共文件时修改 `cli/files.mjs`。
+2. 参照 `src/modules/support` 的入口，在独立模块目录注册领域、持久化、检索、UI 和数据库能力。按需提供服务商。每层通过该层的静态注册表引入模块。
+3. 运行 `node scripts/generate-schema.mjs` 和 `node scripts/generate-modules.mjs`，核对生成的注册顺序、方言表和声明一致。
+4. 覆盖匿名、普通成员、受委托人员、管理员、机器令牌及撤权后的审批。验证预演无写入、重复提交只落账一次、退款与任务恢复不会重复结算。
+5. 跑架构检查、类型检查、单测、Node 与 Worker 构建。用全新目录试装最小组合、停用、恢复、移除及加装。发行仓库运行 `node tests/project-module.mjs` 和 `node tests/presets.mjs`。

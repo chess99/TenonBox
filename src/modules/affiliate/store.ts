@@ -1,0 +1,73 @@
+import { sql } from 'drizzle-orm'
+import type { ModuleStore } from '../../platform/module.ts'
+import { affiliateLines, payoutExport } from '../../platform/db/affiliate-lines.ts'
+import type { ReportInput } from '../../platform/db/period-report.ts'
+import type { Filter } from '../../domain/query.ts'
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const newest = sql`ORDER BY created_at DESC, id DESC`
+
+export default {
+  name: 'affiliate',
+  reports: ['affiliate.portal', 'affiliate.payoutExport', 'affiliate.myLines', 'affiliate.lines'],
+  async query(repo, name, raw, now, userId) {
+    if (name === 'affiliate.portal') {
+      const counts = await repo.rows(sql`SELECT c.id, COUNT(DISTINCT s.user_id) AS signups,COUNT(o.id) AS orders,
+        COUNT(DISTINCT o.user_id) AS buyers FROM affiliate_channels c
+        LEFT JOIN affiliate_sources s ON s.channel_id=c.id LEFT JOIN orders o ON o.user_id=s.user_id AND o.paid_at IS NOT NULL
+        WHERE c.user_id=${userId} GROUP BY c.id`)
+      return {...raw as object, stats:Object.fromEntries(counts.map(r=>[String(r.id),{
+        signups:Number(r.signups),orders:Number(r.orders),buyers:Number(r.buyers)}]))}
+    } else if (name === 'affiliate.payoutExport') {
+      return await payoutExport(repo, raw as ReportInput)
+    } else if (name === 'affiliate.myLines' || name === 'affiliate.lines') {
+      return await affiliateLines(repo, raw as Filter, now)
+    }
+  },
+  async prepare(q, name, input, id) {
+    const { repo } = q, d = q.s.domain, item = text(input.id)
+    switch (name) {
+      case 'affiliate.review':
+        d.partners = await q.owned('affiliatePartners', sql`WHERE id=${item}`)
+        break
+      case 'affiliate.portal': case 'affiliate.apply': case 'affiliate.channel': case 'affiliate.channelState':
+        await q.space(id)
+        d.partners = await repo.list('affiliatePartners', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
+        d.channels = await repo.list('affiliateChannels', sql`WHERE user_id=${id} ${newest}`)
+        break
+      case 'affiliate.configure': return q.config('policy')
+      case 'affiliate.withdraw': return q.commissions(id)
+      case 'affiliate.decide':
+        d.withdrawals = await q.owned('withdrawals', sql`WHERE id=${item}`)
+        if (d.withdrawals[0]?.status === 'pending' && input.approve) {
+          const owner = d.withdrawals[0].userId
+          await q.commissions(owner)
+          const payout = d.withdrawals[0]
+          d.affiliatePayments = await repo.list('affiliatePayments',
+            sql`WHERE id=${payout.id} OR reference=${text(input.reference) || null}`)
+          // 一条查询按付款时间分配，数据库只返回实际用于本次打款的订单及可分配金额。
+          const rows = await repo.rows(sql`WITH lots AS (
+            SELECT id,paid_at,CAST(${repo.json('commission_json','amount')} AS BIGINT) -
+              (SELECT COALESCE(SUM(a.amount),0) FROM affiliate_allocations a WHERE a.order_id=o.id) AS remaining
+            FROM orders o WHERE ${repo.json('commission_json','userId')}=${owner} AND status='paid' AND currency='USD'
+              AND COALESCE(CAST(${repo.json('commission_json','availableAt')} AS BIGINT),0)<=${q.now}
+          ), ranked AS (
+            SELECT *,SUM(remaining) OVER (ORDER BY paid_at,id)-remaining AS prior FROM lots WHERE remaining>0
+          ) SELECT id, remaining FROM ranked WHERE prior<CAST(${payout.amount} AS BIGINT) ORDER BY paid_at,id`)
+          d.payoutLots = rows.map(row => ({id: String(row.id), remaining:Number(row.remaining)}))
+        }
+        break
+    }
+  },
+  bind(s, unit) {
+    unit.save('affiliatePartners', () => s.domain.partners)
+    unit.save('affiliateChannels', () => s.domain.channels)
+    unit.append('affiliateSources', () => s.domain.sources)
+    unit.append('affiliatePayments', () => s.domain.affiliatePayments)
+    unit.append('affiliateAllocations', () => s.domain.allocations)
+    unit.save('referrals', () => s.domain.referrals)
+    unit.save('withdrawals', () => s.domain.withdrawals)
+  },
+  summary: [
+    sql`(SELECT COUNT(*) FROM withdrawals WHERE status='pending') AS withdrawals`,
+  ],
+} satisfies ModuleStore

@@ -14,12 +14,12 @@
 
 - `src/domain` 定义业务规则与操作。先明确输入、所有者、读写、审批与重复请求的结果；不能只靠隐藏按钮鉴权。对新增操作用匿名、普通用户、管理员和令牌做正反测试并更新接口约定。审批执行时复核当前权限；模拟服务在正式模式下必须失效。授权、HTTP、数据库和外部回执在 `src/platform` 检查。事务可能重试，内部不得发邮件、请求服务商或写文件。支付以验签且与订单匹配的服务端回执为准，不依据浏览器回跳发放权益。
 - `src/ui` 做页面与交互，`src/components/ui` 放无业务状态的基础组件，`src/routes` 接入 Start 路由。对外页面只写帮助用户完成任务的文案；维护说明用中文，放开发文档。
-- 发行仓库添加受管文件，登记到 `cli/files.mjs`；模块独占的路由、实现与测试还要登记到 `src/contracts/modules.ts`。共享文件的模块导入遵循现有 `@only` / `@module` 裁剪标记。生成项目的自建文件无需加入发行清单；不要手改文件指纹或生成的路由树。所有权与升级冲突处理见[项目生成和升级](docs/cli.md)。
+- 核心分发文件登记在 `cli/files.mjs`，模块独占文件和共享依赖登记在 `src/contracts/modules.ts`。模块实现位于 `src/modules/<name>/`。运行 `node scripts/generate-schema.mjs` 和 `node scripts/generate-modules.mjs` 更新静态入口。不要手改生成文件、指纹或路由树。所有权见[项目生成和升级](docs/cli.md)。
 
 ## 二次开发与发布
 
-- [立项和首跑](skills/tenon-project-kickoff/SKILL.md)、[业务模块和 Drizzle](skills/tenon-business-module/SKILL.md)、[Cloudflare 部署](skills/tenon-cloudflare-deploy/SKILL.md)、[安全和审美审计](skills/tenon-quality-audit/SKILL.md)和[跨站运维](skills/tenon-remote-operations/SKILL.md)都有可执行检查。标准 IDE 入口指向这些指导；真实敏感动作始终保留现场审批。
-- 自定义业务表写在项目自有目录，分别定义 PG 与 SQLite 系方言；从服务端 store 取 ORM，关系查询用 `withSchema`。D1 使用 batch，不在事务中调用 HTTP 或做文件 I/O；自建表单独备份。参考 [数据库指南](docs/databases.md)。
+- [立项和首跑](skills/tenon-project-kickoff/SKILL.md)、[业务模块和 Drizzle](skills/tenon-business-module/SKILL.md)、[Cloudflare 部署](skills/tenon-cloudflare-deploy/SKILL.md)、[安全和审美审计](skills/tenon-quality-audit/SKILL.md)和[跨站运维](skills/tenon-remote-operations/SKILL.md)都有可执行检查。需要 IDE 入口时执行 `node cli/tenonbox.mjs init-skills agents`，也可选 `claude` 或 `catpaw`。真实敏感动作始终保留现场审批。
+- 项目自有业务使用 `src/contracts/project.ts` 和各层的 `project.ts`。把自有表登记在 `src/platform/db/project.sqlite.ts`，生成另一方言并验收加密恢复。D1 使用 batch，事务内禁止 HTTP 或文件 I/O。独立于模板的其他表须另外备份。参考[数据库指南](docs/databases.md)。
 - 不从浏览器导入服务端驱动，不在生产请求内做 DDL，不把日常测试密钥当生产配置，不凭客户端回跳确认支付。所有写操作都需要明确角色、归属、幂等及失败处理。
 
 ## 提交前

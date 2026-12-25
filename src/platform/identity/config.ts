@@ -16,6 +16,7 @@ const ephemeralProviderFields = { accessToken:null,refreshToken:null,idToken:nul
 type AdapterDb = Parameters<typeof drizzleAdapter>[0]
 export type IdentityConfig = {
   database: AdapterDb
+  transaction?: boolean
   dialect: 'sqlite' | 'pg'
   origin: string
   secret: string
@@ -43,7 +44,7 @@ export function identityService(config: IdentityConfig) {
     database: drizzleAdapter(config.database, {
       provider: config.dialect, schema: config.dialect === 'pg' ? pg : sqlite,
       // D1 commits its own batches; it cannot use interactive transactions.
-      transaction: false,
+      transaction: config.transaction ?? false,
     }),
     emailAndPassword: { enabled: true, minPasswordLength: 10, maxPasswordLength: 128,
       password: workersPassword, revokeSessionsOnPasswordReset: true },

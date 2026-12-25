@@ -2,7 +2,7 @@ import { generateRandomString, makeSignature } from 'better-auth/crypto'
 import { sql } from 'drizzle-orm'
 import { product } from '../../product.ts'
 import { accountMail, sendMail } from '../account-mail.ts'
-import { access } from '../db/repo.ts'
+import { readOnly } from '../db/repo.ts'
 import { check, sandbox, sha, throttle, type Settings } from '../model.ts'
 import { requestLanguage } from '../request-locale.ts'
 import { readPresentation } from '../site-presentation.ts'
@@ -31,8 +31,10 @@ export function enabledEmailOtp(env: Settings) {
 }
 
 export class OtpRetry extends HttpError {
-  constructor(readonly retryAfter: number) {
+  readonly retryAfter: number
+  constructor(retryAfter: number) {
     super(429, '验证码请求过于频繁，请稍后再试')
+    this.retryAfter = retryAfter
   }
 }
 
@@ -52,7 +54,7 @@ async function claimDelivery(store: RelationalDb, env: Settings, email: string) 
     ])
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 409) throw error
-    const [entry] = await access(store, (r) => r.rows(sql`SELECT until_ms FROM tenon_limits WHERE id=${id}`), {
+    const [entry] = await readOnly(store, (r) => r.rows(sql`SELECT until_ms FROM tenon_limits WHERE id=${id}`), {
       workspaces: [],
     })
     throw new OtpRetry(Math.max(1, Math.ceil((Number(entry?.until_ms ?? until) - Date.now()) / 1000)))
@@ -163,7 +165,7 @@ export async function emailChallenge(
     /^(?:[a-z0-9_'+-]+\.)*[a-z0-9_'+-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(email),
     '请填写有效邮箱',
   )
-  const challenge = await access<EmailChallenge>(
+  const challenge = await readOnly<EmailChallenge>(
     store,
     async (repo) => {
       const [user] = await repo.rows(sql`SELECT id,disabled_at FROM users WHERE email=${email}`)

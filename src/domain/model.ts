@@ -142,7 +142,7 @@ export type RedemptionClaim = {
   code: string; userId: string; claimedAt: number
   rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
 }
-export type Article = Owned & { title: string; body: string; slug: string; category?: string; updatedAt: number }
+export type Article = Owned & { version?: number; title: string; body: string; slug: string; category?: string; updatedAt: number }
 export type DomainState = {
   conversationSummaries?: { userId: string; items: ConversationSummary[] }
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。
@@ -194,6 +194,7 @@ export type DomainState = {
   partners?: (Owned & { status: "pending" | "approved" | "rejected"; reason: string; reviewerId?: string; reviewedAt?: number; note?: string })[]
   channels?: (Owned & { label: string; status: "active" | "paused" })[]
   sources?: (Owned & { channelId: string })[]
+  payoutLots?: { id:string; remaining:number }[]
   affiliatePayments?: { id: string; userId: string; operatorId: string; reference?: string; createdAt: number }[]
   allocations?: { id: string; orderId: string; payoutId: string; amount: number }[]
   referrals: (Owned & { code: string; invitedBy?: string })[]

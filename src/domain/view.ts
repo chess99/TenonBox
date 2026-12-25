@@ -51,6 +51,7 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     withdrawals: page("withdrawals", mine(s.withdrawals, uid)),
     submissions: page("submissions", mine(s.ownSubmissions ?? s.submissions, uid)),
     timeline: page("timeline", mine(s.timeline, uid)),
+    unread: s.outbox.some(note => note.userId === uid && !note.read),
     notifications: page("notifications", mine(s.outbox, uid)),
     hasMore,
   }

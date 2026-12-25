@@ -1,9 +1,11 @@
+import { message } from '../contracts/messages.ts'
+import { enabled } from '../product.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { services } from './admin.ts'
 import { oauthNames } from './model.ts'
 import { enabledOneTap } from './identity/control.ts'
-import { flush } from './outbox.ts' // @only support
+import { flush } from './outbox.ts'
 import { requestLanguage, systemText, localizedResults } from './request-locale.ts'
 import { accountMail, mailTemplate } from './account-mail.ts'
 import { createApi } from './api.ts'
@@ -207,7 +209,7 @@ test('page language takes priority; scoped API errors and account mail retain us
   assert.doesNotMatch(payloads[0].subject+payloads[0].text,/\p{Script=Han}/u)
   const escaped=mailTemplate({brand:'A&B',brandZh:''},'en','verify',new URL('https://example.org/verify?a=1&b=2'))
   assert.match(escaped.html,/A&amp;B/);assert.match(escaped.html,/a=1&amp;b=2/)
-  const ledgerResult={items:[{reason:'全额退款，收回本单剩余积分'}]}
+  const ledgerResult={items:[{reason:message('ledger.refundRemaining')}]}
   localizedResults('billing.creditLedger',ledgerResult,'en')
   assert.equal(ledgerResult.items[0].reason,'Full refund; remaining credits from this order reclaimed.')
   const deliveries={items:[{lastError:'通知渠道拒绝请求'},{lastError:'HTTP 500'}]}
@@ -218,8 +220,7 @@ test('page language takes priority; scoped API errors and account mail retain us
   assert.equal(systemText('Avatar not found','zh','fallback'),'未找到头像')
 })
 
-// @module support
-test('operator reply queues one private notification in the verified ticket owner language; never echoes ticket text',async t=>{
+test('operator reply queues one private notification in the verified ticket owner language; never echoes ticket text',{skip:!enabled('support')},async t=>{
   const sent:{to:string;from:string;html:string;subject:string;text:string}[]=[]
   const EMAIL={send:async(message:unknown)=>{sent.push(message as (typeof sent)[number]);return {messageId:'local-only'}}}
   const env={...configured,ADMIN_EMAIL:person.email,EMAIL_PROVIDER:'cloudflare',EMAIL,RESEND_API_KEY:''}
@@ -245,4 +246,3 @@ test('operator reply queues one private notification in the verified ticket owne
   assert.match(email.text,/https:\/\/localhost\/support/);assert.match(email.text,/Sign in/)
   assert.ok(!JSON.stringify(email).includes(body) && !JSON.stringify(email).includes(response) && !JSON.stringify(email).includes('private subject'))
 })
-// @end

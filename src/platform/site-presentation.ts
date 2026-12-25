@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { integrationDefaults, styleDefaults, surfaceDefaults, type Integrations } from '../contracts/site-presentation.ts'
 import { product } from '../product.ts'
 import type { PublicSite, SiteEditor, SitePresentation } from '../contracts/site-presentation.ts'
-import { access, insert, type Repo } from './db/repo.ts'
+import { access, readOnly, insert, type Repo } from './db/repo.ts'
 import { Selection } from './db/select.ts'
 import { sessionDigest, sessionUser } from './auth.ts'
 import { check, object, type Input } from './model.ts'
@@ -83,7 +83,7 @@ export function publicPresentation(values: SitePresentation): PublicSite {
     ...(values.noticeLive && { notice: { en: values.noticeEn, zh: values.noticeZh } }) }
 }
 export function readPresentation(db: RelationalDb) {
-  return access(db, async repo => {
+  return readOnly(db, async repo => {
     try { return (await load(repo)).editor.values }
     catch (err) {
       // Invalid display metadata must not expose unvalidated text or take down sign-in.
@@ -98,7 +98,7 @@ export async function siteEditor(db: RelationalDb, request: Request, input?: Inp
   check(!request.headers.has('authorization'), '需要浏览器会话', 403)
   const digest = await sessionDigest(request)
   // Session, current role, prior revision and the audit record share one transactional window.
-  return access(db, async repo => {
+  return (input ? access : readOnly)(db, async repo => {
     const q = new Selection(repo, db)
     await q.identity({ session: digest })
     const user = sessionUser(q.s, digest)

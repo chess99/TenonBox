@@ -24,6 +24,8 @@
 
 Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。准备正式环境时先为站点创建 D1，将 wrangler.jsonc 内的 database_id 替换为该库编号。在 Workers 变量与密钥中配置 APP_URL、ADMIN_EMAIL、邮件和所需服务商，切勿添加沙盒开关。可用 `npx wrangler deploy --dry-run --outdir .data/worker` 先检查构建绑定，发布命令为 `npm run worker:deploy`。密钥使用 Workers Secrets 或运行时环境变量，避免放入源码、产品配置或公开的 VITE_ 变量。默认后台只展示配置状态，站点所有者可单独启用[后台凭据管理](settings.md)。部分服务支持只读连通性检查，受限密钥可能没有相应读取权限。
 
+页面通过 `/api/session?page=...` 与服务端加载器共享会话投影。管理员在普通页面不会读取全站漏斗。显式工作区请求 `/api/state` 会读取全部首屏列表。生产 D1 在部署时初始化，服务请求仅核验结构。
+
 ## 身份与管理
 
 - 密码长度 10–128，昵称长度 1–60。密码使用随机盐和 6 段串联的 PBKDF2-HMAC-SHA256，每段 100000 轮，兼容 Workers 每次调用限制。线上 Worker 需要验证 CPU 预算。登录 cookie 使用 HttpOnly、SameSite=Lax、HTTPS 下 Secure，14 天后到期，每个用户最多保留 10 个会话。

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { projectModules } from '../../contracts/project.ts'
 import { allModules, core, modules } from '../../contracts/modules.ts'
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,7 +48,7 @@ test('两种方言的全部表名和列集合一致', () => {
   generateSchema(process.cwd(), installed, true)
   assert.throws(() => table('missingTable'), /未注册/)
   const expected = layout(sqlite)
-  assert.deepEqual(Object.keys(expected).sort(), [...core.tables, ...installed.flatMap(key => modules[key].tables)].sort())
+  assert.deepEqual(Object.keys(expected).sort(), [...core.tables, ...Object.values(projectModules).flatMap(mod => mod.tables), ...installed.flatMap(key => modules[key].tables)].sort())
   assert.deepEqual(layout(pg), expected)
 })
 

@@ -54,7 +54,6 @@ test('editorial projections, ticket isolation, metadata and separate object rest
   assert.equal((await call('/api/actions/post.remove',as,{id})).status,409)
   assert.equal((await call('/api/editorial',as,{...fields,slug:'second',body})).status,409)
   let attachment='', ticketPath=''
-  // @module support
   if(enabled('support')){
     const ticket=await f.execute('actions/ticket.open',{subject:'Login help',body:'Private issue'},b.headers)
     assert.equal(ticket.status,200);const tid=(await ticket.json()).id
@@ -71,7 +70,6 @@ test('editorial projections, ticket isolation, metadata and separate object rest
     assert.equal((await call('/api/actions/ticket.close',bs,{id:tid})).status,200)
     assert.equal((await call(ticketPath,bs,undefined,img)).status,409)
   }
-  // @end
   const password='synthetic-local-backup-password'
   const archive=verify(await backup(f.db,password),password)
   assert.equal(archive.tables.post_images.length,1)

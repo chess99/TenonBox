@@ -1,3 +1,4 @@
+import { message } from '../../contracts/messages.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import { check, day } from '../../domain/model.ts'
 import type { Filter } from '../../domain/queries.ts'
@@ -10,7 +11,7 @@ export async function businessRegister(repo: Repo, name: string, filter: Filter,
   const source = ledger
     ? sql`(
     SELECT id,user_id,type AS status,reason,amount,source_id,created_at,'posted' AS evidence FROM credit_ledger
-    UNION ALL SELECT id,user_id,'expire','积分到期',-remaining,id,expires_at,'effective' FROM credit_batches
+    UNION ALL SELECT id,user_id,'expire',${message('ledger.expire')},-remaining,id,expires_at,'effective' FROM credit_batches
       WHERE expires_at<=${now} AND remaining>0
   )`
     : sql`(

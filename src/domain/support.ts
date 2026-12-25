@@ -17,6 +17,7 @@ function handleTicket(s: DomainState, { user, now, machine }: Context & { user: 
   const ticket = openTicket(s, user, input.id, operator || (!machine && user.role === "admin"))
   if (input.body !== undefined) {
     ticket.status = ticket.userId === user.id ? 'open' : 'replied'
+    ticket.messages ??= []
     ticket.messages.push({ userId: user.id, createdAt: now, body: input.body })
     s.events.push({ eventType: 'ticket.reply', userId: ticket.userId, aggregateId: ticket.id, occurredAt: now,
       facts: machine ? { actorRole: 'agent' } : { actorId: user.id, actorRole: user.id === ticket.userId ? 'customer' : 'support' } })

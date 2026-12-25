@@ -1,22 +1,11 @@
+import { operationOwners } from '../contracts/modules.ts'
 import { enabled, type Feature } from '../product.ts'
 import { providers } from '../providers/index.ts'
 import { sandbox, type Settings } from './model.ts'
-import { effectivePrices } from '../domain/index.ts' // @only billing
+import { services as domainServices } from '../domain/modules.gen.ts'
 import type { DomainState } from '../domain/index.ts'
 
-const modules = new Map<string, Feature>([
-  ['my.conversations', 'ai'], ['my.conversation', 'ai'], ['my.agents', 'agents'],
-  ['my.rights', 'billing'], ['trial', 'billing'],
-  ['my.orders', 'billing'], ['my.ledger', 'billing'], ['my.tasks', 'ai'], ['my.tickets', 'support'],
-  ['my.submissions', 'showcase'], ['my.withdrawals', 'affiliate'],
-  ['system.pay', 'billing'], ['system.refund', 'billing'], ['system.finish', 'ai'],
-  ['billing', 'billing'], ['credits', 'billing'], ['redeem', 'billing'], ['ai', 'ai'],
-  ['post', 'content'], ['ticket', 'support'], ['submission', 'showcase'], ['affiliate', 'affiliate'],
-  ['serviceAccount','agents'], ['agent', 'agents'], ['approval', 'agents'],
-])
-export function featureFor(name: string) {
-  return modules.get(name) ?? modules.get(name.split('.')[0])
-}
+export const featureFor = (name: string) => operationOwners.get(name) as Feature | undefined
 export function available(name: string) {
   const feature = featureFor(name)
   return !feature || enabled(feature)
@@ -49,7 +38,7 @@ export function visible(state: DomainState): DomainState {
     visible.batches = []; visible.ledger = []; visible.orders = []
     visible.subscriptions = []; visible.codes = []; visible.trials = []; visible.memberships = []; visible.catalog = []
   }
-  if (!enabled('content')) visible.posts = []
+  if (!enabled('content')) delete visible.article
   if (!enabled('affiliate')) { delete visible.affiliateTotals; visible.referrals = []; visible.withdrawals = [] }
   if (!enabled('showcase')) { visible.submissions = []; delete visible.ownSubmissions }
   if (!enabled('support')) visible.tickets = []
@@ -60,17 +49,13 @@ export function visible(state: DomainState): DomainState {
 export function publicProviders(domain: DomainState, env: Settings) {
   const services = providers(env)
   return {
-    // @module billing
-    cnyPrices: enabled('billing') && !sandbox(env) ? effectivePrices(domain, services.cnyPrices) : {},
+    cnyPrices: enabled('billing') && !sandbox(env) ? domainServices.effectivePrices?.(domain, services.cnyPrices) ?? {} : {},
     creemOneTimePlans:enabled('billing') && services.payments.includes('creem') ? services.oneTimePlans : [],
     creemAutoPlans:enabled('billing') && services.payments.includes('creem') ? services.recurringPlans : [],
     stripeAuto: enabled('billing') && services.stripeAuto, payments: enabled('billing') ? services.payments : [],
-    // @end
-    // @module ai
     chatModels: enabled('ai') ? (sandbox(env) ? ['sandbox:local'] : services.chatModels) : [],
     imageProviders: enabled('ai') ? services.imageProviders : [],
     replicate: enabled('ai') ? services.replicate : [],
     models: enabled('ai') ? services.models : [], images: enabled('ai') && services.images,
-    // @end
   }
 }

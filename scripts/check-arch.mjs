@@ -6,9 +6,10 @@ import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
-import { allowed, distribution, retiredFiles, secretPattern } from '../cli/files.mjs'
+import { allowed, distribution, secretPattern } from '../cli/files.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
-import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
+import { projectModules } from '../src/contracts/project.ts'
+import { allModules, core, catalog as modules, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
 
 const read = file => readFileSync(file, 'utf8')
@@ -38,13 +39,10 @@ if (files.has('.tenonbox.json') && (project?.format !== 4 || typeof project.vers
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
   throw new Error('.tenonbox.json 无效项目清单')
 if (!project) {
-  for (const name of ['index.html', ...retiredFiles]) {
-    if (!listed.has(name) && files.has(name)) fail(name, 1, '发行源仍包含旧入口或退役文件')
-  }
+  if (files.has('index.html')) fail('index.html', 1, '发行源仍包含旧入口')
   const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
   const sources = new Set([...files, ...(tracked.stdout?.split('\0').filter(file => existsSync(file)) ?? [])])
   for (const file of sources) {
-    // 本地可能保留退役目录；已跟踪的退役源码仍由 retiredFiles 检查。
     if (file.startsWith('adapters/')) {
       fail(file, 1, '退役的 adapters 不得重新进入 Git')
       continue
@@ -55,6 +53,7 @@ if (!project) {
   }
 }
 const selected = project?.modules ?? allModules
+const active = [...selected, ...Object.keys(projectModules)]
 const features = JSON.parse(read('src/product.json')).features
 validateModules(selected)
 validateModules(features)
@@ -192,7 +191,7 @@ async function checkModules() {
   const issue = (key, reason) => fail(manifest, lineOf(manifest, key), reason + ' ' + key)
   const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map() }
   for (const [key, spec] of Object.entries({ core, ...modules })) {
-    if (key !== 'core' && !selected.includes(key)) continue
+    if (key !== 'core' && !active.includes(key)) continue
     for (const [field, map] of Object.entries(owners)) {
       for (const item of spec[field] ?? []) {
         if (map.has(item)) issue(item, field + ' 重复声明')
@@ -205,6 +204,10 @@ async function checkModules() {
     for (const name of [...spec.operations, ...(spec.platformActions ?? [])]) {
       if ((featureFor(name) ?? 'core') !== key) issue(name, '与 src/platform/features.ts 归属不符')
     }
+  }
+  for (const [key, spec] of Object.entries(projectModules)) {
+    for (const dep of spec.deps) if (!active.includes(dep) || !features.includes(dep) && !Object.hasOwn(projectModules,dep))
+      issue(key, '自有模块依赖未启用 ' + dep)
   }
   function compare(expected, actual, label, extensible) {
     const reserved = extensible && new Set(allModules.flatMap(key => modules[key][extensible]))
@@ -219,7 +222,7 @@ async function checkModules() {
   compare(owners.operations, operations.map(o => o.name), '操作', 'operations')
   const { moduleStores } = await import('../src/platform/modules.gen.ts')
   const { domainModules } = await import('../src/domain/modules.gen.ts')
-  for (const list of [domainModules, moduleStores]) compare(new Set(selected), list.map(mod => mod.name), '模块')
+  for (const list of [domainModules, moduleStores]) compare(new Set(active), list.map(mod => mod.name), '模块')
   for (const mod of moduleStores) {
     compare(new Set(modules[mod.name].platformActions ?? []), Object.keys(mod.commands ?? {}), '平台动作')
     for (const name of mod.reports ?? []) if (owners.operations.get(name) !== mod.name) issue(name, '报表归属不符')
@@ -256,8 +259,8 @@ async function checkModules() {
   for (const path of routes) {
     if (path === '/') continue
     const file = 'src/routes/{-$locale}.' + path.slice(1).replaceAll('/', '.') + (path === '/blog' ? '.index' : '') + '.tsx'
-    if (owners.files.get(file) !== owners.routes.get(path) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
+    if ((!Object.hasOwn(projectModules, owners.routes.get(path)) && owners.files.get(file) !== owners.routes.get(path)) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
   }
-  if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + local.names.length + ' 张表，' +
+  if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + active.length + ' 个模块，' + local.names.length + ' 张表，' +
     local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

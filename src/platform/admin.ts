@@ -1,6 +1,8 @@
+import { message } from '../contracts/messages.ts'
 import { configuredOrigin } from '../contracts/site-origin.ts'
 import { botEndpoint, secureURL } from './service-probes.ts'
-import { hasStorage, hasBucket } from '../providers/storage.ts' // @only ai
+import { moduleStores } from './modules.gen.ts'
+import { enabled } from '../product.ts'
 import { accountMail } from './account-mail.ts'
 import { revokeMemberships } from './roles.ts'
 import type { User } from '../domain/index.ts'
@@ -29,8 +31,7 @@ export function updateUser(s: SelectedRecords, env: Settings, actor: User, input
   s.sessions = s.sessions.filter(v => v.userId !== user.id)
   s.codes = s.codes.filter(v => v.userId !== user.id)
   for (const agent of s.agents) if (agent.userId === user.id) agent.revokedAt ??= Date.now()
-  const body = input.disabled === true ? '账户已停用' : input.disabled === false ? '账户已恢复' :
-    user.role === 'admin' ? '已授权管理员' : '已移除管理员权限'
+  const body = message(input.disabled === true ? 'account.disabled' : input.disabled === false ? 'account.enabled' : 'account.roleChanged', { admin:user.role==='admin' })
   s.domain.timeline.unshift({ id: crypto.randomUUID(), userId: user.id, body, context: { kind: input.disabled === true ? 'account.disabled' : input.disabled === false ? 'account.enabled' : 'account.roleChanged' }, createdAt: Date.now() })
 }
 export function services(env: Settings) {
@@ -47,19 +48,19 @@ export function services(env: Settings) {
     status('email', accountMail(env).provider === 'cloudflare' ? 'Cloudflare Email' : 'Resend', accountMail(env).mode === 'configured'),
     status('google', 'Google OAuth', oauthNames(env).includes('google')),
     status('github', 'GitHub OAuth', oauthNames(env).includes('github')),
-    status('stripe', 'Stripe', payments.includes('stripe')), // @only billing
-    status('paypal', 'PayPal', payments.includes('paypal')), // @only billing
-    status('creem', 'Creem', payments.includes('creem')), // @only billing
-    status('alipay', 'Alipay', payments.includes('alipay')), // @only billing
-    status('wechat', 'WeChat Pay', payments.includes('wechat')), // @only billing
-    status('openai', 'OpenAI', models.includes('openai'), !env.OPENAI_BASE_URL), // @only ai
-    status('gemini', 'Gemini', models.includes('gemini')), // @only ai
-    status('replicate','Replicate',env.REPLICATE_API_TOKEN), // @only ai
-    status('fal','fal',env.FAL_KEY), // @only ai
-    status('kie','Kie',env.KIE_API_KEY), // @only ai
-    status('images','AI result storage',hasStorage(env)), // @only ai
-    status('files.blog','Public content storage',env.fileReadChecks?.blog), // @only content
-    status('files.tickets','Private support storage',env.fileReadChecks?.tickets), // @only support
+    ...(enabled('billing') ? [status('stripe', 'Stripe', payments.includes('stripe'))] : []),
+    ...(enabled('billing') ? [status('paypal', 'PayPal', payments.includes('paypal'))] : []),
+    ...(enabled('billing') ? [status('creem', 'Creem', payments.includes('creem'))] : []),
+    ...(enabled('billing') ? [status('alipay', 'Alipay', payments.includes('alipay'))] : []),
+    ...(enabled('billing') ? [status('wechat', 'WeChat Pay', payments.includes('wechat'))] : []),
+    ...(enabled('ai') ? [status('openai', 'OpenAI', models.includes('openai'), !env.OPENAI_BASE_URL)] : []),
+    ...(enabled('ai') ? [status('gemini', 'Gemini', models.includes('gemini'))] : []),
+    ...(enabled('ai') ? [status('replicate','Replicate',env.REPLICATE_API_TOKEN)] : []),
+    ...(enabled('ai') ? [status('fal','fal',env.FAL_KEY)] : []),
+    ...(enabled('ai') ? [status('kie','Kie',env.KIE_API_KEY)] : []),
+    ...(enabled('ai') ? [status('images','AI result storage',moduleStores.some(m => m.hasStorage?.(env)))] : []),
+    ...(enabled('content') ? [status('files.blog','Public content storage',env.fileReadChecks?.blog)] : []),
+    ...(enabled('support') ? [status('files.tickets','Private support storage',env.fileReadChecks?.tickets)] : []),
     status('files.avatars','Avatar storage',env.fileReadChecks?.avatars),
   ]
 }
@@ -84,12 +85,12 @@ export async function testService(env: Settings, id: unknown, singleDraft=false)
   }
   const endpoints = [
     ['email','https://api.resend.com/domains',(singleDraft || accountMail(env).provider==='resend')?env.RESEND_API_KEY?.trim():undefined],
-    ['stripe','https://api.stripe.com/v1/balance',env.STRIPE_SECRET_KEY], // @only billing
-    ['creem',(env.PAYMENT_TEST_MODE==='true'?'https://test-api.creem.io':'https://api.creem.io')+'/v1/products/search?page_number=1&page_size=1',env.CREEM_API_KEY], // @only billing
-    ['openai','https://api.openai.com/v1/models',env.OPENAI_API_KEY], // @only ai
-    ['gemini','https://generativelanguage.googleapis.com/v1beta/models',env.GEMINI_API_KEY], // @only ai
-    ['replicate','https://api.replicate.com/v1/account',env.REPLICATE_API_TOKEN], // @only ai
-    ['kie','https://api.kie.ai/api/v1/chat/credit',env.KIE_API_KEY], // @only ai
+    ['stripe','https://api.stripe.com/v1/balance',env.STRIPE_SECRET_KEY],
+    ['creem',(env.PAYMENT_TEST_MODE==='true'?'https://test-api.creem.io':'https://api.creem.io')+'/v1/products/search?page_number=1&page_size=1',env.CREEM_API_KEY],
+    ['openai','https://api.openai.com/v1/models',env.OPENAI_API_KEY],
+    ['gemini','https://generativelanguage.googleapis.com/v1beta/models',env.GEMINI_API_KEY],
+    ['replicate','https://api.replicate.com/v1/account',env.REPLICATE_API_TOKEN],
+    ['kie','https://api.kie.ai/api/v1/chat/credit',env.KIE_API_KEY],
   ]
   const remote=endpoints.find(([name,,key])=>name===id && key)
   if(remote) {
@@ -108,12 +109,10 @@ export async function testService(env: Settings, id: unknown, singleDraft=false)
   if(id==='wecom') valid=!!env.WECOM_WEBHOOK_URL?.match(/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[a-zA-Z0-9_-]+$/)
   if(id==='webhook') valid=secureURL(env.NOTIFY_WEBHOOK_URL) && (env.NOTIFY_SECRET?.length??0)>=8
   if(id==='google'||id==='github') valid=!!configuredOrigin(env)
-  // @module ai
   if(id==='images' && env.testR2) return {ok:true,evidence:'configuration' as const}
-  if(id==='images') valid=hasBucket(env) ? secureURL(env.S3_ENDPOINT,true) && secureURL(env.S3_PUBLIC_URL) &&
+  if(id==='images') valid=moduleStores.some(m => m.hasBucket?.(env)) ? secureURL(env.S3_ENDPOINT,true) && secureURL(env.S3_PUBLIC_URL) &&
     /^[a-z0-9][a-z0-9.-]+$/.test(env.S3_BUCKET!) && /^[a-z0-9-]+$/.test(env.S3_REGION!)
     : secureURL(env.IMAGE_PUT_URL) && secureURL(env.IMAGE_PUBLIC_URL)
-  // @end
   check(valid,'配置格式无效')
   return {ok:true,evidence:'configuration' as const}
 }

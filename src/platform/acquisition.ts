@@ -2,8 +2,9 @@ import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
 import { unprefixed } from '../locale.ts'
 import type { RelationalDb } from './storage.ts'
-import { access, type Repo } from './db/repo.ts'
-import { check, cookie, cookieValue, day, secret } from './model.ts'
+import { access, readOnly, type Repo } from './db/repo.ts'
+import { day } from '../domain/model.ts'
+import { check, cookie, cookieValue, secret } from './model.ts'
 
 // Use a deliberately small, site-owned vocabulary. Unknown tags never become identifiers.
 export const tagValues = {
@@ -80,7 +81,7 @@ export function validOrigin(value:unknown): value is Origin {
 const encoder = new TextEncoder()
 const keyName='acquisition:cookie-key:v1'
 async function signingKey(db:RelationalDb, create:boolean) {
-  const raw = await access(db, async repo => {
+  const raw = await (create ? access : readOnly)(db, async repo => {
     const [row]=await repo.rows(sql`SELECT value_json FROM app_config WHERE key=${keyName}`)
     if(row) return JSON.parse(String(row.value_json)) as string
     if(!create) return null
@@ -109,11 +110,9 @@ async function unpack(key:Key, name:string, raw:string | undefined, now:number):
 }
 
 export function eligibleReferral(code:string) {
-  // @module affiliate
   if (enabled('affiliate')) return code.startsWith('CH-') ?
     sql`SELECT c.user_id FROM affiliate_channels c JOIN users u ON u.id=c.user_id WHERE c.id=${code} AND c.status='active' AND u.disabled_at IS NULL` :
     sql`SELECT r.user_id FROM referrals r JOIN users u ON u.id=r.user_id WHERE r.code=${code} AND u.disabled_at IS NULL`
-  // @end
   return sql`SELECT id AS user_id FROM users WHERE 1=0`
 }
 
@@ -153,7 +152,7 @@ export async function landing(req:Request, db:()=>Promise<RelationalDb>, now=Dat
   if (!ref && !measure) return finish()
   const store=await db()
   const first=await intake(store,req,undefined,now)
-  const fresh=ref && !first.ref && (await access(store,r=>r.rows(eligibleReferral(ref)),{workspaces:[]})).length ? ref : undefined
+  const fresh=ref && !first.ref && (await readOnly(store,r=>r.rows(eligibleReferral(ref)),{workspaces:[]})).length ? ref : undefined
   if (!fresh && !measure) return finish()
   const key=await signingKey(store,true)
   if (!key) throw Error('Unable to prepare first-party cookie')

@@ -57,12 +57,13 @@ export function allocatePayment(s: DomainState, payout: DomainState['withdrawals
   check(!payments.some(p => p.id === payout.id || (reference && p.reference === reference)), failure('error.payout.duplicate'), 409)
   const used = new Map<string, number>()
   for (const line of lines) used.set(line.orderId, (used.get(line.orderId) ?? 0) + line.amount)
-  const eligible = s.orders.filter(o => o.status === "paid" && (o.currency ?? "USD") === "USD" &&
+  const eligible = s.payoutLots ?? s.orders.filter(o => o.status === "paid" && (o.currency ?? "USD") === "USD" &&
     o.commission?.userId === payout.userId && (o.commission.availableAt ?? 0) <= now)
     .sort((a,b) => (a.paidAt ?? 0) - (b.paidAt ?? 0) || a.id.localeCompare(b.id))
+    .map(o => ({id:o.id, remaining:o.commission!.amount - (used.get(o.id) ?? 0)}))
   let need = payout.amount
   for (const o of eligible) {
-    const n = Math.min(need, o.commission!.amount - (used.get(o.id) ?? 0))
+    const n = Math.min(need, o.remaining)
     if (n > 0) { lines.push({id: crypto.randomUUID(), payoutId: payout.id, orderId: o.id, amount: n}); need -= n }
     if (!need) break
   }
@@ -110,7 +111,8 @@ export const commission: Fulfillment = {
   },
   refunded(s, order, now) {
     if (!order.commission) return
-    const { userId } = order.commission
+    const { userId, amount, availableAt } = order.commission
+    if (s.affiliateTotals) s.affiliateTotals[(availableAt ?? 0) > now ? 'frozen' : 'earned'] -= amount
     // 待支付申请按从新到旧撤销，已支付差额由今后的佣金冲抵。
     let { available } = affiliate(s, userId, now)
     for (const w of mine(s.withdrawals, userId)) {
@@ -118,6 +120,7 @@ export const commission: Fulfillment = {
       if (w.status !== "pending") continue
       w.status = "rejected"
       available += w.amount
+      if (s.affiliateTotals) s.affiliateTotals.pending -= w.amount
       log(s, userId, now, { kind: 'withdrawal.canceled', resourceId: w.id }, undefined, 'title.withdrawal')
     }
     log(s, userId, now, { kind: 'commission.reversed' }, undefined, 'title.commission')

@@ -51,6 +51,7 @@ jobs:
         env:
           TENON_MCP_WORKER: '1'
       - run: node scripts/generate-schema.mjs --check
+      - run: node tests/project-module.mjs
       - run: node tests/worker-payments.mjs
       - name: Local Hyperdrive → PostgreSQL
         run: |

@@ -10,6 +10,7 @@ export function schemaRegistry(selected, dialect) {
   return [
     '// 由 scripts/generate-schema.mjs 生成。',
     `export * from './core.${dialect}.ts'`,
+    `export * from './project.${dialect}.ts'`,
     ...[...selected].sort().map(key => `export * from '../../modules/${key}/schema.${dialect}.ts'`),
     '',
   ].join('\n')
@@ -21,8 +22,12 @@ export function extensionRegistry(selected) {
   return [
     '// 由 scripts/generate-schema.mjs 生成。',
     "import type { Extension } from './migrations.ts'",
+    "import { projectModules } from '../../contracts/project.ts'",
     ...modules.map((name, i) => `import module${i} from '../../modules/${name}/migrations.ts'`),
-    'export const extensions: Extension[] = [' + modules.map((_, i) => 'module' + i).join(', ') + ']',
+    'export const extensions: Extension[] = [',
+    ...modules.map((_, i) => '  module' + i + ','),
+    '  ...Object.entries(projectModules).map(([module, { version }]) => ({module, version, name:module})),',
+    ']',
     '',
   ].join('\n')
 }
@@ -37,7 +42,7 @@ export function generateSchema(root, selected, check = false) {
   emit('src/platform/db/extensions.ts', extensionRegistry(selected))
   for (const dialect of ['sqlite', 'pg'])
     emit('src/platform/db/schema.' + dialect + '.ts', schemaRegistry(selected, dialect))
-  for (const file of ['src/platform/db/core.sqlite.ts', 'src/platform/identity/sqlite.ts',
+  for (const file of ['src/platform/db/core.sqlite.ts', 'src/platform/db/project.sqlite.ts', 'src/platform/identity/sqlite.ts',
     ...selected.map(key => 'src/modules/' + key + '/schema.sqlite.ts')]) {
     const source = readFileSync(join(root, file), 'utf8')
     const pg = source.replace(/(\bfrom\s+['"][.][^'"\n]*[./])sqlite\.ts(?=['"])/g, '$1pg.ts')

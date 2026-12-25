@@ -1,0 +1,135 @@
+import { sql } from 'drizzle-orm'
+import type { ModuleStore } from '../../platform/module.ts'
+import { check } from '../../platform/model.ts'
+import { decode } from '../../platform/db/repo.ts'
+import type { DomainState } from '../../domain/model.ts'
+import { product } from '../../product.ts'
+import { businessRegister, signupCohorts } from '../../platform/db/business-insights.ts'
+import { periodReport, type ReportInput } from '../../platform/db/period-report.ts'
+import type { Filter } from '../../domain/query.ts'
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const newest = sql`ORDER BY created_at DESC, id DESC`
+
+export default {
+  name: 'billing',
+  reports: ['billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport'],
+  async query(repo, name, raw, now, userId) {
+    if (name === 'billing.subscriptions' || name === 'billing.creditLedger') {
+      return await businessRegister(repo, name, raw as Filter, now)
+    } else if (name === 'billing.signupCohorts') {
+      return await signupCohorts(repo, raw as ReportInput & { days:number }, now)
+    } else if (name === 'billing.periodReport') {
+      return await periodReport(repo, raw as ReportInput)
+    }
+  },
+  async prepare(q, name, input, id) {
+    const { repo } = q, d = q.s.domain, item = text(input.id), user = text(input.userId)
+    if (['billing.promoCreate','billing.promoState','billing.promoQuote'].includes(name) || (name === 'billing.checkout' && input.promoCode)) {
+      const code=text(input.promoCode ?? input.code).trim().toUpperCase()
+      const old=await repo.rows(sql`SELECT * FROM promotions WHERE id=${code} ${repo.pg && name!=='billing.promoQuote' ? sql`FOR UPDATE` : sql``}`)
+      d.promotions=old.map(r=>decode(r) as NonNullable<DomainState['promotions']>[number])
+      const row=old[0]
+      repo.window?.guard(row ? sql`EXISTS (SELECT 1 FROM promotions WHERE id=${code} AND status=${row.status} AND expires_at=${row.expires_at})` :
+        sql`NOT EXISTS(SELECT 1 FROM promotions WHERE id=${code})`)
+      if(name==='billing.promoCreate' || name==='billing.promoState') await repo.window?.global()
+    }
+    if (name === 'billing.promoQuote' || name === 'billing.promoCreate' || name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
+      await q.plan(name === 'billing.plan' ? item : text(input.planId))
+    switch (name) {
+      case 'billing.settings': return q.config('settings')
+      case 'billing.checkout': case 'billing.renew': case 'billing.cancel': {
+        const w = await q.space(id)
+        d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} ${newest} LIMIT 1`)
+        if (name === 'billing.cancel') break
+        const planId = name === 'billing.renew' ? d.subscriptions[0]?.planId : text(input.planId)
+        await q.plan(planId ?? '')
+        if (product.lifetime && planId === product.lifetime.id) {
+          d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId}
+            AND status IN ('paid','pending')`)
+        } else if (d.catalog?.[0]?.interval === 'once') {
+          d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId ?? ''}
+            AND status='pending' AND ${repo.json('checkout_json','processing')} IS NOT NULL LIMIT 1`)
+        } else d.orders = await repo.list('orders', sql`WHERE workspace_id=${w}
+          AND "interval"<>'once' AND (status='pending' OR (status='paid' AND period_start>${q.now}))`)
+        break
+      }
+      case 'billing.order':
+        d.orders = await repo.list('orders', sql`WHERE id=${text(input.orderId)} AND workspace_id=${await q.space(id)} AND user_id=${id}`)
+        break
+      case 'billing.pay': return q.settlement(sql`id=${text(input.orderId)} AND user_id=${id}`)
+      case 'billing.refund': return q.settlement(sql`id=${text(input.orderId)}`)
+      case 'trial.invite': case 'trial.accept': case 'trial.revoke': {
+        const target = name === 'trial.accept' ? id : user
+        if (name !== 'trial.accept' && !(await q.users(sql`WHERE id=${target}`)).length) break
+        if (name === 'trial.invite') check(!q.s.disabled[target], '账户已停用', 409)
+        const w = await q.space(target)
+        d.trials = await repo.list('trialInvitations', sql`WHERE workspace_id=${w} AND user_id=${target}
+          AND (id=${item} OR (status='invited' AND invite_until>${q.now}) OR (status='active' AND expires_at>${q.now}))`)
+        d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} AND expires_at>${q.now}`)
+        d.memberships = await repo.list('memberships', sql`WHERE workspace_id=${w} AND expires_at>${q.now} AND (starts_at IS NULL OR expires_at>starts_at)`)
+        if (name !== 'trial.invite') await q.wallet(target, { batch: item })
+        break
+      }
+      case 'credits.grant': case 'credits.deduct': case 'billing.gift':
+        if (!(await q.users(sql`WHERE id=${user}`)).length) break
+        if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
+        return q.wallet(user)
+      case 'redeem.campaignState':
+        d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${item}`)
+        break
+      case 'redeem.codeState':
+        await q.codes(sql`WHERE code=${text(input.code).toUpperCase()} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
+        break
+      case 'redeem.revoke': {
+        if (!(await q.users(sql`WHERE id=${user}`)).length) break
+        const w = await q.space(user)
+        d.redeemClaims = await repo.list('redeemClaims', sql`WHERE code=${text(input.code).toUpperCase()}
+          AND user_id=${user} AND workspace_id=${w} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
+        const grantId = d.redeemClaims[0]?.rights?.grantId
+        if (!grantId || d.redeemClaims[0].rights?.revokedAt !== undefined) break
+        d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND workspace_id=${w}
+          AND (id=${grantId} OR expires_at>${q.now})`)
+        return q.wallet(user, { batch: grantId })
+      }
+      case 'credits.redeem': {
+        const code = text(input.code).toUpperCase()
+        await q.codes(sql`WHERE code=${code}`)
+        if (!d.codes.length) break
+        const campaignId = d.codes[0].campaignId
+        if (campaignId) {
+          d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${campaignId} ${repo.pg ? sql`FOR SHARE` : sql``}`)
+          d.redeemCampaignClaims = await repo.list('redeemCampaignClaims', sql`WHERE campaign_id=${campaignId} AND user_id=${id}`)
+        }
+        if ((await repo.rows(sql`SELECT 1 FROM redeem_claims WHERE code=${code} AND user_id=${id}`)).length)
+          d.codes[0].usedBy.push(id)
+        if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
+        return q.wallet(id)
+      }
+    }
+  },
+  bind(s, unit, now) {
+    unit.save('plans', () => s.domain.catalog?.map((plan, sortOrder) => ({sortOrder,...plan})))
+    unit.save('promotions', () => s.domain.promotions)
+    unit.save('subscriptions', () => s.domain.subscriptions)
+    unit.save('orders', () => s.domain.orders.map(item => ({currency:'USD',...item})))
+    unit.save('trialInvitations', () => s.domain.trials)
+    unit.save('memberships', () => s.domain.memberships)
+    unit.save('creditBatches', () => s.domain.batches.map(item => ({refunded:false,...item})))
+    unit.append('creditLedger', () => s.domain.ledger)
+    unit.save('redeemCampaigns', () => s.domain.redeemCampaigns)
+    unit.save('redeemCodes', () => s.domain.codes.map(item => ({
+      ...item, limitCount:item.limit, usedCount:item.usedCount ?? item.usedBy.length,
+    })))
+    unit.save('redeemClaims', () => {
+      const claims = s.domain.redeemClaims ?? []
+      return [...claims, ...s.domain.codes.flatMap(item => item.usedBy
+        .filter(userId => !claims.some(claim => claim.userId === userId && claim.code === item.code))
+        .map(userId => ({code:item.code,userId,claimedAt:now})))]
+    })
+    unit.append('redeemCampaignClaims', () => s.domain.redeemCampaignClaims)
+  },
+  summary: [
+    sql`(SELECT COUNT(DISTINCT user_id) FROM orders) AS checkout`,
+      sql`(SELECT COUNT(DISTINCT user_id) FROM orders WHERE paid_at IS NOT NULL) AS paid`,
+  ],
+} satisfies ModuleStore

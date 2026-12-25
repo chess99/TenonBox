@@ -37,10 +37,16 @@ export function modelConfig(env: ProviderEnv) {
   return { models, chatModels: chatModels(env), images, imageProviders, replicate }
 }
 
+// 仅共享模块加载，不缓存请求、凭据或模型结果。
+let loaded: Promise<typeof import('./providers.ts')> | undefined
+function implementation() {
+  return loaded ??= import('./providers.ts').catch(error => { loaded = undefined; throw error })
+}
+
 export default {
   describe: modelConfig,
   matches: path => path === '/api/ai/run',
-  async handle(...args) { return (await import('./providers.ts')).handle(...args) },
-  async resume(...args) { return (await import('./providers.ts')).resume(...args) },
-  async health(...args) { return (await import('./providers.ts')).health(...args) },
+  async handle(...args) { return (await implementation()).handle(...args) },
+  async resume(...args) { return (await implementation()).resume(...args) },
+  async health(...args) { return (await implementation()).health(...args) },
 } satisfies ProviderModule

@@ -15,7 +15,6 @@ import { HttpError, type RelationalDb } from './storage.ts'
 // Allowlisted service settings only. Bot URLs have fixed vendor hosts; arbitrary endpoints and deployment identity are immutable.
 const fields = [
   ['EMAIL_OTP_ENABLED', 'Email OTP', 'Enabled (true/false)', 'identity'],
-  // @module billing
   ['STRIPE_SECRET_KEY', 'Stripe', 'API 密钥', 'billing'],
   ['STRIPE_WEBHOOK_SECRET', 'Stripe', '回调签名密钥', 'billing'],
   ['CREEM_API_KEY', 'Creem', 'API 密钥', 'billing'],
@@ -23,14 +22,11 @@ const fields = [
   ['PAYPAL_CLIENT_ID', 'PayPal', '客户端 ID', 'billing'],
   ['PAYPAL_CLIENT_SECRET', 'PayPal', '客户端密钥', 'billing'],
   ['PAYPAL_WEBHOOK_ID', 'PayPal', '回调 ID', 'billing'],
-  // @end
-  // @module ai
   ['OPENAI_API_KEY', 'OpenAI', 'API 密钥', 'ai'],
   ['GEMINI_API_KEY', 'Gemini', 'API 密钥', 'ai'],
   ['FAL_KEY', 'fal', 'API 密钥', 'ai'],
   ['KIE_API_KEY', 'Kie', 'API 密钥', 'ai'],
   ['REPLICATE_API_TOKEN', 'Replicate', 'API 令牌', 'ai'],
-  // @end
   ['GOOGLE_CLIENT_ID', 'Google OAuth', 'Client ID', 'identity'],
   ['GOOGLE_CLIENT_SECRET', 'Google OAuth', 'Client secret', 'identity'],
   ['GITHUB_CLIENT_ID', 'GitHub OAuth', 'Client ID', 'identity'],
@@ -121,8 +117,8 @@ export async function probeSettingDraft(store:RelationalDb,env:Settings,req:Requ
   const effective={...await requestSettings(store,env),[id]:input.value}
   const checks:Partial<Record<Field,string>>={
     RESEND_API_KEY:'email',
-    STRIPE_SECRET_KEY:'stripe',CREEM_API_KEY:'creem', // @only billing
-    OPENAI_API_KEY:'openai',GEMINI_API_KEY:'gemini',REPLICATE_API_TOKEN:'replicate',KIE_API_KEY:'kie', // @only ai
+    STRIPE_SECRET_KEY:'stripe',CREEM_API_KEY:'creem',
+    OPENAI_API_KEY:'openai',GEMINI_API_KEY:'gemini',REPLICATE_API_TOKEN:'replicate',KIE_API_KEY:'kie',
   }
   const service=checks[id]
   if(!service || (service==='email' && (effective.EMAIL_PROVIDER==='cloudflare' || (!effective.EMAIL_PROVIDER && effective.EMAIL))))

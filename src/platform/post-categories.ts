@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import type { RelationalDb } from './storage.ts'
-import { access } from './db/repo.ts'
+import { access, readOnly } from './db/repo.ts'
 import { actor,audit,fileSession,jsonInput } from './media-files.ts'
 import { check,throttle } from './model.ts'
 
@@ -12,14 +12,14 @@ const nameOf=(value:unknown)=>{
 type CatalogRow={id:string;name:string;key:string;active:boolean}
 export async function postCategories(db:RelationalDb,req:Request) {
   const session=await fileSession(req)
-  if(req.method==='GET')return Response.json(await access(db,async repo=>{
+  if(req.method==='GET')return Response.json(await readOnly(db,async repo=>{
     const {user,may}=await actor(repo,db,session)
     check(may('post.publish'),'Editorial access required',403)
     const rows=await repo.rows(sql`SELECT id,name,retired_at FROM post_categories ${user.role==='admin'?sql``:sql`WHERE retired_at IS NULL`} ORDER BY name,id`)
     return {items:rows.map(r=>({id:r.id,name:r.name,active:r.retired_at==null}))}
   },{global:true}))
   check(req.method==='POST','Method not allowed',405)
-  const user=await access(db,async repo=>(await actor(repo,db,session)).user)
+  const user=await readOnly(db,async repo=>(await actor(repo,db,session)).user)
   check(user.role==='admin','Only administrators can manage the category catalog',403)
   await throttle(db,'post-category:'+user.id,60)
   const input=await jsonInput(req)

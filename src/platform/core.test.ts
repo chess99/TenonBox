@@ -261,7 +261,7 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
   assert.equal(state.data.admin.overview.deliveries, 1)
   if (machine) assert.equal(state.agents.length, 1)
   const adminFields = ['funnel', 'overview']
-  adminFields.push('plans') // @only billing
+  adminFields.push('plans')
   assert.deepEqual(Object.keys(state.data.admin).sort(), adminFields)
   assert.deepEqual(Object.keys(state.admin).sort(), ['auth', 'roles'])
   assert.equal((await execute('admin/services')).status, 401)

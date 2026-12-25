@@ -133,10 +133,8 @@ test('认领未验证邮箱清理旧凭据、重置链接与个人令牌，已�
   const email=other.email
   const oldLink=await (await execute('auth/forgot',{email})).json()
   const oldToken=new URL(oldLink.previewUrl,origin).searchParams.get('token')
-  // @module agents
   const personal=enabled('agents') && (await (await execute('actions/agent.create',{name:'old access',scopes:['my.agents']},existing.headers)).json()).token
   if(enabled('agents'))assert.ok(personal)
-  // @end
   const otp=await codeOf(await execute(send,{email}))
   const proof=await execute(verify,{email,otp})
   assert.equal(proof.status,200,await proof.clone().text())
@@ -146,7 +144,7 @@ test('认领未验证邮箱清理旧凭据、重置链接与个人令牌，已�
   assert.equal((await (await execute('state',undefined,existing.headers)).json()).user,null)
   assert.equal((await execute('auth/login',other)).status,401)
   assert.equal((await execute('auth/reset',{token:oldToken,password:other.password})).status,400)
-  if(personal)assert.equal((await execute('actions/my.agents',{},{authorization:'Bearer '+personal})).status,401) // @only agents
+  if(personal)assert.equal((await execute('actions/my.agents',{},{authorization:'Bearer '+personal})).status,401)
   const token=new URL(owner.previewUrl,origin).searchParams.get('token')
   assert.equal((await execute('auth/verify',{token},owner.headers)).status,200)
   const verified=await codeOf(await execute(send,person))
@@ -213,7 +211,6 @@ test('签发后账户变化必须重新获取验证码，不能沿用注册前�
   assert.equal((await execute('auth/login',person)).status,200)
 })
 
-// @module affiliate
 test('首次验证码注册保留推广归因，后续登录不重复发放注册权益', {skip:!enabled('affiliate')}, async t=>{
   const {db,execute,register}=await fixture(sandbox)
   t.after(()=>db.close())
@@ -234,7 +231,6 @@ test('首次验证码注册保留推广归因，后续登录不重复发放注�
   const [count]=await db.unit(t=>t.rows(sql`SELECT count(*) AS n FROM audit_logs WHERE user_id=${id} AND operation='auth.register'`))
   assert.equal(count.n,1)
 })
-// @end
 
 test('站点设置的 OTP 开关在首屏和接口即时生效，部署值优先',async t=>{
   const env={

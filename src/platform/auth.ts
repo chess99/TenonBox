@@ -1,10 +1,11 @@
+import { installed } from '../modules.gen.ts'
 import { aliveAt, sessionId } from './identity/session.ts'
 import { sign } from './identity/bridge.ts'
 import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
-import { check, context, day, nameOf, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
+import { check, context, record, run, sandbox, secret, sha, throttle, type Input, type Settings, type SelectedRecords } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 export { derive, newPassword, verifyPassword } from './password-codec.ts'
 import { newPassword, verifyPassword } from './password-codec.ts'
@@ -30,10 +31,10 @@ export const sessionDigest = sessionId
 export function grantRole(user: User, env: Settings) {
   if (user.verified && user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) user.role = 'admin'
 }
-export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, acquired: Intake = {}, userId = crypto.randomUUID() as string) {
+export function signup(s: SelectedRecords, env: Settings, email: string, name: string, verified: boolean, acquired: Intake, userId: string, createdAt: number) {
   check(!s.users.some(v => v.email === email), '邮箱已注册', 409)
   const user: User = {
-    id: userId, name, email, createdAt: Date.now(), verified,
+    id: userId, name, email, createdAt, verified,
     role: sandbox(env) && !s.ownerId ? 'admin' : 'user',
   }
   grantRole(user, env)
@@ -137,8 +138,8 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
           SELECT ${crypto.randomUUID()},${id},${id},'credential',${password},${now},${now} WHERE NOT EXISTS
           (SELECT 1 FROM identity_accounts WHERE user_id=${id} AND provider_id='credential')`,expected:1})
       }
-      if(password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`) // @only agents
-      q.repo.writes.push({ query:sql`UPDATE identity_users SET email_verified=${true} WHERE id=${id}`,expected:1 })
+      if (installed('agents') && password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
+      q.repo.writes.push({ query:sql`UPDATE users SET verified_at=${q.now} WHERE id=${id}`,expected:1 })
     }
   }, s => {
     const code = s.codes.find(v => v.digest === digest && v.purpose === name && v.expiresAt > Date.now() && !s.disabled[v.userId])
@@ -146,7 +147,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
     const user = s.users.find(v => v.id === code.userId)!
     if (password) {
       if(s.credentialIds[user.id]) s.passwords[user.id] = password
-      for(const a of s.approvals){a.status='rejected';a.decidedAt=Date.now()} // @only agents
+      for(const a of s.approvals){a.status='rejected';a.decidedAt=Date.now()}
       s.sessions = s.sessions.filter(v => v.userId !== user.id)
       for (const agent of s.agents) if (agent.userId === user.id && !agent.serviceAccountId) agent.revokedAt ??= Date.now()
     } else if (user.email === env.ADMIN_EMAIL?.trim().toLowerCase()) {
@@ -174,18 +175,18 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
     const [fresh] = await q.repo.rows(sql`SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${id}
       AND created_at>=${aliveAt(q.repo.pg,q.now-15*60000)}`)
     check(fresh, '请重新登录后再删除账户', 401)
-    // @module billing
-    const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
-      UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
-    check(!open, '请先处理待付款订单或有效订阅', 409)
-    // @end
-    // @module affiliate
-    check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
-      '请先处理待结算的提现',409)
-    // @end
-    // @module agents
-    q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
-    // @end
+    if (installed('billing')) {
+      const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
+        UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
+      check(!open, '请先处理待付款订单或有效订阅', 409)
+    }
+    if (installed('affiliate')) {
+      check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
+        '请先处理待结算的提现',409)
+    }
+    if (installed('agents')) {
+      q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    }
     q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
     // 部分部署的外键未声明级联删除。子记录按实际行数核对并与身份一并提交。
     for (const table of ['identity_sessions','identity_accounts']) {
@@ -194,7 +195,7 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
       if (Number(row.n)) q.repo.writes.push({query:sql`DELETE FROM ${name} WHERE user_id=${id}`,expected:Number(row.n)})
     }
     q.repo.writes.push(
-      {query:sql`DELETE FROM identity_users WHERE id=${id} AND email=${email}`,expected:1},
+      {query:sql`UPDATE users SET verified_at=NULL,image=NULL WHERE id=${id} AND email=${email}`,expected:1},
       {query:sql`UPDATE workspaces SET name='Deleted account' WHERE id=${space} AND owner_user_id=${id}`,expected:1},
     )
   },s=>{

@@ -38,7 +38,7 @@ test('Better Auth authenticates using the application password codec and its per
     assert.equal(login.status, 200, await login.clone().text())
     assert.deepEqual(provisioned, [result.user.id, result.user.id])
     const archive = verify(await backup(db, 'local-only-test-backup-2026'), 'local-only-test-backup-2026')
-    assert.equal(archive.tables.identity_users.length, 1)
+    assert.equal(archive.tables.users.length, 1)
     assert.equal(archive.tables.identity_accounts.length, 1)
     assert.deepEqual(archive.tables.identity_sessions, [])
     assert.deepEqual(archive.tables.identity_verifications, [])

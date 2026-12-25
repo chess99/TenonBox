@@ -10,11 +10,11 @@ export const posts = [
       check(/^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u.test(slug), failure('error.article.invalidSlug'))
       check(!s.article || s.article.slug !== slug || s.article.id === a.id, failure('error.article.slugTaken'), 409)
       const owner = a.id ? requireItem(s.article?.id === a.id ? s.article : undefined) : owned(user.id, now)
-      const post = { ...owner, title: a.title, body: a.body, slug, category: a.category?.trim().normalize('NFC') || undefined, updatedAt: now }
+      const post = { ...owner, version: (a.version ?? 0) + 1, title: a.title, body: a.body, slug, category: a.category?.trim().normalize('NFC') || undefined, updatedAt: now }
       s.article = post
       s.publication = { article: post, archive: false, version: a.version, editor: user.id }
       log(s, user.id, now, { kind: 'article.published', resourceId: post.id }, { name: a.title })
-      return { id: post.id, ...(post.category && { category: post.category }) }
+      return { id: post.id, version: post.version, ...(post.category && { category: post.category }) }
     }),
   operation("admin", "post.remove", "归档文章", { id, version }, {}, (s, { user, now }, a) => {
     const post = requireItem(s.article?.id === a.id ? s.article : undefined)

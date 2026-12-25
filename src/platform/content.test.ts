@@ -2,19 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { jsonLd, publicPageData } from './seo.ts'
-import { write } from './db/select.ts'
 import { checkDisabled, fixture, origin, other } from './fixtures.ts'
 
 test('停用 content 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('content') }, () =>
   checkDisabled('content', 'post.publish'))
 
 test('文章首屏元数据保留作者内容，模板只接收结构化字段', { skip: !enabled('content') }, async () => {
-  const { db, store, register } = await fixture()
+  const { db, execute, register } = await fixture()
   const owner = await register()
   const body = '</noscript><script>bad()</script> & "$&"'
-  await write(store, async () => {}, s => s.domain.posts.push({
-    id: 'post', userId: owner.user.id, createdAt: 1, updatedAt: 1, title: '标题<script>', slug: 'post', body,
-  }))
+  assert.equal((await execute('actions/post.publish', { title: '标题<script>', slug: 'post', body }, owner.headers)).status, 200)
   const { info } = await publicPageData(new URL(origin + '/blog/post'), db, { TENON_SANDBOX: 'true' })
   assert.equal(info.article?.body, body)
   assert.equal(info.article?.title, '标题<script>')
@@ -48,7 +45,7 @@ test('公开首屏只序列化匿名视图和文章公开字段', { skip: !enabl
   const anonymous = await (await execute('state')).json()
   assert.deepEqual(JSON.parse(JSON.stringify(list.state.data)), {
     ...anonymous.data,
-    plans: [], // @only billing
+    plans: [],
   })
   assert.deepEqual(list.posts?.categories, ['设计'])
   assert.equal(list.posts?.total, 2)
@@ -103,7 +100,7 @@ test('51 篇五万字文章不进入工作区，摘要检索与全文详情独�
   assert(!('userId' in article))
   assert.equal(related.length, 3)
   assert(related.every((p: typeof article) => p.category === '设计' && p.slug !== slug && !('body' in p)))
-  assert.deepEqual(await (await execute('actions/post.get', { slug }, member.headers)).json(), article)
+  assert.deepEqual(await (await execute('actions/post.get', { slug }, member.headers)).json(), { ...article, version:1 })
   assert.equal((await execute('posts/missing')).status, 404)
   assert.equal((await execute('posts?limit=101')).status, 400)
   assert.equal((await execute('posts?offset=-1')).status, 400)
@@ -113,7 +110,31 @@ test('51 篇五万字文章不进入工作区，摘要检索与全文详情独�
       name: '文章阅读', scopes: ['post.get'],
     }, member.headers)).json()
     const headers = { authorization: 'Bearer ' + token }
-    assert.deepEqual(await (await execute('actions/post.get', { slug }, headers)).json(), article)
+    assert.deepEqual(await (await execute('actions/post.get', { slug }, headers)).json(), { ...article, version:1 })
     assert.equal((await execute('actions/post.list', {}, headers)).status, 403)
   }
+})
+
+test('发布操作和编辑器共用版本，冲突不覆盖草稿，归档保留历史', { skip: !enabled('content') }, async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const { headers } = await register()
+  const fields = { title:'First', body:'Draft one', slug:'revision-test' }
+  const publish = (input:object) => execute('actions/post.publish', input, headers)
+  const article = await (await publish(fields)).json()
+  assert.equal(article.version, 1)
+  const path = 'editorial/' + article.id
+  const draft = await (await execute(path, {...fields, title:'Draft', version:1}, headers)).json()
+  assert.equal(draft.version, 2)
+  assert.equal((await publish({...fields,...article})).status, 409)
+  const prior = await (await execute('actions/post.get', {slug:fields.slug}, headers)).json()
+  assert.equal(prior.title, 'First')
+  assert.equal(prior.version, undefined)
+  const next = await (await publish({...fields, id:article.id, title:'Final', version:2})).json()
+  assert.equal(next.version, 3)
+  assert.equal((await execute('actions/post.remove', next, headers)).status, 200)
+  assert.equal((await execute('posts/' + fields.slug)).status, 404)
+  const archived = await (await execute(path, undefined, headers)).json()
+  assert.equal(archived.archived, true)
+  assert.equal(archived.history.length, 3)
 })

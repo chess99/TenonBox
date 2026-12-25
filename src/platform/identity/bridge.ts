@@ -1,3 +1,5 @@
+import { installed } from '../../modules.gen.ts'
+import { identityDatabase } from './transaction.ts'
 import { authReturn, loginFailure } from '../../auth-return.ts'
 import { localized, isChinese } from '../../locale.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
@@ -5,7 +7,7 @@ import { requestLanguage } from '../request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { APIError } from 'better-auth/api'
 import { intake, clearIntake } from '../acquisition.ts'
-import { access } from '../db/repo.ts'
+import { access, readOnly } from '../db/repo.ts'
 import { read, write } from '../db/select.ts'
 import { emailChallenge, issuedLoginCode, otpLimitId } from './otp.ts'
 import { emailOf, grantRole, signup, deliver } from '../auth.ts'
@@ -15,14 +17,15 @@ import { identityService, type EmailChallenge } from './config.ts'
 import { clearInvite, consumeChallenge, enabledOneTap, invitation, InviteDenied, requireInvite } from './control.ts'
 import { sessionLookup } from './session.ts'
 
-const services = new WeakMap<Request, ReturnType<typeof identityService>>()
+// 只读验签实例不承载邀请、用户创建或会话写入钩子，按数据库连接与站点来源复用。
+const readers = new WeakMap<object, { origin: string; secret: string; client: ReturnType<typeof identityService> }>()
 const sandboxKeys = new WeakMap<object, Promise<string>>()
 
 async function signingKey(store: RelationalDb, env: Settings, request: Request) {
   if (env.BETTER_AUTH_SECRET) { check(env.BETTER_AUTH_SECRET.length >= 32, '身份服务密钥配置不完整', 503); return env.BETTER_AUTH_SECRET }
   check(sandbox(env) && store.mode === 'sandbox' && ['127.0.0.1','localhost','[::1]'].includes(new URL(request.url).hostname), '请配置身份服务密钥', 503)
   const k = 'identity:sandbox-key'
-  if (!sandboxKeys.has(store)) {
+  if (!sandboxKeys.has(store.atomic)) {
     const result = access(store, async r => {
       const [row] = await r.rows(sql`SELECT value_json FROM app_config WHERE key=${k}`)
       if (row) return String(JSON.parse(String(row.value_json)))
@@ -30,32 +33,39 @@ async function signingKey(store: RelationalDb, env: Settings, request: Request) 
       const value = secret()
       r.writes.push({ query:sql`INSERT INTO app_config(key,value_json,updated_at) VALUES(${k},${JSON.stringify(value)},${Date.now()}) ON CONFLICT(key) DO NOTHING`,expected:1 })
       return value
-    }, { workspaces: [], queueKey:k }).catch(error => { sandboxKeys.delete(store); throw error })
-    sandboxKeys.set(store,result)
+    }, { workspaces: [], queueKey:k }).catch(error => { sandboxKeys.delete(store.atomic); throw error })
+    sandboxKeys.set(store.atomic,result)
   }
-  return (await sandboxKeys.get(store))!
+  return (await sandboxKeys.get(store.atomic))!
 }
 
 export function installLookup(store: RelationalDb, env: Settings, request: Request) {
   sessionLookup(request, async () => {
     if (!request.headers.get('cookie')?.includes('better-auth.session_token')) return ''
-    const auth = await service(store,env,request)
+    const origin = sandbox(env) ? new URL(request.url).origin : configuredOrigin(env)
+    check(origin, '请配置身份服务站点地址', 503)
+    const key = await signingKey(store, env, request)
+    let reader = readers.get(store.atomic)
+    if (!reader || reader.origin !== origin || reader.secret !== key) {
+      const reject = async () => { throw new Error('只读会话处理器禁止创建身份') }
+      const client = identityService({ database: store.orm, dialect:store.kind === 'postgres' ? 'pg' : 'sqlite',
+        origin, secret:key, beforeUser:reject, beforeSession:reject })
+      readers.set(store.atomic, reader = {origin, secret:key, client})
+    }
+    const auth = reader.client
     const state = await auth.api.getSession({headers:request.headers,query:{ disableCookieCache:true, disableRefresh:true }})
     return state?.session.id || ''
   })
 }
 
 async function service(store: RelationalDb, env: Settings, req: Request, input: Input = {}, emailOtp?: EmailChallenge) {
-  const prev = services.get(req)
-  if (prev) return prev
   const origin = (sandbox(env) ? new URL(req.url).origin : configuredOrigin(env))
   check(origin, '请配置身份服务站点地址', 503)
   const key = await signingKey(store,env,req)
-  const orm = (store as RelationalDb & {orm?: Parameters<typeof identityService>[0]['database']}).orm
-  check(orm, '未挂接认证数据库', 503)
+  const adapter = identityDatabase(store)
   const token = invitation(req,input.invite)
   let provisional:string | undefined
-  const auth = identityService({ database:orm, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
+  const auth = identityService({ database:adapter.database, transaction:adapter.transaction, dialect:store.kind === 'postgres' ? 'pg':'sqlite', origin, secret:key,
     google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {clientId:env.GOOGLE_CLIENT_ID,clientSecret:env.GOOGLE_CLIENT_SECRET,oneTap:!!enabledOneTap(env)} : undefined,
     github: env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? {clientId:env.GITHUB_CLIENT_ID,clientSecret:env.GITHUB_CLIENT_SECRET} : undefined,
     emailOtp,
@@ -63,7 +73,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
       const path = new URL(req.url).pathname
       if ((path === '/api/auth/one-tap' || path.startsWith('/api/identity/callback/')) && !verified)
         throw new APIError('FORBIDDEN',{message:'身份提供方未验证此邮箱'})
-      try { await access(store, async repo => {
+      try { await readOnly(adapter.current(), async repo => {
         check(!emailOtp?.userId, '登录权限已变更', 403)
         const existing = await repo.rows(sql`SELECT 1 FROM users WHERE email=${email}`)
         check(!existing.length,'账户已存在，请使用现有登录方式',409)
@@ -75,7 +85,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
     },
     userIdGenerated: id => { provisional = id },
     afterSession: async (userId, sessionId) => {
-      await access(store, async r=>{
+      await access(adapter.current(), async r=>{
         const [w]=await r.rows(sql`SELECT id,version FROM workspaces WHERE owner_user_id=${userId} AND kind='personal'`)
         check(w,'账户工作区不可用',409)
         r.window?.observe(String(w.id),Number(w.version))
@@ -85,59 +95,55 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
       },{workspaces:[],queueKey:'identity:'+userId})
     },
     beforeSession: async id => {
+      const store = adapter.current()
       try {
-        const [identity] = await access(store,r=>r.rows(sql`SELECT id,email,name,email_verified FROM identity_users WHERE id=${id}`),{workspaces:[]})
+        const [identity] = await readOnly(store,r=>r.rows(sql`SELECT id,email,name,verified,verified_at,created_at FROM users WHERE id=${id}`),{workspaces:[]})
         check(identity,'认证账户不存在',401)
         check(!emailOtp?.userId || emailOtp.userId === id, '登录权限已变更', 403)
         const acquired = await intake(store,req,input.ref)
-        const email = String(identity.email), verified = !!identity.email_verified
+        const email = String(identity.email), verified = !!identity.verified
+        const claim = !!emailOtp && verified && identity.verified_at == null
         await write(store,async q=>{
           await q.account(email,true,true,acquired.ref)
-          if (!q.s.users.length) await requireInvite(q.repo,env,token,email,true)
-          else if (emailOtp && verified && !q.s.users[0].verified) {
+          if (!q.s.users.length) {
+            await requireInvite(q.repo,env,token,email,true)
+            q.provision = id
+          } else if (claim) {
+            q.repo.writes.push({ query: sql`UPDATE users SET verified_at=${q.now} WHERE id=${id} AND verified_at IS NULL`, expected: 1 })
             // Better Auth 已清理未证明邮箱归属时建立的密码、第三方关联与会话。
             // 一并撤回本站自己的验证链接、令牌与审批，不能让旧凭据继承新权限。
             await q.security(id)
-            q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`) // @only agents
+            if (installed('agents')) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
           }
         }, s=>{
           let u = s.users[0]
-          if (!u) u = signup(s,env,email,nameOf(identity.name),verified,acquired,id)
-          check(u.id===id && !s.disabled[id],'登录权限已变更',403)
-          if (emailOtp && verified && !u.verified) {
+          if (!u) u = signup(s,env,email,nameOf(identity.name),verified,acquired,id,Number(identity.created_at))
+          else if (claim) {
             s.sessions = []
             s.codes = []
-            for (const agent of s.agents) if (!agent.serviceAccountId) agent.revokedAt ??= Date.now() // @only agents
-            for (const approval of s.approvals) { approval.status='rejected'; approval.decidedAt=Date.now() } // @only agents
+            for (const agent of s.agents) if (!agent.serviceAccountId) agent.revokedAt ??= Date.now()
+            for (const approval of s.approvals) { approval.status='rejected'; approval.decidedAt=Date.now() }
             u.verified = true
             grantRole(u,env)
           }
+          check(u.id===id && !s.disabled[id],'登录权限已变更',403)
           record(s,u.id,'auth.login')
         },{workspaces:[]})
       } catch (error) {
-        // Better Auth on D1 writes identity/account before it asks for a session. When
-        // the last invite slot was lost, let that email retry with another code. Only
-        // clean up this request's new, unprovisioned identity on proof of invite rejection.
-        if (error instanceof InviteDenied && provisional === id) {
-          const orphan = sql`id=${id} AND NOT EXISTS(SELECT 1 FROM users WHERE id=${id})
-            AND NOT EXISTS(SELECT 1 FROM identity_sessions WHERE user_id=${id})`
+        // D1 上只撤销本次新建、尚未开通且没有会话的身份。外键级联回收凭据。
+        if (store.kind === 'd1' && error instanceof InviteDenied && provisional === id) {
           await access(store, async r => {
-            await r.window?.global()
-            const [row]=await r.rows(sql`SELECT id,(SELECT COUNT(*) FROM identity_accounts WHERE user_id=${id}) AS accounts
-              FROM identity_users WHERE ${orphan} ${r.pg ? sql`FOR UPDATE` : sql``}`)
-            if(!row) return
-            const expected=Number(row.accounts)
-            if(expected) r.writes.push({query:sql`DELETE FROM identity_accounts WHERE user_id=${id}
-              AND EXISTS(SELECT 1 FROM identity_users WHERE ${orphan})`,expected})
-            r.writes.push({query:sql`DELETE FROM identity_users WHERE ${orphan}`,expected:1})
-          },{workspaces:[]})
+            const orphan = sql`id=${id} AND provisioned_at IS NULL AND NOT EXISTS
+              (SELECT 1 FROM identity_sessions WHERE user_id=${id})`
+            if ((await r.rows(sql`SELECT 1 FROM users WHERE ${orphan}`)).length)
+              r.writes.push({query:sql`DELETE FROM users WHERE ${orphan}`,expected:1})
+          },{global:true})
         }
         if (error instanceof HttpError) throw new APIError('FORBIDDEN',{message:error.message})
         throw error
       }
     },
   })
-  services.set(req,auth)
   return auth
 }
 

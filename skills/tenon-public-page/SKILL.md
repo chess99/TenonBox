@@ -7,7 +7,7 @@ description: 为 TenonBox 新增或调整可索引的双语公共路由，验证
 
 以新增独立的 `/guide` 为例。先确认这是允许匿名访问和索引的页面。登录、管理、订单、编辑预览和草稿不进入这条流程。
 
-1. 从 [terms 路由](../../src/routes/terms.tsx) 看同一个文件路由如何接上 `pageLoader` 与 `routeHead`。按新路径创建文件，页面使用 `DocumentPage`、项目的语义色和本地组件。写真实的中英文标题、正文及可点击的下一步。语言前缀由路由层统一处理，不另建一份 `/zh/guide` 组件；站内导航用路由链接。不要手改 `routeTree.gen.ts`。
+1. 从 [terms 路由](../../src/routes/{-$locale}.terms.tsx) 看同一个文件路由如何接上 `pageLoader` 与 `routeHead`。按新路径创建文件，页面使用 `DocumentPage`、项目的语义色和本地组件。写真实的中英文标题、正文及可点击的下一步。语言前缀由路由层统一处理，不另建一份 `/zh/guide` 组件；站内导航用路由链接。不要手改 `routeTree.gen.ts`。
 2. 在 [SEO 数据](../../src/platform/seo.ts) 登记两种语言的标题和适当的摘要，使 `pageInfo` 将它认作公开页。沿用已配置站点的 canonical、语言互链和 `x-default`。检查 [公开发现入口](../../src/platform/api.ts)：同一页面应进入 sitemap 与 llms.txt，各语言只出现一次。给读者一个能找到的站内链接。
 3. 如果页面属于可选模块，先核对 `src/product.json`；仅在模块启用时显示链接并开放发现，移除模块后不能留下静态导入。发行源的新文件需要登记分发与模块归属；普通生成项目中的自建页无需登记。
 

@@ -1,5 +1,7 @@
+import { projectModules } from './project.ts'
+
 // 表使用 SQL 名称。operations 只包含领域注册表中的操作，独立 HTTP 动作另列。
-// files 仅登记模块独占文件。共享入口和混合页面留给装配阶段处理。
+// files 只登记独占文件，shared 中的文件在任意使用方已安装时随之分发。
 export const core = {
   tables: [
     'tenon_meta', 'schema_migrations', 'tenon_limits', 'app_config', 'credentials', 'users', 'signup_origins', 'workspaces', 'workspace_members',
@@ -153,9 +155,16 @@ export const modules: Record<string, ModuleSpec> = {
 }
 
 export const allModules = Object.keys(modules)
-export const operationOwners = new Map(allModules.flatMap(key =>
-  [...modules[key].operations, ...modules[key].platformActions ?? []].map(name => [name, key] as const)))
-export const tableOwners: ReadonlyMap<string, string> = new Map(allModules.flatMap(key => modules[key].tables.map(table => [table, key])))
+export const catalog: Record<string, ModuleSpec> = { ...modules }
+for (const [key, spec] of Object.entries(projectModules)) {
+  if (!/^[a-z][a-z0-9_-]*$/.test(key) || key in catalog || key === 'core' ||
+      !Number.isSafeInteger(spec.version) || spec.version < 1) throw Error('无效项目模块 ' + key)
+  catalog[key] = { ...spec, files: [], npmDeps: [] }
+}
+export const operationOwners = new Map(Object.entries(catalog).flatMap(([key, spec]) =>
+  [...spec.operations, ...spec.platformActions ?? []].map(name => [name, key] as const)))
+export const tableOwners: ReadonlyMap<string, string> = new Map(Object.entries(catalog)
+  .flatMap(([key, spec]) => spec.tables.map(table => [table, key])))
 
 export function validateModules(names: readonly string[]) {
   if (!Array.isArray(names) || names.some(key => !allModules.includes(key)) || new Set(names).size !== names.length)

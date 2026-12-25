@@ -1,3 +1,4 @@
+import { projectModules } from './contracts/project.ts'
 import { installed } from './modules.gen.ts'
 import config from './product.json' with { type: 'json' }
 
@@ -13,7 +14,7 @@ export type ProductConfig = { brand: string; brandZh: string; home: string; pres
   features: string[]; blocks?: string[]; launchTestimonial?: { author: string; quote: string[] }; launchCopy?: { title: string[]; summary: string[] } }
 export const product: ProductConfig = config
 export type Feature = 'ai' | 'billing' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
-export const enabled = (feature: string) => installed(feature) && product.features.includes(feature)
+export const enabled = (feature: string) => Object.hasOwn(projectModules, feature) || (installed(feature) && product.features.includes(feature))
 
 export function landingCopy(): { title: Pair; summary: Pair } {
   const directory = product.preset === 'directory' && enabled('showcase')

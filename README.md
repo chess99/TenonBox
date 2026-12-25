@@ -40,7 +40,7 @@ npm run dev
 | saas | 定价页 | 收费应用、订阅、邀请返佣 |
 | content | 博客 | 文章发布、付费收录、展示审核 |
 | api | API 控制台 | 访问令牌、接口与计费 |
-| minimal | 账户中心 | 以身份与管理能力为起点自建应用 |
+| minimal | 使用文档 | 以身份与管理能力为起点自建应用 |
 
 只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库保留核心与文章模块，不安装计费和案例模块。需要创作功能时，`--with ai` 会一并安装计费模块。
 
@@ -64,6 +64,8 @@ node cli/tenonbox.mjs create ../my-site --preset launch --brand "Field Notes" --
 
 ## 升级已有项目
 
+当前模板采用项目清单格式 4 和数据库结构版本 2。首次开发使用新目录和空库。旧格式项目需另行导出业务数据，不能直接覆盖原库。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
+
 从新发行目录运行 `node cli/tenonbox.mjs inspect --dir ../my-studio` 查看文件归属。升级会比较受管源码（`managed`）和生成配置（`generated`）的指纹。初始文件（`starter`）交给项目维护者定制，已有的品牌、首页和说明会保留。自建文件（`user`）不参与更新。
 
 ```sh
@@ -73,11 +75,11 @@ node cli/tenonbox.mjs upgrade apply --dir ../my-studio
 node cli/tenonbox.mjs upgrade verify --dir ../my-studio
 ```
 
-先备份数据库。在生成项目中执行 `npm ci`，确认目标库和环境后用 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 查看迁移计划。执行 `npm run db -- migrate` 后核对 `schema_migrations` 记录。D1 在 Workers 连接时自动迁移。详见[数据库维护](docs/databases.md#版本化迁移)。
+先备份数据库。在生成项目中执行 `npm ci`，确认目标库和环境后用 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 查看迁移计划。执行 `npm run db -- migrate` 后核对 `schema_migrations` 记录。生产 D1 先用 `npm run db -- d1-schema ../d1-schema.sql` 生成建库脚本，在部署前应用到目标绑定。生产请求只核验结构版本。详见[数据库维护](docs/databases.md#版本化迁移)。
 
 ## 框架与运行环境
 
-所有预设都使用同一套 TanStack Start 文件路由和根锁文件。开发与构建需 Vite；生产服务由 Nitro 生成。Node/Docker 连接 SQLite 或 PostgreSQL，Cloudflare Workers 使用 D1。
+所有预设共用 TanStack Start 文件路由。每个项目按安装清单生成独立的入口与 npm 锁文件。开发与构建需 Vite；生产服务由 Nitro 生成。Node/Docker 连接 SQLite 或 PostgreSQL，Cloudflare Workers 使用 D1。
 
 - Node：`npm run build` 后执行 `npm start`。
 - Workers：`npm run worker:dev` 构建 Worker 并启动本机预览，不部署。

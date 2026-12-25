@@ -1,3 +1,4 @@
+import { installed } from '../modules.gen.ts'
 import assert from 'node:assert/strict'
 import { createApi, isolated, type Settings } from './api.ts'
 import { sqliteStore } from './local.ts'
@@ -10,11 +11,10 @@ import { available } from './features.ts'
 
 export const read = (db: RelationalDb) => select(db, async q => {
   await q.roles(sql`1=1`)
-  q.s.approvals = await q.repo.list('approvals', sql`ORDER BY created_at DESC`) // @only agents
+  if (installed('agents')) q.s.approvals = await q.repo.list('approvals', sql`ORDER BY created_at DESC`)
   q.s.deliveries = await q.repo.list('outboxDeliveries', sql``)
   q.s.audit = await q.repo.list('auditLogs', sql``)
-  q.s.domain.orders = await q.repo.list('orders', sql``) // @only billing
-  q.s.domain.posts = await q.repo.list('posts', sql``) // @only content
+  if (installed('billing')) q.s.domain.orders = await q.repo.list('orders', sql``)
 })
 
 export const origin = 'https://localhost'
