@@ -50,7 +50,7 @@ jobs:
       - run: node --import tsx --test tests/mcp-transports.mjs
         env:
           TENON_MCP_WORKER: '1'
-      - run: node --import tsx tests/upgrade-history.mjs
+      - run: node scripts/generate-schema.mjs --check
       - run: node tests/worker-payments.mjs
       - name: Local Hyperdrive → PostgreSQL
         run: |

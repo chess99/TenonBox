@@ -95,7 +95,7 @@ function unitTests(dir){
 
 async function checkUpgrade(dir,users){
   const added=tool('add','billing,affiliate','--dir',dir,'--source',source)
-  assert.ok(added.ok && added.plan.add.includes('src/routes/pricing.tsx'))
+  assert.ok(added.ok && added.plan.add.includes('src/routes/{-$locale}.pricing.tsx'))
   assert(tool('check','--dir',dir,'--source',source).ok)
   execSync('npm run check:arch',{cwd:dir,stdio:'inherit',windowsHide:true})
   build(dir)
@@ -179,7 +179,7 @@ function checkProject(dir,framework,name,features){
   }
   assert.ok(pkg.dependencies['react-markdown'])
   const files=distribution(framework,features)
-  assert.equal(manifest.format,3)
+  assert.equal(manifest.format,4)
   assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())
   const report=tool('check','--dir',dir,'--source',source)
   assert.deepEqual({...report.plan,starter:report.plan.starter.sort()},

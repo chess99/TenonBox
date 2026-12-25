@@ -7,7 +7,7 @@ import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { allowed, distribution, retiredFiles, secretPattern } from '../cli/files.mjs'
-import { assemble } from '../cli/assemble.mjs'
+import { registries } from '../scripts/generate-modules.mjs'
 import { allModules, core, modules, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
 
@@ -32,7 +32,7 @@ function walk(dir = '') {
 walk()
 const listed = new Set(allowed)
 const project = files.has('.tenonbox.json') ? JSON.parse(read('.tenonbox.json')) : null
-if (files.has('.tenonbox.json') && (project?.format !== 3 || typeof project.version !== 'string' || !project.version ||
+if (files.has('.tenonbox.json') && (project?.format !== 4 || typeof project.version !== 'string' || !project.version ||
     project.framework !== 'start' ||
     !['sqlite', 'pg', 'd1', 'turso'].includes(project.database) || !Array.isArray(project.modules) ||
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
@@ -60,8 +60,9 @@ validateModules(selected)
 validateModules(features)
 if (features.some(key => !selected.includes(key))) fail('src/product.json', 1, '启用了未安装的模块')
 const expectedFiles = new Set(distribution(project?.framework, selected))
-if (!project && (allowed.length < 170 || selected.length !== 7))
-  fail('cli/files.mjs', 1, '完整发行清单不应少于 170 个文件、7 个模块')
+for (const [name, content] of Object.entries(registries(selected))) {
+  if (!files.has(name) || read(name) !== content) fail(name, 1, '静态注册表与安装模块不符，请运行 node scripts/generate-modules.mjs')
+}
 if (project) {
   const untracked = new Set(starterFiles)
   const workflow = '.github/workflows/verify.yml'
@@ -83,8 +84,7 @@ for (const file of files) {
     for (const [i, line] of lines.entries()) if (secretPattern.test(line)) fail(file, i + 1, '疑似含有私密凭据')
   }
   if (!listed.has(file) || !/^src\/.*\.tsx?$/.test(file)) continue
-  const source = readFileSync(file)
-  if (!source.equals(assemble(file, source, selected))) fail(file, 1, '裁剪后仍有模块代码残留')
+  if (/\/\/ @(?:only|module|end)\b/.test(read(file))) fail(file, 1, '共享源码不得包含裁剪标记')
 }
 for (const file of expectedFiles) {
   if (!files.has(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '缺少分发文件 ' + file)
@@ -138,8 +138,8 @@ for (const file of files) {
     if (file.startsWith('src/contracts/') && (!path || !path.startsWith('src/contracts/')))
       fail(file, line, '共享契约禁止外部依赖 ' + name)
   }
-  if (!/^src\/(domain|ui|components|lib)\//.test(file)) continue
-  const ui = /^src\/(ui|components|lib)\//.test(file)
+  if (!/^src\/(domain|ui|components|lib)\//.test(file) && !/^src\/modules\/[^/]+\/(domain\.ts|.*\.tsx)$/.test(file)) continue
+  const ui = /^src\/(ui|components|lib)\//.test(file) || file.endsWith('.tsx')
   const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
@@ -217,25 +217,17 @@ async function checkModules() {
     for (const item of expected.keys()) if (!seen.has(item)) issue(item, label + ' 无对应实现')
   }
   compare(owners.operations, operations.map(o => o.name), '操作', 'operations')
-  const actions = ts.createSourceFile('actions.ts', read('src/platform/actions.ts'), ts.ScriptTarget.Latest)
-  const platform = new Set(allModules.flatMap(key => modules[key].platformActions ?? []))
-  const registered = []
-  function inspectAction(node) {
-    if (ts.isIfStatement(node)) {
-      const names = condition => {
-        if (ts.isParenthesizedExpression(condition)) return names(condition.expression)
-        if (!ts.isBinaryExpression(condition)) return
-        const {left, operatorToken, right} = condition
-        if (operatorToken.kind === ts.SyntaxKind.BarBarToken) { names(left); names(right); return }
-        if (operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && left.getText(actions) === 'name' &&
-          ts.isStringLiteral(right) && platform.has(right.text)) registered.push(right.text)
-      }
-      names(node.expression)
-    }
-    ts.forEachChild(node, inspectAction)
+  const { moduleStores } = await import('../src/platform/modules.gen.ts')
+  const { domainModules } = await import('../src/domain/modules.gen.ts')
+  for (const list of [domainModules, moduleStores]) compare(new Set(selected), list.map(mod => mod.name), '模块')
+  for (const mod of moduleStores) {
+    compare(new Set(modules[mod.name].platformActions ?? []), Object.keys(mod.commands ?? {}), '平台动作')
+    for (const name of mod.reports ?? []) if (owners.operations.get(name) !== mod.name) issue(name, '报表归属不符')
   }
-  inspectAction(actions)
-  compare(new Set(selected.flatMap(key => modules[key].platformActions ?? [])), registered, '平台动作')
+  for (const mod of domainModules) {
+    for (const op of [...mod.actions, ...mod.queries])
+      if (owners.operations.get(op.meta.name) !== mod.name) issue(op.meta.name, '领域模块归属不符')
+  }
   function topology(tables, config, dialect) {
     const schema = Object.values(tables).map(config)
     const names = schema.map(t => t.name)
@@ -260,27 +252,12 @@ async function checkModules() {
   compare(new Set(local.names), remote.names, '方言表')
   compare(new Set(local.columns), remote.columns, '方言列')
   compare(new Set(local.edges), remote.edges, '外键')
-  const routeFile = 'src/ui/routes.ts'
-  const source = ts.createSourceFile(routeFile, read(routeFile), ts.ScriptTarget.Latest)
-  const routes = []
-  for (const stmt of source.statements) {
-    if (!ts.isVariableStatement(stmt)) continue
-    for (const decl of stmt.declarationList.declarations) {
-      if (decl.name.getText(source) !== 'sections' || !decl.initializer || !ts.isObjectLiteralExpression(decl.initializer)) continue
-      for (const prop of decl.initializer.properties) {
-        if (!ts.isPropertyAssignment(prop) || !ts.isStringLiteralLike(prop.name) || !ts.isStringLiteralLike(prop.initializer)) {
-          fail(routeFile, source.getLineAndCharacterOfPosition(prop.getStart(source)).line + 1, '路由与模块须显式声明')
-          continue
-        }
-        const path = prop.name.text
-        routes.push(path)
-        if (owners.routes.has(path) && owners.routes.get(path) !== prop.initializer.text) issue(path, '路由归属不符')
-      }
-    }
+  const routes = [...owners.routes.keys()]
+  for (const path of routes) {
+    if (path === '/') continue
+    const file = 'src/routes/{-$locale}.' + path.slice(1).replaceAll('/', '.') + (path === '/blog' ? '.index' : '') + '.tsx'
+    if (owners.files.get(file) !== owners.routes.get(path) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
   }
-  compare(owners.routes, routes, '路由', 'routes')
-  if (!project && (owners.tables.size !== 56 || operations.length !== 103 || routes.length !== 13))
-    issue('core', '完整发行源须提供 56 张表、103 个操作、13 个路由入口')
   if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + selected.length + ' 个模块，' + local.names.length + ' 张表，' +
     local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口')
 }

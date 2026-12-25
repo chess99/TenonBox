@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -100,7 +99,7 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
 test('架构门禁对齐两套方言的发行表、全部操作和查询', () => {
   const result = checkArch('.')
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout,/7 个模块，\d+ 张表/)
+  assert.match(result.stdout,/\d+ 个模块，\d+ 张表/)
   assert.ok(result.stdout.includes(operations.length + ' 个操作'))
   for (const query of queries) assert.ok(operations.includes(query.meta))
 })
@@ -115,12 +114,12 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   put('docs/custom.md', '# 本地扩展')
   put('tests/custom.spec.ts', 'export {}')
   for (const dialect of ['sqlite', 'pg']) {
-    const file = 'src/platform/db/schema.' + dialect + '.ts'
-    put(file, read(file), `export const reviews = ${dialect}Table('reviews', { id: id(), userId: user() })`)
+    const file = 'src/platform/db/core.' + dialect + '.ts'
+    put(file, read(file),
+      `export const reviews = table('reviews', { id: id(), userId: text('user_id').notNull() })`)
   }
   put('src/domain/index.ts', read('src/domain/index.ts').replace('...community,',
     '...community, operation("user", "review.list", "查看评价", {}, {}, () => []),'))
-  put('src/ui/routes.ts', read('src/ui/routes.ts').replace("'/chat':", "'/reviews': 'ai', '/chat':"))
   const clean = checkArch(root)
   assert.equal(clean.status, 0, clean.stderr)
   const baseline = checkArch('.')
@@ -129,10 +128,10 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   assert(counts, baseline.stdout)
   const [tableCount, actionCount, routeCount] = counts.slice(1).map(Number)
   assert.ok(clean.stdout.includes((tableCount + 1) + ' 张表'), clean.stdout)
-  assert.ok(clean.stdout.includes((actionCount + 1) + ' 个操作，' + (routeCount + 1) + ' 个路由入口'), clean.stdout)
-  const pg = 'src/platform/db/schema.pg.ts'
+  assert.ok(clean.stdout.includes((actionCount + 1) + ' 个操作，' + routeCount + ' 个路由入口'), clean.stdout)
+  const pg = 'src/platform/db/core.pg.ts'
   const schema = read(pg)
-  put(pg, schema.replace("pgTable('reviews', { id: id(), userId: user()", "pgTable('reviews', { id: id()"))
+  put(pg, schema.replace("table('reviews', { id: id(), userId: text('user_id').notNull()", "table('reviews', { id: id()"))
   const manifest = join(root, 'src/contracts/modules.ts')
   const original = readFileSync(manifest, 'utf8')
   writeFileSync(manifest, original.replace("'posts'", "'absent'").replace("'post.list'", "'post.missing'")
@@ -244,7 +243,7 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   write('.data/local.txt', 'local')
   write('next-env.d.ts', 'export {}')
   const { format, ownership, upgradeReady, modules, enabledModules } = inspect()
-  assert.equal(format, 3)
+  assert.equal(format, 4)
   assert.deepEqual([modules, enabledModules], [[], []])
   assert.equal(upgradeReady, true)
   assert.deepEqual(ownership.starter.sort(), starterFiles.toSorted())
@@ -258,7 +257,7 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   rmSync(join(dir, 'LICENSE'))
   const dirty = inspect()
   assert.equal(dirty.upgradeReady, false)
-  assert.deepEqual(dirty.ownership.modifiedManaged, ['.github/workflows/verify.yml'])
+  assert.deepEqual(dirty.ownership.modifiedManaged, [])
   assert.deepEqual(dirty.ownership.missingManaged, ['LICENSE'])
   assert.equal(upgrade('verify').ok, false)
   write('LICENSE', license)
@@ -291,7 +290,8 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   const verified = upgrade('verify')
   assert(verified.ok)
   assert.deepEqual(verified.suggestedCommands, ['npm run check:arch', 'npm test', 'npm run build'])
-  assert.equal(checkArch(dir).status, 0)
+  const checked = checkArch(dir)
+  assert.equal(checked.status, 0, checked.stderr)
   write('src/product.json', JSON.stringify({ ...product, features: ['agents'] }))
   assert.match(upgrade('verify').issues.join(), /未安装/)
   write('.tenonbox.json', '{')
@@ -300,32 +300,20 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   assert.equal(JSON.parse(invalid.stdout).ok, false)
 })
 
-test('旧版清单升级释放初始文件的指纹，架构检查拒绝新版清单重新接管', t => {
+test('拒绝无字段基线的清单，检查生成项目不得接管品牌文件', t => {
   const root = temporaryRoot(t)
   assert(run('create', root, '--preset', 'minimal').ok)
   const path = join(root, '.tenonbox.json')
-  const old = JSON.parse(readFileSync(path, 'utf8'))
-  old.format = 1
-  for (const name of starterFiles) if (name !== 'src/product.json')
-    old.files[name] = createHash('sha256').update('旧版内容').digest('hex')
-  writeFileSync(path, JSON.stringify(old))
-  writeFileSync(join(root, 'index.html'), '保留主页')
-  assert.equal(run('inspect', '--dir', root).upgradeReady, true)
-  const apply = run('upgrade', 'apply', '--dir', root)
-  assert(apply.ok)
-  assert.deepEqual(apply.plan.starter.sort(), starterFiles.toSorted())
-  assert.equal(readFileSync(join(root, 'index.html'), 'utf8'), '保留主页')
   const current = JSON.parse(readFileSync(path, 'utf8'))
-  assert.equal(current.format, 3)
-  for (const name of starterFiles) assert(!Object.hasOwn(current.files, name))
-  assert(run('upgrade', 'verify', '--dir', root).ok)
-  current.files['README.md'] = old.files['README.md']
+  writeFileSync(path, JSON.stringify({...current, format: 3}))
+  assert(!run('upgrade', 'apply', '--dir', root).ok)
+  current.files['README.md'] = current.files.LICENSE
   writeFileSync(path, JSON.stringify(current))
   assert.match(checkArch(root).stderr, /多余的文件指纹 README.md/)
   assert(!run('upgrade', 'verify', '--dir', root).ok)
 })
 
-test('数据库状态与迁移预演不写入，旧库补列并登记，重复执行不改变记录', async t => {
+test('数据库状态与迁移预演不写入，按模块登记，重复执行不改变记录', async t => {
   const root = temporaryRoot(t)
   const file = join(root, 'tenon.sqlite')
   const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_DATA_DIR: root }
@@ -339,63 +327,18 @@ test('数据库状态与迁移预演不写入，旧库补列并登记，重复�
   assert.equal(db('migrate', '--dry-run').pendingMigrations.length, ids.length)
   assert(!existsSync(file))
   assert.equal(db('migrate').appliedNow.length, ids.length)
-  const legacy = new DatabaseSync(file)
-  legacy.exec(`DROP TABLE schema_migrations;
-    ALTER TABLE tasks DROP COLUMN progress;
-    ALTER TABLE tasks DROP COLUMN next_poll_at;
-    ALTER TABLE workspaces DROP COLUMN version;
-    ALTER TABLE orders DROP COLUMN stripe_refund_json;
-    DROP TABLE redeem_campaign_claims;
-    DROP TABLE redeem_claims;
-    DROP TABLE redeem_codes;
-    DROP TABLE redeem_campaigns;
-    CREATE TABLE redeem_codes (
-      code TEXT NOT NULL PRIMARY KEY, amount INTEGER NOT NULL, limit_count INTEGER NOT NULL,
-      used_count INTEGER NOT NULL, expires_at INTEGER NOT NULL, plan_id TEXT REFERENCES plans(id),
-      plan_name TEXT, member_days INTEGER,
-      CHECK (limit_count > 0 AND used_count BETWEEN 0 AND limit_count)
-    );
-    INSERT INTO redeem_codes (code,amount,limit_count,used_count,expires_at) VALUES ('LEGACY',5,1,0,100);
-    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('old-buyer','buyer@example.invalid','旧买家','user',1,1);
-    INSERT INTO workspaces VALUES ('old-space','个人','personal','old-buyer',1);
-    INSERT INTO workspace_members VALUES ('old-space','old-buyer','owner');
-    INSERT INTO orders(id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,reference,created_at)
-      VALUES ('old-order','old-space','old-buyer','spark',900,'USD',100,'once','paid','stripe:pi_old',1);
-    INSERT INTO roles VALUES ('r','用户','[]',1,5,42)`)
-  legacy.close()
-  const bytes = readFileSync(file)
   const status = db('status')
-  assert.deepEqual([status.kind, status.mode, status.envMode, status.schemaVersion], ['sqlite', 'sandbox', 'sandbox', 1])
-  assert.deepEqual(status.appliedMigrations, [])
-  const preview = db('migrate', '--dry-run')
-  assert.equal(preview.dryRun, true)
-  assert.deepEqual(preview.pendingMigrations, status.pendingMigrations)
-  assert.match(preview.pendingMigrations[0].statements[0], /ALTER TABLE workspaces/)
-  assert.deepEqual(preview.pendingMigrations[1].statements, [])
-  assert.deepEqual(readFileSync(file), bytes)
-  assert.deepEqual(readdirSync(root), ['tenon.sqlite'])
-  const report = db('migrate')
-  assert.deepEqual(report.appliedNow, ids)
-  assert.deepEqual(report.pendingMigrations, [])
-  const repeat = db('migrate')
-  assert.deepEqual(repeat.appliedNow, [])
-  assert.deepEqual(repeat.alreadyApplied, report.appliedNow)
-  assert.deepEqual(repeat.appliedMigrations, report.appliedMigrations)
-  assert.equal(db('status').installedTables.schema_migrations, ids.length)
-  const upgraded = new DatabaseSync(file, { readOnly: true })
-  try {
-    assert(upgraded.prepare("SELECT 1 FROM pragma_table_info('workspaces') WHERE name='version'").get())
-    assert.equal(upgraded.prepare("SELECT campaign_id FROM redeem_codes WHERE code='LEGACY'").get()?.campaign_id, null)
-    assert.deepEqual({ ...upgraded.prepare("SELECT status, stripe_refund_json FROM orders WHERE id='old-order'").get() },
-      { status: 'paid', stripe_refund_json: null })
-    assert.equal(upgraded.prepare('SELECT updated_at FROM roles').get()?.updated_at, 42)
-  } finally { upgraded.close() }
+  assert.deepEqual([status.kind, status.mode, status.envMode, status.schemaVersion], ['sqlite', 'sandbox', 'sandbox', 2])
+  assert.equal(status.installedTables.schema_migrations, ids.length)
+  assert.deepEqual(status.pendingMigrations, [])
+  assert.deepEqual(db('migrate').appliedNow, [])
   const active = new DatabaseSync(file)
-  try {
-    active.exec("DELETE FROM schema_migrations WHERE id='0002_roles_updated_at'")
-    assert.equal(db('status').pendingMigrations[0].id, '0002_roles_updated_at')
-    assert.equal(db('migrate', '--dry-run').appliedMigrations.length, ids.length - 1)
-  } finally { active.close() }
+  active.prepare('DELETE FROM schema_migrations WHERE id=?').run(ids[0])
+  active.close()
+  const bytes = readFileSync(file)
+  assert.equal(db('migrate','--dry-run').pendingMigrations[0].id, ids[0])
+  assert.deepEqual(readFileSync(file), bytes)
+  assert.deepEqual(db('migrate').appliedNow,[ids[0]])
 })
 
 test('生成时解析依赖、拒绝相互冲突的选择和无效数据库', t => {
@@ -451,7 +394,7 @@ test('最小项目加装模块后可补齐旧账户，移除后的快照默认�
   before.close()
   assert(run('remove', 'affiliate', 'billing', '--dir', root).ok)
   const info = db('inspect')
-  assert.deepEqual([info.kind, info.mode, info.envMode, info.schemaVersion], ['sqlite', 'sandbox', 'sandbox', 1])
+  assert.deepEqual([info.kind, info.mode, info.envMode, info.schemaVersion], ['sqlite', 'sandbox', 'sandbox', 2])
   assert.deepEqual(info.retainedTables.plans, { module: 'billing', rows: 3 })
   assert.deepEqual(info.retainedTables.referrals, { module: 'affiliate', rows: 1 })
   assert.deepEqual(info.unmanagedTables, { 'local"notes': 1 })
@@ -542,7 +485,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert.deepEqual(modify('disable').config.features, [])
   assert.equal(read(journal), original)
   assert.equal(read('.tenonbox.json'), manifest)
-  assert.match(read('src/platform/db/schema.sqlite.ts'), /sqliteTable\('posts'/)
+  assert.match(read('src/modules/content/schema.sqlite.ts'), /table\('posts'/)
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert.equal(checkArch(root).status, 0)
   history()
@@ -562,7 +505,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert(!existsSync(file(journal)))
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert.ok(JSON.parse(read('package-lock.json')).packages['node_modules/react-markdown'])
-  assert(!read('src/platform/db/schema.sqlite.ts').includes("sqliteTable('posts'"))
+  assert(!read('src/platform/db/schema.sqlite.ts').includes('/content/'))
   assert.match(modify('enable').error, /add .*--source/)
   assert.equal(checkArch(root).status, 0)
   const upgrade = run('check', '--dir', root, '--source', '.')
@@ -620,8 +563,8 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
     if (database === 'd1') {
       const routes = ['blog.index', 'blog.$slug', 'cases', 'pricing', 'showcase']
       const checkRoutes = (installed: boolean) => {
-        for (const route of routes) assert.equal(existsSync(join(dir, 'src/routes', route + '.tsx')), installed)
-        assert(existsSync(join(dir, 'src/routes/index.tsx')))
+        for (const route of routes) assert.equal(existsSync(join(dir, 'src/routes', '{-$locale}.' + route + '.tsx')), installed)
+        assert(existsSync(join(dir, 'src/routes/{-$locale}.index.tsx')))
         check()
       }
       checkRoutes(false)
@@ -643,33 +586,34 @@ test('生成项目按框架和数据库装配 CI，更新、加装和移除保�
   }
 })
 
-test('升级旧布局只清理未定制的受管文件，冲突时整批暂停', t => {
-  const root = temporaryRoot(t)
-  assert.ok(run('create', root, '--framework', 'start').ok)
-  const path = join(root, '.tenonbox.json')
-  const original = JSON.parse(readFileSync(path, 'utf8'))
-  original.format = 2
-  const paths = ['adapters/start/package-lock.json', 'adapters/start/src/meta.ts', 'src/domain/domain.test.ts', 'tests/workbench.spec.ts', 'src/platform/cli.test.ts', 'tests/matrix.mjs']
-  const content = '// 旧版测试'
-  for (const name of paths) {
-    mkdirSync(dirname(join(root, name)), { recursive: true })
-    writeFileSync(join(root, name), content)
-    original.files[name] = createHash('sha256').update(content).digest('hex')
-  }
-  writeFileSync(join(root, 'adapters/start/own.ts'), '// 自定义入口')
-  writeFileSync(path, JSON.stringify(original))
-  const update = (...args: string[]) => run('update', '--dir', root, '--source', '.', ...args)
-  assert.deepEqual(update('--dry-run').plan.remove.sort(), paths.toSorted())
-  const custom = join(root, paths[0])
-  writeFileSync(custom, '// 定制测试')
-  assert.deepEqual(update().plan.conflicts, [paths[0]])
-  for (const name of paths) assert.ok(existsSync(join(root, name)))
-  writeFileSync(custom, content)
-  assert.ok(update().ok)
-  for (const name of paths) assert.ok(!existsSync(join(root, name)))
-  assert.equal(readFileSync(join(root, 'adapters/start/own.ts'), 'utf8'), '// 自定义入口')
-  assert.deepEqual(update('--dry-run').plan.remove, [])
-  assert.equal(checkArch(root).status, 0)
+test('模块安装保持本地源码、部署标识、工作流、脚本和自选依赖，拒绝偷换发行版本', t => {
+  const root = temporaryRoot(t), dest = join(root, 'site'), source = join(root, 'release')
+  assert(run('create', source).ok)
+  assert(run('create', dest, '--preset', 'minimal').ok)
+  const load = (path:string) => readFileSync(join(dest, path), 'utf8')
+  const save = (path:string, text:string) => writeFileSync(join(dest,path), text)
+  const pkg = JSON.parse(load('package.json'))
+  pkg.scripts.local = 'echo ok'
+  pkg.dependencies['lucide-react'] = '1.93.0'
+  save('package.json', JSON.stringify(pkg))
+  save('wrangler.jsonc', '// deployment')
+  save('.github/workflows/verify.yml', '# local')
+  save('src/domain/index.ts', load('src/domain/index.ts') + '\n// local')
+  assert(!existsSync(join(dest, '.claude')))
+  assert(run('init-skills', 'claude', '--dir', dest).ok)
+  assert(existsSync(join(dest,'.claude/skills/tenon-quality-audit/SKILL.md')))
+  const add = () => run('add','billing','--dir',dest,'--source',source)
+  assert(add().ok)
+  assert(load('src/domain/index.ts').endsWith('// local'))
+  assert(run('remove','billing','--dir',dest).ok)
+  assert.equal(load('wrangler.jsonc'), '// deployment')
+  assert.equal(load('.github/workflows/verify.yml'), '# local')
+  assert.deepEqual(JSON.parse(load('package.json')),pkg)
+  const before=load('.tenonbox.json')
+  const path = join(source,'package.json')
+  writeFileSync(path, JSON.stringify({...JSON.parse(readFileSync(path,'utf8')),version:'99.0.0'}))
+  assert.match(add().error,/版本不同/)
+  assert.equal(load('.tenonbox.json'),before)
 })
 
 test('品牌首页预设仅选已登记区块，无效输入不会创建项目', t => {

@@ -37,7 +37,7 @@ tests/
 **/.npmrc
 **/*.db*
 **/*.sqlite*
-!src/platform/db/schema.sqlite.ts
+!src/**/*.sqlite.ts
 **/*.pem
 **/*.key
 **/*.tenon

@@ -1,77 +1,64 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { allModules, modules } from './modules.mjs'
 
 export const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
 
-// 共享入口保留普通 TS/TSX。只移除明确标注归属的整行或连续区段，
-// 保留选中区段的标记，项目内的 CLI 可以再次离线裁剪。
-export function assemble(name, input, selected, context) {
-  if (name === '.github/workflows/verify.yml' && context) return workflow(context)
-  if (name === 'package.json' || name === 'package-lock.json') {
-    const pkg = JSON.parse(input)
-    const root = pkg.packages?.[''] ?? pkg
-    const removed = []
-    const required = new Set(selected.flatMap(key => modules[key].npmDeps))
-    for (const dep of new Set(allModules.flatMap(key => modules[key].npmDeps))) {
-      if (required.has(dep)) continue
-      for (const group of ['dependencies', 'devDependencies']) {
-        if (Object.hasOwn(root[group] ?? {}, dep)) {
-          delete root[group][dep]
-          removed.push(dep)
-        }
-      }
-    }
-    if (!removed.length) return input
-    if (pkg.packages) pruneLock(pkg.packages, removed)
-    return json(pkg)
+const groups = ['dependencies', 'devDependencies', 'scripts']
+export function templatePackage(pkg, selected) {
+  const required = new Set(selected.flatMap(key => modules[key].npmDeps))
+  const target = structuredClone(pkg)
+  for (const dep of allModules.flatMap(key => modules[key].npmDeps)) {
+    if (required.has(dep)) continue
+    for (const group of ['dependencies', 'devDependencies']) delete target[group][dep]
   }
-  if (!/^src\/.*\.tsx?$/.test(name)) return input
-  const source = input.toString()
-  const stack = []
-  const lines = source.split('\n').filter((line, i) => {
-    const marker = line.match(/(?:\/\/ |\{\/\* )@(module|only|end)(?: (\w+))?(?: \*\/\})?\r?$/)
-    if (!marker) return !stack.includes(false)
-    const [, kind, key] = marker
-    if (kind === 'end' ? key || !stack.length : !allModules.includes(key))
-      throw new Error(name + ':' + (i + 1) + ' 无效模块标记')
-    const active = !stack.includes(false)
-    if (kind === 'end') { stack.pop(); return active }
-    if (kind === 'module') stack.push(selected.includes(key))
-    return active && selected.includes(key)
-  })
-  if (stack.length) throw new Error(name + ' 模块区段未结束')
-  return Buffer.from(lines.join('\n'))
+  return target
 }
 
-// npm lockfile v3。沿实际安装位置向上解析，保留共享、开发、可选和 peer 依赖。
-function pruneLock(packages, removed) {
-  function reachable(seeds, extraRoot = []) {
-    const keep = new Set(seeds)
-    for (const path of keep) {
-      const pkg = packages[path]
-      const deps = Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies, ...pkg.peerDependencies,
-        ...(!path && pkg.devDependencies) })
-      if (!path) deps.push(...extraRoot)
-      for (const dep of deps) {
-        let parent = path
-        while (true) {
-          const candidate = (parent ? parent + '/' : '') + 'node_modules/' + dep
-          if (packages[candidate]) { keep.add(candidate); break }
-          if (!parent) break
-          parent = parent.slice(0, Math.max(0, parent.lastIndexOf('/node_modules/')))
-        }
-      }
-    }
-    return keep
-  }
-  // npm 可省略可选依赖自身的节点，却仍按锁文件校验它的间接依赖。
-  // 只删除可证明由移除模块独占的节点；原锁中无法从根追踪的节点及其依赖保持不变。
-  const before = reachable([''], removed)
-  const keep = reachable(['', ...Object.keys(packages).filter(path => !before.has(path))])
-  for (const path of before) if (!keep.has(path)) delete packages[path]
+export function packageBase(pkg) {
+  return Object.fromEntries(groups.map(key => [key, pkg[key] ?? {}]))
 }
 
-// 从项目清单重新生成，允许以已裁剪的项目作为下一次发行源。
-function workflow({ database }) {
+// 按字段做三方合并。当项目和发行版同时改了同一依赖时，不替用户决定版本。
+export function mergePackage(base, current, incoming, conflicts) {
+  const merged = structuredClone(current)
+  for (const group of groups) {
+    const prior = base[group], next = incoming[group]
+    const mine = merged[group] ??= {}
+    for (const key of new Set([...Object.keys(prior), ...Object.keys(next)])) {
+      if (prior[key] === next[key] || mine[key] === next[key]) continue
+      if (mine[key] !== prior[key]) {
+        conflicts.push('package.json#' + group + '.' + key)
+        continue
+      }
+      if (next[key] === undefined) delete mine[key]
+      else mine[key] = next[key]
+    }
+  }
+  return merged
+}
+
+// 在一次性目录里让 npm 解析 peer、可选和跨平台依赖。规划失败不触碰项目。
+export function lockfile(pkg, seed) {
+  const dir = mkdtempSync(join(tmpdir(), 'tenon-lock-'))
+  try {
+    writeFileSync(join(dir, 'package.json'), pkg)
+    writeFileSync(join(dir, 'package-lock.json'), seed)
+    const npm = join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
+    const args = ['install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1']
+    const command = existsSync(npm) ? [process.execPath, npm] : ['npm']
+    const result = spawnSync(command[0], [...command.slice(1), ...args], { cwd:dir, windowsHide:true, encoding:'utf8' })
+    if (result.status !== 0) {
+      const cause = result.error?.code ?? result.stderr?.match(/npm error code (\w+)/)?.[1] ?? result.status
+      throw new Error('npm 解析依赖失败（' + cause + '），请检查 npm 与依赖来源')
+    }
+    return readFileSync(join(dir,'package-lock.json'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+export function workflow({ database }) {
   const postgres = database === 'pg' ? `
     services:
       postgres:

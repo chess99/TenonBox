@@ -1,9 +1,9 @@
 export type OwnershipTier = 'starter' | 'generated' | 'managed' | 'user'
 
 export const starterFiles = [
-  'src/product.json', 'src/ui/site.json', 'public/tenon.svg', 'public/social.svg', 'README.md',
+  'src/product.json', 'src/ui/site.json', 'public/tenon.svg', 'public/social.svg', 'README.md', 'wrangler.jsonc', '.github/workflows/verify.yml',
 ] as const
-export const generatedFiles = ['.github/workflows/verify.yml', 'wrangler.jsonc', '.tenonbox.json'] as const
+export const generatedFiles = ['package.json', 'package-lock.json', '.tenonbox.json'] as const
 
 export function fileOwnership(path: string, distributed: Set<string>): OwnershipTier {
   if ((starterFiles as readonly string[]).includes(path)) return 'starter'
