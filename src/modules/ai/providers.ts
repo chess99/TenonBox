@@ -1,3 +1,4 @@
+import { errorText, requestLanguage } from '../../platform/request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { predict, pollLease, runModel } from '../../providers/models.ts'
 import type { Queue } from '../../providers/queue.ts'
@@ -51,5 +52,8 @@ export async function health(repo: Repo, now: number, queues: Record<string, num
   if (queues.aiFailed24h) alerts.push('review_recent_ai_failures')
 }
 
-export const handle: ProviderModule['handle'] = async (_path, _request, raw, env, mutate) =>
-  Response.json(await runModel(env, mutate, object(JSON.parse(raw))))
+export const handle: ProviderModule['handle'] = async (_path, request, raw, env, mutate) => {
+  const result = await runModel(env, mutate, object(JSON.parse(raw)))
+  if (result.error) result.error = errorText(result.error, requestLanguage(request))
+  return Response.json(result)
+}

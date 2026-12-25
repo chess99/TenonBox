@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sql } from 'drizzle-orm'
-import { message, renderMessage } from '../contracts/messages.ts'
+import { DomainError, failure, message, renderMessage } from '../contracts/messages.ts'
 import { enabled } from '../product.ts'
 import { fixture, other } from './fixtures.ts'
 import { errorText, localizedResults } from './request-locale.ts'
@@ -23,6 +23,10 @@ test('结构化文案只解释已登记的字段，保留用户内容和动态�
   assert.equal(errorText(message('input.invalid', { name:'email' }), 'en'), 'Invalid value for email.')
   assert.equal(errorText(message('input.invalid', { name:'email' }), 'zh'), '参数 email 格式不正确')
   assert.equal(renderMessage('{"code":"__proto__"}','en'), undefined)
+  const invalid = new DomainError(failure('error.order.settled'),409)
+  assert.equal(invalid.code,'error.order.settled')
+  assert.equal(errorText(invalid.payload,'en'), 'This order has already been settled.')
+  assert.equal(errorText(invalid.payload,'zh'), '订单已结算')
 })
 
 test('同一份积分和通知数据可按请求切换语言，操作员备注不做推断', { skip: !enabled('billing') }, async t => {
@@ -48,5 +52,16 @@ test('同一份积分和通知数据可按请求切换语言，操作员备注�
     assert.ok(notifications.items.some((row:{body:string;title:string}) => row.body === text && row.title === title))
     const ledger = await request('ledger')
     assert.equal(ledger.items.find((row:{amount:number}) => row.amount === 27).reason, note)
+  }
+})
+
+test('参数约束错误在 HTTP 边界渲染为请求语言，不返回内部消息 JSON', async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const { headers } = await register()
+  for (const language of ['zh','en']) {
+    const response = await execute('actions/my.timeline', {limit:101}, { ...headers,'x-tenon-language':language })
+    assert.equal(response.status,400)
+    assert.equal((await response.json()).error, language === 'zh' ? '参数 limit 格式不正确' : 'Invalid value for limit.')
   }
 })
