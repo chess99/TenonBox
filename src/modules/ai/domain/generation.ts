@@ -1,9 +1,11 @@
 import { failure } from '../../../contracts/messages.ts'
 import { reserve } from "../../billing/domain/credits.ts"
-import { check, costs, log, mine, owned } from "../../../domain/model.ts"
+import { check, log, mine, owned } from "../../../domain/model.ts"
 import type { Context, DomainState, Task, User } from "../../../domain/model.ts"
 import { operation, str } from "../../../domain/operation.ts"
 import { render } from "./render.ts"
+
+export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 }
 
 function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"],
                 prompt: string, style = "alpine:3:4", conversationId?: string, chatModel?: string) {

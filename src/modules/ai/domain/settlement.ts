@@ -3,6 +3,19 @@ import { settleCredits } from '../../billing/domain/credits.ts'
 import { check, log, mine, type DomainState, type Task } from '../../../domain/model.ts'
 import type { TenonModule } from '../../../domain/module.ts'
 
+// 已派发但缺少可查询编号时，缩短等待时间且不再派发。
+export const dispatchTimeout = 300_000
+export const taskTimeout = 3_600_000
+
+export function taskTimedOut(task: Task, now: number) {
+  const limit = task.dispatchedAt !== undefined && !task.predictionId ? dispatchTimeout : taskTimeout
+  return now - (task.dispatchedAt ?? task.createdAt) > limit
+}
+
+export function taskResult({ id, status, error }: Task) {
+  return { taskId: id, status, pending: status === 'pending', ...(status === 'failed' && error && { error }) }
+}
+
 type Reason = 'timeout' | 'refund'
 export function settle(s:DomainState, task:Task, now:number, success:boolean, error?:string, reason?:Reason) {
   check(task.status === 'pending', failure('error.task.ended'), 409)

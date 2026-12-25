@@ -1,8 +1,8 @@
-import { timeout } from '../domain/settlement.ts'
+import { taskResult, taskTimedOut, timeout } from '../domain/settlement.ts'
 import { hasBucket, storeMedia } from "./storage.ts"
 import { history } from "../domain/generation.ts"
 import { execute } from "../../../domain/index.ts"
-import { taskResult, taskTimedOut, type Context, type DomainState, type Task } from "../../../domain/model.ts"
+import type { Context, DomainState, Task } from "../../../domain/model.ts"
 import { ensure, first, https, object, post, string } from "../../../providers/http.ts"
 import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
 import { isOpenRouter, modelConfig } from '../config.ts'

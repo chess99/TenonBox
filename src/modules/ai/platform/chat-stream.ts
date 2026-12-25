@@ -1,8 +1,9 @@
 import { requestLanguage, errorText } from '../../../platform/request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { history, sandboxChat } from '../domain/generation.ts'
-import { settle, timeout } from '../domain/settlement.ts'
-import { taskTimedOut, type Task } from '../../../domain/model.ts'
+import { settle, taskTimedOut, timeout } from '../domain/settlement.ts'
+import type { Task } from '../../../domain/model.ts'
+import { taskRows } from './db/holds.ts'
 import { streamAnswer } from '../providers/chat-stream.ts'
 import { chatModels } from '../config.ts'
 import { sessionDigest, sessionUser } from '../../../platform/auth.ts'
@@ -72,7 +73,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     const user = sessionUser(q.s, session)
     check(user, '请重新登录', 401)
     if (wallet) await q.wallet(user.id, {task:id})
-    else await q.taskRows(sql`id=${id} AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`, false)
+    else await taskRows(q, sql`id=${id} AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`, false)
   }
   const owned = (s: Awaited<ReturnType<typeof read>>) => {
     const t = s.domain.tasks.find(t => t.id === id && t.userId === sessionUser(s, session)?.id)

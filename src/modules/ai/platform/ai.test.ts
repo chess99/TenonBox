@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../../../product.ts'
 import { sql } from 'drizzle-orm'
-import { maintain, write } from '../../../platform/db/select.ts'
+import { maintain, read, write } from '../../../platform/db/select.ts'
+import { dispatchTimeout, taskTimeout } from '../domain/settlement.ts'
 import { snapshot } from '../../../platform/backup.ts'
 import { checkDisabled, fixture, other } from '../../../platform/fixtures.ts'
 
@@ -180,6 +181,44 @@ test('101 轮对话保留首轮标题，101 个对话均可分页，隔离账户
   assert.equal(new Set(page.items.map((v: { id: string }) => v.id)).size, 100)
   assert.deepEqual((await query('my.conversations', { offset: 100 })).items, [chat])
   t.diagnostic('101 轮首条与标题一致，101 个会话末页可查')
+})
+
+test('已用尽的积分批次随预占载入，两个超时边界均只在超过时释放', { skip: !enabled('ai') || !enabled('billing') }, async t => {
+  const { db, register, execute } = await fixture({ OPENAI_API_KEY: 'fake' })
+  t.after(() => db.close())
+  await write(db, async () => {}, s => {
+    s.domain.settings = { signupCredits: 2, signupDays: 30, submissionPrice: 500 }
+  })
+  const { user, headers } = await register()
+  const create = async () => {
+    const response = await execute('actions/ai.create', { kind: 'text', prompt: '耗尽批次' }, headers)
+    assert.equal(response.status, 200)
+    return (await response.json()).taskId
+  }
+  const dispatched = await create(), queued = await create()
+  const start = Date.now()
+  await db.atomic([
+    { query: sql`UPDATE tasks SET dispatched_at=${start} WHERE id=${dispatched}`, expected: 1 },
+    { query: sql`UPDATE tasks SET dispatched_at=${start}, prediction_id='job' WHERE id=${queued}`, expected: 1 },
+  ])
+  const selected = await read(db, q => q.wallet(user.id, { task: dispatched }), { workspaces: [] })
+  assert.equal(selected.domain.batches.length, 1)
+  assert.equal(selected.domain.batches[0].remaining, 0)
+  assert.deepEqual(selected.domain.tasks[0].holds, [{ batchId: selected.domain.batches[0].id, amount: 1 }])
+
+  let now = start
+  t.mock.method(Date, 'now', () => now)
+  for (const [elapsed, balance] of [
+    [dispatchTimeout, 0], [dispatchTimeout + 1, 1], [taskTimeout, 1], [taskTimeout + 1, 2],
+  ]) {
+    now = start + elapsed
+    await maintain(db)
+    const { data } = await (await execute('state', undefined, headers)).json()
+    assert.deepEqual([data.balance, data.reserved], [balance, 2 - balance])
+  }
+  const rows = await snapshot(db)
+  assert.equal(rows.credit_ledger.filter(row => row.type === 'release').length, 2)
+  assert.equal(rows.credit_batches[0].remaining, 2)
 })
 
 test('生产超时只释放一次，过期批次不再返还，其他工作区不受影响', { skip: !enabled('ai') || !enabled('billing') }, async t => {

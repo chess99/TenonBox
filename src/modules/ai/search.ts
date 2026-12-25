@@ -41,7 +41,7 @@ export async function conversationRows(repo: Repo, workspace: string, user: stri
 }
 
 export default {
-  services: { conversationPage, conversationRows },
+  services: { conversationPage },
   lists: {
     'ai.tasks': () => list('tasks', sql`id,user_id,kind,status,cost,created_at,finished_at,progress,provider`,
       ['id', 'user_id', 'kind', 'status', 'provider'], { account: 'name' }),

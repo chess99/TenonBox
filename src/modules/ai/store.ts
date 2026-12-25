@@ -1,6 +1,8 @@
 import { downloadWork } from './providers/models.ts'
 import { media, mediaType } from './domain/render.ts'
-import type { Task } from '../../domain/model.ts'
+import { historySize, type Task } from '../../domain/model.ts'
+import { conversationRows } from './search.ts'
+import { creditHolds } from './platform/db/holds.ts'
 import { chatStream } from './platform/chat-stream.ts'
 import { hasStorage, hasBucket } from './providers/storage.ts'
 import { sessionDigest, sessionUser } from '../../platform/auth.ts'
@@ -13,6 +15,15 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'ai',
+  creditHolds,
+  async workspace(q, { id, workspace, needs, first }) {
+    const d = q.s.domain
+    if (needs('/', '/create', '/studio')) d.tasks = await first('tasks')
+    if (needs('/chat')) {
+      const items = await conversationRows(q.repo, workspace, id, historySize + 1)
+      d.conversationSummaries = { userId: id, items }
+    }
+  },
   async prepare(q, name, input, id) {
     const item = text(input.id)
     if (['ai.create', 'ai.finish', 'ai.deleteWork', 'ai.chat', 'ai.deleteChat'].includes(name))
