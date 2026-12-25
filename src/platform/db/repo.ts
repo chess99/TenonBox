@@ -56,6 +56,16 @@ function encode(key: Table, data: Row) {
 type Source = () => readonly object[] | undefined
 type Context = { space: (userId:string) => Promise<string>; provision?: string; seeding?: boolean }
 
+type WritePolicy = {
+  parent?: boolean
+  prepareInsert?(row: Row, read: Reader, seeding: boolean): Promise<void>
+  onConflict?: SQL
+  update?(change: {
+    before: Readonly<Row>; after: Readonly<Row>; now: number
+    assignments: Map<string, SQL>; where: SQL
+  }): void
+}
+
 // 只有显式声明 replace 的完整集合允许删除。查询结果、追加流水和局部子表默认为非破坏性。
 export class UnitOfWork {
   private changes: ((repo: Repo, context: Context) => Promise<void>)[] = []
@@ -63,12 +73,19 @@ export class UnitOfWork {
   private updates: Write[] = []
   private deletes: Write[] = []
   private parents: Write[] = []
+  private policies = new Map<Table, WritePolicy>()
+
+  registerWrites(key: keyof typeof schema, policy: WritePolicy) {
+    layout(key)
+    if (this.policies.has(key)) throw new Error('重复注册表写入策略 ' + key)
+    this.policies.set(key, policy)
+  }
 
   append(key: Table, source: Source) {
     const loaded = new Set(source())
-    this.changes.push(async (_repo, context) => {
+    this.changes.push(async (repo, context) => {
       for (const item of source() ?? []) {
-        if (!loaded.has(item)) await this.create(key, encode(key, item as Row), context)
+        if (!loaded.has(item)) await this.create(key, encode(key, item as Row), repo.rows, context)
       }
     })
   }
@@ -92,53 +109,38 @@ export class UnitOfWork {
           continue
         }
         if (key === 'users' && row.id === context.provision) continue
-        if (key === 'plans' && !context.seeding) {
-          const [last] = await repo.rows(sql`SELECT COALESCE(MAX(sort_order), -1) AS n FROM plans`)
-          row.sort_order = Number(last.n) + 1
-        }
-        await this.create(key, row, context)
+        await this.create(key, row, repo.rows, context)
       }
       if (mode === 'replace') for (const row of loaded.values())
         this.deletes.unshift({ query: sql`DELETE FROM ${table(key)} WHERE ${whereKey(pk, row)}`, expected: 1 })
     })
   }
 
-  private async create(key:Table, row:Row, context: Context) {
+  private async create(key: Table, row: Row, read: Reader, context: Context) {
+    const policy = this.policies.get(key)
+    if (policy?.prepareInsert) await policy.prepareInsert(row, read, !!context.seeding)
     if (row.workspace_id === undefined && columns(key).some(c => c.name === 'workspace_id'))
       row.workspace_id = row.user_id && row.user_id !== 'system' ? await context.space(String(row.user_id)) : null
     const query = insert(key, row)
-    if (key === 'redeemCampaignClaims') query.append(sql` ON CONFLICT (campaign_id, user_id) DO NOTHING`)
-    const parent = ['users','workspaces','workspaceMembers','plans','subscriptions','serviceAccounts'].includes(key)
+    if (policy?.onConflict) query.append(policy.onConflict)
+    const parent = policy?.parent || ['users','workspaces','workspaceMembers'].includes(key)
     const target = parent ? this.parents : this.inserts
     target.push({query, expected:1})
   }
 
   private update(key: Table, pk: string[], row: Row, after: Row) {
-    const changed = Object.keys(row).filter(k => row[k] !== after[k])
-    if (!changed.length) return
+    const assignments = new Map<string, SQL>()
+    for (const field of Object.keys(row)) {
+      if (row[field] !== after[field]) assignments.set(field, sql`${sql.identifier(field)} = ${after[field]}`)
+    }
+    if (!assignments.size) return
     const where = whereKey(pk, row), now = Date.now()
     if ('status' in row) where.append(sql` AND status = ${row.status}`)
-    if (key === 'identityAccounts' && changed.includes('password')) where.append(sql` AND password = ${row.password}`)
+    if (key === 'identityAccounts' && assignments.has('password')) where.append(sql` AND password = ${row.password}`)
     if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
+    this.policies.get(key)?.update?.({ before: row, after, now, assignments, where })
 
-    if (key === 'redeemCodes' && changed.includes('used_count')) where.append(sql` AND disabled_at IS NULL AND used_count < limit_count AND expires_at > ${now}
-      AND (campaign_id IS NULL OR EXISTS (
-        SELECT 1 FROM redeem_campaigns WHERE id=redeem_codes.campaign_id AND status='active'
-      ))`)
-    if (key === 'redeemCodes' && changed.includes('disabled_at'))
-      where.append(row.disabled_at == null ? sql` AND disabled_at IS NULL` : sql` AND disabled_at=${row.disabled_at}`)
-    if (key === 'redeemClaims' && changed.includes('rights_json'))
-      where.append(row.rights_json == null ? sql` AND rights_json IS NULL` : sql` AND rights_json=${row.rights_json}`)
-    if (key === 'creditBatches') {
-      const debit = Number(row.remaining) - Number(after.remaining)
-      if (debit > 0) where.append(sql` AND remaining >= ${debit}`)
-      where.append(sql` AND remaining = ${row.remaining} AND spent = ${row.spent}`)
-    }
-
-    const set = changed.map(k => {
-      if (key === 'redeemCodes' && k === 'used_count') return sql`used_count = used_count + 1`
-      return sql`${sql.identifier(k)} = ${after[k]}`
-    })
+    const set = [...assignments.values()]
     if (key === 'users') set.push(sql`updated_at = ${now}`)
     this.updates.push({ query: sql`UPDATE ${table(key)} SET ${sql.join(set, sql`, `)} WHERE ${where}`, expected: 1 })
   }
