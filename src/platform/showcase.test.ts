@@ -114,7 +114,7 @@ test('投稿管理仅限作者和管理员，公开投影排除修改意见；�
   assert.equal(data.submissions[0].status, 'withdrawn')
 })
 
-test('恢复旧投稿快照：保留订单与公开状态，缺省三列保留为空值', { skip: !enabled('showcase') }, async t => {
+test('恢复保留表时拒绝缺列，完整快照保留投稿订单和审核结果', { skip: !enabled('showcase') }, async t => {
   const { db, register, execute } = await fixture()
   const target = await sqliteStore(':memory:')
   t.after(async () => { await db.close(); await target.close() })
@@ -131,12 +131,15 @@ test('恢复旧投稿快照：保留订单与公开状态，缺省三列保留�
   const archive = verify(await backup(db, password), password)
   // 旧表可随已移除的模块保存在 retained 中。
   const [row] = archive.tables.submissions
+  const original = { ...row }
   for (const col of ['review_note', 'review_version', 'cover']) delete row[col]
   archive.tables.schema_migrations = archive.tables.schema_migrations.filter(r => !String(r.id).startsWith('0009'))
   archive.retained = { submissions: [row] }
   delete archive.tables.submissions
+  await assert.rejects(restore(target, archive, true))
+  archive.retained.submissions = [original]
   await restore(target, archive, true)
   const saved = (await snapshot(target)).submissions[0]
   assert.deepEqual([saved.id, saved.status, saved.order_id, saved.cover, saved.review_note, saved.review_version],
-    [id, 'approved', orderId, null, null, null])
+    [id, 'approved', orderId, original.cover, original.review_note, original.review_version])
 })

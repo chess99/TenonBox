@@ -97,14 +97,8 @@ for (const kind of ['sqlite','d1']) test(kind+' 渠道申请、注册归因、�
   const legacy=structuredClone(archive)
   for(const name of ['affiliate_partners','affiliate_channels','affiliate_sources','affiliate_allocations','affiliate_payments'])delete legacy.tables[name]
   const old=await sqliteStore(':memory:');t.after(()=>old.close())
-  // 新渠道分配记录不能伪装为旧快照。真实旧版的佣金仅含用户、金额、解冻时间。
   await assert.rejects(restore(old,legacy,true),/备份数据/)
-  for(const row of legacy.tables.orders) if(row.commission_json){
-    const c=JSON.parse(String(row.commission_json));delete c.channelId;delete c.basisPoints
-    row.commission_json=JSON.stringify(c)
-  }
-  await restore(old,legacy,true)
-  assert.equal((await snapshot(old)).withdrawals[0].status,'paid')
+  assert.equal((await snapshot(old)).users.length,0)
 })
 
 test('预演只读，登录用户按需补码，指定批次和连续补齐均可重试', {
@@ -226,14 +220,13 @@ test('已有账户启用计费和推广后补齐商品与邀请码，重试保�
   assert.deepEqual((await snapshot(db)).plans, [])
 })
 
-test('旧版快照兼容，历史表只允许受管行，重新安装后复核类型和归属', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
+test('保留表只允许受管行，重新安装后复核类型和归属', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
   const { db, register } = await fixture()
   const target = await sqliteStore(':memory:')
   t.after(async () => { await db.close(); await target.close() })
   await register()
   const password = crypto.randomUUID()
   const archive = verify(await backup(db, password), password)
-  delete archive.scope
   delete archive.retained
   const invalid = (retained: typeof archive.tables) =>
     assert.rejects(restore(target, { ...archive, retained }, true, false, { skipRetained: true }), /备份数据/)
@@ -242,7 +235,7 @@ test('旧版快照兼容，历史表只允许受管行，重新安装后复核�
   await invalid({ referrals: [{ code: {} }] })
   await invalid({ referrals: archive.tables.referrals })
   const referrals = archive.tables.referrals
-  archive.tables.referrals = []
+  delete archive.tables.referrals
   await invalid({ referrals: [{ ...referrals[0], user_id: 'missing' }] })
   archive.tables.referrals = referrals
   await restore(target, archive, true)

@@ -68,6 +68,11 @@ test('Turso libSQL 真实文件：业务注册、原子回滚、自建表与备�
     assert.deepEqual(values,[1,2,3,4,5,6])
     await db.orm.delete(custom).where(eq(custom.id,'one'))
     await seed(db)
+    if (enabled('billing')) {
+      await db.atomic([{query:sql`INSERT INTO credit_ledger(id,workspace_id,user_id,type,amount,reason,source_id,created_at)
+        SELECT 'e',id,'u','grant',42,'测试','u',1 FROM workspaces WHERE owner_user_id='u'`,expected:1}])
+      assert.equal((await snapshot(db)).credit_balances[0].balance,42)
+    }
     const pass = crypto.randomUUID()
     const archive = verify(await backup(db, pass), pass)
     const mirrorUrl = url.replace(/business\.db$/, 'restore.db')
@@ -75,6 +80,7 @@ test('Turso libSQL 真实文件：业务注册、原子回滚、自建表与备�
     try {
       await restore(mirror,archive,true)
       assert.equal((await snapshot(mirror)).users[0].id,'u')
+      if (enabled('billing')) assert.equal((await snapshot(mirror)).credit_balances[0].balance,42)
       await assert.rejects(restore(mirror,archive,true), /已有数据/)
     } finally { await mirror.close() }
     const dest = await sqliteStore(':memory:')
@@ -118,22 +124,26 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   const damaged = Buffer.from(bytes)
   damaged[damaged.length - 1] ^= 1
   assert.throws(() => verify(damaged, password))
+  assert.throws(() => verify(bytes.subarray(0,-1), password))
+  assert.throws(() => verify(Buffer.concat([bytes, Buffer.from('trailing')]), password))
+  const firstEnd = 32 + 20 + bytes.readUInt32BE(32)
+  const secondEnd = firstEnd + 20 + bytes.readUInt32BE(firstEnd)
+  assert.throws(() => verify(Buffer.concat([bytes.subarray(0, secondEnd), bytes.subarray(firstEnd)]), password))
   assert.throws(() => verify(bytes, crypto.randomUUID()))
   const archive = verify(bytes, password)
   await assert.rejects(restore(target, archive, false))
   assert.equal((await snapshot(target)).users.length, 0)
-  assert.equal(bytes.subarray(0, 8).toString(), 'TENONDB2')
+  assert.equal(bytes.subarray(0, 8).toString(), 'TENONDB3')
   assert.deepEqual(Object.keys(archive.tables).sort(), Object.values(schema).map(getTableName).sort())
   const broken = structuredClone(archive)
   broken.tables.workspaces[0].version = -1
   await assert.rejects(restore(target, broken, true))
-  delete broken.tables.workspaces[0].version
+  broken.tables.workspaces[0].version = 0
   if (enabled('agents')) broken.tables.agent_tokens[0].workspace_id = 'absent'
   else broken.tables.workspace_members[0].workspace_id = 'absent'
   await assert.rejects(restore(target, broken, true))
-  delete archive.tables.workspaces[0].version
-  delete archive.tables.schema_migrations
-  if (enabled('agents')) delete archive.tables.agent_tokens[0].credential_version
+  delete broken.tables.workspaces[0].version
+  await assert.rejects(restore(target, broken, true))
   const history = (await snapshot(target)).schema_migrations
   const outcomes = await Promise.allSettled([restore(target, archive, true), restore(target, archive, true)])
   assert.equal(outcomes.filter(v => v.status === 'fulfilled').length, 1)
@@ -147,8 +157,7 @@ test('快照篡改和错误口令无法解密，跨环境、非空库及并发�
   if (enabled('agents')) assert(state.agent_tokens[0].revoked_at)
 })
 
-// @module billing
-test('退款迁移之前的安装表与保留表备份均可恢复；有迁移记录的订单不能丢失请求凭据列', {
+test('已安装和保留的订单均要求完整退款列，不允许凭空补齐凭据', {
   skip: !enabled('billing'),
 }, async t => {
   const source = await sqliteStore(':memory:')
@@ -167,6 +176,8 @@ test('退款迁移之前的安装表与保留表备份均可恢复；有迁移�
     if (retained) { delete old.tables.orders; old.retained = { orders: rows } }
     await assert.rejects(restore(target, old, true))
     old.tables.schema_migrations = old.tables.schema_migrations.filter(row => row.id !== '0005_stripe_refund')
+    await assert.rejects(restore(target, old, true))
+    rows[0].stripe_refund_json = null
     await restore(target, old, true)
     const [row] = (await snapshot(target)).orders
     assert.equal(row.stripe_refund_json, null)
@@ -175,7 +186,7 @@ test('退款迁移之前的安装表与保留表备份均可恢复；有迁移�
   }
 })
 
-test('campaign backup restores paused state and gates; older backup preserves unnamed codes', { skip: !enabled('billing') }, async t => {
+test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照拒绝导入', { skip: !enabled('billing') }, async t => {
   const source = await sqliteStore(':memory:')
   const target = await sqliteStore(':memory:')
   const older = await sqliteStore(':memory:')
@@ -198,11 +209,8 @@ test('campaign backup restores paused state and gates; older backup preserves un
   oldArchive.retained = { redeem_codes: oldRows }
   delete oldArchive.tables.redeem_campaigns
   delete oldArchive.tables.redeem_campaign_claims
-  await restore(older, oldArchive, true)
-  const oldState = await snapshot(older)
-  assert.equal(oldState.redeem_codes[0].campaign_id, null)
-  assert.equal(oldState.redeem_claims[0].code, legacy.code)
-  assert.deepEqual(oldState.redeem_campaigns, [])
+  await assert.rejects(restore(older, oldArchive, true))
+  assert.equal((await snapshot(older)).users.length, 0)
   await write(source, async () => {}, s => {
     s.domain.redeemCampaigns = [{ id: 'campaign', name: 'Synth', status: 'paused', policy: 'once', createdAt: now }]
     s.domain.codes.push({ ...legacy, code: 'NAMED', campaignId: 'campaign' })
@@ -230,7 +238,6 @@ test('campaign backup restores paused state and gates; older backup preserves un
   assert.deepEqual(result.redeem_campaign_claims.map(row => ({ ...row })), archive.tables.redeem_campaign_claims)
   assert.equal(result.redeem_codes.find(row => row.code === 'NAMED')?.expires_at, legacy.expiresAt)
 })
-// @end
 
 test('原生 Node 备份命令只创建新文件，离线校验不连接数据库', async t => {
   const dir = resolve('.data')
@@ -245,6 +252,10 @@ test('原生 Node 备份命令只创建新文件，离线校验不连接数据�
     TENON_DATA_DIR: join(root, 'source') }
   const source = await sqliteStore(env.TENON_DATA_DIR)
   await seed(source)
+  const title = "A'B;\n🍀及汉字"
+  await source.unit(tx => tx.rows(sql`WITH RECURSIVE page(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM page WHERE n<145)
+    INSERT INTO app_config(key,value_json,updated_at)
+    SELECT 'archive:'||n,${JSON.stringify(title)},n FROM page`))
   await source.close?.()
   const cli = (command: string, file = filename, ...args: string[]) =>
     spawnSync(process.execPath, ['src/platform/backup.ts', command, file, ...args], {
@@ -257,6 +268,22 @@ test('原生 Node 备份命令只创建新文件，离线校验不连接数据�
     assert.equal(JSON.parse(result.stdout).scope, scope)
     assert.equal(verify(readFileSync(file), env.TENON_BACKUP_PASSWORD).scope, scope)
   }
+  const portable = join(root, 'd1.tenon'), dump = join(root, 'd1.sql')
+  const encrypted = cli('d1-backup', join(env.TENON_DATA_DIR, 'tenon.sqlite'), portable)
+  assert.equal(encrypted.status, 0, encrypted.stderr)
+  env.DATABASE_URL = 'invalid:'
+  const script = cli('d1-restore', portable, dump)
+  assert.equal(script.status, 0, script.stderr)
+  const local = new DatabaseSync(':memory:')
+  try {
+    const sql = readFileSync(dump, 'utf8')
+    local.exec(sql)
+    assert.equal(local.prepare("SELECT count(*) n FROM app_config WHERE key LIKE 'archive:%'").get()?.n, 145)
+    assert.equal(local.prepare("SELECT value_json FROM app_config WHERE key='archive:131'").get()?.value_json, JSON.stringify(title))
+    assert.throws(() => local.exec(sql), /meta_singleton/)
+    assert.equal(local.prepare('SELECT count(*) n FROM identity_sessions').get()?.n, 0)
+  } finally { local.close() }
+  env.DATABASE_URL = ''
   assert.equal(cli('backup').status, 0)
   const original = readFileSync(filename)
   assert.equal(cli('backup').status, 1)

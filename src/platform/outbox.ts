@@ -1,11 +1,11 @@
+import { enabled } from '../product.ts'
 import { botEndpoint } from './service-probes.ts'
 import { accountMail, sendMail, mailTemplate } from './account-mail.ts'
 import { readPresentation } from './site-presentation.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
 import { notificationPayload } from './notification-text.ts'
-import { access } from './db/repo.ts'
-import { write } from './db/select.ts'
-import { sql } from 'drizzle-orm'
+import { decode, readOnly } from './db/repo.ts'
+import { sql, type SQL } from 'drizzle-orm'
 import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
@@ -17,7 +17,7 @@ export function channels(env: Settings) {
   if (env.FEISHU_WEBHOOK_URL) active.push('feishu')
   if (env.WECOM_WEBHOOK_URL) active.push('wecom')
   if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) active.push('telegram')
-  if (accountMail(env).mode==='configured' || (env.TENON_SETTINGS_ENABLED==='true' && env.EMAIL_FROM)) active.push('ticket-email')
+  if (enabled('support') && (accountMail(env).mode==='configured' || (env.TENON_SETTINGS_ENABLED==='true' && env.EMAIL_FROM))) active.push('ticket-email')
   return active
 }
 
@@ -34,11 +34,10 @@ export function canFlush(env:Settings) {return channels(env).length>0 || setting
 async function send(store:RelationalDb, job: Delivery, env: Settings) {
   if(job.channel==='ticket-email') {
     // Only committed operator replies; recheck the ticket, workspace and verified owner at delivery.
-    // @module support
     const event=job.payload
     if(job.operation!=='ticket.reply' || event?.eventType!=='ticket.reply' || event?.version!==1 || event.facts?.actorRole!=='support')
       return 'Invalid ticket notification'
-    const [user]=await access(store,repo=>repo.rows(sql`SELECT u.email, c.value_json FROM users u JOIN tickets t ON t.user_id=u.id
+    const [user]=await readOnly(store,repo=>repo.rows(sql`SELECT u.email, c.value_json FROM users u JOIN tickets t ON t.user_id=u.id
       LEFT JOIN app_config c ON c.key=('contact-locale:' || u.id)
       WHERE t.id=${event.aggregateId} AND t.workspace_id=${event.workspaceId}
         AND u.id<>${event.facts?.actorId ?? ''} AND u.verified=${true} AND u.disabled_at IS NULL`),{workspaces:[]})
@@ -48,8 +47,6 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
     const lang=user.value_json==='"zh"'?'zh':'en'
     const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/support':'/support',mail.origin))
     return await sendMail(mail,String(user.email),content,job.id) ? undefined : 'Email was not accepted'
-    // @end
-    return 'Support email unavailable'
   }
   const { id, operation, createdAt, channel } = job
   const headers = new Headers({ 'content-type': 'application/json' })
@@ -94,40 +91,37 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
   return '通知渠道拒绝请求'
 }
 
+// 领取与确认分别是一条条件写，网络请求期间不持有事务或工作区版本。
+// D1 的 RETURNING 直接返回本次领取的记录，不需要再次扫描租约。
+function returning(store: RelationalDb, query: SQL) {
+  if (store.kind === 'd1') return store.rows(query)
+  return store.unit(tx => tx.rows(query))
+}
+
 export async function flush(store: RelationalDb, env: Settings, committed?: string[]) {
-  if(committed?.length===0) return
-  env=await requestSettings(store,env)
-  const active=channels(env)
-  if(!active.length) return
+  if (committed?.length === 0) return
+  env = await requestSettings(store, env)
+  const active = channels(env)
+  if (!active.length) return
   const targeted = committed ? sql`AND id IN (${sql.join(committed.map(id => sql`${id}`), sql`, `)})` : sql``
-  const lease = crypto.randomUUID()
-  const jobs = await write(store, async q => {
-    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE status='pending' AND next_at<=${q.now} ${targeted}
-      AND channel IN (${sql.join(active.map(v => sql`${v}`), sql`, `)}) ORDER BY next_at, created_at, id LIMIT 4`)
-  }, s => {
-    const list = s.deliveries
-    for (const job of list) {
-      job.lease = lease
-      job.nextAt = Date.now() + 60_000
-    }
-    return list
-  }, { global: true, aggregate: true })
+  const lease = crypto.randomUUID(), now = Date.now()
+  const lock = store.kind === 'postgres' ? sql`FOR UPDATE SKIP LOCKED` : sql``
+  const claimed = await returning(store, sql`UPDATE outbox_deliveries SET lease=${lease}, next_at=${now + 60_000}
+    WHERE status='pending' AND next_at<=${now} AND id IN (
+      SELECT id FROM outbox_deliveries WHERE status='pending' AND next_at<=${now} ${targeted}
+        AND channel IN (${sql.join(active.map(v => sql`${v}`), sql`, `)})
+      ORDER BY next_at, created_at, id LIMIT 4 ${lock}
+    ) RETURNING *`)
+  const jobs = claimed.map(row => decode(row) as Delivery)
   if (!jobs.length) return
-  // 外部副作用严格位于可重试事务之外。租约中断后按相同事件编号重投。
   const results = await Promise.all(jobs.map(async job => ({
-    id: job.id, error: await send(store, job, env).catch(() => '网络异常或响应无效'),
+    job, error: await send(store, job, env).catch(() => '网络异常或响应无效'),
   })))
-  await write(store, async q => {
-    q.s.deliveries = await q.repo.list('outboxDeliveries', sql`WHERE lease=${lease}`)
-  }, s => {
-    for (const { id, error } of results) {
-      const job = s.deliveries.find(v => v.id === id && v.lease === lease)
-      if (!job) continue
-      delete job.lease
-      job.attempts++
-      job.lastError = error
-      job.status = !error ? 'sent' : job.attempts >= 5 ? 'failed' : 'pending'
-      job.nextAt = job.status === 'pending' ? Date.now() + 60_000 * 2 ** (job.attempts - 1) : 0
-    }
-  }, { global: true })
+  for (const { job, error } of results) {
+    const status = !error ? 'sent' : job.attempts + 1 >= 5 ? 'failed' : 'pending'
+    const next = status === 'pending' ? Date.now() + 60_000 * 2 ** job.attempts : 0
+    // 超时后若已被另一实例领取，过期投递的结果必须丢弃。
+    await returning(store, sql`UPDATE outbox_deliveries SET lease=NULL, attempts=attempts+1, last_error=${error ?? null},
+      status=${status}, next_at=${next} WHERE id=${job.id} AND lease=${lease} RETURNING id`)
+  }
 }

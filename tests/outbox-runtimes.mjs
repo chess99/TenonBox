@@ -1,3 +1,4 @@
+import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 // Run after npm run build and npm run build:worker. All outbound traffic is intercepted.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -85,6 +86,7 @@ async function workerTest() {
   }))
   try {
     await mf.ready
+    await bootstrapD1(await mf.getD1Database('DB'), 'production')
     const state=await mf.dispatchFetch(site+'/api/state')
     assert.equal(state.status,200)
     const response=await mf.dispatchFetch(site+'/api/auth/register',{...post,signal:AbortSignal.timeout(10_000)})

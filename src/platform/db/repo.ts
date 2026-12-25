@@ -1,13 +1,25 @@
-import { getTableName, sql, type SQL } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
+import { sql, type SQL } from 'drizzle-orm'
 import * as schema from './schema.sqlite.ts'
 import { HttpError } from '../storage.ts'
-import { BatchConflict, type Reader, type RelationalDb, type Row, type Write } from './runtime.ts'
+import { BatchConflict, sqliteQuery, type Reader, type RelationalDb, type Row, type Write } from './runtime.ts'
 
-export type Table = keyof typeof schema
-export const table = (key: Table) => sql.identifier(getTableName(schema[key]))
-const layouts = new Map(Object.entries(schema).map(([key, value]) => [key, getTableConfig(value).columns]))
-export const columns = (key: Table) => layouts.get(key)!
+export type Table = string
+const layouts = new Map(Object.entries(schema).map(([key, value]) => {
+  const { name, columns, primaryKeys } = getTableConfig(value)
+  const pk = (primaryKeys[0]?.columns ?? columns.filter(c => c.primary)).map(c => c.name)
+  if (!pk.length) throw new Error('表缺少主键 ' + name)
+  return [key, { name, columns, pk }]
+}))
+
+function layout(key: Table) {
+  const result = layouts.get(key)
+  if (!result) throw new Error('未注册的数据表 ' + key)
+  return result
+}
+export const table = (key: Table) => sql.identifier(layout(key).name)
+export const columns = (key: Table) => layout(key).columns
+export const primaryKey = (key: Table) => layout(key).pk
 export const names = (fields: string[]) => sql.join(fields.map(k => sql.identifier(k)), sql`, `)
 export function insert(key: Table, row: Row) {
   const fields = Object.keys(row)
@@ -32,6 +44,7 @@ function encode(key: Table, data: Row) {
   for (const { name } of columns(key)) {
     // 新工作区使用数据库默认值，后续仅由批首的版本校验递增。
     if (key === 'workspaces' && name === 'version') continue
+    if (key === 'users' && name === 'updated_at' && data.updatedAt === undefined) continue
     const field = name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
     const json = field.endsWith('Json')
     const value = data[json ? field.slice(0, -4) : field]
@@ -41,18 +54,12 @@ function encode(key: Table, data: Row) {
   return row
 }
 
-const keys: Partial<Record<Table, string[]>> = {
-  verificationCodes: ['digest'], idempotencyReceipts: ['key'], appConfig: ['key'],
-  userRoles: ['role_id', 'user_id'], workspaceMembers: ['workspace_id', 'user_id'],
-  taskHolds: ['task_id', 'batch_id'], // @only ai
-  redeemCodes: ['code'], redeemClaims: ['code', 'user_id'], redeemCampaignClaims: ['campaign_id', 'user_id'], // @only billing
-}
 type Entry = { key: Table; row: Row; pk: string[] }
 export class Changes {
   entries = new Map<string, Entry>()
   add(key: Table, data: object) {
     const row = encode(key, data as Row)
-    const pk = keys[key] ?? ['id']
+    const pk = primaryKey(key)
     this.entries.set(JSON.stringify([key, ...pk.map(k => row[k])]), { key, row, pk })
   }
   // 只对已选中的实体生成列级变更。子表先删、父表先插。
@@ -70,7 +77,7 @@ export class Changes {
       if ('status' in row) where.append(sql` AND status = ${row.status}`)
       if (key === 'identityAccounts' && changed.includes('password')) where.append(sql` AND password = ${row.password}`)
       if (key === 'roles') where.append(sql` AND revision = ${row.revision}`)
-      // @module billing
+
       if (key === 'redeemCodes' && changed.includes('used_count')) where.append(sql` AND disabled_at IS NULL AND used_count < limit_count AND expires_at > ${now}
         AND (campaign_id IS NULL OR EXISTS (
           SELECT 1 FROM redeem_campaigns WHERE id=redeem_codes.campaign_id AND status='active'
@@ -84,9 +91,9 @@ export class Changes {
         if (debit > 0) where.append(sql` AND remaining >= ${debit}`)
         where.append(sql` AND remaining = ${row.remaining} AND spent = ${row.spent}`)
       }
-      // @end
+
       const set = changed.map(k => {
-        if (key === 'redeemCodes' && k === 'used_count') return sql`used_count = used_count + 1` // @only billing
+        if (key === 'redeemCodes' && k === 'used_count') return sql`used_count = used_count + 1`
         return sql`${sql.identifier(k)} = ${after[k]}`
       })
       updates.push({ query: sql`UPDATE ${table(key)} SET ${sql.join(set, sql`, `)} WHERE ${where}`, expected: 1 })
@@ -98,7 +105,7 @@ export class Changes {
         row.workspace_id = workspace.get(String(row.user_id)) ?? null
       const list = ['users', 'workspaces', 'workspaceMembers', 'plans', 'subscriptions', 'serviceAccounts'].includes(key) ? parents : additions
       const query = insert(key, row)
-      if (key === 'redeemCampaignClaims') query.append(sql` ON CONFLICT (campaign_id, user_id) DO NOTHING`) // @only billing
+      if (key === 'redeemCampaignClaims') query.append(sql` ON CONFLICT (campaign_id, user_id) DO NOTHING`)
       list.push({ query, expected: 1 })
     }
     // 新订阅须先于引用它的已有订单更新。
@@ -121,6 +128,9 @@ export class Repo {
     return rows.map(r => decode(r) as T)
   }
   json(column: string, field: string) {
+    // 表达式索引要求路径为常量。动态字段仍按参数绑定。
+    if (column === 'commission_json' && field === 'userId')
+      return this.pg ? sql`(commission_json::jsonb ->> 'userId')` : sql`json_extract(commission_json, '$.userId')`
     return this.pg ? sql`(${sql.identifier(column)}::jsonb ->> ${field}::text)` :
       sql`json_extract(${sql.identifier(column)}, ${'$.' + field})`
   }
@@ -226,6 +236,21 @@ async function queued<T>(db: D1, key: string, run: () => Promise<T>) {
     release()
     if (queue.get(key) === signal) queue.delete(key)
   }
+}
+
+// 只读事务不升级为写事务。跨表读取仍复用同一数据库快照，D1 校验乐观窗口。
+export function readOnly<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>, scope: Scope = { global: true, aggregate: true }): Promise<T> {
+  const inspect = async (repo: Repo) => {
+    Object.freeze(repo.writes)
+    const rows = repo.rows
+    repo.rows = query => {
+      if (!repo.pg && !/^\s*(?:SELECT|WITH)\b/i.test(sqliteQuery(query).sql)) throw new Error('只读事务仅接受查询')
+      return rows(query)
+    }
+    return work(repo)
+  }
+  if (db.kind === 'd1') return retry(db, inspect, scope)
+  return db.read(rows => inspect(new Repo(rows, db.kind === 'postgres')))
 }
 
 export function access<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>, scope: Scope = { global: true, aggregate: true }): Promise<T> {

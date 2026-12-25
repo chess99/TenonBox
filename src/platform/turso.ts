@@ -5,7 +5,6 @@ import { ensureEnvMode, metaDDL, read, seed, sqliteDDL, version, type EnvMode } 
 import { migrations, migrationValues, recordMigrationSQL } from './db/migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
-import { priorPasswordColumnLite, priorIdentitySql } from './identity/prior.ts'
 
 export function libsqlConfig(connection: string, authToken?: string): Config {
   const url = new URL(connection)
@@ -48,7 +47,6 @@ async function initialize(client: Client, mode: EnvMode) {
     const [, , meta] = await tx.batch([metaDDL, { sql: seed, args: [mode, version, Date.now()] }, read])
     ensureEnvMode(mode, records(meta)[0])
     await tx.batch(sqliteDDL)
-    if ((await tx.execute(priorPasswordColumnLite)).rows.length) await tx.batch(priorIdentitySql(false))
     const checks = await tx.batch(migrations.map(({ check }) => ({
       sql: 'SELECT 1 FROM pragma_table_info(?) WHERE name=?', args: [check.table, check.column],
     })))
@@ -85,6 +83,9 @@ export async function openTurso(client: Client, mode: EnvMode) {
     kind: 'turso' as const, mode, orm,
     withSchema<E extends Record<string, unknown>>(extra:E) { return drizzle(client,{schema:extendedSchema(schema,extra)}) },
     transaction: orm.transaction.bind(orm),
+    read<T>(work: (rows: Reader) => Promise<T>) {
+      return readLibsql(client, work)
+    },
     unit<T>(fn: (u: Unit) => Promise<T>) {
       return write(tx => fn({ rows: async q => records(await tx.execute(statement(q))), apply: writes => apply(tx, writes) }))
     },

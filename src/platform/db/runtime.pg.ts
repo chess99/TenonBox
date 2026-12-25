@@ -1,10 +1,10 @@
 import type { Pool } from 'pg'
-import { priorPasswordColumnPG, priorIdentitySql } from '../identity/prior.ts'
-import { getTableConfig } from 'drizzle-orm/pg-core'
+import { extensions } from './extensions.ts'
+import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { createDDL, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
 import { migrations, migrationValues, recordMigrationPG } from './migrations.ts'
-import { checkChanges, extendedSchema, hit, prune, validate, type Unit, type Writes } from './runtime.ts'
+import { checkChanges, extendedSchema, hit, prune, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
 const pgSeed = `${insertMeta} SELECT 1, $1, $2, $3
@@ -21,7 +21,6 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     await client.query(pgSeed, [mode, version, Date.now()])
     ensureEnvMode(mode, (await client.query(read)).rows[0])
     await client.query(ddl.join(';\n'))
-    if ((await client.query(priorPasswordColumnPG)).rowCount) for (const stmt of priorIdentitySql(true)) await client.query(stmt)
     for (const migration of migrations) {
       const { table, column } = migration.check
       const existing = await client.query('SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2', [table, column])
@@ -37,7 +36,8 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
   }
 }
 
-const postgresDDL = createDDL(Object.values(pg).map(getTableConfig))
+const postgresDDL = createDDL(Object.values(pg).map(getTableConfig), new PgDialect())
+postgresDDL.push(...extensions.flatMap(ext => ext.postgres ?? []))
 
 export async function openPostgres(pool: Pool, mode: EnvMode, initialized = false) {
   if (initialized) {
@@ -50,6 +50,11 @@ export async function openPostgres(pool: Pool, mode: EnvMode, initialized = fals
   const orm = postgres(pool, { schema: pg })
   return {
     kind: 'postgres' as const, mode,
+    read<T>(work: (rows: Reader) => Promise<T>) {
+      // 同一请求内的权限、余额和分页总数必须来自同一快照。
+      return orm.transaction(tx => work(async query => (await tx.execute(query)).rows),
+        { isolationLevel: 'repeatable read', accessMode: 'read only' })
+    },
     unit<T>(work: (unit: Unit) => Promise<T>) {
       return orm.transaction(tx => work({
         rows: async query => (await tx.execute(query)).rows,

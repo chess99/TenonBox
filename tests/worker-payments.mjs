@@ -1,3 +1,4 @@
+import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 // 用真实 workerd 入口、隔离的本地 D1 和禁止外连的虚拟商户测试不确定退款。
 import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
@@ -72,6 +73,7 @@ async function openWorker() {
       STRIPE_SECRET_KEY: 'synthetic-test-key', STRIPE_WEBHOOK_SECRET: hookSecret, ADMIN_EMAIL: operatorEmail },
   }))
   await mf.ready
+  await bootstrapD1(await mf.getD1Database('DB'), 'production')
 }
 function browser() {
   let cookie = ''

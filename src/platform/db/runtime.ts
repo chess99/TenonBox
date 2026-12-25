@@ -7,12 +7,13 @@ import { sql, type SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
-import { bootstrapD1, type EnvMode } from './bootstrap.ts'
+import { bootstrapD1, verifyD1, type EnvMode } from './bootstrap.ts'
 import * as schema from './schema.sqlite.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
 type TransactionalDb = {
   mode: EnvMode
+  read<T>(work: (rows: Reader) => Promise<T>): Promise<T>
   unit<T>(work: (unit: Unit) => Promise<T>): Promise<T>
   count(id: string, until: number): Promise<number>
   prune(now: number): Promise<number>
@@ -25,7 +26,7 @@ export function extendedSchema<B extends Record<string, unknown>, E extends Reco
   return { ...base, ...extra }
 }
 type SqlStore = TransactionalDb & (
-  { kind: 'sqlite'; orm: SqliteRemoteDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): SqliteRemoteDatabase<typeof schema & E> } |
+  { kind: 'sqlite'; sqliteUnit(): Unit; orm: SqliteRemoteDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): SqliteRemoteDatabase<typeof schema & E> } |
   { kind: 'postgres'; orm: NodePgDatabase<typeof pgSchema>; withSchema<E extends Record<string, unknown>>(extension:E): NodePgDatabase<typeof pgSchema & E> } |
   { kind: 'turso'; orm: LibSQLDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): LibSQLDatabase<typeof schema & E> }
 )
@@ -78,6 +79,16 @@ export function sqliteQuery(query: SQL) {
 
 export async function openD1(db: D1Database, mode: EnvMode) {
   await bootstrapD1(db, mode)
+  return bindD1(db, mode)
+}
+
+export async function connectD1(db: D1Database, mode: EnvMode) {
+  if (mode === 'sandbox') return openD1(db, mode)
+  await verifyD1(db, mode)
+  return bindD1(db, mode)
+}
+
+function bindD1(db: D1Database, mode: EnvMode) {
   const orm = drizzle(db, { schema })
   function prepare(query: SQL) {
     const { sql, params } = sqliteQuery(query)
@@ -106,7 +117,8 @@ export async function openD1(db: D1Database, mode: EnvMode) {
         throw error
       })
       if (results.length !== statements.length) throw new Error('D1 批处理结果不完整')
-      writes.forEach(({ expected }, i) => checkChanges(results[2 * i]?.meta.changes, expected))
+      // meta.changes 还会计入触发器、外键级联。批内 changes() 已验证原语句的直接影响行数。
+      if (results.some(result => !result.success)) throw new Error('D1 批处理结果异常')
     },
   }
 }

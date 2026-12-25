@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { drizzle as proxy, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
 import { bootstrapSQLite } from './bootstrap.node.ts'
 import { type EnvMode } from './bootstrap.ts'
-import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Unit, type Writes } from './runtime.ts'
+import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export { openPostgres } from './runtime.pg.ts'
@@ -35,22 +35,32 @@ export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
     return Object.assign(reader, { transaction })
   }
   const orm = adapter(sqlite), transaction = orm.transaction
+  function sqliteUnit(): Unit {
+    return {
+      async rows(query) {
+        const stmt = sqliteQuery(query)
+        return db.prepare(stmt.sql).all(...stmt.params)
+      },
+      async apply(writes) {
+        validate(writes)
+        for (const w of writes) {
+          const stmt = sqliteQuery(w.query)
+          checkChanges(Number(db.prepare(stmt.sql).run(...stmt.params).changes), w.expected)
+        }
+      },
+    }
+  }
   return {
     kind: 'sqlite' as const, mode,
+    read<T>(work: (rows: Reader) => Promise<T>) {
+      return transaction(async () => work(async query => {
+        const stmt = sqliteQuery(query)
+        return db.prepare(stmt.sql).all(...stmt.params)
+      }), { behavior: 'deferred' })
+    },
+    sqliteUnit,
     unit<T>(work: (unit: Unit) => Promise<T>) {
-      return transaction(async () => work({
-        async rows(query) {
-          const stmt = sqliteQuery(query)
-          return db.prepare(stmt.sql).all(...stmt.params)
-        },
-        async apply(writes) {
-          validate(writes)
-          for (const w of writes) {
-            const stmt = sqliteQuery(w.query)
-            checkChanges(Number(db.prepare(stmt.sql).run(...stmt.params).changes), w.expected)
-          }
-        },
-      }))
+      return transaction(() => work(sqliteUnit()))
     },
     orm,
     withSchema<E extends Record<string, unknown>>(extra:E) { return adapter(extendedSchema(sqlite,extra)) },
