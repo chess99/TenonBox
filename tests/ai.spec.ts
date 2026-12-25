@@ -2,11 +2,66 @@ import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {enabled,product} from '../src/product'
-import {image, posterSamples, posterSamplePath, styles} from '../src/domain/art'
+import {image, styles} from '../src/domain/art'
+import {posterSamples, posterSamplePath} from '../src/modules/ai/domain/samples'
 import {openFixture,fit,ensureAdmin,historySandbox} from './e2e'
 
 test.skip(!enabled('ai') || !enabled('billing'), 'ai 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
+
+test('后台按用户筛选任务，账户页固定用户，详情只显示任务元数据', async ({ page, baseURL }) => {
+  const action = await historySandbox(page, baseURL)
+  const prompt = '不应出现在后台的任务正文'
+  const { taskId } = await action('ai.create', { kind: 'image', prompt })
+  await action('ai.finish', { taskId, success: true })
+  await action('ai.create', { kind: 'video', prompt })
+  const { items: [owner] } = await action('admin.accounts', { query: 'history@example.org' })
+  const scopedTasks = () => page.waitForResponse(response =>
+    response.url().endsWith('/api/actions/ai.tasks') && response.request().postDataJSON().userId === owner.id)
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/api/actions/billing.')) requests.push(request.url())
+  })
+
+  await openFixture(page, '/zh/admin?section=tasks')
+  await page.getByRole('button', { name: '筛选用户' }).click()
+  const picker = page.getByRole('dialog', { name: '筛选用户' })
+  await picker.getByRole('searchbox').fill('history@example.org')
+  const filtered = scopedTasks()
+  await picker.getByRole('button', { name: '选择 读者' }).click()
+  expect((await filtered).ok()).toBeTruthy()
+  await page.getByRole('combobox', { name: '筛选状态' }).click()
+  await page.getByRole('option', { name: '已完成' }).click()
+  await expect(page.getByRole('button', { name: 'video', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'image', exact: true }).press('Enter')
+  const task = page.getByRole('dialog', { name: '任务详情' })
+  for (const value of [taskId, '读者', '已完成', '创建时间', '完成时间', '4 积分']) await expect(task).toContainText(value)
+  await expect(task.getByTitle('复制')).toBeVisible()
+  await expect(task).not.toContainText(prompt)
+  await page.keyboard.press('Escape')
+  await expect(task).toHaveCount(0)
+  await page.getByRole('button', { name: '清除筛选' }).click()
+  await fit(page)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
+  await openFixture(page, '/admin?section=users')
+  await page.getByRole('button', { name: 'Details', exact: true }).click()
+  const account = page.getByRole('dialog', { name: '读者' })
+  const scoped = scopedTasks()
+  await account.getByRole('tab', { name: 'Tasks', exact: true }).click()
+  expect((await scoped).ok()).toBeTruthy()
+  await expect(account.getByRole('button', { name: 'Filter by user' })).toHaveCount(0)
+  await account.getByRole('searchbox', { name: 'Search ID, task type or provider' }).fill(taskId)
+  await expect(account.getByRole('button', { name: 'video', exact: true })).toHaveCount(0)
+  await account.getByRole('button', { name: 'image', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Task details' })
+  for (const value of [taskId, 'Completed', 'Created', 'Finished', '4 credits']) await expect(details).toContainText(value)
+  await expect(details).not.toContainText(prompt)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await fit(page)
+  expect(requests).toEqual([])
+})
 
 test('访客输入保留，注册、生成、下载和重新打开作品',async({page})=>{
   const errors:string[]=[]

@@ -2,131 +2,36 @@ import { useEffect, useState } from 'react'
 import { useConfirmation } from '../../../components/ui/confirmation'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../../../components/blocks/admin-controls'
 import { PaymentRefund } from './StripeRefund'
-import { AdminList, Table } from '../../../ui/AdminList'
-import { siteFetch, Copy, Status, stamp, money, useUi, type User, type Order, type Entry } from '../../../ui/common'
+import { AdminRecords, RecordIdentity } from '../../../components/blocks/admin-records'
+import { siteFetch, stamp, money, useUi, type Order } from '../../../ui/common'
 
-type Job = Entry & { kind: string; cost: number; provider?: string; finishedAt?: number }
-type Activity = 'ai.tasks' | 'billing.orders' | 'billing.payments' | 'billing.refunds'
+type Activity = 'billing.orders' | 'billing.payments' | 'billing.refunds'
 
 export function Records({ operation, userId }: { operation: Activity; userId?: string }) {
-  const {
-    t,
-    state: { admin },
-  } = useUi()
-  const transactions = operation !== 'ai.tasks'
-  const labels = transactions
-    ? operation === 'billing.orders'
-      ? ['pending', 'paid', 'refunded']
-      : operation === 'billing.payments'
-        ? ['paid', 'refunded']
-        : undefined
-    : ['pending', 'succeeded', 'failed']
-  const [detail, open] = useState<{ scope: string; row: Order | Job }>()
-  const [selected, select] = useState<User>()
-  const [choosing, choose] = useState(false)
-  const person = userId ?? selected?.id ?? ''
-  const scope = operation + ':' + person
+  const { t } = useUi()
+  const labels = operation === 'billing.orders'
+    ? ['pending', 'paid', 'refunded']
+    : operation === 'billing.payments'
+      ? ['paid', 'refunded']
+      : undefined
   return (
-    <>
-      {admin && !userId && (
-        <div className={ui.group}>
-          <AdminButton aria-label={t('筛选用户', 'Filter by user')} onClick={() => choose(true)}>
-            {selected ? selected.name + ' · ' + selected.email : t('所有用户', 'All users')}
-          </AdminButton>
-          {selected && <AdminButton onClick={() => select(undefined)}>{t('清除筛选', 'Clear filter')}</AdminButton>}
-          {choosing && (
-            <AdminDialog title={t('筛选用户', 'Filter by user')} close={() => choose(false)}>
-              <AdminList<User>
-                operation="admin.accounts"
-                pageSize={6}
-                placeholder={t('查找昵称、邮箱或编号', 'Search name, email or ID')}
-                render={(items) => (
-                  <div className={ui.list}>
-                    {items.map((u) => (
-                      <div key={u.id} className={ui.row}>
-                        <div>
-                          <b>{u.name}</b>
-                          <small className={ui.note}>{u.email}</small>
-                        </div>
-                        <AdminButton
-                          aria-label={t('选择', 'Select') + ' ' + u.name}
-                          onClick={() => {
-                            select(u)
-                            choose(false)
-                          }}
-                        >
-                          {t('选择', 'Select')}
-                        </AdminButton>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              />
-            </AdminDialog>
-          )}
-        </div>
+    <AdminRecords<Order>
+      operation={operation}
+      userId={userId}
+      labels={labels}
+      placeholder={t('搜索订单号、商品编号或支付渠道', 'Search order ID, plan ID or provider')}
+      itemLabel={t('订单', 'Order')}
+      valueLabel={t('金额', 'Amount')}
+      summary={(order) => ({
+        name: order.planId,
+        provider: order.paymentProvider,
+        value: money(order.amount, order.currency),
+        at: operation === 'billing.refunds' ? order.refundedAt : operation === 'billing.payments' ? order.paidAt : undefined,
+      })}
+      renderDetail={(order, close, person) => (
+        <RecordDetail key={order.id} initial={order} refreshable={operation === 'billing.orders'} userId={person} close={close} />
       )}
-      <AdminList<Order | Job>
-        key={person + operation}
-        operation={operation}
-        userId={person || undefined}
-        labels={labels}
-        placeholder={
-          transactions
-            ? t('搜索订单号、商品编号或支付渠道', 'Search order ID, plan ID or provider')
-            : t('搜索任务编号、类型或模型', 'Search ID, task type or provider')
-        }
-        render={(page) => (
-          <Table
-            columns={[
-              transactions ? t('订单', 'Order') : t('生成任务', 'Task'),
-              t('用户', 'User'),
-              transactions ? t('金额', 'Amount') : t('积分', 'Credits'),
-              t('状态', 'Status'),
-              t('时间', 'Time'),
-            ]}
-            rows={page.map((row) => {
-              const order = 'planId' in row
-              const at = order
-                ? operation === 'billing.refunds'
-                  ? row.refundedAt
-                  : operation === 'billing.payments'
-                    ? row.paidAt
-                    : undefined
-                : row.finishedAt
-              return [
-                <div>
-                  <AdminButton
-                    variant="ghost"
-                    className="h-auto min-h-0 px-1 py-0 text-accent-foreground"
-                    onClick={() => open({ scope, row })}
-                  >
-                    {order ? row.planId : row.kind}
-                  </AdminButton>
-                  <small className={ui.note}>
-                    {row.id.slice(0, 8)} · {order ? row.paymentProvider || '—' : row.provider || '—'}
-                  </small>
-                </div>,
-                <span title={row.userId}>{row.userName || row.userId}</span>,
-                order ? money(row.amount, row.currency) : row.cost,
-                <Status value={row.status} />,
-                <small className={ui.note}>{stamp(at ?? row.createdAt)}</small>,
-              ]
-            })}
-          />
-        )}
-      />
-      {detail?.scope === scope && (
-        <RecordDetail
-          key={scope + ':' + detail.row.id}
-          initial={detail.row}
-          transactions={transactions}
-          refreshable={operation === 'billing.orders'}
-          userId={person || undefined}
-          close={() => open((active) => (active === detail ? undefined : active))}
-        />
-      )}
-    </>
+    />
   )
 }
 
@@ -177,13 +82,11 @@ export function useLocalOrder(id: string, userId: string | undefined, refreshabl
 
 function RecordDetail({
   initial,
-  transactions,
   refreshable,
   userId,
   close,
 }: {
-  initial: Order | Job
-  transactions: boolean
+  initial: Order
   refreshable: boolean
   userId?: string
   close: () => void
@@ -199,7 +102,7 @@ function RecordDetail({
   const current = typeof result === 'object' ? result : undefined
   const detail = refreshable ? current?.order : initial
   return (
-    <AdminDialog title={transactions ? t('订单详情', 'Order details') : t('任务详情', 'Task details')} close={close}>
+    <AdminDialog title={t('订单详情', 'Order details')} close={close}>
       {refreshable && (
         <>
           <p className="leading-relaxed text-muted-foreground">
@@ -230,87 +133,54 @@ function RecordDetail({
       )}
       {detail && (
         <>
+          <RecordIdentity row={detail} statusPrefix={refreshable && <>{t('本地状态', 'Local status')}: </>} />
           <div className={ui.row}>
-            <code>{detail.id}</code>
-            <Copy value={detail.id} />
+            {detail.planId}
+            <b>{money(detail.amount, detail.currency)}</b>
           </div>
-          <div className={ui.row}>
-            {detail.userName ?? detail.userId}
-            <span>
-              {refreshable && <>{t('本地状态', 'Local status')}: </>}
-              <Status value={detail.status} />
-            </span>
-          </div>
-          <div className={ui.row}>
-            {t('创建时间', 'Created')}
-            <span>{stamp(detail.createdAt)}</span>
-          </div>
-          {'planId' in detail ? (
-            <>
-              <div className={ui.row}>
-                {detail.planId}
-                <b>{money(detail.amount, detail.currency)}</b>
-              </div>
-              {admin && (
-                <div className={ui.row}>
-                  {detail.planName ?? detail.planId}
-                  <span>
-                    {detail.credits} {t('积分', 'credits')}
-                  </span>
-                </div>
-              )}
-              {detail.paymentProvider && (
-                <div className={ui.row}>
-                  {t('支付渠道', 'Provider')}
-                  <b>{detail.paymentProvider}</b>
-                </div>
-              )}
-              {refreshable && (
-                <p className="leading-relaxed text-muted-foreground">{providerCheck(detail.paymentProvider, t)}</p>
-              )}
-              {detail.paidAt && (
-                <div className={ui.row}>
-                  {refreshable ? t('本地入账时间', 'Recorded payment time') : t('支付时间', 'Paid')}
-                  <span>{stamp(detail.paidAt)}</span>
-                </div>
-              )}
-              {detail.refundedAt && (
-                <div className={ui.row}>
-                  {refreshable ? t('本地退款时间', 'Recorded refund time') : t('退款时间', 'Refunded')}
-                  <span>{stamp(detail.refundedAt)}</span>
-                </div>
-              )}
-              {refreshable &&
-                admin &&
-                !sandbox &&
-                ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(detail.paymentProvider ?? '') &&
-                detail.status !== 'pending' && <PaymentRefund key={detail.id} order={detail} refresh={refresh} />}
-              {admin && sandbox && detail.status === 'paid' && (
-                <AdminButton
-                  onClick={async () =>
-                    (await ask(t('确认全额退款？', 'Refund entire order?'))) &&
-                    run('billing.refund', { orderId: detail.id }, close)
-                  }
-                >
-                  {t('退款', 'Refund')}
-                </AdminButton>
-              )}
-            </>
-          ) : (
-            <>
-              <div className={ui.row}>
-                {detail.kind} · {detail.provider || '—'}
-                <span>
-                  {detail.cost} {t('积分', 'credits')}
-                </span>
-              </div>
-              {detail.finishedAt && (
-                <div className={ui.row}>
-                  {t('完成时间', 'Finished')}
-                  <span>{stamp(detail.finishedAt)}</span>
-                </div>
-              )}
-            </>
+          {admin && (
+            <div className={ui.row}>
+              {detail.planName ?? detail.planId}
+              <span>
+                {detail.credits} {t('积分', 'credits')}
+              </span>
+            </div>
+          )}
+          {detail.paymentProvider && (
+            <div className={ui.row}>
+              {t('支付渠道', 'Provider')}
+              <b>{detail.paymentProvider}</b>
+            </div>
+          )}
+          {refreshable && (
+            <p className="leading-relaxed text-muted-foreground">{providerCheck(detail.paymentProvider, t)}</p>
+          )}
+          {detail.paidAt && (
+            <div className={ui.row}>
+              {refreshable ? t('本地入账时间', 'Recorded payment time') : t('支付时间', 'Paid')}
+              <span>{stamp(detail.paidAt)}</span>
+            </div>
+          )}
+          {detail.refundedAt && (
+            <div className={ui.row}>
+              {refreshable ? t('本地退款时间', 'Recorded refund time') : t('退款时间', 'Refunded')}
+              <span>{stamp(detail.refundedAt)}</span>
+            </div>
+          )}
+          {refreshable &&
+            admin &&
+            !sandbox &&
+            ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(detail.paymentProvider ?? '') &&
+            detail.status !== 'pending' && <PaymentRefund key={detail.id} order={detail} refresh={refresh} />}
+          {admin && sandbox && detail.status === 'paid' && (
+            <AdminButton
+              onClick={async () =>
+                (await ask(t('确认全额退款？', 'Refund entire order?'))) &&
+                run('billing.refund', { orderId: detail.id }, close)
+              }
+            >
+              {t('退款', 'Refund')}
+            </AdminButton>
           )}
         </>
       )}
