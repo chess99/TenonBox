@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {clientConfig} from '../contracts/mcp-client.mjs'
-import { historySize } from '../domain/model'
+import { historySize } from '../contracts/pagination'
 import { paperStyle } from '../components/blocks/document-page'
 import { Button } from '../components/ui/button'
 import { Dialog, DialogContent, DialogDescription } from '../components/ui/dialog'

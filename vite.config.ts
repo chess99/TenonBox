@@ -44,6 +44,9 @@ export default defineConfig(({ mode }) => {
     plugins: [tailwindcss(), posterAssets(), tanstackStart(), nitro({
       preset: worker ? 'cloudflare_module' : 'node_server',
       renderer: false,
+      // workerd treats every named export as a handler. Keep shared implementation
+      // symbols on internal chunks instead of exposing them through the Worker entry.
+      rolldownConfig: worker ? { preserveEntrySignatures: 'strict' } : undefined,
       compatibilityDate: '2026-01-01',
       cloudflare: {deployConfig:true, nodeCompat:true},
       output: {dir: resolve(worker ? '.output-worker' : '.output')},

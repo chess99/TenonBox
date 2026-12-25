@@ -1,5 +1,6 @@
 import { createContext, useContext, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { historySize, type ConversationSummary } from '../domain/model'
+import type { ConversationSummary } from '../domain/model'
+import { historySize } from '../contracts/pagination'
 import { navigation } from './routes'
 import { Link } from './navigation'
 import { Check, Clipboard, LoaderCircle } from 'lucide-react'

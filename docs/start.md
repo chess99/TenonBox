@@ -13,7 +13,7 @@ npm run dev
 
 - **Node/Docker**：`npm run build` 生成 `.output/`，包含服务端入口、运行依赖和公开资源。运行 `npm start`。SQLite 使用持久目录；多实例部署请配置 PostgreSQL。
 - **Cloudflare Workers**：`npm run build:worker` 生成独立的 `.output-worker/`。本机可运行 `npm run worker:dev`。在根目录的 `wrangler.jsonc` 管理 D1 和 Cron 配置；运行和预演指向构建生成的 `.output-worker/server/wrangler.json`，勿直接修改产物。
-- 两个目标均先生成路由树，再进行类型检查和首屏脚本预算检查。添加或删除模块后重新构建。构建产物、缓存和路由树不随 CLI 分发。
+- 两个目标均先生成路由树，再进行类型检查和首屏脚本预算检查。Node 使用 `tsconfig.json`，Workers 使用 `tsconfig.worker.json`。两者的 `#tenon/runtime` 分别指向对应的运行时入口，与 Vite 的构建模式一致。添加或删除模块后重新构建。构建产物、缓存和路由树不随 CLI 分发。
 
 ## 页面与会话
 
