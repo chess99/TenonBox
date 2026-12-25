@@ -19,9 +19,8 @@ function toolDefinition(v) {
   } }
 }
 
-const failure = text => ({ isError: true, content: [{ type: 'text', text }] })
-
-export function operationServer({ list, call, siteName, origin }) {
+export function operationServer({ list, call, siteName, origin, displayError = text => text }) {
+  const failure = text => ({ isError: true, content: [{ type: 'text', text: displayError(text) }] })
   const server = new Server({ name: 'tenonbox', version: '0.3.1' }, {
     capabilities: { tools: {}, resources: {} },
     instructions: `Site: ${JSON.stringify(siteName)}. Origin: ${origin}. Read tenonbox://guides/agent before submitting a write. A pending request needs human approval.`,
@@ -34,9 +33,7 @@ export function operationServer({ list, call, siteName, origin }) {
     // Check current discovery, not the tool list from initialization. Do not route arbitrary
     // names (especially account, role or approval management) into platform actions.
     const op = (await list()).find(v => v.name === name)
-    if (!op) {
-      return { isError: true, content: [{ type: 'text', text: 'Operation unavailable for this credential.' }] }
-    }
+    if (!op) return failure('Operation unavailable for this credential.')
     let args = input, key = meta.idempotencyKey, preview = meta.preview === true
     if (op.write) {
       const { idempotencyKey, preview: flag, ...payload } = input
@@ -56,7 +53,7 @@ export function operationServer({ list, call, siteName, origin }) {
     { name: 'TenonBox agent guide', uri: skillUri, mimeType: 'text/markdown', description: 'Permissions, preview, idempotency and approval.' },
   ] }))
   server.setRequestHandler('resources/read', async ({params}) => {
-    if (params.uri !== skillUri) throw new Error('Unknown resource')
+    if (params.uri !== skillUri) throw new Error(displayError('Unknown resource'))
     return { contents: [{uri: skillUri, mimeType: 'text/markdown', text: skill}] }
   })
   return server

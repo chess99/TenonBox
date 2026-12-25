@@ -1,5 +1,7 @@
 // 平台静态提示。业务事件、积分和参数化错误由 contracts/messages.ts 管理。
 export const english: Record<string, string> = {
+  "新文章不能指定旧版本": "Omit the revision number when creating an article.",
+  "个人表必须包含 id 主键、user_id 和非空 workspace_id": "A personal table requires an id primary key, user_id, and non-null workspace_id.",
   "验证码请求过于频繁，请稍后再试": "Too many code requests. Try again later.",
   "未能发送验证码，请稍后重试": "Could not send your sign-in code. Try again later.",
   "验证码尝试次数过多，请重新获取": "Too many attempts. Request a new code.",
@@ -406,6 +408,17 @@ export const english: Record<string, string> = {
 }
 
 export const chinese: Record<string, string> = {
+  "Invalid ticket notification": "工单通知无效",
+  "Ticket recipient is unavailable": "工单收件人不可用",
+  "Email transport is not configured": "尚未配置邮件发送服务",
+  "Email was not accepted": "邮件服务未接收邮件",
+  "Operation unavailable for this credential.": "当前凭据无权执行此操作",
+  "preview must be a boolean.": "preview 必须是布尔值",
+  "Invalid preview metadata.": "预演参数无效",
+  "Conflicting idempotency keys.": "幂等键不一致",
+  "Invalid idempotency key.": "幂等键无效",
+  "Service unavailable.": "服务暂时不可用",
+  "Unknown resource": "资源不存在",
   "Avatar not found": "未找到头像",
   "Invalid category name": "分类名称无效",
   "Editorial access required": "需要内容编辑权限",

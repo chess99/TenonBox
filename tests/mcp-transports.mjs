@@ -35,6 +35,12 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   assert.equal(service.credentialVersion,1)
   assert.deepEqual(await (await action('serviceAccount.create',profile,h)).json(),{id:service.id,credentialVersion:1})
   const lookup=async()=> (await (await action('my.agents',{},admin.headers)).json()).items.find(k=>k.id===service.id)
+  const publishedCount = async () => {
+    const [row] = await db.read(rows => rows(sql`SELECT COUNT(*) AS n FROM posts p
+      JOIN post_works w ON w.id=p.id JOIN post_revisions r ON r.post_id=p.id AND r.seq=w.published
+      WHERE p.slug=w.slug AND p.body=r.body AND p.title=r.title`))
+    return Number(row.n)
+  }
   const firstKey=await lookup()
   assert(firstKey.serviceAccountId && firstKey.serviceAccountId!==service.id)
   assert.equal(firstKey.keyPrefix,service.token.slice(0,13)); assert.equal(firstKey.lastUsedAt,undefined)
@@ -123,10 +129,10 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   const {approvalId}= (await stdio.callTool({name:'post.publish',arguments:{...post,idempotencyKey:'post-1'}})).structuredContent
   assert(approvalId)
   assert.equal((await tool(live,'first',{idempotencyKey:'post-1'})).structuredContent.approvalId,approvalId)
-  assert.equal((await read(store)).domain.posts.length,0)
+  assert.equal(await publishedCount(),0)
   assert.equal((await action('approval.decide',{id:approvalId,approve:true},creds(service.token))).status,403)
   assert.equal((await action('approval.decide',{id:approvalId,approve:true},admin.headers)).status,200)
-  assert.equal((await read(store)).domain.posts.length,1)
+  assert.equal(await publishedCount(),1)
   const [executed]=await db.unit(u=>u.rows(sql`SELECT status,target_id,duration_ms FROM audit_logs WHERE operation='post.publish' AND status='approved' AND agent_id=${firstKey.serviceAccountId}`))
   assert.equal(executed.status,'approved');assert(executed.target_id);assert(executed.duration_ms!==null && Number(executed.duration_ms)>=0)
   const stale=(await tool(live,'second',{idempotencyKey:'post-2'})).structuredContent.approvalId
@@ -150,7 +156,7 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
   assert(!blocked || blocked.isError)
   assert.equal((await action('agent.revoke',{id:rotated.id},admin.headers)).status,200)
   assert.equal((await action('site.health',{},creds(rotated.token))).status,401)
-  assert.equal((await read(store)).domain.posts.length,1)
+  assert.equal(await publishedCount(),1)
   // A pre-principal credential cannot act or fulfil an outstanding approval until rotated.
   const legacy=await (await action('serviceAccount.create',{...profile,name:'Legacy fixture'},admin.headers)).json()
   const pending=await (await action('post.publish',{...post,slug:'legacy-fixture'},{...creds(legacy.token),'idempotency-key':'old-approval'})).json()

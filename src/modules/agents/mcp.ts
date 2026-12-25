@@ -1,7 +1,7 @@
+import { readPresentation } from '../../platform/site-presentation.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { requestLanguage, errorText } from '../../platform/request-locale.ts'
 import { read } from '../../platform/db/select.ts'
-import { operations } from '../../domain/index.ts'
 import { action, identify, permitted } from '../../platform/actions.ts'
 import { type Input, type Settings } from '../../platform/model.ts'
 import { HttpError, type RelationalDb } from '../../platform/storage.ts'
@@ -16,22 +16,22 @@ export async function mcp(store: RelationalDb, env: Settings, req: Request, inpu
   const list = async () => operations
   const {createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport} = await import('@modelcontextprotocol/server')
   const {operationServer} = await import('../../platform/mcp-server.mjs')
-  const {readPresentation} = await import('../../platform/site-presentation.ts')
   const siteName = (await readPresentation(store)).brand
   const origin = configuredOrigin(env) || new URL(req.url).origin
+  const language = requestLanguage(req)
   const factory = () => operationServer({
-    list, siteName, origin,
+    list, siteName, origin, displayError: (text: string) => errorText(text,language),
     call: async (name: string, args: Input, meta: {preview: boolean; key?: unknown}) => {
       try {
         const headerKey = req.headers.get('idempotency-key')
         if (headerKey !== null && meta.key !== undefined && meta.key !== headerKey)
-          return {error:'Conflicting idempotency keys.'}
+          return {error:errorText('Conflicting idempotency keys.',language,409)}
         const value = await action(store, env, req, name, args,
           headerKey ?? meta.key, req.headers.get('x-preview') === 'true' || meta.preview)
         return {value}
       } catch (error) {
-        if (!(error instanceof HttpError)) return {error:'Service unavailable.'}
-        return {error: errorText(error.message,requestLanguage(req),error.status)}
+        if (!(error instanceof HttpError)) return {error:errorText('Service unavailable.',language,503)}
+        return {error: errorText(error.message,language,error.status)}
       }
     },
   })
