@@ -112,6 +112,8 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   const read = (file: string) => readFileSync(join(root, file), 'utf8')
   put('src/ui/ReviewPage.tsx', 'export const ReviewPage = () => <main />')
   put('src/domain/custom.ts', 'export const review = true')
+  // 项目应用版本独立维护，只有发行仓库需要与协议中报告的模板版本一致。
+  put('package.json', JSON.stringify({ ...JSON.parse(read('package.json')), version:'1.2.3-custom' }))
   put('docs/custom.md', '# 本地扩展')
   put('tests/custom.spec.ts', 'export {}')
   for (const dialect of ['sqlite', 'pg']) {
@@ -164,7 +166,9 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
     'docs/custom.md:2 疑似含有私密凭据', '缺少分发文件 docs/testing.md']) assert.ok(bad.stderr.includes(location), bad.stderr)
   assert.doesNotMatch(bad.stderr, /domain\/custom\.ts:1 |未登记到|a{32}/)
   rmSync(join(root, '.tenonbox.json'))
-  assert.match(checkArch(root).stderr, /ReviewPage\.tsx:1 未登记到 cli\/files\.mjs/)
+  const source = checkArch(root)
+  assert.match(source.stderr, /发行版本与 package\.json 不一致/)
+  assert.match(source.stderr, /ReviewPage\.tsx:1 未登记到 cli\/files\.mjs/)
 })
 
 test('模块依赖检查同时覆盖静态和动态导入，计费不得反向依赖创作模块', t => {
@@ -179,11 +183,59 @@ test('模块依赖检查同时覆盖静态和动态导入，计费不得反向�
   writeFileSync(manifest, original)
   const billing = join(root, 'src/modules/billing/domain.ts')
   writeFileSync(billing, readFileSync(billing,'utf8') +
-    '\nimport "../ai/domain.ts"\nvoid import("../../domain/generation.ts")\n')
+    '\nimport "../ai/domain.ts"\nvoid import("../ai/domain/generation.ts")\n')
   const reverse = checkArch(root)
   assert.equal(reverse.status, 1)
   assert.match(reverse.stderr, /billing 未声明对 ai 的模块依赖 \.\.\/ai\/domain\.ts/)
-  assert.match(reverse.stderr, /billing 未声明对 ai 的模块依赖 \.\.\/\.\.\/domain\/generation\.ts/)
+  assert.match(reverse.stderr, /billing 未声明对 ai 的模块依赖 \.\.\/ai\/domain\/generation\.ts/)
+})
+
+test('独占模块实现和测试必须归位，契约只能使用已声明的契约依赖', t => {
+  const root = temporaryRoot(t)
+  assert(run('create', root, '--preset', 'studio').ok)
+  const put = (file: string, ...lines: string[]) => {
+    const path = join(root, file)
+    mkdirSync(dirname(path), {recursive:true})
+    writeFileSync(path, lines.join('\n'))
+  }
+  // 项目内可以补充模块契约。AI 依赖计费，两者都可以使用核心契约。
+  put('src/modules/billing/contracts/quote.ts', 'export type Quote = { amount:number }')
+  put('src/modules/ai/contracts/usage.ts',
+    'export type { Quote } from "../../billing/contracts/quote.ts"',
+    'export { configuredOrigin } from "../../../contracts/site-origin.ts"')
+  const valid = checkArch(root)
+  assert.equal(valid.status, 0, valid.stderr)
+
+  put('src/modules/ai/contracts/private.ts',
+    'export type User = import("../../../domain/model.ts").User',
+    'export * from "../platform/chat-stream.ts"',
+    'void import("node:fs")')
+  put('src/modules/billing/contracts/reverse.ts', 'import type { Quote } from "../../ai/contracts/usage.ts"')
+  put('src/modules/ai/domain/leak.ts', 'import "../providers/models.ts"', 'void import("../ui/Creator.tsx")')
+  put('src/modules/ai/ui/leak.ts', 'import "../platform/chat-stream.ts"')
+  const manifest = 'src/contracts/modules.ts'
+  put(manifest, readFileSync(join(root, manifest), 'utf8'),
+    "modules.ai.files.push('src/domain/old.test.ts', 'src/modules/billing/alien.ts', 'src/routes/{-$locale}.admin.tsx')",
+    "modules.ai.files.push('src/modules/ai/misplaced.test.ts', 'src/modules/ai/domain.ts', 'src/modules/ai/ui/../moved.ts')",
+    "modules.ai.shared = [...(modules.ai.shared ?? []), 'src/modules/ai/domain.ts', 'src/domain/art.ts']")
+  const bad = checkArch(root)
+  assert.equal(bad.status, 1)
+  for (const reason of [
+    '模块独占实现须放在 src/modules/ai/ 下 src/domain/old.test.ts',
+    'ai 模块文件属主与目录不一致 src/modules/billing/alien.ts',
+    '模块文件与 cli/files.mjs 核心清单重复 src/routes/{-$locale}.admin.tsx',
+    '共享与独占文件不能混用 src/modules/ai/domain.ts',
+    '模块实现须放在对应的分层目录 src/modules/ai/misplaced.test.ts',
+    '模块路径须为规范的项目相对路径 src/modules/ai/ui/../moved.ts',
+    '模块文件重复声明 src/modules/ai/domain.ts',
+    'ai 重复登记共享文件 src/domain/art.ts',
+    '跨模块共享文件不能位于独占目录 src/modules/ai/domain.ts',
+    '共享文件须由至少两个模块声明 src/modules/ai/domain.ts',
+    'billing 未声明对 ai 的模块依赖 ../../ai/contracts/usage.ts',
+    'domain/leak.ts:1 领域层禁止依赖', 'domain/leak.ts:2 领域层禁止依赖',
+    'ui/leak.ts:1 前端层禁止依赖',
+    ...[1,2,3].map(line => 'contracts/private.ts:' + line + ' 契约层只能依赖其他契约'),
+  ]) assert.ok(bad.stderr.includes(reason), reason + '\n' + bad.stderr)
 })
 
 test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写入', t => {
@@ -683,7 +735,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   const file = (name: string) => join(root, name)
   const read = (name: string) => readFileSync(file(name), 'utf8')
   const modify = (command: string, ...args: string[]) => run(command, 'content', '--dir', root, ...args)
-  const journal = 'src/ui/Journal.tsx'
+  const journal = 'src/modules/content/ui/Journal.tsx'
   assert(run('create', root, '--preset', 'content', '--without', 'billing,showcase').ok)
   const original = read(journal)
   const manifest = read('.tenonbox.json')

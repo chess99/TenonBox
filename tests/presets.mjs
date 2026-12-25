@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {spawn,spawnSync,execFileSync,execSync} from 'node:child_process'
-import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
+import {existsSync,globSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
 import {resolve,join,dirname} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -153,16 +153,19 @@ function checkProject(dir,framework,name,features){
   for(const test of ['src/domain/core.test.ts','src/platform/core.test.ts','src/platform/storage.test.ts',
     'src/platform/settings.test.ts','src/platform/db/schema.test.ts','src/platform/databases.test.ts',
     'tests/e2e.ts','tests/core.spec.ts'])assert.ok(existsSync(join(dir,test)),test)
-  if(name==='noSupport'){
-    for(const file of ['src/domain/support.ts','src/domain/support.test.ts','src/platform/support.test.ts',
-      'src/ui/Support.tsx','tests/support.spec.ts'])assert.ok(!existsSync(join(dir,file)),file)
-    for(const key of ['billing','ai','content','affiliate','showcase'])
-      assert.ok(existsSync(join(dir,'src/domain/'+key+'.test.ts')),key)
-    for(const key of ['billing','ai','content','agents']){
-      assert.ok(existsSync(join(dir,'src/platform/'+key+'.test.ts')),key)
-      assert.ok(existsSync(join(dir,'tests/'+key+'.spec.ts')),key)
+  // 从发行树独立枚举模块内的测试，避免清单漏项时仅按同一份清单自证。
+  for(const key of Object.keys(modules)) {
+    const base=join('src/modules',key)
+    const included=features.includes(key)
+    assert.equal(existsSync(join(dir,base)),included,base)
+    const tests=globSync('**/*.test.ts',{cwd:base})
+    assert.ok(tests.length>0,base+' 缺少模块单测')
+    for(const file of tests) {
+      const test=join(base,file)
+      assert.equal(existsSync(join(dir,test)),included,test)
     }
-    assert.ok(existsSync(join(dir,'src/platform/affiliate.test.ts')))
+    const browserTest=join('tests',key+'.spec.ts')
+    if(existsSync(browserTest))assert.equal(existsSync(join(dir,browserTest)),included,browserTest)
   }
   const config=read(join(dir,'src/product.json'))
   assert.deepEqual(config.features.toSorted(),features.toSorted())

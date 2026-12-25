@@ -6,13 +6,14 @@ import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
-import { allowed, distribution, secretPattern } from '../cli/files.mjs'
+import { allowed, coreFiles, distribution, secretPattern } from '../cli/files.mjs'
 import { verifyBases, baseDirectory } from '../cli/assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
 import { checkMessages } from './check-messages.mjs'
 import { projectModules } from '../src/contracts/project.ts'
-import { allModules, core, catalog as modules, validateModules } from '../cli/modules.mjs'
+import { allModules, core, catalog as modules, entryFiles, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
+import { templateVersion } from '../src/contracts/version.mjs'
 
 const read = file => readFileSync(file, 'utf8')
 const lineOf = (file, text) => Math.max(1, read(file).split('\n').findIndex(line => line.includes(text)) + 1)
@@ -41,6 +42,8 @@ if (files.has('.tenonbox.json') && (project?.format !== 5 || Object.hasOwn(proje
     !project.files || typeof project.files !== 'object' || Array.isArray(project.files)))
   throw new Error('.tenonbox.json 无效项目清单')
 if (!project) {
+  if (JSON.parse(read('package.json')).version !== templateVersion)
+    fail('src/contracts/version.mjs', lineOf('src/contracts/version.mjs', 'templateVersion'), '发行版本与 package.json 不一致')
   if (files.has('index.html')) fail('index.html', 1, '发行源仍包含旧入口')
   const tracked = spawnSync('git', ['ls-files', '-z'], { encoding: 'utf8', windowsHide: true })
   const sources = new Set([...files, ...(tracked.stdout?.split('\0').filter(file => existsSync(file)) ?? [])])
@@ -51,7 +54,7 @@ if (!project) {
     }
     if (!file.split('/').some(part => ignored.has(part)) && /^(src|scripts|cli|tests|docs|adapters)\//.test(file) &&
         !listed.has(file) && !/(\.tsbuildinfo|\.log|\.DS_Store|\/\.env[^/]*)$/.test(file))
-      fail(file, 1, '未登记到 cli/files.mjs')
+      fail(file, 1, '未登记到 ' + (file.startsWith('src/modules/') ? 'src/contracts/modules.ts' : 'cli/files.mjs'))
   }
 }
 const selected = project?.modules ?? allModules
@@ -91,29 +94,68 @@ for (const file of files) {
   if (!listed.has(file) || !/^src\/.*\.tsx?$/.test(file)) continue
   if (/\/\/ @(?:only|module|end)\b/.test(read(file))) fail(file, 1, '共享源码不得包含裁剪标记')
 }
-for (const file of expectedFiles) {
-  if (!files.has(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '缺少分发文件 ' + file)
-}
 
 const config = ts.readConfigFile('tsconfig.json', ts.sys.readFile)
 const options = ts.convertCompilerOptionsFromJson(config.config.compilerOptions, process.cwd()).options
 const local = path => relative('.', path).split(sep).join('/')
+// 按原始清单检查全部内置模块，避免 Set 去重或当前预设恰好未安装而漏报冲突。
+const manifest = 'src/contracts/modules.ts'
+function issue(key, reason) {
+  const entry = String(key).replace(/^src\/modules\/[^/]+\//, '')
+  fail(manifest, lineOf(manifest, entry), reason + ' ' + key)
+}
+const corePaths = new Set(coreFiles)
+const moduleEntries = new Set([...entryFiles, 'config.ts', 'providers.ts'])
 const ownFiles = new Map(), sharedFiles = new Map()
-for (const [name, spec] of Object.entries(modules)) {
-  for (const file of spec.files) ownFiles.set(file, name)
+const moduleFolder = path => /^src\/modules\/([^/]+)\//.exec(path)?.[1]
+for (const file of corePaths) {
+  if (moduleFolder(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '模块目录文件不能登记为核心文件 ' + file)
+}
+for (const name of allModules) {
+  const spec = modules[name]
+  for (const file of spec.files) {
+    const folder = moduleFolder(file)
+    if (folder) {
+      const entry = file.slice(('src/modules/' + folder + '/').length)
+      if (folder !== name) issue(file, name + ' 模块文件属主与目录不一致')
+      else if (!moduleEntries.has(entry) && !/^(domain|ui|platform|providers|contracts)\//.test(entry))
+        issue(file, '模块实现须放在对应的分层目录')
+    } else if (!/^(src\/routes|tests|cli)\//.test(file)) {
+      issue(file, '模块独占实现须放在 src/modules/' + name + '/ 下')
+    }
+    if (ownFiles.has(file)) issue(file, '模块文件重复声明')
+    ownFiles.set(file, name)
+  }
   for (const file of spec.shared ?? []) {
+    if (moduleFolder(file)) issue(file, '跨模块共享文件不能位于独占目录')
     if (!sharedFiles.has(file)) sharedFiles.set(file, new Set())
+    if (sharedFiles.get(file).has(name)) issue(file, name + ' 重复登记共享文件')
     sharedFiles.get(file).add(name)
   }
+}
+for (const [file, owners] of sharedFiles) {
+  if (owners.size < 2) issue(file, '共享文件须由至少两个模块声明')
+  if (ownFiles.has(file)) issue(file, '共享与独占文件不能混用')
+}
+for (const file of [...ownFiles.keys(), ...sharedFiles.keys()]) {
+  if (corePaths.has(file)) issue(file, '模块文件与 cli/files.mjs 核心清单重复')
+  if (file.includes('\\') || file.includes(':') || file.split('/').some(segment => !segment || segment === '.' || segment === '..'))
+    issue(file, '模块路径须为规范的项目相对路径')
+}
+for (const file of expectedFiles) {
+  if (files.has(file)) continue
+  if (corePaths.has(file)) fail('cli/files.mjs', lineOf('cli/files.mjs', basename(file)), '缺少分发文件 ' + file)
+  else issue(file, '缺少分发文件')
 }
 const routePath = route => 'src/routes/{-$locale}.' + route.slice(1).replaceAll('/', '.') + (route === '/blog' ? '.index' : '') + '.tsx'
 for (const [name, spec] of Object.entries(projectModules))
   for (const route of spec.routes) if (!listed.has(routePath(route))) ownFiles.set(routePath(route), name)
 
 const projectEntries = new Set(starterFiles.filter(name => /\/project(?:\.[a-z]+)?\.ts$/.test(name)))
-const moduleServer = path => /^src\/modules\/[^/]+\/(?:platform|providers?|config|store|search|migrations?|schema|mcp|server|publication)(?:[./]|$)/.test(path)
+const moduleServer = path => /^src\/modules\/[^/]+\/(?:platform|providers?|config|store|search|migrations?|schema|server)(?:[./]|$)/.test(path)
 const moduleUi = path => /^src\/modules\/[^/]+\/(?:ui\/|.*\.tsx$)/.test(path)
-const ownerOf = file => ownFiles.get(file) ?? /^src\/modules\/([^/]+)\//.exec(file)?.[1]
+const ownerOf = file => ownFiles.get(file) ?? moduleFolder(file)
+const contract = path => /^src\/(?:modules\/[^/]+\/)?contracts\//.test(path)
 const assemblies = new Set(Object.keys(registries(selected)))
 const parsed = new Map()
 function imports(file) {
@@ -167,11 +209,11 @@ for (const file of files) {
       }
     }
     if (path && matches(path, ['cli'])) fail(file, line, 'src 禁止依赖 CLI ' + name)
-    if (file.startsWith('src/contracts/') && (!path || !path.startsWith('src/contracts/')))
-      fail(file, line, '共享契约禁止外部依赖 ' + name)
+    if (contract(file) && (!path || !contract(path)))
+      fail(file, line, '契约层只能依赖其他契约 ' + name)
   }
   const ui = /^src\/(ui|components|lib)\//.test(file) || moduleUi(file)
-  if (!ui && !/^src\/domain\//.test(file) && !/^src\/modules\/[^/]+\/(?:domain[./]|settlement\.ts$)/.test(file)) continue
+  if (!ui && !/^src\/(?:modules\/[^/]+\/)?domain[./]/.test(file)) continue
   const domainTest = !ui && /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
@@ -220,9 +262,7 @@ async function checkModules() {
     if (declares(pkg) !== present || declares(lock['']) !== present || (present && !lock['node_modules/' + dep]))
       fail('package.json', 1, '专属依赖与模块不符 ' + dep)
   }
-  const manifest = 'src/contracts/modules.ts'
-  const issue = (key, reason) => fail(manifest, lineOf(manifest, key), reason + ' ' + key)
-  const owners = { tables: new Map(), operations: new Map(), routes: new Map(), files: new Map() }
+  const owners = { tables: new Map(), operations: new Map(), routes: new Map() }
   for (const [key, spec] of Object.entries({ core, ...modules })) {
     if (key !== 'core' && !active.includes(key)) continue
     for (const [field, map] of Object.entries(owners)) {
@@ -232,7 +272,6 @@ async function checkModules() {
       }
     }
     for (const dep of spec.deps ?? []) if (!Object.hasOwn(modules, dep) || dep === key) issue(key, '无效依赖 ' + dep)
-    for (const file of spec.files ?? []) if (!listed.has(file)) issue(file, '模块文件未登记')
     for (const dep of spec.npmDeps ?? []) if (!['dependencies','devDependencies'].some(k => Object.hasOwn(pkg[k] ?? {}, dep))) issue(dep, '缺少 npm 依赖')
     for (const name of [...spec.operations, ...(spec.platformActions ?? [])]) {
       if ((featureFor(name) ?? 'core') !== key) issue(name, '与 src/platform/features.ts 归属不符')
@@ -305,7 +344,7 @@ async function checkModules() {
     }
     const file = routePath(path)
     if (Object.hasOwn(projectModules, owners.routes.get(path)) && (listed.has(file) || /^\/(?:api|_serverFn|zh)(?:\/|$)/.test(path))) issue(path, '项目路由不能遮蔽已有入口')
-    if ((!Object.hasOwn(projectModules, owners.routes.get(path)) && owners.files.get(file) !== owners.routes.get(path)) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
+    if ((!Object.hasOwn(projectModules, owners.routes.get(path)) && ownFiles.get(file) !== owners.routes.get(path)) || !files.has(file)) issue(path, '缺少所属模块的页面文件')
   }
   if (!errors.length) console.log(expectedFiles.size + ' 个分发文件，' + active.length + ' 个模块，' + local.names.length + ' 张表，' +
     local.edges.length + ' 条外键，' + operations.length + ' 个操作，' + routes.length + ' 个路由入口，' + messages.checked + ' 条静态提示')
