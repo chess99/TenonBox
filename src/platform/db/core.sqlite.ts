@@ -5,6 +5,7 @@ export const tenonMeta = table('tenon_meta', {
   id: integer('id').primaryKey().notNull(),
   envMode: text('env_mode', { enum: ['sandbox', 'production'] }).notNull(),
   schemaVersion: integer('schema_version').notNull(), updatedAt: updated(),
+  workspaceRevision: time('workspace_revision').notNull().default(0),
 }, () => [
   check('meta_singleton', sql`id = 1`),
   check('meta_mode', sql`env_mode IN ('sandbox', 'production')`),

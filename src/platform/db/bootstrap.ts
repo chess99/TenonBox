@@ -75,11 +75,28 @@ export function ensureEnvMode(envMode: EnvMode, meta: unknown) {
     throw new HttpError(503, '数据库结构版本不匹配')
 }
 
+// D1 只能在 batch 结束前确认行数。视图没有物理记录，断言失败只产生一种专用错误。
+// 维护工作区序号时不变更全局配置版本，互不相关的工作区无需把此序号用作写入条件。
+const d1Infra = {
+  tenon_assert: 'CREATE VIEW IF NOT EXISTS tenon_assert AS SELECT 0 AS expected, 0 AS actual WHERE 0',
+  tenon_assert_rows: `CREATE TRIGGER IF NOT EXISTS tenon_assert_rows INSTEAD OF INSERT ON tenon_assert
+    WHEN NEW.actual <> NEW.expected BEGIN SELECT RAISE(ABORT, 'tenon_batch_count'); END`,
+  ...Object.fromEntries(['INSERT', 'UPDATE', 'DELETE'].map(action => {
+    const name = 'tenon_workspace_' + action.toLowerCase()
+    return [name, `CREATE TRIGGER IF NOT EXISTS ${name} AFTER ${action} ON workspaces BEGIN
+      UPDATE tenon_meta SET workspace_revision=workspace_revision+1 WHERE id=1;
+    END`]
+  })),
+}
+const d1DDL = [...sqliteDDL, ...Object.values(d1Infra)]
+
 // 已安装模块由构建时的 schema 注册表确定。生产连接只读一次元数据，缺失时拒绝启动。
 const expectedTables = Object.values(sqlite).map(t => literal(getTableName(t)))
 const expectedIds = migrations.map(m => literal(m.id))
+const infraNames = Object.keys(d1Infra).map(literal)
 const checkD1 = `SELECT env_mode, schema_version,
   (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (${expectedTables.join(',')})) AS installed,
+  (SELECT count(*) FROM sqlite_schema WHERE type IN ('view','trigger') AND name IN (${infraNames.join(',')})) AS infrastructure,
   (SELECT count(*) FROM schema_migrations WHERE id IN (${expectedIds.join(',')})) AS applied
   FROM tenon_meta WHERE id=1`
 
@@ -89,7 +106,7 @@ export async function verifyD1(db: D1Database, mode: EnvMode) {
     throw error
   })
   ensureEnvMode(mode, row)
-  if (row?.installed !== expectedTables.length || row?.applied !== expectedIds.length)
+  if (row?.infrastructure !== infraNames.length || row.installed !== expectedTables.length || row?.applied !== expectedIds.length)
     throw new HttpError(503, '数据库尚未完成迁移')
 }
 
@@ -103,7 +120,7 @@ export function d1Schema(mode: EnvMode) {
       ON CONFLICT(id) DO NOTHING`,
     `${insertMeta} SELECT 2, ${literal(mode)}, ${version}, 0
       WHERE NOT EXISTS (SELECT 1 FROM tenon_meta WHERE id=1 AND env_mode=${literal(mode)} AND schema_version=${version})`,
-    ...sqliteDDL,
+    ...d1DDL,
     `INSERT INTO schema_migrations(id,name,applied_at) VALUES ${records.join(',')} ON CONFLICT(id) DO NOTHING`,
   ].join(';\n') + ';\n'
 }
@@ -112,6 +129,6 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   // 先原子认领环境，校验成功后才允许创建业务表。中断后可安全重试。
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
-  await db.batch(sqliteDDL.map(statement => db.prepare(statement)))
+  await db.batch(d1DDL.map(statement => db.prepare(statement)))
   await migrateD1(db)
 }

@@ -140,20 +140,25 @@ class Conflict extends Error {}
 
 export type Scope = { global: true; aggregate?: boolean } | { workspaces: readonly string[]; queueKey?: string }
 type D1 = Extract<RelationalDb, { kind: 'd1' }>
-// 工作区只新建、不删除，版本只增。全站统计、备份和维护还需检测任意工作区的插入及变动。
-const total = sql`(SELECT CAST(COALESCE(SUM(version + 1), 0) AS TEXT) FROM workspaces)`
 class D1Window {
   private versions = new Map<string, number>()
   private predicates: SQL[] = []
   private stamp?: number
+  private revision?: number
+  private aggregate = false
   private rows: Reader
   constructor(rows: Reader) { this.rows = rows }
 
   async global(aggregate = false) {
-    if (this.stamp !== undefined) return
-    const [row] = await this.rows(sql`SELECT updated_at, ${aggregate ? total : sql`NULL`} AS total FROM tenon_meta WHERE id=1`)
-    this.stamp = Number(row.updated_at)
-    if (aggregate) this.guard(sql`${total} = ${row.total}`)
+    if (this.stamp === undefined) {
+      const [row] = await this.rows(sql`SELECT updated_at, workspace_revision FROM tenon_meta WHERE id=1`)
+      this.stamp = Number(row.updated_at)
+      this.revision = Number(row.workspace_revision)
+    }
+    if (aggregate && !this.aggregate) {
+      this.guard(sql`(SELECT workspace_revision FROM tenon_meta WHERE id=1) = ${this.revision}`)
+      this.aggregate = true
+    }
   }
   observe(id: string, version: number) {
     if (this.versions.has(id) && this.versions.get(id) !== version) throw new Conflict()

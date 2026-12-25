@@ -107,13 +107,12 @@ function bindD1(db: D1Database, mode: EnvMode) {
     async prune(now: number) { return (await prepare(prune(now)).run()).meta.changes },
     async atomic(writes: Writes) {
       validate(writes)
-      // D1 返回结果时已经提交。紧随每次写入检查 changes()，不匹配时让
-      // workspace_kind 约束在批内失败。正常路径插入零行，不访问全局元数据。
-      const guard = `INSERT INTO workspaces (id, name, kind, owner_user_id, created_at)
-        SELECT '', '', 'invalid', '', 0 WHERE changes() <> ?`
+      // 此处检查的是 SQLite 直接写入行数，不计入触发器或级联。仅专用触发器的
+      // RAISE(ABORT) 可判定整批已回滚，网络中断和一般约束错误不可自动重放。
+      const guard = 'INSERT INTO tenon_assert(expected,actual) VALUES(?,changes())'
       const statements = writes.flatMap(({ query, expected }) => [prepare(query), db.prepare(guard).bind(expected)])
       const results = await db.batch(statements).catch((error: unknown) => {
-        if (error instanceof Error && error.message.includes('workspace_kind')) throw new BatchConflict()
+        if (error instanceof Error && /\btenon_batch_count\b/.test(error.message)) throw new BatchConflict()
         throw error
       })
       if (results.length !== statements.length) throw new Error('D1 批处理结果不完整')
