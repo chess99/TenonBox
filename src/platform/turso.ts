@@ -2,7 +2,7 @@ import { createClient, type Client, type Config, type InStatement, type ResultSe
 import { drizzle } from 'drizzle-orm/libsql/http'
 import type { SQL } from 'drizzle-orm'
 import { ensureEnvMode, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './db/bootstrap.ts'
-import { migrations, migrationValues, recordMigrationSQL } from './db/migrations.ts'
+import { migrations, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
 
@@ -47,14 +47,7 @@ async function initialize(client: Client, mode: EnvMode) {
     const [, , meta] = await tx.batch([metaDDL, { sql: seed, args: [mode, version, Date.now()] }, read])
     ensureEnvMode(mode, records(meta)[0])
     await tx.batch(sqliteDDL)
-    const checks = await tx.batch(migrations.map(({ check }) => ({
-      sql: 'SELECT 1 FROM pragma_table_info(?) WHERE name=?', args: [check.table, check.column],
-    })))
-    const pending = migrations.flatMap((migration, i): InStatement[] => [
-      ...(checks[i].rows.length ? [] : migration.sql),
-      { sql: recordMigrationSQL, args: [...migrationValues(migration)] },
-    ])
-    if (pending.length) await tx.batch(pending)
+    await tx.batch([...probes, ...migrations.map(m => ({ sql: recordMigrationSQL, args: [...migrationValues(m)] }))])
     await tx.commit()
   } finally { tx.close() }
 }

@@ -3,7 +3,7 @@ import { extensions } from './extensions.ts'
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { createDDL, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
-import { migrations, migrationValues, recordMigrationPG } from './migrations.ts'
+import { migrations, probes, migrationValues, recordMigrationPG } from './migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
@@ -20,13 +20,8 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     await client.query(meta)
     await client.query(pgSeed, [mode, version, Date.now()])
     ensureEnvMode(mode, (await client.query(read)).rows[0])
-    await client.query(ddl.join(';\n'))
-    for (const migration of migrations) {
-      const { table, column } = migration.check
-      const existing = await client.query('SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2', [table, column])
-      if (!existing.rowCount) for (const stmt of migration.sql) await client.query(stmt)
-      await client.query(recordMigrationPG, [...migrationValues(migration)])
-    }
+    await client.query([...ddl, ...probes].join(';\n'))
+    for (const step of migrations) await client.query(recordMigrationPG, [...migrationValues(step)])
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK')

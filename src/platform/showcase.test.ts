@@ -133,7 +133,7 @@ test('恢复保留表时拒绝缺列，完整快照保留投稿订单和审核�
   const [row] = archive.tables.submissions
   const original = { ...row }
   for (const col of ['review_note', 'review_version', 'cover']) delete row[col]
-  archive.tables.schema_migrations = archive.tables.schema_migrations.filter(r => !String(r.id).startsWith('0009'))
+  archive.tables.schema_migrations = archive.tables.schema_migrations.filter(r => !String(r.id).startsWith('showcase.v1'))
   archive.retained = { submissions: [row] }
   delete archive.tables.submissions
   await assert.rejects(restore(target, archive, true))

@@ -5,7 +5,9 @@ import { type EnvMode } from './bootstrap.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as sqlite from './schema.sqlite.ts'
 
-export { openPostgres } from './runtime.pg.ts'
+export async function openPostgres(...args: Parameters<typeof import('./runtime.pg.ts').openPostgres>) {
+  return (await import('./runtime.pg.ts')).openPostgres(...args)
+}
 
 // 同一连接上的普通查询也要排队，避免在另一个请求的事务内读到未提交的数据。
 const queues = new WeakMap<DatabaseSync, Promise<void>>()

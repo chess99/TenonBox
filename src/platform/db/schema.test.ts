@@ -28,16 +28,8 @@ const manifest = new URL('../../../.tenonbox.json', import.meta.url)
 const installed: (keyof typeof modules)[] = existsSync(manifest)
   ? JSON.parse(readFileSync(manifest, 'utf8')).modules : allModules as (keyof typeof modules)[]
 const status = (code: number) => (error: unknown) => error instanceof HttpError && error.status === code
-// 新表有表级外键，SQLite 无法单独删除 user_id。按旧版结构重建空表。
-const legacyApprovals = `CREATE TABLE approvals (
-  id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_tokens(id),
-  workspace_id TEXT NOT NULL REFERENCES workspaces(id), operation TEXT NOT NULL,
-  input_json TEXT NOT NULL, quote_json TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER
-)`
-
 async function migrationHistory(db: RelationalDb) {
   const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
-  assert.equal(report.legacyMissingTable, false)
   assert.equal(report.known, migrations.length)
   assert.deepEqual(report.pending, [])
   assert.deepEqual(report.applied.map(({ id, name }) => ({ id, name })), migrations.map(({ id, name }) => ({ id, name })))
@@ -136,51 +128,15 @@ test('SQLite 文件重复初始化、外键、环境隔离和实际表结构', a
   assert.equal(db.prepare('SELECT * FROM tenon_meta').get(), undefined)
 })
 
-test('历史关系库升级保留权限组和待审记录，补齐更新时间和审批归属', async t => {
+test('SQLite 缺失字段时拒绝启动，不伪造结构版本', async t => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
-  await openSQLite(db, 'sandbox')
-  db.exec(`DROP TABLE schema_migrations;
-    ALTER TABLE roles DROP COLUMN updated_at;
-    ALTER TABLE workspaces DROP COLUMN version;
-    INSERT INTO users(id,email,name,role,verified,created_at) VALUES ('u','old@example.org','历史用户','user',1,11);
-    INSERT INTO workspaces VALUES ('w','个人','personal','u',11);
-    INSERT INTO workspace_members VALUES ('w','u','owner');
-    INSERT INTO roles VALUES ('r','客服','["ticket.respond"]',2,22);`)
-  if (installed.includes('agents')) {
-    db.exec(`
-      DROP TABLE approvals;
-      ${legacyApprovals};
-      INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
-        VALUES ('a','w','u','助手','hash','["ticket.respond"]',90,30);
-      INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
-        VALUES ('p','a','w','ticket.respond','{}','pending',33)`)
-  }
-  if (installed.includes('showcase')) {
-    db.exec(`ALTER TABLE submissions DROP COLUMN cover;
-      ALTER TABLE submissions DROP COLUMN review_note;
-      ALTER TABLE submissions DROP COLUMN review_version;
-      INSERT INTO orders(id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,created_at)
-        VALUES ('old-order','w','u','submission',500,'USD',0,'once','paid',11);
-      INSERT INTO submissions(id,workspace_id,user_id,order_id,title,body,url,status,created_at)
-        VALUES ('old-listing','w','u','old-order','旧作品','旧简介','https://example.org/','approved',12)`)
-  }
-  for (let i = 0; i < 2; i++) {
-    const upgraded = await openSQLite(db, 'sandbox')
-    await migrationHistory(upgraded)
-    assert.equal((await upgraded.orm.query.workspaces.findFirst())?.version, i)
-    if (installed.includes('showcase')) {
-      const oldListing = db.prepare("SELECT status,order_id,review_version,review_note,cover FROM submissions WHERE id='old-listing'").get()
-      assert.deepEqual({ ...oldListing }, { status: 'approved', order_id: 'old-order', review_version: null, review_note: null, cover: null })
-    }
-    db.exec('UPDATE workspaces SET version=version+1')
-    assert.equal((await upgraded.orm.query.roles.findFirst())?.updatedAt, 22)
-    if (installed.includes('agents')) {
-      const approval = db.prepare('SELECT user_id, status FROM approvals').get()
-      assert.equal(approval?.user_id, 'u')
-      assert.equal(approval?.status, 'pending')
-    }
-  }
+  const store = await openSQLite(db, 'sandbox')
+  db.exec("DELETE FROM schema_migrations WHERE id='core.v2'; ALTER TABLE users DROP COLUMN avatar_digest")
+  const drift = await readOnly(store, repo => inspectMigrations(repo.rows, false))
+  assert.deepEqual(drift.pending.map(m => [m.id,m.missingColumns]), [['core.v2', ['users.avatar_digest']]])
+  await assert.rejects(openSQLite(db, 'sandbox'), /avatar_digest/)
+  assert.equal(db.prepare("SELECT 1 FROM schema_migrations WHERE id='core.v2'").get(), undefined)
 })
 
 test('用户邮箱、订单支付凭证和每人每码的领取记录不能重复', async t => {
@@ -292,57 +248,15 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   assert.deepEqual(await db.orm.select().from(projectSQLite),[{id:'one',title:'second'}])
   assert.equal((await db.withSchema({ projectNotes:projectSQLite }).query.projectNotes.findFirst())?.title,'second')
   await db.orm.delete(projectSQLite).where(eq(projectSQLite.id,'one'))
-  await t.test('旧 D1 工作区补列，跨区批次排序去重，后一个版本冲突时整批重读', async () => {
+  await t.test('D1 多工作区按版本排序去重，提交时冲突则整批重读', async () => {
     await DB.batch([
-      DB.prepare('DROP TABLE schema_migrations'),
-      ...(installed.includes('showcase') ? [DB.prepare('ALTER TABLE submissions DROP COLUMN review_version')] : []),
-      ...(installed.includes('showcase') ? [DB.prepare('ALTER TABLE submissions DROP COLUMN review_note')] : []),
-      ...(installed.includes('showcase') ? [DB.prepare('ALTER TABLE submissions DROP COLUMN cover')] : []),
-      DB.prepare('ALTER TABLE roles DROP COLUMN updated_at'),
-      DB.prepare("INSERT INTO roles VALUES ('r','客服','[]',2,22)"),
-      ...(installed.includes('ai') ? [DB.prepare('ALTER TABLE tasks DROP COLUMN next_poll_at')] : []),
-      ...(installed.includes('ai') ? [DB.prepare('ALTER TABLE tasks DROP COLUMN progress')] : []),
-      ...(installed.includes('agents') ? [DB.prepare('DROP TABLE approvals')] : []),
-      ...(installed.includes('agents') ? [DB.prepare(legacyApprovals)] : []),
-      DB.prepare('ALTER TABLE workspaces DROP COLUMN version'),
-      ...(installed.includes('billing') ? [
-        DB.prepare('DROP TABLE trial_invitations'),
-        DB.prepare('ALTER TABLE orders DROP COLUMN stripe_refund_json'),
-        DB.prepare('DROP TABLE redeem_campaign_claims'),
-        DB.prepare('DROP TABLE redeem_claims'),
-        DB.prepare('DROP TABLE redeem_codes'),
-        DB.prepare('DROP TABLE redeem_campaigns'),
-        DB.prepare(`CREATE TABLE redeem_codes (
-          code TEXT NOT NULL PRIMARY KEY, amount INTEGER NOT NULL, limit_count INTEGER NOT NULL,
-          used_count INTEGER NOT NULL, expires_at INTEGER NOT NULL, plan_id TEXT REFERENCES plans(id),
-          plan_name TEXT, member_days INTEGER,
-          CHECK (limit_count > 0 AND used_count BETWEEN 0 AND limit_count)
-        )`),
-        DB.prepare("INSERT INTO redeem_codes (code, amount, limit_count, used_count, expires_at) VALUES ('OLD', 2, 1, 0, 100)"),
-      ] : []),
       DB.prepare(`INSERT INTO users(id,email,name,role,verified,created_at)
         VALUES ('a','a@example.org','甲','user',1,1),('z','z@example.org','乙','user',1,2)`),
-      DB.prepare("INSERT INTO workspaces VALUES ('a','甲','personal','a',1),('z','乙','personal','z',2)"),
+      DB.prepare("INSERT INTO workspaces VALUES ('a','甲','personal','a',1,0),('z','乙','personal','z',2,0)"),
       DB.prepare("INSERT INTO workspace_members VALUES ('a','a','owner'),('z','z','owner')"),
-      ...(installed.includes('agents') ? [
-        DB.prepare(`INSERT INTO agent_tokens(id,workspace_id,user_id,name,digest,scopes_json,expires_at,created_at)
-          VALUES ('token','a','a','助手','hash','[]',90,30)`),
-        DB.prepare(`INSERT INTO approvals(id,agent_id,workspace_id,operation,input_json,status,created_at)
-          VALUES ('p','token','a','ticket.respond','{}','pending',33)`),
-      ] : []),
     ])
-    const legacy = await inspectMigrations(db.rows, false)
-    assert.equal(legacy.legacyMissingTable, true)
-    // Only fixture columns deliberately removed above should be added. Existing columns with no ledger entry need registration only.
-    const missing = new Set(['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id',
-      '0004_redeem_campaign', '0005_stripe_refund', '0007_ai_progress', '0009a_submission_cover',
-      '0009b_submission_review_note', '0009c_submission_review_version', '0070_code_pause', '0071_claim_expiry', '0072_claim_rights'])
-    assert.deepEqual(legacy.pending.map(m => [m.id,m.statements]), migrations.map(m => [m.id,missing.has(m.id) ? m.sql : []]))
-    await Promise.all([openD1(DB, 'production'), openD1(DB, 'production')])
-    await migrationHistory(db)
-    if (installed.includes('billing')) assert.deepEqual(await DB.prepare("SELECT campaign_id FROM redeem_codes WHERE code='OLD'").first(), { campaign_id: null })
-    assert.equal(await DB.prepare('SELECT updated_at FROM roles').first('updated_at'), 22)
-    if (installed.includes('agents')) assert.equal(await DB.prepare('SELECT user_id FROM approvals').first('user_id'), 'a')
+    const migrations = await inspectMigrations(db.rows, false)
+    assert.deepEqual(migrations.pending, [])
     const versions = async () => (await db.rows(sql`SELECT version FROM workspaces ORDER BY id`)).map(r => r.version)
     assert.deepEqual(await versions(), [0, 0])
     let attempts = 0
@@ -420,30 +334,11 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, schema)
       const [db] = await Promise.all([openPostgres(pool, 'sandbox'), openPostgres(pool, 'sandbox')])
       await migrationHistory(db)
-      await pool.query(`DROP TABLE schema_migrations;
-        ALTER TABLE workspaces DROP COLUMN version;
-        ALTER TABLE roles DROP COLUMN updated_at;
-        INSERT INTO roles VALUES ('r','客服','[]',2,22)`)
-      if (installed.includes('ai')) await pool.query('ALTER TABLE tasks DROP COLUMN next_poll_at, DROP COLUMN progress')
-
-      if (installed.includes('showcase')) await pool.query('ALTER TABLE submissions DROP COLUMN cover, DROP COLUMN review_note, DROP COLUMN review_version')
-      if (installed.includes('agents')) await pool.query('ALTER TABLE approvals DROP COLUMN user_id')
-      if (installed.includes('billing')) {
-        await pool.query(`ALTER TABLE orders DROP COLUMN stripe_refund_json;
-          DROP TABLE redeem_campaign_claims;
-          ALTER TABLE redeem_codes DROP COLUMN campaign_id;
-          DROP TABLE redeem_campaigns;
-          INSERT INTO redeem_codes (code, amount, limit_count, used_count, expires_at) VALUES ('OLD', 2, 1, 0, 100)`)
-      }
-      const legacy = await access(db, repo => inspectMigrations(repo.rows, true))
-      assert.equal(legacy.legacyMissingTable, true)
-      const missing = new Set(['0001_workspaces_version', '0002_roles_updated_at', '0003_approvals_user_id',
-        '0004_redeem_campaign', '0005_stripe_refund', '0007_ai_progress', '0009a_submission_cover',
-        '0009b_submission_review_note', '0009c_submission_review_version'])
-      assert.deepEqual(legacy.pending.map(m => [m.id,m.statements]), migrations.map(m => [m.id,missing.has(m.id) ? m.sql : []]))
+      await pool.query("DELETE FROM schema_migrations WHERE id='core.v2'")
+      const report = await readOnly(db, repo => inspectMigrations(repo.rows, true))
+      assert.deepEqual(report.pending.map(m => m.id), ['core.v2'])
+      await assert.rejects(openPostgres(pool, 'sandbox', true), /未完成迁移/)
       await migrationHistory(await openPostgres(pool, 'sandbox'))
-      if (installed.includes('billing')) assert.deepEqual((await pool.query("SELECT campaign_id FROM redeem_codes WHERE code='OLD'")).rows, [{ campaign_id: null }])
-      assert.equal((await db.orm.query.roles.findFirst())?.updatedAt, 22)
       await assert.rejects(openPostgres(pool, 'production'), status(503))
       await db.transaction(async tx => {
         const [meta] = await tx.select().from(pg.tenonMeta).for('update')

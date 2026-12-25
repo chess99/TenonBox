@@ -4,12 +4,9 @@ import { extensions } from './db/extensions.ts'
 import { open, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { connectLibsql, readLibsql } from './turso.ts'
 import { localStore } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, statSync } from 'node:fs'
-import { Pool } from 'pg'
-import { drizzle } from 'drizzle-orm/node-postgres'
 import { getTableName, sql } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { tableOwners } from '../contracts/modules.ts'
@@ -403,10 +400,12 @@ async function readOnly<T>(env: NodeJS.ProcessEnv, inspect: (rows: Reader, pg: b
   const connectionString = env.DATABASE_URL || env.TURSO_DATABASE_URL
   if (connectionString) {
     if (/^(?:file|libsql|https?):/i.test(connectionString)) {
+      const { connectLibsql, readLibsql } = await import('./turso.ts')
       const client = await connectLibsql(connectionString, env.TURSO_AUTH_TOKEN)
       try { return await readLibsql(client, rows => inspect(rows, false)) } finally { client.close() }
     }
     ensure(/^postgres(ql)?:/i.test(connectionString), '不支持此数据库连接类型')
+    const [{ Pool }, { drizzle }] = await Promise.all([import('pg'), import('drizzle-orm/node-postgres')])
     const pool = new Pool({ connectionString, connectionTimeoutMillis: 8000 })
     try {
       return await drizzle(pool).transaction(tx => inspect(async q => (await tx.execute(q)).rows, true),

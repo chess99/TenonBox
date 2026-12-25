@@ -16,7 +16,7 @@ Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cl
 
 Turso 事务应保持短小，不能把网络调用、文件处理放进业务事务。SDK 连不上、提交结果未知或超时就返回失败，不自动重放。远程服务的事务超时和写入配额也适用于初始化与整库恢复；遇到超限使用供应商原生快照，在隔离环境预演。详见 [Turso TypeScript SDK](https://docs.turso.tech/sdk/ts/reference)。
 
-CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
+CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Node 按连接串加载驱动；发行项目保留跨库迁移所需的驱动，Workers 的 Hyperdrive 也需要 PostgreSQL 驱动。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
 
 ## 版本化迁移
 
@@ -30,10 +30,10 @@ npm run db -- status
 ```
 
 - `status` 展示配置环境、库内环境、结构版本、已安装表、历史表、自建表及行数。未初始化时库内环境和版本为 `null`。它和 `migrate --dry-run` 都不会初始化数据库，可检查缺表、缺列的旧库。
-- `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 列出待处理步骤及补列、回填语句。已有列但缺少记录时，语句列表为空，只需补登记。新库会先按当前结构建表。
+- `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 按模块列出待登记版本、缺失表（`missingTables`）和缺失列（`missingColumns`）。新库按当前结构建表。如果已有表缺列，初始化会停止，先核查目标库与版本，再执行对应的显式迁移。
 - `migrate` 和服务启动使用相同的初始化流程。`appliedNow` 列出本次处理的编号，`alreadyApplied` 列出此前已完成的编号。再次执行会保留原时间戳。迁移完成后确认 `pendingMigrations` 为空。
 
-`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 沙盒允许本地自动初始化。生产 Worker 仅在冷启动校验环境、结构版本、受管表和迁移记录，缺失时拒绝启动。新库直接登记已满足的步骤。审批迁移只随 `agents` 分发。现有回填不可逆，需要回退时使用迁移前备份。以后添加可逆步骤时，在 `src/platform/db/migrations.ts` 提供按执行顺序排列的 `down` 语句。
+`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 沙盒允许本地自动初始化。生产 Worker 仅在冷启动校验环境、结构版本、受管表和迁移记录，缺失时拒绝启动。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。安装模块时补建该模块的表，移除后保留旧表和历史记录。
 
 结构版本为 2。账户和认证共用 `users`，原来的 v1 库不能直接使用。建立新的空库进行开发。备份命令会拒绝只包含初始化元数据、迁移记录和限流记录的空库。恢复保留目标库自己的迁移记录。
 
@@ -145,7 +145,7 @@ npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 - 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内通过专用视图 `tenon_assert` 检查 `changes()`。影响行数不符时由触发器中止批次，每条写入额外需要一条不存储数据的断言。
 - PostgreSQL、Turso 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。审批归属回填随 `agents` 验证，支付凭证与兑换唯一性随 `billing` 验证。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。
 
 ### 备份与驱动协议
 

@@ -204,7 +204,7 @@ test('时间线缺列时拒绝恢复，删除迁移记录不影响校验', async
   for (const row of tables.timeline_events) delete row.context_json
   const archive = { createdAt: Date.now(), mode: 'sandbox' as const, version: 3, tables }
   await assert.rejects(restore(fresh, archive, true))
-  tables.schema_migrations = tables.schema_migrations.filter((m) => m.id !== '0050_timeline_context')
+  tables.schema_migrations = tables.schema_migrations.filter((m) => m.id !== 'core.v2')
   await assert.rejects(restore(fresh, archive, true))
   assert.equal((await snapshot(fresh)).users.length, 0)
 })

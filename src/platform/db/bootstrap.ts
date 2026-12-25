@@ -4,7 +4,7 @@ import type { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
 import { extensions } from './extensions.ts'
-import { migrations, migrateD1 } from './migrations.ts'
+import { migrations, probes, migrationValues, recordMigrationSQL, version } from './migrations.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export type EnvMode = 'sandbox' | 'production'
@@ -60,7 +60,7 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
 
 export const [metaDDL, ...sqliteDDL] = createDDL(Object.values(sqlite).map(getTableConfig))
 sqliteDDL.push(...extensions.flatMap(ext => ext.sqlite ?? []))
-export const version = 2
+export { version }
 // 限流表与用户表可识别已初始化的应用库。环境标识丢失时拒绝重新认领。
 export const insertMeta = 'INSERT INTO tenon_meta (id, env_mode, schema_version, updated_at)'
 export const seed = `${insertMeta} SELECT 1, ?, ?, ?
@@ -120,7 +120,7 @@ export function d1Schema(mode: EnvMode) {
       ON CONFLICT(id) DO NOTHING`,
     `${insertMeta} SELECT 2, ${literal(mode)}, ${version}, 0
       WHERE NOT EXISTS (SELECT 1 FROM tenon_meta WHERE id=1 AND env_mode=${literal(mode)} AND schema_version=${version})`,
-    ...d1DDL,
+    ...d1DDL, ...probes,
     `INSERT INTO schema_migrations(id,name,applied_at) VALUES ${records.join(',')} ON CONFLICT(id) DO NOTHING`,
   ].join(';\n') + ';\n'
 }
@@ -130,5 +130,6 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
   await db.batch(d1DDL.map(statement => db.prepare(statement)))
-  await migrateD1(db)
+  await db.batch([...probes.map(query => db.prepare(query)),
+    ...migrations.map(m => db.prepare(recordMigrationSQL).bind(...migrationValues(m)))])
 }

@@ -72,7 +72,7 @@ test('30-day first touch, on by default with opt-out, expiry, tampered proof, ac
   const old=structuredClone(archive)
   delete old.tables.signup_origins
   await assert.rejects(restore(historical,old,true))
-  old.tables.schema_migrations=old.tables.schema_migrations.filter(v=>v.id!=='0020_signup_origins')
+  old.tables.schema_migrations=old.tables.schema_migrations.filter(v=>v.id!=='core.v2')
   await assert.rejects(restore(historical,old,true))
   assert.equal((await snapshot(historical)).signup_origins.length,0)
 })

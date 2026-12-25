@@ -1,9 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { tursoStore } from './turso.ts'
-import { Pool } from 'pg'
-import { openSQLite, openPostgres } from './db/runtime.node.ts'
+import { openSQLite } from './db/runtime.node.ts'
 import type { EnvMode } from './db/bootstrap.ts'
 
 export async function sqliteStore(directory: string, mode: EnvMode = 'sandbox') {
@@ -15,6 +13,7 @@ export async function sqliteStore(directory: string, mode: EnvMode = 'sandbox') 
 }
 
 export async function postgresStore(connectionString: string, mode: EnvMode) {
+  const [{ Pool }, { openPostgres }] = await Promise.all([import('pg'), import('./db/runtime.pg.ts')])
   const db = new Pool({ connectionString, max: 5, connectionTimeoutMillis: 8000 })
   db.on('error', () => console.error('数据库连接中断'))
   try {
@@ -28,6 +27,6 @@ export async function localStore(env: NodeJS.ProcessEnv) {
   if (!connection) return sqliteStore(env.TENON_DATA_DIR || '.data', mode)
   if (!URL.canParse(connection)) throw new Error('数据库连接串无效')
   if (/^postgres(ql)?:/i.test(connection)) return postgresStore(connection, mode)
-  if (/^(?:libsql|https?|file):/i.test(connection)) return tursoStore(connection, env.TURSO_AUTH_TOKEN, mode)
+  if (/^(?:libsql|https?|file):/i.test(connection)) return (await import('./turso.ts')).tursoStore(connection, env.TURSO_AUTH_TOKEN, mode)
   throw new Error('不支持此数据库连接类型')
 }

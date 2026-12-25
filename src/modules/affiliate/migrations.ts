@@ -1,7 +1,7 @@
 import type { Extension } from '../../platform/db/migrations.ts'
 
 export default {
-  migrations: [],
+  module: 'affiliate', version: 1, name: '推广和提现',
   invalidReferences: [
     `SELECT 1 FROM affiliate_channels c WHERE NOT EXISTS(SELECT 1 FROM affiliate_partners p WHERE p.user_id=c.user_id AND p.status='approved')`,
     `SELECT 1 FROM orders o WHERE json_extract(o.commission_json,'$.channelId') IS NOT NULL AND NOT EXISTS (

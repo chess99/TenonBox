@@ -175,7 +175,7 @@ test('已安装和保留的订单均要求完整退款列，不允许凭空补�
     delete rows[0].stripe_refund_json
     if (retained) { delete old.tables.orders; old.retained = { orders: rows } }
     await assert.rejects(restore(target, old, true))
-    old.tables.schema_migrations = old.tables.schema_migrations.filter(row => row.id !== '0005_stripe_refund')
+    old.tables.schema_migrations = old.tables.schema_migrations.filter(row => row.id !== 'billing.v1')
     await assert.rejects(restore(target, old, true))
     rows[0].stripe_refund_json = null
     await restore(target, old, true)
@@ -201,7 +201,7 @@ test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照�
   delete damagedTrial.tables.trial_invitations
   await assert.rejects(restore(older, damagedTrial, true))
   delete oldArchive.tables.trial_invitations
-  oldArchive.tables.schema_migrations = oldArchive.tables.schema_migrations.filter(row => row.id !== '0006_trial_invitations')
+  oldArchive.tables.schema_migrations = oldArchive.tables.schema_migrations.filter(row => row.id !== 'billing.v1')
   const oldRows = oldArchive.tables.redeem_codes
   delete oldRows[0].campaign_id
   // Exercise legacy data found in the retained billing tables of a smaller deployment.
