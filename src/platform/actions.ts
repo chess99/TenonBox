@@ -138,6 +138,9 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
   }
   try {
     const result=await perform(store,env,req,name,input,key,preview,started,operation,actor=>{authenticated=actor})
+    // 在事务提交后按这一次请求的语言渲染。回执保留消息码，跨语言重放不会沿用首次请求的文案。
+    const payload = preview && result && typeof result === 'object' && 'result' in result ? result.result : result
+    localizedResults(name, payload, requestLanguage(req))
     if (operation && !operation.write)
       await attempted('read').catch(()=>console.warn('Read audit unavailable'))
     return result
@@ -189,7 +192,6 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
         result = q.s.domain.catalog ? { ...page, items } : { total: items.length, items: items.slice(offset, offset + limit) }
       }
     }
-    localizedResults(name,result,requestLanguage(req))
     return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
       quote: services.approvalQuote?.(q.s.domain, name, input, result),
     } : result

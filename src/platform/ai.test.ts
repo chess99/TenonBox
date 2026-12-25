@@ -240,3 +240,24 @@ test('私有 R2 结果从任务入账到本人读取，其他会话及替换路�
   assert.equal((await saved.arrayBuffer()).byteLength,8)
   assert.equal(reads,2)
 })
+
+test('失败结果在提交后渲染，预演和切换语言重放都不泄露消息码或重复结算', {skip:!enabled('ai')}, async t => {
+  const {db, execute, register} = await fixture()
+  t.after(() => db.close())
+  const {headers} = await register()
+  const {taskId} = await (await execute('actions/ai.create', {kind:'text',prompt:'test'}, headers)).json()
+  const key = crypto.randomUUID()
+  const finish = async (language:string, preview = false) => {
+    const response = await execute('actions/ai.finish', {taskId,success:false}, {
+      ...headers, 'idempotency-key':key, 'x-tenon-language':language, 'x-preview':String(preview),
+    })
+    assert.equal(response.status,200)
+    const body = await response.json()
+    return (preview ? body.result : body).error
+  }
+  assert.match(await finish('en',true),/^Task failed/)
+  assert.match(await finish('en'),/^Task failed/)
+  assert.equal(await finish('zh'),'生成失败')
+  const [ledger] = await db.read(rows => rows(sql`SELECT COUNT(*) AS n FROM credit_ledger WHERE source_id=${taskId} AND type='release'`))
+  assert.equal(ledger.n, 1)
+})
