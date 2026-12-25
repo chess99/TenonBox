@@ -12,9 +12,10 @@
 
 ## 改动落在哪里
 
-- `src/domain` 定义业务规则与操作。先明确输入、所有者、读写、审批与重复请求的结果；不能只靠隐藏按钮鉴权。对新增操作用匿名、普通用户、管理员和令牌做正反测试并更新接口约定。审批执行时复核当前权限；模拟服务在正式模式下必须失效。授权、HTTP、数据库和外部回执在 `src/platform` 检查。事务可能重试，内部不得发邮件、请求服务商或写文件。支付以验签且与订单匹配的服务端回执为准，不依据浏览器回跳发放权益。
-- `src/ui` 做页面与交互，`src/components/ui` 放无业务状态的基础组件，`src/routes` 接入 Start 路由。对外页面只写帮助用户完成任务的文案；维护说明用中文，放开发文档。
-- 核心分发文件登记在 `cli/files.mjs`，模块独占文件和共享依赖登记在 `src/contracts/modules.ts`。模块实现位于 `src/modules/<name>/`。运行 `node scripts/generate-schema.mjs` 和 `node scripts/generate-modules.mjs` 更新静态入口。不要手改生成文件、指纹或路由树。所有权见[项目生成和升级](docs/cli.md)。
+- 修改可选业务先找 `src/modules/<模块名>/`。模块根目录接入各层注册表，`domain/` 放业务规则，`platform/` 放服务端实现，`providers/` 放服务商适配，`ui/` 放界面，`contracts/` 放专属契约。单测与实现放在同一层。核心能力和跨模块共享实现放在 `src/` 下的对应层。详见[模块边界](docs/presets.md#模块边界)。
+- 新增操作先明确输入、所有者、读写、审批与重复请求的结果。用匿名、普通用户、管理员和令牌做正反测试并更新接口约定。服务端检查授权、HTTP 请求和外部回执，审批执行时复核当前权限。正式模式禁止模拟服务。事务可能重试，内部不得发邮件、请求服务商或写文件。支付以验签且与订单匹配的服务端回执为准。
+- `src/ui` 放公共页面和交互，`src/components/ui` 放无业务状态的基础组件，`src/routes` 接入 Start 路由。对外页面只写帮助用户完成任务的文案；维护说明用中文，放开发文档。
+- 核心分发文件登记在 `cli/files.mjs`。在 `src/contracts/modules.ts` 中，`files` 写模块内相对路径，`entries` 写路由、CLI 和浏览器测试等外部入口的项目相对路径，`shared` 由各使用方分别声明共用文件。核心清单不重复登记模块文件。运行 `node scripts/generate-schema.mjs` 和 `node scripts/generate-modules.mjs` 更新静态入口。不要手改生成文件、指纹或路由树。所有权见[项目生成和升级](docs/cli.md)。
 
 ## 二次开发与发布
 

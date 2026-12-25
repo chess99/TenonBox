@@ -6,7 +6,7 @@
 - **基础组件**：`src/components/ui` 不读取业务状态，不自行发请求。按钮用 `Button`；导航链接复用 `buttonVariants`，保留链接和浏览器原生导航行为。输入框要有可访问的标签；仅图标按钮要有本地化的名称。
 - **组合区块**：`src/components/blocks` 放导航、纸面文档、版画等组合；页面保留权限、数据、语言和操作逻辑。公开正文和链接在无 JavaScript 时仍可读。登录、支付、授权等判断不放进通用组件。
 - **复合控件**：`DialogContent` 要求 `title` 与 `closeLabel`；触发器使用 `DialogTrigger`，或由调用方管理打开状态。`SelectTrigger` 使用关联标签，选项放在 `SelectContent` 中。`TabsList` 标明用途，`TabsTrigger` 与 `TabsContent` 的值配对。跨路由跳转使用有 `aria-current` 的链接，页面内的面板切换才使用 Tabs。
-- **分发**：新增文件须在 `cli/files.mjs` 登记；业务专属引用遵循模块裁剪标记。维护包和生成项目都从各自的根锁文件构建。基础类按源码使用情况生成，勿拼接 `bg-${color}` 一类的动态工具类。
+- **分发**　模块页面放在 `src/modules/<模块名>/ui/`，通过同模块的 `ui.tsx` 接入静态注册表。在 `src/contracts/modules.ts` 的 `files` 登记专属组件，在 `entries` 登记文件路由，多模块共用的文件由各使用方登记在 `shared`。新增核心文件才更新 `cli/files.mjs`。维护包和生成项目都从各自的根锁文件构建。基础类按源码使用情况生成，勿拼接 `bg-${color}` 一类的动态工具类。
 
 页面和弹窗统一使用主题工具类与共用组件。避免复活作用于整站的旧页面选择器，业务专属布局留在对应组件。更改后检查中英文、键盘焦点、窄屏和暗色模式。
 

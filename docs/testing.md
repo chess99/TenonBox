@@ -14,14 +14,15 @@
 | 安装范围 | 单测与集成测试 | 浏览器场景 |
 | --- | --- | --- |
 | 核心 | 领域权限、账户、会话、角色、通知投递、设置、存储、数据库与备份 | `core.spec.ts` 注册登录、公共页面、收件箱、账户设置、后台授权、语言和主题 |
-| billing | 订单、履约、支付渠道、并发记账和兑换 | `billing.spec.ts` 套餐、购买、历史订单、扫码和后台分页 |
+| billing | 订单、履约、支付渠道、并发记账和兑换 | `billing.spec.ts` 套餐与订单，`rights.spec.ts` 试用与兑换，`stripe-refund.spec.ts` 退款，`business-insights.spec.ts` 台账与报表 |
 | ai | 任务与对话、模型协议、对象存储 | `ai.spec.ts` 访客创作、历史会话、失败恢复和下载 |
 | content | 发布、检索、元数据与访问控制 | `content.spec.ts` 搜索、翻页、编辑、关联阅读和站点地图 |
 | support | 工单隔离与权限 | `support.spec.ts` 提交、后台筛选和长工单 |
 | agents | 令牌、审批和 MCP 权限 | `agents.spec.ts` 令牌翻页、筛选与撤销 |
-| showcase、affiliate | 投稿审核、佣金、提现、邀请码补齐及跨模块通知 | 在相关模块启用时检查移动页面 |
+| showcase | 投稿审核、支付履约和展示状态 | `showcase.spec.ts` 投稿和审核 |
+| affiliate | 佣金、提现、邀请码补齐及跨模块通知 | `affiliate.spec.ts` 推广和提现 |
 
-模块独占测试在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs` 和 `tests/worker-payments.mjs`，生成项目不分发这些发行验收文件。
+模块单测放在 `src/modules/<模块名>/` 下的相应实现层，浏览器场景保留在 `tests/`。两者均在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`src/platform/jobs.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs` 和 `tests/worker-payments.mjs`，生成项目不分发这些发行验收文件。
 
 ## 发行仓库发布前检查
 
@@ -49,7 +50,7 @@ git diff --check
 
 `npm run check:arch` 检查领域层和前端层的导入、Workers 运行时与 Cron 等入口的本地依赖闭包、分发文件和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
 
-发行仓库新增源码或文档时更新 `cli/files.mjs`。完整发行检查统一的 Start 路由、两类运行时、7 个模块的表、操作与路由。完整发行的精确数量以架构门禁为准。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
+发行仓库新增核心文件或发行专用验收脚本时更新 `cli/files.mjs`。在 `src/contracts/modules.ts` 中，用 `files` 登记模块内文件，`entries` 登记路由、CLI 和集成测试，`shared` 登记多模块共用文件。架构检查会拒绝目录与归属不符、清单重复和未声明的跨模块导入。完整发行检查统一的 Start 路由、两类运行时、7 个模块的表、操作与路由。完整发行的精确数量以架构门禁为准。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
 
 ## 构建与首屏脚本
 
@@ -86,19 +87,19 @@ git diff --check
 
 数据库验收会启动独立服务进程。D1 使用 Wrangler 的本地模拟器并隔离持久化目录。PostgreSQL 可设置环境变量 `TEST_POSTGRES_URL` 后执行 `node tests/matrix.mjs pg`，只允许连接专用的空白测试库。运行器检测到已有应用状态表会退出，运行后保留测试数据以便复核。每次重测应换用新数据库。
 
-`npm test` 在安装计费模块后运行 `src/platform/concurrency.test.ts`。下述完整场景还需要 AI、推广和令牌模块。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。除单实例基线外，另开 8 个独立数据库包装和 API 实例，共享该绑定并各自管理内存队列，重复同钱包 50 并发，核对余额、预占、批次、账本和任务数。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
+`npm test` 在安装计费模块后运行 `src/modules/billing/platform/concurrency.test.ts`。下述完整场景还需要 AI、推广和令牌模块。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。除单实例基线外，另开 8 个独立数据库包装和 API 实例，共享该绑定并各自管理内存队列，重复同钱包 50 并发，核对余额、预占、批次、账本和任务数。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
 
 发行仓库 CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.test.ts` 与 `concurrency.test.ts` 各自创建随机 schema，连接池限定 `search_path` 并核对 `current_schema()`。两组用例均在 `finally` 中执行 `DROP SCHEMA … CASCADE`。单测后检查 `public` 仍为空，再运行 `node tests/matrix.mjs sqlite pg d1`。
 
 ## 履约、通知和派发恢复回归
 
-- `src/domain/billing.test.ts` 注册随订阅发放兑换码的处理器。在发码和撤码时分别注入异常，核对订单、订阅、积分和兑换码一起回滚。重放成功回执只产生一次履约。
-- `src/platform/affiliate.test.ts` 使用内存数据库和两个通知渠道，逐项核对六类事件。预演、单独写审计、重复幂等键、重复回执及结算失败都不得增加投递记录。`src/platform/core.test.ts` 另用模拟网络验证结构化字段、实体归属、签名、重投编号和旧版空载荷兼容性。
-- `src/providers/models.test.ts` 在内存数据库启用正式模式，以模拟网络完成派发，在第二次写事务前中断。推进时钟至 300 秒和 3600 秒，再分别多走 1 毫秒，核对派发次数、轮询方法、失败状态、释放流水与积分批次。重复维护不得再次退回积分。
+- `src/modules/billing/domain/billing.test.ts` 注册随订阅发放兑换码的处理器。在发码和撤码时分别注入异常，核对订单、订阅、积分和兑换码一起回滚。重放成功回执只产生一次履约。
+- `src/modules/affiliate/platform/affiliate.test.ts` 使用内存数据库和两个通知渠道，逐项核对六类事件。预演、单独写审计、重复幂等键、重复回执及结算失败都不得增加投递记录。`src/platform/core.test.ts` 另用模拟网络验证结构化字段、实体归属、签名、重投编号和旧版空载荷兼容性。
+- `src/modules/ai/providers/models.test.ts` 在内存数据库启用正式模式，以模拟网络完成派发，在第二次写事务前中断。推进时钟至 300 秒和 3600 秒，再分别多走 1 毫秒，核对派发次数、轮询方法、失败状态、释放流水与积分批次。重复维护不得再次退回积分。
 
 ## 订单、文章和个人历史回归
 
-- `src/platform/billing.test.ts` 先创建待付月单，再连续创建 105 笔一次性订单。再次订阅须复用原订单，按编号查询、分页末页和支付状态一致。跨账户读取须返回 404。
+- `src/modules/billing/platform/billing.test.ts` 先创建待付月单，再连续创建 105 笔一次性订单。再次订阅须复用原订单，按编号查询、分页末页和支付状态一致。跨账户读取须返回 404。
 - 通过发布操作写入 51 篇各 50,000 字的文章。分别按匿名、普通用户和管理员身份读取 `/api/state`，对响应体的 UTF-8 字节数断言 `< 16 × 1024`。以末尾标记搜索正文，核对摘要未包含该标记，详情逐字匹配。
 - 普通用户和管理员各生成 20 首沙盒音乐，检查状态响应小于 16 KiB，按需读取 WAV 文件头和 SVG 正文，并验证会话、归属及格式限制。
 - 同一对话完成 101 轮，再加入 100 个会话，核对首轮原文、标题和末页。创建 101 个有效令牌，从末页撤销最早一个并检查原令牌返回 401。

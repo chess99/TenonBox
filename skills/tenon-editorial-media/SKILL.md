@@ -16,6 +16,6 @@ description: 修改 TenonBox 的文章编辑、发布图片或工单截图流程
 
 用管理员授予 A `post.publish`，以 A 的浏览器会话编辑自己的文章；要演练归档，另授 `post.remove`。用 B 或仅有机器令牌的调用验证拒绝路径。保留 PNG/JPEG/WebP 校验、头像仅本人读取、同源写入和访问控制。不要为了展示图片而公开整个卷或桶。生产与沙盒分别存储；文章、工单分开。面向运营的入口、权限、格式与恢复步骤见[内容与媒体](../../docs/content.md)。
 
-**选对应测试。** 已启用 `content`：运行 `node --import tsx --test src/platform/editorial.test.ts`，浏览器入口运行 `npm run build` 后执行 `npm run test:e2e -- tests/content.spec.ts`。只有 `support`：用 `node --import tsx --test src/platform/support.test.ts` 和 `tests/support.spec.ts` 覆盖工单；不要据此宣称已验证文章。改动上传时，从实际 HTTP 入口试一张正常大小的截图、一张接近允许上限的有效 PNG 和一个超限文件；微小图片、直接调用处理器都不能独自证明大文件能通过 HTTP 入口。
+**选对应测试。** 已启用 `content`：运行 `node --import tsx --test src/modules/content/platform/editorial.test.ts`，浏览器入口运行 `npm run build` 后执行 `npm run test:e2e -- tests/content.spec.ts`。只有 `support`：用 `node --import tsx --test src/modules/support/platform/support.test.ts` 和 `tests/support.spec.ts` 覆盖工单；不要据此宣称已验证文章。改动上传时，从实际 HTTP 入口试一张正常大小的截图、一张接近允许上限的有效 PNG 和一个超限文件；微小图片、直接调用处理器都不能独自证明大文件能通过 HTTP 入口。
 
 仅完整发行仓库另跑 `npm run build:worker` 与 `node tests/worker-editorial.mjs`，检查 workerd、本地 D1 与两套本地 R2 绑定。保留“本机模拟器已过”和“远端存储未测”的区别。

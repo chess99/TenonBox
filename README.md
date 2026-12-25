@@ -44,7 +44,7 @@ npm run dev
 
 只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库保留核心与文章模块，不安装计费和案例模块。需要创作功能时，`--with ai` 会一并安装计费模块。
 
-生成项目只分发所选模块的业务代码、表定义、路由和依赖。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
+生成项目只分发所选模块的业务代码、表定义、路由和依赖。各模块的实现、单测和装配入口集中在 `src/modules/<模块名>/`，页面路由在 `src/routes/`，浏览器测试在 `tests/`。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
 
 ## 更换品牌
 
@@ -64,7 +64,9 @@ node cli/tenonbox.mjs create ../my-site --preset launch --brand "Field Notes" --
 
 ## 升级已有项目
 
-当前模板采用项目清单格式 5 和数据库结构版本 2。请把 `.tenonbox.json` 与 `.tenonbox-base/` 一同提交，后者保存三方合并所需的发行基线。首次开发使用新目录和空库。旧格式项目需另行导出业务数据，不能直接覆盖原库。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
+从 0.4.0 起，可选业务源码按模块集中存放。项目清单仍为格式 5，数据库结构版本仍为 2。**旧目录布局不支持原地升级。** 请在空目录重新生成项目，使用独立空库，按需迁入自有代码和数据。保留原项目与原库，详见[升级边界](docs/cli.md#升级)。
+
+下列流程适用于采用新布局的项目。请把 `.tenonbox.json` 与 `.tenonbox-base/` 一同提交，后者保存三方合并所需的发行基线。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
 
 从新发行目录运行 `node cli/tenonbox.mjs inspect --dir ../my-studio` 查看文件归属。升级会比较受管源码（`managed`）和生成配置（`generated`）的指纹。初始文件（`starter`）交给项目维护者定制，已有的品牌、首页和说明会保留。自建文件（`user`）不参与更新。
 
@@ -84,7 +86,7 @@ node cli/tenonbox.mjs upgrade verify --dir ../my-studio
 - Node：`npm run build` 后执行 `npm start`。
 - Workers：`npm run worker:dev` 构建 Worker 并启动本机预览，不部署。
 
-参见 [Start 入口](docs/start.md) 和 [部署指南](docs/deployment.md)。已有旧项目请先按[升级指南](docs/cli.md#升级)预演，保留自己的页面和数据。
+参见 [Start 入口](docs/start.md) 和 [部署指南](docs/deployment.md)。
 
 ## 从创作到运营
 

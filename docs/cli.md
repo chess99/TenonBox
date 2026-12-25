@@ -92,11 +92,15 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 ## 升级
 
-文件归属由 `src/contracts/ownership.ts` 定义。可用 `inspect --json` 查看各类路径、安装和启用的模块。
+0.4.0 起，内置模块的独占实现和单测位于 `src/modules/<模块名>/`。项目清单格式 5 描述文件指纹和基线，数据库结构版本 2 描述表结构。两者均未随本次目录调整改变，不能据此判断源码布局兼容。请从 `.tenonbox.json` 的 `version` 确认模板版本。OpenAPI 和 MCP 使用 `src/contracts/version.mjs` 中的模板版本，项目自身可独立维护 `package.json` 的应用版本。
+
+**旧布局请重新生成。** 保留旧目录和数据库备份，从新发行目录向空目录执行 `create`，按原预设和模块组合生成项目。使用独立空库完成首跑，逐项迁入品牌、配置和[自有业务](presets.md#自有业务模块)，如有业务数据另行导出、导入并核对。不要复制旧清单、旧基线或整棵源码树。
+
+以下升级流程适用于采用新布局的项目。文件归属由 `src/contracts/ownership.ts` 定义。可用 `inspect --json` 查看各类路径、安装和启用的模块。
 
 | 归属 | 范围 | 升级行为 |
 | --- | --- | --- |
-| `starter` | 产品配置、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src` 各层的 `project.ts`、`project.migrations.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
+| `starter` | 产品配置、`src/ui/site.json`、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src` 各层的 `project.ts`、`project.migrations.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
 | `generated` | `package.json`、`package-lock.json`、`.tenonbox.json` | 按发行字段更新包配置，必要时交给 npm 解析锁，最后写入清单 |
 | `managed` | 其余分发文件，包括框架源码、脚本和测试 | 比较上次发行、本地、新发行三份内容，符合条件的文本自动合并 |
 | `user` | 项目自行添加的文件 | 保留在原处，不写入清单 |

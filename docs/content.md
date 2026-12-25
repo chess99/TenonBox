@@ -10,7 +10,7 @@
 | `marketing.title`、`summary` | 标题和简介 |
 | `cases` | `/cases` 公开案例列表。每项填写 `title`、`goal`、`steps` 和下方的插画及链接字段 |
 | `art`、`cover` | 插画样式和画面短标题。样式可选 `alpine`、`jazz`、`bloom`、`orbit` 或 `tide` |
-| `action`、`path` | 按钮名称和站内路径。可用路径见 `src/ui/Journal.tsx` 的 `links`，相应模块关闭后隐藏按钮 |
+| `action`、`path` | 按钮名称和站内路径。可用路径见 `src/modules/content/ui/Journal.tsx` 的 `links`，相应模块关闭后隐藏按钮 |
 
 默认案例用于说明工作方法，没有客户背书和业绩数据。项目展示来自用户在 `/showcase` 提交并通过审核的项目，和本地案例分开维护。
 

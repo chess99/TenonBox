@@ -5,7 +5,7 @@ description: 从 TenonBox 生成并定制独立站点；用于选预设、裁剪
 
 # tenon-project-kickoff
 
-先读根 `AGENTS.md`、`docs/presets.md` 和 `docs/cli.md`。确认用户旅程、目标数据库和明确不需要的模块，再从发行目录生成独立项目。
+先读根 `AGENTS.md`、`docs/presets.md` 和 `docs/cli.md`。确认用户旅程、目标数据库和明确不需要的模块，再从发行目录生成独立项目。0.4.0 起各模块实现和单测集中在 `src/modules/<模块名>/`。遇到旧目录布局，按[升级说明](../../docs/cli.md#升级)在空目录重新生成，保留原工程和原库。
 
 ## 预设速查
 
@@ -14,10 +14,10 @@ description: 从 TenonBox 生成并定制独立站点；用于选预设、裁剪
 | `minimal` | `/docs` | 仅保留身份、权限、基础页面和运营底座，方便自建应用 |
 | `saas` | `/pricing` | 收费 SaaS、订阅、兑换码、推广与工单 |
 | `studio` | `/` | AI 创作台、流式对话、作品库、计费、博客、展示与代理 |
-| `content` | `/blog` | 博客、分类、案例、付费收录与工单 |
+| `content` | `/blog` | 博客、分类、案例和付费收录 |
 | `api` | `/docs` | 接口服务、令牌/服务账户、计费与工单 |
 | `launch` | `/welcome` | 品牌落地页、套餐转化与客服 |
-| `directory` | `/welcome` | 付费项目目录、审核收录与推广 |
+| `directory` | `/welcome` | 付费项目目录、内容与审核收录 |
 
 ## 常用生成命令
 
@@ -36,7 +36,8 @@ cd ../my-studio
 npm ci
 node cli/tenonbox.mjs doctor
 node cli/tenonbox.mjs doctor --production
-node cli/tenonbox.mjs upgrade check --dir .
+# 假设可信发行目录为 ../TenonBox
+node ../TenonBox/cli/tenonbox.mjs upgrade check --dir .
 ```
 
 ## 品牌与配置边界

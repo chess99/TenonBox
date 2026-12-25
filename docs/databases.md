@@ -161,7 +161,7 @@ npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 - 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内通过专用视图 `tenon_assert` 检查 `changes()`。影响行数不符时由触发器中止批次，每条写入额外需要一条不存储数据的断言。
 - PostgreSQL、Turso 和 SQLite 支持 `transaction`。身份钩子借用外层事务时，冲突会返回 409 并回滚，不会在已中止的 PostgreSQL 事务中重放。Turso 的身份事务、业务写入和扩展表事务共用同一客户端的串行队列。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。已安装推广模块时，`src/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。已安装推广模块时，`src/modules/affiliate/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
 
 ### 备份与驱动协议
 

@@ -52,7 +52,7 @@ H5 需要真实客户端 IP。Workers 使用平台提供的地址，Node 默认�
 
 ## 验证与资料
 
-运行 `node --import tsx --test src/providers/domestic.test.ts`。离线测试使用临时生成的 RSA 密钥对和独立的 Node 加密实现，覆盖 PC、H5、签名篡改、密文校验、过期、错账、重复回调、退款和佣金隔离。另运行 `node --import tsx --test --test-name-pattern "人民币" src/platform/merchant-refunds.test.ts` 验证两渠道的完整 SQLite 重启、并发和冲正。未使用真实商户资料，未实测生产回调、应用签约、微信客户端唤起或商户后台退款。上线前需在各自商户环境完成验收。
+运行 `node --import tsx --test src/modules/billing/providers/domestic.test.ts`。离线测试使用临时生成的 RSA 密钥对和独立的 Node 加密实现，覆盖 PC、H5、签名篡改、密文校验、过期、错账、重复回调、退款和佣金隔离。另运行 `node --import tsx --test --test-name-pattern "人民币" src/modules/billing/platform/merchant-refunds.test.ts` 验证两渠道的完整 SQLite 重启、并发和冲正。未使用真实商户资料，未实测生产回调、应用签约、微信客户端唤起或商户后台退款。上线前需在各自商户环境完成验收。
 
 - 支付宝 [电脑网站](https://opendocs.alipay.com/open/270/105899)、[电脑网站通知](https://opendocs.alipay.com/open/270/105902)、[手机网站](https://opendocs.alipay.com/open/203/105285)、[手机网站通知](https://opendocs.alipay.com/open/203/105286)
 - 微信支付 [H5 下单](https://pay.weixin.qq.com/doc/v3/merchant/4012791834)、[Native 下单](https://pay.weixin.qq.com/doc/v3/merchant/4012791877)、[支付通知](https://pay.weixin.qq.com/doc/v3/merchant/4012791836)、[退款通知](https://pay.weixin.qq.com/doc/v3/merchant/4013071196)
