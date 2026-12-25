@@ -1,10 +1,10 @@
 import { PromoBuyer } from './PromoBuyer'
-import { enabled as feature } from '../product'
+import { enabled as feature, product } from '../product'
 import { Check, Coins } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { Alert } from '../components/ui/feedback'
 import { paperStyle } from '../components/blocks/document-page'
-import { Empty, Layout, paymentOptions, useUi, type Plan } from './common'
+import { Empty, Layout, money, paymentOptions, useUi, type Plan } from './common'
 
 export function expected(plan: Plan) {
   return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }
@@ -18,13 +18,15 @@ export function Pricing() {
     pay,
     login,
     busy,
-  } = useUi()
-  const plans = data.plans.map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
+  } = useUi('billing.checkout')
+  const lifetime = product.lifetime
+  const owned = !!lifetime && data.lifetimeOrder?.status === 'paid'
+  const plans = data.plans.filter(plan => !lifetime || plan.id === lifetime.id).map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
   const enabled = plans.some(item => item.price)
   return (
     <Layout title={t('定价', 'Pricing')}>
       <div className="grid min-w-0 gap-6">
-        {(data.signupCredits > 0 || feature('ai')) && (
+        {!lifetime && (data.signupCredits > 0 || feature('ai')) && (
           <p className="max-w-prose text-base leading-relaxed text-muted-foreground">
             {data.signupCredits > 0 &&
               t(
@@ -38,10 +40,10 @@ export function Pricing() {
         {sandbox && (
           <Alert>{t('沙盒环境：模拟支付，无实际扣款。', 'Payments are simulated in this sandbox.')}</Alert>
         )}
-        {!enabled && <Alert>{t('在线支付尚未开放。', 'Payments are currently unavailable.')}</Alert>}
-        {!data.plans.length && <Empty>{t('暂无可用套餐', 'No plans are currently available')}</Empty>}
+        {!enabled && !owned && <Alert>{t('在线支付尚未开放。', 'Payments are currently unavailable.')}</Alert>}
+        {!plans.length && <Empty>{t('暂无可用套餐', 'No plans are currently available')}</Empty>}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4">
-          {plans.map(({ plan: p, price }) => (
+          {plans.map(({ plan: p, price, channels }) => (
             <section
               key={p.id}
               aria-labelledby={'plan-' + p.id}
@@ -58,8 +60,10 @@ export function Pricing() {
                 <strong className="text-3xl font-bold tracking-tight tabular-nums">
                   {price}
                 </strong>
+                {lifetime?.regular && lifetime.regular > p.price && (sandbox || channels.some(channel => !['wechat', 'alipay'].includes(channel))) ?
+                  <s className="text-sm text-muted-foreground">{money(lifetime.regular)}</s> : null}
                 <span className="text-sm text-muted-foreground">
-                  {p.interval === 'once'
+                  {lifetime ? t('一次付费', 'one-time payment') : p.interval === 'once'
                     ? t('一次性', 'once')
                     : p.interval === 'month'
                       ? t('/ 月', '/ month')
@@ -67,6 +71,7 @@ export function Pricing() {
                 </span>
               </div> : <p className="text-muted-foreground">{t('暂未开放', 'Currently unavailable')}</p>}
               <ul className="grid w-full gap-2 border-t border-border pt-4 text-sm [&_li]:flex [&_li]:items-start [&_li]:gap-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-accent-foreground">
+                {lifetime ? <li><Check aria-hidden="true" />{t('永久使用，无需续费', 'Lifetime access, no renewal')}</li> : <>
                 <li>
                   <Coins aria-hidden="true" />
                   {p.credits} {t('积分', 'credits')}
@@ -84,28 +89,29 @@ export function Pricing() {
                         ? t('可选自动续费', 'Automatic renewal available')
                         : t('到期手动续订', 'Renew manually')}
                 </li>
+                </>}
               </ul>
               <Button
                 className="mt-auto w-full"
-                variant={p.interval === 'month' ? 'default' : 'outline'}
-                disabled={busy || !price}
+                variant={lifetime || p.interval === 'month' ? 'default' : 'outline'}
+                disabled={busy || !price || owned}
                 onClick={() =>
                   user
                     ? run('billing.checkout', { planId: p.id, ...expected(p) }, (r) => pay(r.orderId!, r.order))
                     : login()
                 }
               >
-                {p.interval === 'once'
+                {owned ? t('已开通永久版', 'Lifetime access active') : lifetime ? t('购买永久版', 'Get lifetime access') : p.interval === 'once'
                   ? t('购买积分', 'Buy credits')
                   : p.interval === 'month'
                     ? t('按月订阅', 'Subscribe monthly')
                     : t('按年订阅', 'Subscribe yearly')}
               </Button>
-              {user && paymentOptions(providers, sandbox, p, true).price && <PromoBuyer plan={p} />}
+              {!lifetime && user && paymentOptions(providers, sandbox, p, true).price && <PromoBuyer plan={p} />}
             </section>
           ))}
         </div>
-        {feature('ai') && (
+        {!lifetime && feature('ai') && (
           <p className="text-sm text-muted-foreground">
             {t('积分可用于海报、文案、音乐和视频。', 'Credits cover posters, writing, music and video.')}
           </p>

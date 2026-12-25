@@ -22,7 +22,7 @@ function Connection({client,label}:{client:string;label:string}) {
 }
 
 export function Keys() {
-  const { state, t, run, busy, toast, notify } = useUi()
+  const { state, t, run, busy, toast, notify } = useUi('agent.create', 'serviceAccount.create', 'agent.revoke', 'serviceAccount.rotate')
   const [page, turn] = useState(0)
   const [status, filter] = useState('')
   const result = useRemote<{ items: Agent[]; total: number }>('actions/my.agents',
@@ -94,7 +94,7 @@ export function Keys() {
               ))}
             </div>}
         </fieldset>
-        <div><Send disabled={!choices?.length}>{t('创建令牌', 'Create key')}</Send></div>
+        <div><Send operation={service ? 'serviceAccount.create' : 'agent.create'} disabled={!choices?.length}>{t('创建令牌', 'Create key')}</Send></div>
       </form>
 
       <section className={paperStyle + ' grid gap-4'}>

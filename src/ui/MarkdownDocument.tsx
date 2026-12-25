@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Link, useMatches } from '@tanstack/react-router'
+import { Link } from './navigation'
+import { useMatches } from '@tanstack/react-router'
 import Markdown from 'react-markdown'
 import { useUi } from './common'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'

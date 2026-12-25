@@ -128,7 +128,7 @@ export function Showcase() {
                 'Projects are reviewed after payment and listed upon approval.',
               )}
             </p>
-            <Send disabled={!editing && !price}>
+            <Send operation={editing ? 'submission.resubmit' : 'submission.create'} disabled={!editing && !price}>
               {editing ? t('重新送审', 'Resubmit for review') : price
                 ? t('提交并支付', 'Submit and pay') + ' ' + price
                 : t('在线支付暂未开放', 'Payments unavailable')}

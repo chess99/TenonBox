@@ -120,10 +120,14 @@ test('英文暗色手机的分类键盘操作与文章图片边界', async ({pag
   await ensureAdmin(page.request, baseURL, page.context())
   const slug = 'field-notes-' + randomUUID().slice(0, 8), title = 'Field notes ' + slug
   const remoteImage = 'https://editorial.example.invalid/illustration.png'
-  const posted = await page.request.post('/api/actions/post.publish', {
+  const publish = (body: string) => page.request.post('/api/actions/post.publish', {
     headers: {Origin:baseURL!, 'Idempotency-Key':randomUUID()},
-    data: {slug, title, category:'Fieldwork', body:'A quiet morning.\n\n![Unattached illustration](' + remoteImage + ')\n\n> Keep notes\n\n1. Read\n2. Write'},
+    data: {slug, title, category:'Fieldwork', body},
   })
+  const rejected = await publish('![Unattached illustration](' + remoteImage + ')')
+  expect(rejected.status()).toBe(400)
+  expect((await page.request.get('/api/posts/' + slug)).status()).toBe(404)
+  const posted = await publish('A quiet morning.\n\n[Unattached illustration](' + remoteImage + ')\n\n> Keep notes\n\n1. Read\n2. Write')
   expect(posted.ok()).toBeTruthy()
   let outsideRequests = 0
   await page.route(remoteImage, r => { outsideRequests++; return r.abort() })

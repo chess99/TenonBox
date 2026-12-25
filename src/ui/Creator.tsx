@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { product } from '../product'
-import { Link } from '@tanstack/react-router'
+import { Link } from './navigation'
 import {
   ArrowUpRight,
   Check,
@@ -162,7 +162,7 @@ export function Finish({ task }: { task: Task }) {
     state: { sandbox, providers },
     busy,
     refresh,
-  } = useUi()
+  } = useUi('ai.finish', 'ai/run')
   const { id } = task
   const provider = task.provider || mediaProviders(task.kind, providers)[0]
   const polling = !sandbox && !!task.provider && ['replicate', 'fal', 'kie'].includes(task.provider)
@@ -198,7 +198,7 @@ export function Creator() {
     login,
     run,
     busy,
-  } = useUi()
+  } = useUi('ai.create')
   const idx = Number(en)
   const thumbnails = useMemo(() => thumbnailSet(idx), [idx])
   const [{ kind, prompt, theme, ratio }, update] = useState<Draft>({
@@ -487,7 +487,7 @@ export function Creator() {
 }
 
 export function Studio() {
-  const { go, t, run, busy } = useUi()
+  const { go, t, run, busy } = useUi('ai.deleteWork')
   const [confirmDelete, askDelete] = useState(false)
   const { items: tasks, pager, loading } = useHistoryPage('tasks', t('作品库', 'Library'))
   const [id, set] = useState('')

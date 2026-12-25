@@ -1,14 +1,16 @@
 import { authSearch } from '../../auth-return'
 import { surfaceVisible } from '../../contracts/site-presentation'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useRouter } from '@tanstack/react-router'
+import { Link } from '../../ui/navigation'
+import { Link as RouterLink, useLocation } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun } from 'lucide-react'
 import { enabled, product } from '../../product'
-import { visible } from '../../ui/routes'
+import { localized, unprefixed } from '../../locale'
+import { navigation } from '../../ui/routes'
 import { useUi } from '../../ui/common'
 import { Button, buttonVariants } from '../ui/button'
 
-export function Header({ alternateHref, theme, toggle }: { alternateHref: string; theme: string; toggle: () => void }) {
+export function Header({ theme, toggle }: { theme: string; toggle: () => void }) {
   const {
     state: { user, data, permissions, site },
     t,
@@ -17,7 +19,7 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     run,
     go,
   } = useUi()
-  const router = useRouter()
+  const alternate = useLocation({ select: location => localized(unprefixed(location.pathname), en) })
   const after = authSearch(path, useLocation({select: location => location.searchStr}))
   const [menu, show] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
@@ -38,14 +40,10 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
     }
   }, [])
   const links = [
-    [product.home === '/' ? '/' : '/create', t('创作台', 'Create')], // @only ai
-    ['/chat', t('对话', 'Chat')], // @only ai
-    ['/showcase', t('发现', 'Explore')], // @only showcase
-    ['/pricing', t('定价', 'Pricing')], // @only billing
-    ['/blog', t('博客', 'Blog')], // @only content
+    ...navigation('navigation', t),
     ['/docs', t('文档', 'Docs')],
   ]
-    .filter(([href]) => (!product.externalApp || href!=='/docs') && visible(href) && surfaceVisible(href,site))
+    .filter(([href]) => (!product.externalApp || href!=='/docs') && surfaceVisible(href,site))
     .map(([href, title]) => (
       product.externalApp && href==='/pricing'
         ? <a key={href} className="hover:text-accent-foreground" href={product.externalApp.pricing[en?1:0]}>{title}</a>
@@ -64,35 +62,25 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
       </Link>}
       <nav aria-label={t('主导航', 'Main navigation')} className="hidden h-full shrink-0 items-center gap-[clamp(16px,2vw,46px)] font-semibold min-[951px]:flex">{links}</nav>
       <div className="ml-auto flex shrink-0 items-center gap-3 max-[600px]:gap-2 [&_svg]:size-[17px] [&_svg]:shrink-0">
-        <a className="inline-flex min-h-10 items-center gap-1 text-sm text-muted-foreground hover:text-accent-foreground" href={alternateHref} hrefLang={en ? 'zh-CN' : 'en'}
-          onClick={event => {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-            event.preventDefault()
-            // Keep mounted forms, dialogs and pagination while the localized loader and head are refreshed.
-            const dest = new URL(alternateHref, window.location.origin)
-            dest.hash = window.location.hash
-            router.history.push(dest.pathname + dest.search + dest.hash)
-            void router.invalidate()
-          }} title={t('English', '简体中文')}>
+        <RouterLink className="inline-flex min-h-10 items-center gap-1 text-sm text-muted-foreground hover:text-accent-foreground"
+          to={alternate} search={true} hash={true} resetScroll={false} hrefLang={en ? 'zh-CN' : 'en'} title={t('English', '简体中文')}>
           <Globe2 />{t('EN', '中文')}
-        </a>
+        </RouterLink>
         <Button variant="ghost" size="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
           {theme === 'dark' ? <Sun /> : <Moon />}
         </Button>
         <i aria-hidden="true" className="h-4 w-px bg-border max-[600px]:hidden"/>
         {user ? (
           <>
-            {/* @module billing */}
             {enabled('billing') && (
               <Link className="flex items-center gap-1 rounded-full bg-accent px-2.5 py-1.5 font-semibold text-accent-foreground" to="/billing">
                 {product.lifetime ? (data.lifetimeOrder?.status==='paid' || data.membership?.status==='active'
                   ? product.lifetime.name : t('免费版','Free')) : <><Coins />{data.balance}</>}
               </Link>
             )}
-            {/* @end */}
             <Link to="/inbox" className="inbox relative max-[600px]:hidden" title={t('通知', 'Inbox')}>
               <Bell />
-              {data.notifications.some((n) => !n.read) && <b className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-mark"/>}
+              {data.unread && <b className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-mark"/>}
             </Link>
           </>
         ) : (
@@ -133,18 +121,12 @@ export function Header({ alternateHref, theme, toggle }: { alternateHref: string
               <div className="grid min-[951px]:hidden">{links}</div>
               {user ? (
                 <>
-                  {/* @module ai */}
                   {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
-                  {/* @end */}
-                  {/* @module billing */}
                   {enabled('billing') && <Link to="/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}</Link>}
-                  {/* @end */}
                   <Link to="/account">{t('账户概览', 'Account overview')}</Link>
                   <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
                   <Link to="/inbox">{t('通知', 'Inbox')}</Link>
-                  {/* @module support */}
                   {enabled('support') && <Link to="/support">{t('支持工单', 'Support')}</Link>}
-                  {/* @end */}
                   {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
                   <hr />
                   <Button variant="ghost" className="justify-start"

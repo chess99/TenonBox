@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {enabled} from '../src/product'
-import {fit,ensureAdmin,adminPassword,historySandbox} from './e2e'
+import {openFixture,fit,ensureAdmin,adminPassword,historySandbox} from './e2e'
 
 test.skip(!enabled('billing'), 'billing 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -129,7 +129,7 @@ test('复用首屏之外的月付订单，历史翻页后继续支付',async({pa
   await expect(dialog).toContainText(id)
   await dialog.getByRole('button',{name:/Confirm payment/}).click()
   await expect(dialog).toBeHidden()
-  await expect(row).toContainText('paid')
+  await expect(row).toContainText('Paid')
   await page.getByRole('navigation',{name:'Orders'}).getByText('Previous').click()
   await expect(row).toHaveCount(0)
   await page.goto('/inbox')
@@ -143,7 +143,7 @@ test('扫码支付通过单笔订单轮询，入账后刷新工作区',async({pa
   expect((await page.request.post('/api/auth/register',{headers,
     data:{name:'扫码用户',email:'scan@example.org',password:randomUUID()}})).ok()).toBeTruthy()
   // 只模拟浏览器中的扫码渠道。订单创建、精确查询和入账均使用本机沙盒。
-  await page.route('**/api/state?*',async route=>{
+  await page.route('**/api/session?*',async route=>{
     const response=await route.fetch()
     const state=await response.json()
     state.sandbox=false
@@ -155,7 +155,7 @@ test('扫码支付通过单笔订单轮询，入账后刷新工作区',async({pa
     orderId=route.request().postDataJSON().orderId
     return route.fulfill({json:{qr:'/tenon.svg'}})
   })
-  await page.goto('/zh/pricing')
+  await openFixture(page, '/zh/pricing')
   await page.getByRole('region').filter({hasText:'$9'}).getByRole('button',{name:'购买积分'}).click()
   const dialog=page.getByRole('dialog')
   const getOrder=()=>page.waitForResponse(r=>r.url().endsWith('/api/actions/billing.order'))
@@ -182,7 +182,7 @@ test('order detail refresh reads the scoped local order without settling or refu
   const action=await historySandbox(page,baseURL)
   const {orderId}=await action('billing.checkout',{planId:'spark'})
   const userId=(await action('billing.order',{orderId})).userId
-  await page.goto('/zh/admin?section=orders')
+  await openFixture(page, '/zh/admin?section=orders')
   await page.getByRole('button',{name:'筛选用户'}).click()
   await page.getByRole('dialog').locator('.row').filter({hasText:'history@example.org'}).getByRole('button').click()
   const observed=page.waitForResponse(r=>r.url().endsWith('/api/actions/billing.orders') &&
@@ -270,7 +270,7 @@ test('手机英文暗色：键盘下单携带三个报价字段，人民币价�
   await action('billing.plan', plan)
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
   await page.setViewportSize({width:360,height:780})
-  await page.goto('/pricing')
+  await openFixture(page, '/pricing')
   const card = page.getByRole('region',{name:'Quoted plan',exact:true})
   const buy = card.getByRole('button',{name:'Buy credits'})
   await expect(card).toContainText('$7')
@@ -329,7 +329,7 @@ test('先核价再下单，停用促销不改已确认的折后订单', async({p
   const code='MOBILE12',planId='spark'
   await action('billing.promoCreate',{code,planId,basisPoints:1250,startsAt:Date.now()-1000,expiresAt:Date.now()+86400000})
   await page.setViewportSize({width:390,height:844})
-  await page.goto('/zh/pricing')
+  await openFixture(page, '/zh/pricing')
   const card=page.locator('section').filter({has:page.getByRole('button',{name:'购买积分',exact:true})}).last()
   await card.getByText('有促销码？',{exact:true}).click()
   await card.getByRole('textbox',{name:'商品促销码'}).fill(code.toLowerCase())
@@ -342,7 +342,7 @@ test('先核价再下单，停用促销不改已确认的折后订单', async({p
   await dialog.getByRole('button',{name:/确认支付/}).click()
   await expect(page).toHaveURL(/billing/)
   await expect(page.getByRole('list',{name:'订单'})).toContainText('7.88')
-  await page.goto('/pricing')
+  await openFixture(page, '/pricing')
   const english=page.locator('section').filter({has:page.getByRole('button',{name:'Buy credits',exact:true})}).last()
   await english.getByText('Have a promo code?',{exact:true}).click()
   await english.getByRole('textbox',{name:'Product promo code'}).fill(code)
@@ -384,7 +384,7 @@ test('正式模式回跳显示独立商户核实结果；篡改网址价格或 s
       const response=await api(new Request(env.APP_URL+url.pathname+url.search,{method:req.method(),headers:{...await req.allHeaders(),origin:env.APP_URL,cookie},body:body&&Uint8Array.from(body)}))
       await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
     })
-    await page.goto('/billing?checkout='+orderId+'&success=true&amount=1')
+    await openFixture(page, '/billing?checkout='+orderId+'&success=true&amount=1')
     await expect(page.getByText('Payment is not confirmed yet.',{exact:false})).toBeVisible()
     const check=page.getByRole('button',{name:'Check with payment provider'}).first()
     confirmed=true;await check.click()
@@ -414,7 +414,7 @@ test('商品逐一匹配渠道，促销仅显示可预付币种，处理中订�
     data:{name:'Buyer',email:randomUUID()+'@example.org',password:randomUUID()}})
   expect(registered.ok()).toBeTruthy()
   // 复用本机账户，只替换商户配置和订单快照，不连接外部收银台。
-  await page.route('**/api/state?*',async route=>{
+  await page.route('**/api/session?*',async route=>{
     const response=await route.fetch()
     const state=await response.json()
     state.sandbox=false
@@ -434,7 +434,7 @@ test('商品逐一匹配渠道，促销仅显示可预付币种，处理中订�
     code:'SAVE10',basisPoints:1000,listPrice:1900,listCnyPrice:9900,amount:1710,cnyPrice:8910,
   }}))
   await page.route('**/api/payments/status',route=>route.fulfill({json:{status:'processing'}}))
-  await page.goto('/zh/pricing')
+  await openFixture(page, '/zh/pricing')
   const card=(name:string)=>page.getByRole('region',{name,exact:true})
   await expect(card('USD only')).toContainText('$9')
   await expect(card('CNY only')).toContainText('¥99')
@@ -452,16 +452,16 @@ test('商品逐一匹配渠道，促销仅显示可预付币种，处理中订�
   await expect(dialog.getByRole('button',{name:/creem/})).toBeEnabled()
   await expect(dialog.getByRole('button',{name:/支付宝/})).toHaveCount(0)
   await dialog.getByRole('button',{name:'稍后支付'}).click()
-  await page.goto('/welcome')
+  await openFixture(page, '/welcome')
   const preview=page.locator('[data-block="pricing"]')
   await expect(preview).toContainText('¥99')
   await expect(preview).not.toContainText('Unmapped')
   await expect(preview).not.toContainText('$19')
   if(enabled('showcase')){
-    await page.goto('/showcase')
+    await openFixture(page, '/showcase')
     await expect(page.getByRole('button',{name:'Submit a project'})).toBeDisabled()
   }
-  await page.goto('/billing')
+  await openFixture(page, '/billing')
   const row=page.getByRole('listitem').filter({hasText:'awaiting_creem'})
   await expect(row).toContainText('Payment processing')
   await expect(row.getByRole('button',{name:'Pay',exact:true})).toHaveCount(0)

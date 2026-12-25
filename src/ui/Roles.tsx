@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { Plus, ShieldCheck, Users } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { History } from './AdminPeople'
-import { Tickets } from './Support' // @only support
 import { Copy, Send, Status, date, useUi, values, type Ticket, type User, type State } from './common'
 
 export type Role = {
@@ -23,8 +22,7 @@ const sectionScopes: Record<string, string[]> = {
   overview: ['site.health'],
   users: ['admin.users'],
   timeline: ['admin.timeline'],
-  tasks: ['ai.tasks'], // @only ai
-  // @module billing
+  tasks: ['ai.tasks'],
   cohorts: ['billing.signupCohorts'],
   period: ['billing.periodReport'],
   subscriptions: ['billing.subscriptions'],
@@ -32,9 +30,8 @@ const sectionScopes: Record<string, string[]> = {
   orders: ['billing.orders'],
   payments: ['billing.payments'],
   refunds: ['billing.refunds'],
-  // @end
-  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve', 'ticket.reopenAny'], // @only support
-  posts: ['post.publish', 'post.remove'], // @only content
+  tickets: ['ticket.list', 'ticket.respond', 'ticket.resolve', 'ticket.reopenAny'],
+  posts: ['post.publish', 'post.remove'],
 }
 export function canVisit(id: string, permissions: string[]) {
   return sectionScopes[id]?.some((scope) => permissions.includes(scope)) ?? false
@@ -44,8 +41,7 @@ const names: Record<string, [string, string]> = {
   'admin.users': ['查看脱敏用户资料', 'View masked users'],
   'admin.timeline': ['查看用户时间线', 'View user history'],
   'site.health': ['查看站点健康状态', 'View site health'],
-  'ai.tasks': ['查询生成任务', 'View generation tasks'], // @only ai
-  // @module billing
+  'ai.tasks': ['查询生成任务', 'View generation tasks'],
   'billing.signupCohorts': ['查看注册同期群（仅网页）', 'Read signup cohorts (web only)'],
   'billing.periodReport': ['查看入账期间对比', 'Read financial period comparisons'],
   'billing.subscriptions': ['查看订阅台账（仅网页）', 'Read subscription register (web only)'],
@@ -53,17 +49,12 @@ const names: Record<string, [string, string]> = {
   'billing.orders': ['查询订单', 'View orders'],
   'billing.payments': ['查询支付记录', 'View payments'],
   'billing.refunds': ['查询退款记录', 'View refunds'],
-  // @end
-  // @module support
   'ticket.list': ['查看工单及正文', 'Read support requests'],
   'ticket.respond': ['回复工单', 'Reply to tickets'],
   'ticket.resolve': ['关闭工单', 'Close tickets'],
   'ticket.reopenAny': ['重开工单','Reopen tickets'],
-  // @end
-  // @module content
   'post.publish': ['发布与编辑文章', 'Publish and edit posts'],
   'post.remove': ['移除文章', 'Remove posts'],
-  // @end
 }
 
 function EditRole({ role, close }: { role?: Role; close: () => void }) {
@@ -138,7 +129,6 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
             </fieldset>
           ) : null
         })}
-        {/* @module support */}
         {!scopes.includes('ticket.list') && scopes.some((scope) => scope.startsWith('ticket.')) && (
           <small className={ui.note}>
             {t(
@@ -147,8 +137,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
             )}
           </small>
         )}
-        {/* @end */}
-        <Send disabled={!scopes.length}>
+        <Send operation="role.save" disabled={!scopes.length}>
           {t('保存权限组', 'Save role')} · {scopes.length}
         </Send>
       </form>
@@ -164,7 +153,7 @@ function Members({ role, close }: { role: Role; close: () => void }) {
     busy,
     t,
     notify,
-  } = useUi()
+  } = useUi('role.assign')
   return (
     <AdminDialog wide close={close} title={role.name + ' · ' + t('成员', 'Members')}>
       <small className={ui.note}>
@@ -285,68 +274,6 @@ export function Roles() {
     </>
   )
 }
-
-// @module support
-export function TeamTickets() {
-  const ask = useConfirmation()
-  const {
-    state: { permissions = [] },
-    t,
-    run,
-  } = useUi()
-  const list = permissions.includes('ticket.list')
-  const canReply = permissions.includes('ticket.respond')
-  const canClose = permissions.includes('ticket.resolve')
-  if (!list)
-    return (
-      <form
-        className={ui.section}
-        onSubmit={async (e) => {
-          const { id, body } = values(e)
-          if (canReply) void run('ticket.respond', { id, body })
-          else if (canClose && (await ask(t('确认关闭工单？', 'Close ticket?')))) void run('ticket.resolve', { id })
-        }}
-      >
-        <label className={ui.label}>
-          {t('工单编号', 'Ticket ID')}
-          <Input name="id" required />
-        </label>
-        {canReply && (
-          <label className={ui.label}>
-            {t('回复内容', 'Reply')}
-            <Textarea name="body" required maxLength={4000} />
-          </label>
-        )}
-        <div className={ui.group}>
-          <Send>{canReply ? t('回复', 'Reply') : t('关闭工单', 'Close ticket')}</Send>
-          {canReply && canClose && (
-            <AdminButton
-              type="button"
-              onClick={async (e) => {
-                const id = new FormData(e.currentTarget.form!).get('id')
-                if (id && (await ask(t('确认关闭工单？', 'Close ticket?')))) void run('ticket.resolve', { id })
-              }}
-            >
-              {t('关闭工单', 'Close ticket')}
-            </AdminButton>
-          )}
-        </div>
-      </form>
-    )
-  return (
-    <AdminList<Ticket>
-      operation="ticket.list"
-      labels={['open', 'replied', 'closed']}
-      placeholder={t('搜索工单编号或主题', 'Search ticket IDs or subjects')}
-      render={(page) => (
-        <div className="grid divide-y divide-border">
-          <Tickets tickets={page} admin delegated />
-        </div>
-      )}
-    />
-  )
-}
-// @end
 
 export function TeamUsers() {
   const {

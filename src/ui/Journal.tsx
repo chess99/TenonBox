@@ -1,6 +1,7 @@
+import Markdown from 'react-markdown'
 import { surfaceVisible } from '../contracts/site-presentation'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from './navigation'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { enabled, product } from '../product'
 import { DocumentPage, paperStyle } from '../components/blocks/document-page'
@@ -12,7 +13,6 @@ import { image, styles } from './art'
 import { visible } from './routes'
 import site from './site.json'
 
-const Markdown = lazy(() => import('react-markdown'))
 const links = ['/', '/docs', '/help', '/pricing', '/register', '/blog', '/showcase', '/cases', '/api-explorer', '/changelog', '/support']
 const textLink = 'inline-flex w-fit items-center gap-2 font-semibold text-accent-foreground underline-offset-4 hover:underline'
 function Action({ path, label }: { path: string; label: string }) {
@@ -66,7 +66,6 @@ const bodyStyle = [
 ].join(' ')
 export function Body({ value, previewId }: { value: string; previewId?: string }) {
   return <div data-slot="article-body" className={bodyStyle}>
-    <Suspense fallback={<p>{value.slice(0, 150)}…</p>}>
       <Markdown skipHtml urlTransform={safeUrl}
         allowedElements={['p', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'strong', 'em', 'code', 'pre', 'blockquote', 'hr', 'br', 'a', 'img']}
         components={{
@@ -76,7 +75,6 @@ export function Body({ value, previewId }: { value: string; previewId?: string }
               src={previewId ? '/api/editorial/' + previewId + '/images/' + src.slice(17) : src}/> : <span>{alt}</span>,
           a: ({href, children}) => href ? <a href={href} rel="noreferrer noopener nofollow">{children}</a> : <>{children}</>,
         }}>{value}</Markdown>
-    </Suspense>
   </div>
 }
 

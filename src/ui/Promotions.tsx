@@ -6,7 +6,7 @@ import { AdminList, Table } from './AdminList'
 
 type Row={id:string;planId:string;startsAt:number;expiresAt:number;basisPoints:number;status:'active'|'paused'}
 export function Promotions({plans}:{plans:Plan[]}) {
-  const {t,run,busy}=useUi()
+  const {t,run,busy}=useUi('billing.promoCreate', 'billing.promoState')
   return <section className="grid gap-4 rounded-card border border-border bg-card p-5">
     <h2 className="text-xl font-semibold">{t('商品促销码','Product promotions')}</h2>
     <p className="text-sm text-muted-foreground">{t('每码对应一个商品，每单限用一个。折扣只在建单时锁定，暂停不改已有订单。','One code per order, for one product. Pausing stops new discounted orders without changing existing quotes.')}</p>
@@ -23,7 +23,7 @@ export function Promotions({plans}:{plans:Plan[]}) {
     </form>
     <AdminList<Row> operation="billing.promotions" placeholder={t('搜促销码或商品','Search codes or products')} render={page=><Table columns={[
       t('促销码 / 商品','Code / product'),t('减免','Discount'),t('有效时段','Valid window'),t('状态','Status'),t('操作','Action'),
-    ]} rows={page.map(row=>[row.id+' / '+row.planId,(row.basisPoints/100)+'%',stamp(row.startsAt)+' → '+stamp(row.expiresAt),
+    ]} rows={page.map(row=>[row.id+' / '+row.planId,(row.basisPoints/100)+'%',<>{stamp(row.startsAt)} → {stamp(row.expiresAt)}</>,
       row.status==='active'?t('已启用','Enabled'):t('已暂停','Paused'),<Button variant="outline" disabled={busy}
         onClick={()=>void run('billing.promoState',{code:row.id,status:row.status==='active'?'paused':'active'})}>
         {row.status==='active'?t('暂停','Pause'):t('恢复','Resume')}</Button>])}/>} />

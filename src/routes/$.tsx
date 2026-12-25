@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Pages } from '../ui/main.tsx'
+import { MissingPage } from '../ui/Content.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/$')({
-  loader: pageLoader,
+  loader: async context => ({ ...await pageLoader(context), missing: true }),
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Pages,
+  component: MissingPage,
 })

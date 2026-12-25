@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { UseCases } from '../ui/Journal.tsx'
+import { Creator } from '../ui/Creator.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/cases')({
+export const Route = createFileRoute('/{-$locale}/create')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: UseCases,
+  component: Creator,
 })

@@ -1,5 +1,5 @@
 import { surfaceVisible } from '../contracts/site-presentation'
-import { Link } from '@tanstack/react-router'
+import { Link } from './navigation'
 import { ArrowUpRight } from 'lucide-react'
 import { enabled, landingCopy, product } from '../product'
 import { paymentOptions, useUi } from './common'
@@ -15,6 +15,7 @@ export function Launch() {
   const { t, login, state: { user, site, data, providers, sandbox, registration } } = useUi()
   const directory = product.preset === 'directory' && enabled('showcase') && site.showcaseVisible
   const billing = enabled('billing')
+  const lifetime = billing && product.lifetime
   const copy = landingCopy()
   const destination = directory ? '/showcase' : billing ? '/pricing' : '/settings'
   const primary = directory ? t('提交我的项目', 'Submit my project') : user ? t('进入我的账户', 'Open my account') : registration === 'invite' ? t('使用邀请注册', 'Register with an invitation') : t('创建免费账户', 'Create a free account')
@@ -24,8 +25,11 @@ export function Launch() {
     t('公开收录', 'Go public'), t('通过后，读者可以从目录访问你的项目。需要更新时，可先下架再送审。', 'Once approved, readers can visit your project from the directory. Take it down and resubmit to make changes.'),
   ] : [
     t('建立账户', 'Create an account'), t('使用邮箱注册，以后在同一处管理账户和通知。', 'Register with an email address to keep your settings and notifications together.'),
+    ...(lifetime ? [t('购买永久版', 'Get lifetime access'), t('一次付费，无需续订。', 'Pay once, no renewal required.'),
+      t('核对账单', 'Review your billing'), t('在账单页查看订单与会员权益。', 'Find orders and membership details in Billing.')] : [
     billing ? t('比较方案', 'Compare plans') : t('完善资料', 'Set up your profile'), billing ? t('对照价格、积分和有效期，再决定是否购买。', 'Compare prices, credits and terms before choosing whether to buy.') : t('查看账户设置，按需更新资料。', 'Review your account settings and update your details.'),
     billing ? t('核对账单', 'Review your billing') : t('查看通知', 'Check your inbox'), billing ? t('在账单页查找订单和积分记录。', 'Find orders and credit history in your billing area.') : t('随时回到账户查看最新通知。', 'Revisit your inbox for account updates.'),
+    ]),
   ]
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
   const features = [
@@ -35,7 +39,7 @@ export function Launch() {
     ...(enabled('showcase') ? [{title:t('项目目录','Project directory'),text:t('浏览通过审核的项目，直接访问作者的网站。','Browse reviewed projects and visit their creators’ sites.'),href:'/showcase'}] : []),
   ]
   const quote=product.launchTestimonial
-  const plans=(data.plans??[]).filter(p=>p.enabled!==false)
+  const plans=(data.plans??[]).filter(p=>p.enabled!==false && (!lifetime || p.id===lifetime.id))
     .map(plan=>({plan,price:paymentOptions(providers,sandbox,plan).price})).filter(item=>item.price).slice(0,3)
   return <main className="mx-auto max-w-[1120px] px-[22px] pt-[clamp(20px,5vw,72px)] pb-[70px]">
     <section data-block="hero" className="grid items-center gap-[clamp(24px,6vw,80px)] min-[691px]:grid-cols-[1.4fr_1fr]">
@@ -69,14 +73,14 @@ export function Launch() {
       <div className="mt-3 flex gap-5 text-accent-foreground underline"><Link to="/changelog">{t('阅读更新记录','Read the changelog')}</Link><Link to="/privacy">{t('阅读隐私说明','Read the privacy policy')}</Link></div>
     </section>
     {billing && <section className={section} data-block="pricing">
-      <p className={kicker}>03 / {t('价格','PRICING')}</p><h2 className={heading}>{t('按需选择方案。','Choose a plan that fits.')}</h2>
+      <p className={kicker}>03 / {t('价格','PRICING')}</p><h2 className={heading}>{lifetime ? t('永久版','Lifetime access') : t('按需选择方案。','Choose a plan that fits.')}</h2>
       {plans.length ? <div className="mt-4 grid gap-3 sm:grid-cols-3">{plans.map(({plan:p,price})=><article key={p.id} className="rounded-control border border-border bg-card p-4">
         <h3 className="font-semibold">{p.name}</h3>
         <p className="my-2 font-mono text-xl font-bold">{price}</p>
-        <p className="text-sm text-muted-foreground">{p.credits} {t('积分','credits')} · {p.interval==='month'?t('每月','Monthly'):p.interval==='year'?t('每年','Yearly'):t('一次性','One-time')}</p>
+        <p className="text-sm text-muted-foreground">{lifetime ? t('永久使用 · ','Lifetime access · ') : p.credits + t(' 积分 · ', ' credits · ')}{p.interval==='month'?t('每月','Monthly'):p.interval==='year'?t('每年','Yearly'):t('一次性','One-time')}</p>
       </article>)}</div> : <p className={body}>{t('当前没有可购买的方案。','No plans are currently available for purchase.')}</p>}
       {sandbox && <p className="mt-3 text-sm text-muted-foreground">{t('沙盒支付不会实际扣费。','Sandbox payments do not charge a card.')}</p>}
-      <Link className="mt-3 inline-block font-semibold text-accent-foreground underline" to="/pricing">{t('对比全部方案','Compare all plans')}</Link>
+      <Link className="mt-3 inline-block font-semibold text-accent-foreground underline" to="/pricing">{lifetime ? t('查看永久版','View lifetime access') : t('对比全部方案','Compare all plans')}</Link>
     </section>}
     {blocks.map(key => key === 'story' ? <section data-block="story" className={section} key={key}>
       <p data-slot="kicker" className={kicker}>{directory ? t('收录原则', 'EDITORIAL POLICY') : t('开始之前', 'BEFORE YOU BEGIN')}</p>

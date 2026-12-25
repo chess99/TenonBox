@@ -1,75 +1,32 @@
 import { authSearch } from '../auth-return'
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  useLocation,
-  useNavigate,
-} from '@tanstack/react-router'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate } from './navigation'
 import { Toast } from '../components/ui/toast'
 import { Header } from '../components/blocks/navigation'
-import { Button } from '../components/ui/button'
 import '../styles/globals.css'
-import { localized, unprefixed } from '../locale'
+import { unprefixed } from '../locale'
 import { surfaceVisible } from '../contracts/site-presentation'
 import { enabled, product } from '../product'
-import { auth, profile, restricted, visible } from './routes'
-import { Busy, Context, request, useUi, type ArticleData, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
+import { uiModules } from './routes'
+import { Busy, Context, request, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { ConfirmationProvider } from '../components/ui/confirmation'
 import { Footer } from './Integrations'
-import { Content } from './Content'
-import { Launch } from './Launch'
 
-const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })))
-const Auth = lazy(() => import('./Account').then(m => ({ default: m.Auth })))
-const Account = lazy(() => import('./Account').then(m => ({ default: m.Account })))
-const Creator = lazy(() => import('./Creator').then(m => ({ default: m.Creator }))) // @only ai
-const Studio = lazy(() => import('./Creator').then(m => ({ default: m.Studio }))) // @only ai
-const Chat = lazy(() => import('./Chat').then(m => ({ default: m.Chat }))) // @only ai
-const Pricing = lazy(() => import('./Pricing').then(m => ({ default: m.Pricing }))) // @only billing
-const Billing = lazy(() => import('./Billing').then(m => ({ default: m.Billing }))) // @only billing
-const Checkout = lazy(() => import('./Billing').then(m => ({ default: m.Checkout }))) // @only billing
+const Checkout = uiModules.find(module => module.Checkout)?.Checkout
 
-export function HomePage() {
-  const {state}=useUi()
-  if(!surfaceVisible(product.home,state.site)) return <Launch/>
-  if (!visible(product.home)) return <Content missing />
-  if (product.home === '/welcome') return <Launch />
-  if (product.home === '/') return <Creator /> // @only ai
-  if (product.home === '/pricing') return <Pricing /> // @only billing
-  return <Content />
-}
-
-export function Pages() {
-  const { state, path } = useUi()
-  if (!visible(path) || !surfaceVisible(path,state.site)) return <Content missing />
-  if (path === '/welcome') return <Launch />
-  if (path === '/create') return <Creator /> // @only ai
-  if (path === product.home) return <HomePage />
-  if (auth.includes(path) || (!state.user && restricted.includes(path))) return <Auth />
-  // @module ai
-  if (path === '/chat') return <Chat />
-  if (path === '/studio') return <Studio />
-  // @end
-  // @module billing
-  if (path === '/billing') return <Billing />
-  if (path === '/pricing') return <Pricing />
-  // @end
-  if (profile.includes(path)) return <Account />
-  if (path === '/admin' && ((state.admin && state.data.admin) || state.permissions?.length)) return <Admin />
-  return <Content />
-}
 type ShellProps = {
   initialChinese: boolean
   initialState: State
   initialPosts?: PostsPage
   initialShowcase?: ShowcasePage
-  initialArticle?: ArticleData
   origin?: string
   children?: ReactNode
 }
 
-export function TenonShell({ initialChinese, initialState, initialPosts, initialShowcase, initialArticle, origin, children }: ShellProps) {
-  const locationPath = useLocation({select:l=>l.pathname.replace(/\/$/,'')})
-  const alternateHref = useLocation({ select: l => localized(unprefixed(l.pathname), initialChinese === false) + l.searchStr + (l.hash ? '#' + l.hash : '') })
+export function TenonShell({ initialChinese, initialState: state, initialPosts, initialShowcase, origin, children }: ShellProps) {
+  const router = useRouter()
+  const search = useLocation({ select: location => location.searchStr })
   const navigate = useNavigate()
   const reportPath = useLocation({ select:l=>unprefixed(l.pathname) })
   const lastMetric = useRef('')
@@ -83,44 +40,42 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
       headers:{'content-type':'application/json'},body:JSON.stringify({event})}).catch(()=>{})
   },[reportPath])
 
-  const [state, set] = useState(initialState),
-    [busy, lock] = useState(false),
-    [error, fail] = useState('')
-  const path=locationPath || (surfaceVisible(product.home,state.site)?product.home:'/welcome')
+  const path = reportPath.replace(/\/$/, '') || (surfaceVisible(product.home,state.site) ? product.home : '/welcome')
   const en = !initialChinese
   const [theme, color] = useState('light')
-  const [identityReady,identified]=useState(false)
   const [toast, notify] = useState('')
-  const [clientOrigin, setOrigin] = useState(origin ?? '')
-  const article = { value: initialArticle, reload: () => window.location.reload() }
   const [checkout, setCheckout] = useState<{ id: string; order?: Order }>(),
     [previewUrl, setPreviewUrl] = useState('')
   const t = (zh: string, eng: string) => (en ? eng : zh)
   const pay = (id: string, order?: Order) => setCheckout(id ? { id, order } : undefined)
   const go = (to: string) => void navigate({ to })
   const login = (redirect = path) => {
-    void navigate({ to: '/register', search: authSearch(redirect, redirect === path ? window.location.search : '') })
+    void navigate({ to: '/register', search: authSearch(redirect, redirect === path ? search : '') })
   }
-  const refresh = async () => {
-    try {
-      const params = new URLSearchParams({ offset: String(new Date().getTimezoneOffset()) })
-      set(await request('state?' + params)); identified(true)
-      fail('')
-    } catch (err) {
-      fail((err as Error).message)
-    }
+  const refresh = async () => { await router.invalidate({ sync: true }) }
+  const active = useRef(new Map<string, string>())
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
+  function publishPending() {
+    setPending(new Set(active.current.values()))
   }
-  const running = useRef(false)
   async function run(name: string, params: object = {}, then?: (result: Result) => void) {
-    if (running.current) return
-    running.current = true
-    lock(true)
+    // Coalesce repeated submits of one resource without retaining passwords or payment payloads.
+    const input = params as Record<string, unknown>
+    const key = JSON.stringify([state.user?.id, name, input.id, input.orderId, input.taskId, input.userId, input.ticketId])
+    if (active.current.has(key)) {
+      notify(t('这项操作正在处理中。', 'This action is already in progress.'))
+      return
+    }
+    active.current.set(key, name)
+    publishPending()
     notify('')
     try {
       const result = await request(name.includes('/') ? name : 'actions/' + name, params)
-      await refresh()
+      // Authentication navigates immediately. The destination will read the new cookie.
+      if (!['auth/login', 'auth/register', 'auth/logout', 'auth/one-tap', 'auth/reset', 'auth/verify', 'auth/forgot'].includes(name)) {
+        await refresh()
+      }
       let notifySuccess = !then && !result.pending
-      // @module ai
       if (name === 'ai.finish' || name === 'ai/run') {
         notifySuccess = false
         if (result.status === 'failed')
@@ -128,28 +83,19 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
             result.error === '等待生成超时' ? 'Task timed out. Reserved credits released.' : 'Task failed. Reserved credits released.'))
         else if (!then && result.status === 'succeeded') notify(t('已保存到作品库', 'Saved to library'))
       }
-      // @end
       if (notifySuccess) notify(t('操作成功', 'Done'))
       then?.(result)
     } catch (err) {
       if (
-        name === 'ai/run' || // @only ai
+        name === 'ai/run' ||
         (err as { status: number }).status === 401
       ) await refresh()
       notify((err as Error).message)
     } finally {
-      running.current = false
-      lock(false)
+      active.current.delete(key)
+      publishPending()
     }
   }
-  useEffect(() => {
-    setOrigin(window.location.origin)
-    void refresh()
-  }, [en])
-  // SSR reloads on route navigation without replacing the signed-in account snapshot.
-  useEffect(() => {
-    set(current => current.site === initialState.site ? current : { ...current, site: initialState.site })
-  }, [initialState.site])
   useEffect(() => {
     const media=window.matchMedia('(prefers-color-scheme: dark)')
     const root=document.documentElement
@@ -215,39 +161,22 @@ export function TenonShell({ initialChinese, initialState, initialPosts, initial
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [path])
-  if (!state || error)
-    return (
-      <div className="grid min-h-36 place-content-center gap-3 text-muted-foreground">
-        {error ? (
-          <>
-            <p>{error}</p>
-            <Button variant="outline" onClick={refresh}>{t('重试', 'Retry')}</Button>
-          </>
-        ) : (
-          <Busy />
-        )}
-      </div>
-    )
   return (
     <Context.Provider
-      value={{ state, article, initialPosts, initialShowcase, origin: clientOrigin, path, en, t, go, toast, run, busy, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
+      value={{ state, initialPosts, initialShowcase, origin: origin ?? '', path, en, t, go, toast, run, pending, refresh, pay, notify, login, previewUrl, setPreviewUrl }}
     >
       <ConfirmationProvider en={en}>
       <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-card focus:px-4 focus:py-2">{t('跳至主要内容', 'Skip to content')}</a>
-      <Header alternateHref={alternateHref} theme={theme} toggle={switchTheme} />
+      <Header theme={theme} toggle={switchTheme} />
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
-      <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children ?? <Pages />}</Suspense></div>
-      <Footer identityReady={identityReady} />
-      {/* @module support */}
-      {enabled('support') && surfaceVisible('/support',state.site) && state.user && path!=='/support' && <a
+      <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children}</Suspense></div>
+      <Footer />
+      {enabled('support') && surfaceVisible('/support',state.site) && state.user && path!=='/support' && <Link
         className="fixed bottom-4 right-4 z-20 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-accent-foreground shadow-md focus-visible:outline-2 focus-visible:outline-mark"
-        href={localized('/support',!en)+'#new-ticket'}>{t('提交工单','Open support ticket')}</a>}
-      {/* @end */}
-      {/* @module billing */}
-      {checkout && state.user && (
+        to="/support" hash="new-ticket">{t('提交工单','Open support ticket')}</Link>}
+      {Checkout && checkout && state.user && (
         <Suspense fallback={<Busy />}><Checkout key={checkout.id} id={checkout.id} initial={checkout.order} /></Suspense>
       )}
-      {/* @end */}
       {toast && (
         <Toast message={toast} closeLabel={t('关闭', 'Close')} dismiss={() => notify('')} />
       )}

@@ -11,7 +11,7 @@ type Invitation = {
 }
 type Issued = {id:string; invite:string; expiresAt:number}
 export function Invitations() {
-  const { state, t, run, busy, notify } = useUi()
+  const { state, t, run, busy, notify } = useUi('auth/admin/invitations', 'auth/admin/invitations/')
   const auth = state.admin?.auth
   const list = useRemote<{ items: Invitation[]; total: number }>(
     auth?.invitations ? 'admin/invitations' : '',
@@ -55,7 +55,7 @@ export function Invitations() {
             {t('每个码的名额','Uses per code')}
             <Input name="maxUses" type="number" min={1} max={100} step={1} defaultValue={1} required />
           </label>
-          <Send disabled={issued.length>0}>{t('签发邀请码', 'Issue invitation')}</Send>
+          <Send operation="auth/admin/invitations" disabled={issued.length>0}>{t('签发邀请码', 'Issue invitation')}</Send>
         </form>
         {issued.length>0 && (
           <Alert>

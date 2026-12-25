@@ -1,11 +1,11 @@
 import { siteFetch } from './common'
-import { useLocation, useRouter } from '@tanstack/react-router'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import { Table as DataTable,TableHeader,TableBody,TableRow,TableHead,TableCell } from '../components/ui/table'
 import { Input } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminSelect } from '../components/blocks/admin-controls'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { Busy, Empty, statusNames, useUi } from './common'
+import { Busy, Empty, statusLabel, useUi } from './common'
 
 type Local<T> = { rows: T[]; search: (item: T) => string; status?: (item: T) => string }
 type Remote = {
@@ -13,24 +13,23 @@ type Remote = {
     | 'admin.accounts'
     | 'admin.activity'
     | 'admin.roles'
-    | 'submission.list' // @only showcase
-    | 'affiliate.applications' | 'affiliate.lines' | 'affiliate.myLines' // @only affiliate
-    | 'affiliate.withdrawals' // @only affiliate
-    | 'redeem.list' // @only billing
-    | 'redeem.campaigns' // @only billing
-    | 'redeem.campaignClaims' | 'redeem.codeClaims' // @only billing
-    | 'approval.list' // @only agents
+    | 'submission.list'
+    | 'affiliate.applications' | 'affiliate.lines' | 'affiliate.myLines'
+    | 'affiliate.withdrawals'
+    | 'redeem.list'
+    | 'redeem.campaigns'
+    | 'redeem.campaignClaims' | 'redeem.codeClaims'
+    | 'approval.list'
     | 'audit.list'
     | 'delivery.list'
-    | 'agent.list' // @only agents
-    | 'post.list' // @only content
-    | 'billing.promotions' // @only billing
-    | 'billing.plans' // @only billing
+    | 'agent.list'
+    | 'post.list'
+    | 'billing.promotions'
+    | 'billing.plans'
     | 'admin.users'
     | 'admin.timeline'
     | 'ai.tasks'
-    | 'ticket.list' // @only support
-    // @module billing
+    | 'ticket.list'
     | 'my.rights'
     | 'billing.rights'
     | 'billing.creditLedger'
@@ -38,7 +37,6 @@ type Remote = {
     | 'billing.orders'
     | 'billing.payments'
     | 'billing.refunds'
-    // @end
   onCategories?: (categories: string[]) => void
   roleId?: string
   userId?: string
@@ -59,7 +57,7 @@ export function AdminList<T>(props: Table<T>) {
   const { t, state } = useUi()
   const operation = 'operation' in props ? props.operation : undefined
   const location = useLocation({ select:l=>({path:l.pathname,query:l.searchStr}) })
-  const router = useRouter()
+  const navigate = useNavigate()
   const admin = location.path.replace(/^\/zh(?=\/)/,'').replace(/\/$/,'')==='/admin' && !!operation
   const url = new URLSearchParams(location.query)
   const field = (part:string)=>operation+'.'+part
@@ -78,13 +76,12 @@ export function AdminList<T>(props: Table<T>) {
       if(next.page!==undefined) turn(next.page)
       return
     }
-    // Router pathname is the rewritten internal path and can omit the locale prefix.
-    const current = new URL(window.location.href)
-    for(const [part,value] of Object.entries(next)){
-      if(value || (part==='status' && props.initial)) current.searchParams.set(field(part),String(value))
-      else current.searchParams.delete(field(part))
+    const query = Object.fromEntries(url)
+    for (const [part, value] of Object.entries(next)) {
+      if (value || (part === 'status' && props.initial)) query[field(part)] = String(value)
+      else delete query[field(part)]
     }
-    router.history.replace(current.pathname+current.search+current.hash)
+    void navigate({ to: location.path, replace: true, resetScroll: false, hash: true, search: query })
   }
   const [remote, set] = useState<Page<T>>(),
     [error, fail] = useState(''),
@@ -171,7 +168,7 @@ export function AdminList<T>(props: Table<T>) {
           )}
           {props.labels && (
             <AdminSelect hideLabel label={t('筛选状态', 'Filter status')} value={status}
-              options={[{value:'',label:t('全部状态','All statuses')}, ...props.labels.map(v => ({value:v,label:t(statusNames[v] ?? v,v)}))]}
+              options={[{value:'',label:t('全部状态','All statuses')}, ...props.labels.map(v => ({value:v,label:statusLabel(v, t)}))]}
               onChange={next => { update({status:next,page:0}) }}/>
           )}
         </div>

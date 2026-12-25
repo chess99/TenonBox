@@ -23,7 +23,7 @@ export function SiteSettings() {
     t,
     notify,
     busy,
-  } = useUi()
+  } = useUi('admin/settings', 'admin/settings/test')
   const fields = admin?.settings?.fields ?? []
   const [editing, edit] = useState(''),
     [remove, clear] = useState(false)
@@ -157,7 +157,7 @@ export function SiteSettings() {
               {t('账户密码', 'Account password')}
               <Input type="password" name="password" autoComplete="off" required disabled={busy} />
             </label>
-            <Send>{remove ? t('确认删除', 'Confirm removal') : t('验证并保存', 'Verify and save')}</Send>
+            <Send operation="admin/settings">{remove ? t('确认删除', 'Confirm removal') : t('验证并保存', 'Verify and save')}</Send>
             {!remove && <AdminButton type="submit" value="test" disabled={busy} variant="secondary">{t('测试草稿（不保存）','Test draft without saving')}</AdminButton>}
           </form>
         </AdminDialog>

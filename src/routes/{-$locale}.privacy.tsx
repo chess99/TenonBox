@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Help } from '../ui/Help.tsx'
+import { MarkdownDocument } from '../ui/MarkdownDocument.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/help')({
+export const Route = createFileRoute('/{-$locale}/privacy')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Help,
+  component: MarkdownDocument,
 })

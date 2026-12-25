@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { DocsPage } from '../ui/Content.tsx'
+import { Auth } from '../ui/Account.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/docs')({
+export const Route = createFileRoute('/{-$locale}/forgot')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: DocsPage,
+  component: Auth,
 })

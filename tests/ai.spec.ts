@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {enabled,product} from '../src/product'
 import {image, posterSamples, posterSamplePath, styles} from '../src/domain/art'
-import {fit,ensureAdmin,historySandbox} from './e2e'
+import {openFixture,fit,ensureAdmin,historySandbox} from './e2e'
 
 test.skip(!enabled('ai') || !enabled('billing'), 'ai 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -101,7 +101,7 @@ test('历史会话翻页、加载更早消息和首轮标题',async({page,baseUR
     await action('ai.finish',{taskId:turn.taskId,success:true})
   }
   for(let i=0;i<20;i++)await action('ai.chat',{prompt:'随笔 '+i})
-  await page.goto('/zh/chat')
+  await openFixture(page, '/zh/chat')
   await page.getByRole('complementary',{name:'最近对话'}).getByRole('button',{name:'下一页'}).click()
   await page.getByRole('complementary',{name:'最近对话'}).getByRole('button',{name:'春日序章'}).click()
   await expect(page.getByRole('log').getByRole('article')).toHaveCount(20)
@@ -113,7 +113,7 @@ test('历史会话翻页、加载更早消息和首轮标题',async({page,baseUR
   await expect(page.getByRole('log').getByRole('article')).toHaveCount(21)
   await expect(page.getByRole('log').locator('[data-slot="user-message"]').first()).toHaveText('春日序章')
   await fit(page)
-  await page.reload()
+  await openFixture(page)
   await expect(page.getByRole('heading',{level:1})).toHaveText('春日序章')
 })
 
@@ -156,15 +156,18 @@ test('失败提示与音频、文本和动画下载',async({page,baseURL})=>{
 test('作品库区分下载限流与存储未确认，中英和手机主题下仅刷新本地状态',async({page,baseURL})=>{
   const action=await historySandbox(page,baseURL)
   await action('ai.create',{kind:'video',prompt:'后台交付样例'})
-  await page.goto('/zh/studio')
+  await openFixture(page, '/zh/studio')
   const state=await page.evaluate(async()=> (await fetch('/api/state')).json())
   state.sandbox=false
   const item=state.data.tasks[0]
   Object.assign(item,{provider:'replicate',progress:'download_throttled'})
   let submissions=0
-  await page.route('**/api/state*',route=>route.fulfill({json:state}))
+  await page.route('**/api/session*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ json: { ...state, page: (await response.json()).page } })
+  })
   await page.route('**/api/ai/run',route=>{submissions++;return route.abort()})
-  await page.reload()
+  await openFixture(page)
   await page.getByRole('button',{name:/后台交付样例/}).click()
   await expect(page.getByRole('status').filter({hasText:'作品下载受限'})).toBeVisible()
   await page.getByRole('button',{name:'刷新',exact:true}).click()
@@ -174,7 +177,7 @@ test('作品库区分下载限流与存储未确认，中英和手机主题下�
   await page.getByTitle('English').click()
   await page.setViewportSize({width:375,height:810})
   Object.assign(item,{status:'failed',progress:'storage_unconfirmed',error:'媒体生成未完成'})
-  await page.reload()
+  await openFixture(page)
   await page.getByRole('button',{name:/后台交付样例/}).click()
   await expect(page.getByText('File storage was not confirmed.',{exact:false})).toBeVisible()
   await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0)
@@ -209,7 +212,7 @@ test('创作台样式与比例、预览工具和手机对话记录键盘操作',
   await action('ai.finish', {taskId: first.taskId, success: true})
   const second = await action('ai.chat', {prompt: '林间来信'})
   await action('ai.finish', {taskId: second.taskId, success: true})
-  await page.goto('/zh/')
+  await openFixture(page, '/zh/')
   const preview = page.getByRole('region', {name:'作品预览'})
   const tools = page.getByRole('group', {name:'预览工具'})
   const style = page.getByRole('group', {name:'视觉风格'}).getByRole('button', {name:'几何'})
@@ -240,7 +243,7 @@ test('创作台样式与比例、预览工具和手机对话记录键盘操作',
   await expect(page.getByText('Your output will appear here')).toBeVisible()
   await expect(page.getByRole('group',{name:'Preview controls'})).toHaveCount(0)
 
-  await page.goto('/chat')
+  await openFixture(page, '/chat')
   const recent = page.getByRole('button', {name:'Recent chats',exact:true})
   await recent.focus()
   await page.keyboard.press('Enter')
@@ -266,18 +269,21 @@ test('创作台样式与比例、预览工具和手机对话记录键盘操作',
 
 test('创作台与对话的生成服务可用方向键选择，无外部请求', async ({page,baseURL}) => {
   await historySandbox(page,baseURL)
-  await page.goto('/zh/')
+  await openFixture(page, '/zh/')
   const state = await page.evaluate(async () => (await fetch('/api/state')).json())
   state.sandbox = false
   state.providers = {...state.providers, models:['alpha','beta'], chatModels:['openai:alpha','openai:beta'], imageProviders:['alpha','beta']}
-  await page.route('**/api/state*', route => route.fulfill({json: state}))
+  await page.route('**/api/session*', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ json: { ...state, page: (await response.json()).page } })
+  })
   const external:string[]=[]
   await page.route(url => url.origin !== baseURL && ['http:', 'https:'].includes(url.protocol), route => {
     external.push(route.request().url())
     return route.abort()
   })
   for (const path of ['/zh/', '/zh/chat']) {
-    await page.goto(path)
+    await openFixture(page, path)
     const trigger = page.getByRole('combobox', {name:path.endsWith('/chat')?'对话模型':'生成服务'})
     await trigger.focus()
     await trigger.press('Enter')

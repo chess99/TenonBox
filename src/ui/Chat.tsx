@@ -1,6 +1,6 @@
 import { siteFetch } from './common'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link } from './navigation'
 import { ArrowUp, Check, Coins, Feather, History, Lightbulb, MessageSquare, Plus, Trash2 } from 'lucide-react'
 import { historySize } from '../domain/model'
 import { Busy, Copy, Modal, Retry, date, useHistoryPage, useRemote, useUi, type Task } from './common'
@@ -19,7 +19,7 @@ export function Chat() {
     t,
     busy,
     login,
-  } = useUi()
+  } = useUi('ai.deleteChat')
   const history = useHistoryPage('conversations', t('最近对话', 'Recent chats'))
   const [id, select] = useState('')
   const thread = useRemote<Thread>(user && id ? 'actions/my.conversation' : '', { id, limit: historySize }, data)

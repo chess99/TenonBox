@@ -5,7 +5,7 @@ import { Input } from '../components/ui/input'
 import { Send, useUi, values } from './common'
 
 export function OperatorPassword({ userId, name, close }: { userId: string; name: string; close: () => void }) {
-  const { t, run, busy, notify } = useUi()
+  const { t, run, busy, notify } = useUi('auth/admin/password')
   const [error, setError] = useState('')
   return (
     <form
@@ -75,7 +75,7 @@ export function OperatorPassword({ userId, name, close }: { userId: string; name
         />
       </label>
       <div className={ui.group}>
-        <Send>{t('重新验证并改密', 'Verify and reset password')}</Send>
+        <Send operation="auth/admin/password">{t('重新验证并改密', 'Verify and reset password')}</Send>
         <AdminButton onClick={close} disabled={busy}>
           {t('取消', 'Cancel')}
         </AdminButton>

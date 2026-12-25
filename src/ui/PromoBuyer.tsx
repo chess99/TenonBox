@@ -5,7 +5,7 @@ import { paymentOptions, request, useUi, type Plan } from './common'
 
 type Quote={code:string; basisPoints:number; listPrice:number; listCnyPrice?:number; amount:number; cnyPrice?:number}
 export function PromoBuyer({plan}:{plan:Plan}) {
-  const {t,run,pay,busy,state:{providers,sandbox}}=useUi()
+  const {t,run,pay,busy,state:{providers,sandbox}}=useUi('billing.checkout')
   const [input,setInput]=useState(''),[quote,setQuote]=useState<Quote>(),[error,setError]=useState(''),[pending,wait]=useState(false)
   const price=quote && paymentOptions(providers,sandbox,{...plan,price:quote.amount,cnyPrice:quote.cnyPrice},true).price
   return <details className="rounded-control border border-border p-3 text-sm">

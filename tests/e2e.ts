@@ -54,6 +54,21 @@ export async function fit(page:Page) {
   expect(overflow, page.url()).toBeLessThanOrEqual(1)
 }
 
+// Browser-side mocks can only intercept browser requests. Enter through a real public
+// document, then navigate with the router so the selected API fixture supplies this view.
+export async function openFixture(page: Page, destination = page.url()) {
+  await page.goto('/reset')
+  await expect(page.locator('main form button[type="submit"]')).toBeEnabled()
+  const path = new URL(destination, page.url())
+  const loaded = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname === '/api/session' && url.searchParams.get('page') === path.pathname
+  })
+  await page.evaluate(url => history.pushState({}, '', url), path.href)
+  expect((await loaded).ok()).toBeTruthy()
+  await expect(page.getByRole('heading', { name: 'Reset password', exact: true })).toHaveCount(0)
+}
+
 export async function historySandbox(page:Page,baseURL:string|undefined,verifyEmail=false) {
   // 大批量建历史数据使用独立沙盒，避免与其他浏览器场景共享同一地址的限流窗口。
   const {sqliteStore}=await import('../src/platform/local.ts')

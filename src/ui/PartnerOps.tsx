@@ -72,7 +72,7 @@ export function PartnerPortal() {
             {t('准备在哪些渠道推广？', 'Where will you promote?')}
             <Textarea name="reason" required maxLength={400} />
           </label>
-          <Send>{t('提交渠道申请', 'Apply for channel links')}</Send>
+          <Send operation="affiliate.apply">{t('提交渠道申请', 'Apply for channel links')}</Send>
         </form>
       )}
       {p?.application?.status === 'approved' && (
@@ -93,7 +93,7 @@ export function PartnerPortal() {
                 placeholder={t('例如：每周简报', 'e.g. Weekly newsletter')}
               />
             </label>
-            <Send>{t('创建渠道链接', 'Create channel link')}</Send>
+            <Send operation="affiliate.channel">{t('创建渠道链接', 'Create channel link')}</Send>
           </form>
           {p.channels.map((c) => {
             const url = origin + (en ? '' : '/zh') + '/register?ref=' + encodeURIComponent(c.id),
@@ -204,7 +204,7 @@ export function PartnerReview() {
               {t('审核说明（退回时必填）', 'Review note (required for return)')}
               <Input name="note" maxLength={240} />
             </label>
-            <Send>{t('保存审核决定', 'Save decision')}</Send>
+            <Send operation="affiliate.review">{t('保存审核决定', 'Save decision')}</Send>
           </form>
         </Modal>
       )}
@@ -280,7 +280,7 @@ export function CommissionLines({ mine = false }: { mine?: boolean }) {
 }
 
 export function MarkPayout({ payout: w }: { payout: Withdrawal }) {
-  const { t, run, busy } = useUi(),
+  const { t, run, busy } = useUi('affiliate.decide'),
     [open, set] = useState(false)
   return (
     <>
@@ -310,7 +310,7 @@ export function MarkPayout({ payout: w }: { payout: Withdrawal }) {
               {t('线下打款流水号', 'External transfer reference')}
               <Input required maxLength={120} name="reference" />
             </label>
-            <Send>{t('登记已打款', 'Record completed transfer')}</Send>
+            <Send operation="affiliate.decide">{t('登记已打款', 'Record completed transfer')}</Send>
           </form>
           <Button
             variant="outline"

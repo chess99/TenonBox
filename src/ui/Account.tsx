@@ -1,8 +1,9 @@
 import { authSearch } from '../auth-return'
 import { AvatarEditor } from './AvatarEditor'
-import { lazy, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { enabled, product } from '../product'
-import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from './navigation'
+import { useLocation } from '@tanstack/react-router'
 import { ArrowRight, Check } from 'lucide-react'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -11,10 +12,6 @@ import { paperStyle, titleStyle } from '../components/blocks/document-page'
 import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values, type Result } from './common'
 import { AuthSocial } from './AuthSocial'
 import { EmailOtp } from './EmailOtp'
-
-const Support = lazy(() => import('./Support').then(m => ({ default: m.Support }))) // @only support
-const Keys = lazy(() => import('./Keys').then(m => ({ default: m.Keys }))) // @only agents
-const Rewards = lazy(() => import('./Rewards').then(m => ({ default: m.Rewards }))) // @only affiliate
 
 const unavailableZh = '本站暂未启用账户邮件。已有且未过期的链接仍可使用；如需帮助，请联系站点管理员。'
 const unavailableEn = 'Account email is unavailable. Existing valid links still work. Contact the site administrator if you need help.'
@@ -37,7 +34,7 @@ export function Auth() {
     go,
     setPreviewUrl,
     notify,
-  } = useUi()
+  } = useUi('auth/')
   const register = path === '/register',
     forgot = path === '/forgot',
     reset = path === '/reset',
@@ -93,8 +90,7 @@ export function Auth() {
           {t('第三方登录未完成。请重试，或用邮箱和密码登录。', 'Third-party sign-in didn’t complete. Try again or log in with your email and password.')}
         </Alert>
       )}
-      {/* @module billing */}
-      {register && enabled('billing') && data.signupCredits > 0 && (
+      {register && enabled('billing') && !product.lifetime && data.signupCredits > 0 && (
         <p className="text-sm leading-relaxed text-muted-foreground">
           {t(
             `注册即送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,
@@ -102,7 +98,6 @@ export function Auth() {
           )}
         </p>
       )}
-      {/* @end */}
       {(login || register || forgot) && accountMail === 'unavailable' && <Alert>{t(unavailableZh, unavailableEn)}</Alert>}
       {!otp && (register || forgot) && accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
       {canUseCode && <fieldset className="grid min-w-0 grid-cols-2 gap-1 rounded-control bg-muted p-1" disabled={!ready || busy || otpPending}>
@@ -185,7 +180,7 @@ export function Auth() {
               {t('忘记密码？', 'Forgot password?')}
             </Link>
           )}
-          <Send disabled={!ready}>
+          <Send operation="auth/" disabled={!ready}>
             {forgot ? (accountMail === 'sandbox' ? t('预览重置链接', 'Preview reset link') : t('请求重置链接', 'Request reset link')) : title}
             <ArrowRight />
           </Send>
@@ -201,23 +196,17 @@ export function Auth() {
   )
 }
 
-export function Account() {
+export function AccountSettings() {
   const {
     state: { user, account, accountMail, emailOtpEnabled },
     busy,
     run,
     t,
-    path,
     previewUrl,
     setPreviewUrl,
     notify,
-  } = useUi()
+  } = useUi('auth/resend')
   const u = user!
-  if (path === '/support') return <Support /> // @only support
-  if (path === '/keys') return <Keys /> // @only agents
-  if (path === '/rewards') return <Rewards /> // @only affiliate
-  if (path === '/inbox') return <Inbox />
-  if (path === '/account') return <AccountOverview />
   return (
     <Layout title={t('账户设置', 'Account')}>
       <div className="grid items-start gap-5 md:grid-cols-2">
@@ -259,7 +248,7 @@ export function Account() {
               {t('昵称', 'Name')}
               <Input autoComplete="name" required maxLength={60} name="name" defaultValue={u.name} />
             </label>
-            <Send>{t('保存', 'Save')}</Send>
+            <Send operation="account.update">{t('保存', 'Save')}</Send>
           </form>
         </section>
         <section className={panel}>
@@ -297,7 +286,7 @@ export function Account() {
               required
             />
           </label>
-          <Send>{t('修改密码', 'Update password')}</Send>
+          <Send operation="account.password">{t('修改密码', 'Update password')}</Send>
         </form> : account && <section className={panel}>
           <h2 className={heading}>{t('账户密码', 'Account password')}</h2>
           <p>{t('你还没有设置账户密码。', 'You haven’t set a password yet.')}</p>
@@ -309,7 +298,7 @@ export function Account() {
   )
 }
 
-function AccountOverview() {
+export function AccountOverview() {
   const { state:{user, data, account, emailOtpEnabled, accountMail}, t } = useUi()
   const u = user!
   const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword) + Number(!!emailOtpEnabled && accountMail !== 'unavailable')
@@ -323,7 +312,6 @@ function AccountOverview() {
       </dl>
       <Link className={textLink} to="/settings">{t('管理个人资料与登录方式','Manage profile and sign-in methods')}</Link>
     </section>
-    {/* @module billing */}
     {enabled('billing') && <section className={panel}>
       <h2 className={heading}>{product.lifetime ? t('会员权益','Membership') : t('账单与积分','Billing and credits')}</h2>
       {product.lifetime
@@ -331,13 +319,12 @@ function AccountOverview() {
         : <p>{t('可用积分','Available credits')}: {data.balance}</p>}
       <Link className={textLink} to="/billing">{t('查看账单','View billing')}</Link>
     </section>}
-    {/* @end */}
     <Link className={textLink} to="/inbox">{t('查看通知与近期活动','View notifications and recent activity')}</Link>
   </Layout>
 }
 
-function Inbox() {
-  const { run, t, busy, en } = useUi()
+export function Inbox() {
+  const { run, t, busy } = useUi('notification.read')
   const notes = useHistoryPage('notifications', t('通知', 'Inbox'))
   const timeline = useHistoryPage('timeline', t('操作记录', 'Activity'))
   return (
@@ -367,13 +354,9 @@ function Inbox() {
               <span className={event.context?.kind.endsWith('.failed') || event.context?.kind.endsWith('.refunded') ? 'text-red-700 dark:text-red-300' :
                 event.context?.kind.endsWith('.paid') || event.context?.kind.endsWith('.succeeded') ? 'text-emerald-700 dark:text-emerald-300' : ''}>{event.body}</span>
               {event.context && <code className="block text-xs text-muted-foreground">{event.context.kind}</code>}
-              {/* @module billing */}
-              {event.context?.kind.startsWith('order.') && event.context.resourceId && <a className="block text-sm underline" href={(en?'':'/zh')+'/billing?order='+encodeURIComponent(event.context.resourceId)}>{t('查看订单','View order')}</a>}
-              {event.context?.kind.startsWith('credits.') && <a className="block text-sm underline" href={(en?'':'/zh')+'/billing#credit-history'}>{t('查看积分','View credits')}</a>}
-              {/* @end */}
-              {/* @module support */}
-              {event.context?.kind.startsWith('ticket.') && event.context.resourceId && <a className="block text-sm underline" href={(en?'':'/zh')+'/support?ticket='+encodeURIComponent(event.context.resourceId)}>{t('查看工单','View ticket')}</a>}
-              {/* @end */}
+              {enabled('billing') && event.context?.kind.startsWith('order.') && event.context.resourceId && <Link className="block text-sm underline" to="/billing" search={{ order: event.context.resourceId }}>{t('查看订单','View order')}</Link>}
+              {enabled('billing') && event.context?.kind.startsWith('credits.') && <Link className="block text-sm underline" to="/billing" hash="credit-history">{t('查看积分','View credits')}</Link>}
+              {enabled('support') && event.context?.kind.startsWith('ticket.') && event.context.resourceId && <Link className="block text-sm underline" to="/support" search={{ ticket: event.context.resourceId }}>{t('查看工单','View ticket')}</Link>}
             </span>
             <time dateTime={new Date(event.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(event.createdAt)}</time>
           </li>)}

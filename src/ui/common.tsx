@@ -1,7 +1,7 @@
 import { createContext, useContext, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { historySize, type ConversationSummary } from '../domain/model'
-import { visible } from './routes'
-import { Link } from '@tanstack/react-router'
+import { navigation } from './routes'
+import { Link } from './navigation'
 import { Check, Clipboard, LoaderCircle } from 'lucide-react'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Badge } from '../components/ui/feedback'
@@ -134,6 +134,7 @@ export type State = {
     roles?: import('./Roles').Role[]
   }
   data: Lists & {
+    unread?: boolean
     lifetimeOrder?: Order | null
     plans: Plan[]
     signupCredits: number
@@ -212,13 +213,12 @@ type Ui = {
   t: (zh: string, en: string) => string
   go: (path: string) => void
   run: (name: string, params?: object, then?: (result: Result) => void) => Promise<void>
-  busy: boolean
+  pending: ReadonlySet<string>
   refresh: () => Promise<void>
   pay: (orderId: string, order?: Order) => void
   initialPosts?: PostsPage
   initialShowcase?: ShowcasePage
   origin: string
-  article: Remote<ArticleData>
   notify: (message: string) => void
   toast: string
   path: string
@@ -227,7 +227,13 @@ type Ui = {
   setPreviewUrl: (url: string) => void
 }
 export const Context = createContext<Ui | null>(null)
-export const useUi = () => useContext(Context)!
+export function useUi(...operations: string[]) {
+  const ui = useContext(Context)!
+  const busy = operations.some(name => name.endsWith('/')
+    ? [...ui.pending].some(action => action.startsWith(name))
+    : ui.pending.has(name))
+  return { ...ui, busy }
+}
 export const money = (n: number, currency?: 'USD' | 'CNY') =>
   (currency === 'CNY' ? '¥' : '$') + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
 export const domestic = (key: string) => key === 'wechat' || key === 'alipay'
@@ -256,40 +262,37 @@ export function paymentOptions(
   return { channels, price: prices.join(' / ') }
 }
 
-const locale = () => typeof document === 'undefined' ? 'zh-CN' : document.documentElement.lang
-export const date = (time: number) => new Date(time).toLocaleDateString(locale())
-export const stamp = (time: number) => new Date(time).toLocaleString(locale())
-export const statusNames: Record<string, string> = {
-  ending: '已取消续费，本期有效',
-  grant: '发放', reserve: '预占', consume: '结算', release: '解冻', expire: '到期', refund: '退款扣回', revoke: '撤销',
-  verified: '已验证',
-  disabled: '已停用',
-  revoked: '已撤销',
-  user: '普通用户',
-  admin: '管理员',
-  unverified: '未验证',
-  sent: '已送达',
-  unpaid: '待付款',
-  pending: '待处理',
-  paid: '已付款',
-  refunded: '已退款',
-  open: '进行中',
-  replied: '已回复',
-  closed: '已关闭',
-  active: '生效中',
-  canceled: '已取消',
-  expired: '已过期',
-  succeeded: '已完成',
-  failed: '未完成',
-  approved: '已通过',
-  rejected: '已拒绝',
-  withdrawn: '已下架',
-  correction: '待修改',
+function LocalTime({ time, dateOnly = false }: { time: number; dateOnly?: boolean }) {
+  const { en } = useUi()
+  const [local, showLocal] = useState(false)
+  useEffect(() => showLocal(true), [])
+  const value = new Date(time)
+  if (!local) return value.toISOString().slice(0, dateOnly ? 10 : 19).replace('T', ' ') + (dateOnly ? '' : ' UTC')
+  return dateOnly ? value.toLocaleDateString(en ? 'en' : 'zh-CN') : value.toLocaleString(en ? 'en' : 'zh-CN')
+}
+export const date = (time: number) => <LocalTime time={time} dateOnly />
+export const stamp = (time: number) => <LocalTime time={time} />
+const statuses: Record<string, [string, string]> = {
+  ending: ['已取消续费，本期有效', 'Renewal canceled, access remains active'],
+  grant: ['发放', 'Credits granted'], reserve: ['预占', 'Reserved'], consume: ['结算', 'Spent'],
+  release: ['解冻', 'Released'], expire: ['到期', 'Credits expired'], refund: ['退款扣回', 'Refund reversal'],
+  revoke: ['撤销', 'Revoked'], verified: ['已验证', 'Verified'], disabled: ['已停用', 'Disabled'],
+  revoked: ['已撤销', 'Revoked'], user: ['普通用户', 'User'], admin: ['管理员', 'Administrator'],
+  unverified: ['未验证', 'Unverified'], sent: ['已送达', 'Delivered'], unpaid: ['待付款', 'Awaiting payment'],
+  pending: ['待处理', 'Pending'], paid: ['已付款', 'Paid'], refunded: ['已退款', 'Refunded'],
+  open: ['进行中', 'Open'], replied: ['已回复', 'Replied'], closed: ['已关闭', 'Closed'],
+  active: ['生效中', 'Active'], canceled: ['已取消', 'Canceled'], expired: ['已过期', 'Expired'],
+  succeeded: ['已完成', 'Completed'], failed: ['未完成', 'Failed'], approved: ['已通过', 'Approved'],
+  rejected: ['已拒绝', 'Rejected'], withdrawn: ['已下架', 'Withdrawn'], correction: ['待修改', 'Changes requested'],
+  paused: ['已暂停', 'Paused'], draft: ['草稿', 'Draft'], archived: ['已归档', 'Archived'],
+}
+export function statusLabel(value: string, translate: Ui['t']) {
+  return Object.hasOwn(statuses, value) ? translate(...statuses[value]) : value
 }
 export function Status({ value }: { value: string }) {
   const { t } = useUi()
   const tone = ['succeeded','active','approved','paid','verified'].includes(value) ? 'success' : ['pending','unpaid','correction'].includes(value) ? 'accent' : ['failed','rejected'].includes(value) ? 'danger' : 'neutral'
-  return <Badge className="badge" tone={tone}>{t(statusNames[value] || value, value === 'correction' ? 'Changes requested' : value)}</Badge>
+  return <Badge className="badge" tone={tone}>{statusLabel(value, t)}</Badge>
 }
 export function Busy() {
   return <LoaderCircle className="size-[18px] animate-spin motion-reduce:animate-none" role="status" aria-label="Loading" />
@@ -335,18 +338,20 @@ export function Empty({ children }: { children?: ReactNode }) {
   return <div className="flex min-h-32 flex-wrap items-center justify-center gap-2 text-muted-foreground">{children ?? t('暂无记录', 'No records yet')}</div>
 }
 export function Send({
+  operation,
   children,
   variant = 'primary',
   disabled = false,
 }: {
+  operation?: string
   children: ReactNode
   variant?: string
   disabled?: boolean
 }) {
-  const { busy } = useUi()
+  const { busy } = useUi(operation ?? '')
   return (
-    <Button disabled={disabled || busy} variant={variant === 'dark' ? 'secondary' : 'default'} type="submit">
-      {busy && <Busy />}
+    <Button disabled={disabled || busy} aria-busy={busy} variant={variant === 'dark' ? 'secondary' : 'default'} type="submit">
+      {busy && <LoaderCircle aria-hidden="true" className="size-[18px] animate-spin motion-reduce:animate-none" />}
       {children}
     </Button>
   )
@@ -461,16 +466,12 @@ export function Layout({ children, title, action }: { children: ReactNode; title
     state: { user, permissions },
   } = useUi()
   const links = [
-    ['/studio', t('作品库', 'Library')], // @only ai
-    ['/billing', t('账单与积分', 'Billing')], // @only billing
-    ['/rewards', t('邀请奖励', 'Referrals')], // @only affiliate
-    ['/support', t('支持工单', 'Support')], // @only support
+    ...navigation('account', t),
     ['/account', t('账户概览', 'Overview')],
     ['/settings', t('账户设置', 'Account settings')],
-    ['/keys', t('访问令牌', 'API keys')], // @only agents
     ['/inbox', t('通知', 'Inbox')],
     ...(user?.role === 'admin' || permissions?.length ? [['/admin', t('管理后台', 'Admin')]] : []),
-  ].filter(([href]) => visible(href))
+  ]
   return (
     <div className={pageStyle}>
       {links.some(([p]) => p === path) && (

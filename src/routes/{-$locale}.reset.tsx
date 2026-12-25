@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Showcase } from '../ui/Showcase.tsx'
+import { Auth } from '../ui/Account.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/showcase')({
+export const Route = createFileRoute('/{-$locale}/reset')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Showcase,
+  component: Auth,
 })

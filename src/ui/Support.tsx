@@ -39,7 +39,7 @@ export function Tickets({
   delegated?: boolean
   focused?: string
 }) {
-  const { state, run, t, notify, busy } = useUi()
+  const { state, run, t, notify, busy } = useUi('ticket.open', 'ticket.reply', 'ticket.respond', 'ticket.resolve', 'ticket.close', 'ticket.reopenAny', 'ticket.reopen')
   const canReply = !delegated || state.permissions?.includes('ticket.respond')
   const canClose = !delegated || state.permissions?.includes('ticket.resolve')
   const canReopen = !delegated || state.permissions?.includes('ticket.reopenAny')
@@ -81,7 +81,7 @@ export function Tickets({
               required
             />
           </label>
-          <div><Send>{t('提交工单', 'Open ticket')}</Send></div>
+          <div><Send operation="ticket.open">{t('提交工单', 'Open ticket')}</Send></div>
         </form>
       )}
       {!admin && <h2 className="mt-2 text-lg font-bold tracking-tight">{t('我的工单', 'My tickets')}</h2>}
@@ -128,7 +128,7 @@ export function Tickets({
                   </label>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  {canReply && <Send>{t('回复', 'Reply')}</Send>}
+                  {canReply && <Send operation={delegated ? 'ticket.respond' : 'ticket.reply'}>{t('回复', 'Reply')}</Send>}
                   {canClose && (
                     <Button
                       variant="outline" disabled={busy}

@@ -1,18 +1,11 @@
-import { useConfirmation } from '../components/ui/confirmation'
-import { Textarea } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
-import { useState, type ReactNode } from 'react'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { uiModules } from './routes'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useNavigate } from './navigation'
+import { useLocation } from '@tanstack/react-router'
 import {
-  ArrowUpRight,
   ArrowRight,
-  BadgeCheck,
-  BookOpen,
-  Boxes,
   CircleDollarSign,
-  ClipboardList,
-  Gift,
-  Headphones,
   History as HistoryIcon,
   KeyRound,
   LayoutDashboard,
@@ -22,35 +15,22 @@ import {
   RefreshCw,
   Settings2,
   ShieldCheck,
-  TicketCheck,
   Users,
   Wallet,
   Workflow,
   type LucideIcon,
 } from 'lucide-react'
-import { enabled, product, type Feature } from '../product'
-import { Tickets } from './Support' // @only support
+import { enabled, product } from '../product'
 import { PresentationSettings } from './PresentationSettings'
 import { SiteSettings } from './SiteSettings'
 import { Invitations } from './Invitations'
 import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
-import { TeamTickets } from './Roles' // @only support
 import { AdminList } from './AdminList'
-import { BusinessInsights } from './BusinessInsights' // @only billing
-import { PeriodReport } from './PeriodReport' // @only billing
-import { PartnerReview, MarkPayout, PayoutExport, CommissionLines } from './PartnerOps' // @only affiliate
-import { Catalog, Codes } from './AdminCommerce' // @only billing
-import { Commission } from './AdminCommerce' // @only affiliate
 import { History, People, UserDetails } from './AdminPeople'
-import { useLocalOrder } from './AdminPeople' // @only showcase
-import { PaymentRefund } from './StripeRefund' // @only showcase
-import { Records } from './AdminPeople' // @only billing
-import { Posts } from './Journal' // @only content
-import { Busy, Retry, Status, money, stamp, useRemote, useUi } from './common'
-import type { Agent, Approval, Audit, Delivery, Submission, Ticket, Timeline, Withdrawal } from './common'
-import { ListingCover } from '../components/blocks/listing-cover' // @only showcase
+import { Busy, Retry, Status, stamp, useRemote, useUi } from './common'
+import type { Audit, Delivery, Timeline } from './common'
 
-type MenuItem = [string, string, LucideIcon, Feature?]
+type MenuItem = [string, string, LucideIcon]
 type Choose = (id: string, status?: string) => void
 
 function HealthBanner({onAttention}:{onAttention?:()=>void}) {
@@ -74,6 +54,11 @@ function Overview({ choose }: { choose: Choose }) {
   const [person, inspect] = useState('')
 
   const { overview, funnel } = data.admin!
+  // Invalid or unavailable sections fall back to the only route that requests the report.
+  useEffect(() => {
+    if (!overview || !funnel) choose('overview')
+  }, [overview, funnel])
+  if (!overview || !funnel) return <Busy />
   const metrics = [
     [t('注册用户', 'Registered'), funnel.registered, Users, 'users'],
     ...(enabled('ai') ? [[t('已创作用户', 'Creators'), funnel.generated, Workflow, 'tasks'] as const] : []),
@@ -147,9 +132,9 @@ function Overview({ choose }: { choose: Choose }) {
           </div>
         </article>
       </div>
-      {/* @module billing */}
-      {enabled('billing') && <PeriodReport />}
-      {/* @end */}
+      {uiModules.map(({ feature, Overview }) => Overview && (
+        <Suspense key={feature} fallback={<Busy />}><Overview /></Suspense>
+      ))}
       <article className={ui.section}>
         <h2 className="text-[17px] font-bold tracking-tight">{t('最近动态', 'Activity')}</h2>
         <AdminList<Timeline>
@@ -163,101 +148,6 @@ function Overview({ choose }: { choose: Choose }) {
     </>
   )
 }
-
-// @module showcase
-function SubmissionOrder({ orderId, userId, contentStatus, refundMode, close }: {
-  orderId: string; userId: string; contentStatus: Submission['status']; refundMode:boolean; close: () => void
-}) {
-  const { t,run,state } = useUi()
-  const { result, refresh } = useLocalOrder(orderId, userId)
-  const record = typeof result === 'object' && result.order.planId === 'submission' ? result : undefined
-  return (
-    <AdminDialog title={refundMode ? t('拒绝投稿并退款','Decline and refund submission') : t('投稿订单', 'Submission order')} close={close}>
-      <p className="leading-relaxed text-muted-foreground">{t('内容状态（审核列表）', 'Content status (review list)')}: <Status value={contentStatus} /></p>
-      <p className="leading-relaxed text-muted-foreground">{t('这里只读取本站订单。本站状态不能确认支付渠道是否已完成退款。',
-        'This only reads the site’s order record. Local status cannot confirm that the payment provider completed a refund.')}</p>
-      <div className={ui.row}>
-        <span role="status">
-          {t('本地订单状态', 'Local order status')}: {record
-            ? <Status value={record.order.status} />
-            : result === 'error' ? t('读取失败，请重试', 'Could not read the order. Try again.')
-              : result ? t('未知（无法查看此订单）', 'Unknown (order unavailable)')
-                : t('正在读取…', 'Reading…')}
-        </span>
-        <AdminButton disabled={!result} onClick={refresh}>{t('刷新本地记录', 'Refresh local record')}</AdminButton>
-      </div>
-      {record && <small className={ui.note}>{t('本地记录读取时间', 'Local record checked')}: {stamp(record.at)}</small>}
-      {refundMode && state.admin && record && <section className={ui.stack}>
-        <p>{t('只有确认全额退款后才拒绝投稿并撤销相关权益。等待渠道结果时不重复提交。',
-          'The submission is declined only after a confirmed full refund. Do not resubmit while the provider outcome is unknown.')}</p>
-        {state.sandbox && record.order.status==='paid' ?
-          <AdminButton variant="destructive" onClick={()=>run('billing.refund',{orderId},refresh)}>{t('确认沙盒退款','Confirm sandbox refund')}</AdminButton> :
-          !state.sandbox && record.order.paymentProvider && ['stripe','creem','paypal','alipay','wechat'].includes(record.order.paymentProvider) &&
-            ['paid','refunded'].includes(record.order.status) ?
-            <PaymentRefund order={record.order} refresh={()=>{refresh()}}/> : null}
-      </section>}
-    </AdminDialog>
-  )
-}
-
-function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
-  const ask = useConfirmation()
-  const { t, run, busy, state: { admin, permissions = [] } } = useUi()
-  const [decision, decide] = useState<'correct' | 'hide'>()
-  const [note, writeNote] = useState('')
-  const revision = s.reviewVersion ?? 0
-  const [open, setOpen] = useState(false)
-  const [refundMode, setRefundMode] = useState(false)
-  const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
-  return (
-    <div className={ui.row}>
-      <div>
-        <a className="text-accent-foreground hover:underline" href={s.url} target="_blank" rel="noreferrer">
-          {s.title} <ArrowUpRight />
-        </a>{' '}
-        <span>{t('内容状态', 'Content status')}: <Status value={s.status} /></span>
-        <p className="leading-relaxed text-muted-foreground">{s.body}</p>
-        <small className={ui.note}>{s.email ?? s.userId}</small>
-        <div>
-          {canReadOrder
-            ? <AdminButton variant="ghost" className="h-auto min-h-0 px-1 py-0 text-accent-foreground" onClick={() => {setRefundMode(false);setOpen(true)}}>
-                {t('查看本地订单状态', 'Check local order status')}
-              </AdminButton>
-            : <small className={ui.note}>{t('本地订单状态：未知', 'Local order status: Unknown')}</small>}
-        </div>
-        {s.reviewNote && <p className="leading-relaxed text-muted-foreground">{t('编辑意见', 'Editor feedback')}: {s.reviewNote}</p>}
-        {s.cover && s.cover !== 'none' && <ListingCover cover={s.cover} label={t('投稿封面', 'Listing cover')} />}
-      </div>
-      <div className={ui.group}>
-        {s.status === 'pending' && <>
-          <AdminButton variant="secondary" disabled={busy} onClick={async () => (await ask(t('通过后会公开项目。继续吗？', 'Publish this listing?'))) &&
-            run('submission.review', { id: s.id, approve: true, revision })}>{t('通过', 'Approve')}</AdminButton>
-          <AdminButton onClick={() => { writeNote(''); decide('correct') }}>{t('退回修改', 'Request changes')}</AdminButton>
-        </>}
-        {admin && canReadOrder && ['pending','correction','approved'].includes(s.status) &&
-          <AdminButton variant="destructive" onClick={()=>{setRefundMode(true);setOpen(true)}}>{t('拒绝并退款','Decline and refund')}</AdminButton>}
-        {s.status === 'approved' && <AdminButton onClick={() => { writeNote(''); decide('hide') }}>{t('下架', 'Unpublish')}</AdminButton>}
-      </div>
-      {decision && <AdminDialog title={decision === 'hide' ? t('下架投稿', 'Unpublish listing') : t('退回修改', 'Request changes')} close={() => decide(undefined)}>
-        <form className={ui.stack} onSubmit={e => {
-          e.preventDefault()
-          run(decision === 'hide' ? 'submission.unpublish' : 'submission.review', {
-            id: s.id, revision, reason: note, ...(decision === 'correct' && { approve: false }),
-          }, () => decide(undefined))
-        }}>
-          <label className={ui.label}>{t('给作者的说明', 'Feedback for the author')}
-            <Textarea value={note} onChange={e => writeNote(e.target.value)} required maxLength={500} />
-          </label>
-          <p className="leading-relaxed text-muted-foreground">{t('此操作不会退款。作者可按意见修改，沿用原订单再次送审。', 'This does not issue a refund. The author can revise and resubmit using the same order.')}</p>
-          <AdminButton type="submit" variant="secondary" disabled={busy || !note.trim()}>{t('确认并通知作者', 'Confirm and notify author')}</AdminButton>
-        </form>
-      </AdminDialog>}
-      {open && canReadOrder && <SubmissionOrder key={s.orderId + ':' + s.userId}
-        orderId={s.orderId} userId={s.userId} contentStatus={s.status} refundMode={refundMode} close={() => setOpen(false)} />}
-    </div>
-  )
-}
-// @end
 
 function ServiceInventory() {
   const { state, run, notify, t } = useUi()
@@ -293,166 +183,8 @@ function ServiceInventory() {
 }
 
 function Operations({ section, initial }: { section: string; initial?: string }) {
-  const ask = useConfirmation()
-  const {
-    run,
-    t,
-  } = useUi()
-  function decisions(name: string, id: string) {
-    return (
-      <div className={ui.group}>
-        <AdminButton
-          variant="secondary"
-          onClick={async () =>
-            (await ask(t('确认通过并执行？', 'Approve and execute?'))) && run(name, { id, approve: true })
-          }
-        >
-          {
-            name === 'affiliate.decide' ? t('确认已打款', 'Mark paid') : // @only affiliate
-            t('通过', 'Approve')
-          }
-        </AdminButton>
-        <AdminButton onClick={async () => (await ask(t('确认拒绝？', 'Reject request?'))) && run(name, { id, approve: false })}>
-            {t('拒绝', 'Reject')}
-          </AdminButton>
-      </div>
-    )
-  }
+  const { t, run } = useUi()
   switch (section) {
-    // @module support
-    case 'tickets':
-      return (
-        <AdminList<Ticket>
-          operation="ticket.list"
-          initial={initial}
-          placeholder={t('搜索工单号、邮箱、主题或消息', 'Search ticket ID, email, subject or message')}
-          labels={['open', 'replied', 'closed']}
-          render={(page) => (
-            <div className="grid min-w-0 divide-y divide-border">
-              <Tickets tickets={page} admin />
-            </div>
-          )}
-        />
-      )
-    // @end
-    // @module content
-    case 'posts':
-      return <Posts />
-    // @end
-    // @module showcase
-    case 'submissions':
-      return (
-        <AdminList<Submission>
-          operation="submission.list"
-          initial={initial}
-          placeholder={t('搜索投稿名称、网址或邮箱', 'Search projects, URLs or emails')}
-          labels={['unpaid', 'pending', 'correction', 'approved', 'withdrawn', 'rejected']}
-          render={(page) => (
-            <div className={ui.list}>
-              {page.map((s) => (
-                <SubmissionReviewRow key={s.id} submission={s} />
-              ))}
-            </div>
-          )}
-        />
-      )
-    // @end
-    // @module affiliate
-    case 'affiliate':
-      return (
-        <>
-          <PartnerReview />
-          <Commission />
-          <CommissionLines />
-          <PayoutExport />
-          <h2 className="text-[17px] font-bold tracking-tight">{t('提现申请', 'Payout requests')}</h2>
-          <AdminList<Withdrawal>
-            operation="affiliate.withdrawals"
-            initial={initial}
-            labels={['pending', 'paid', 'rejected']}
-            placeholder={t('搜索收款账户或邮箱', 'Search payout account or email')}
-            render={(page) => (
-              <div className={ui.list}>
-                {page.map((w) => (
-                  <div className={ui.row} key={w.id}>
-                    <div>
-                      {money(w.amount)} · {w.account} <Status value={w.status} />
-                      <small className={ui.note}>
-                        {w.email ?? w.userId} · {stamp(w.createdAt)}
-                      </small>
-                    </div>
-                    {w.status === 'pending' ? <MarkPayout payout={w} /> : w.transferReference && <code>{w.transferReference}</code>}
-                  </div>
-                ))}
-              </div>
-            )}
-          />
-        </>
-      )
-    // @end
-    // @module agents
-    case 'approvals':
-      return (
-        <AdminList<Approval>
-          operation="approval.list"
-          initial={initial}
-          labels={['pending', 'approved', 'rejected']}
-          placeholder={t('搜索操作、令牌或申请编号', 'Search operation, key or ID')}
-          render={(page) => (
-            <div className={ui.list}>
-              {page.map((a) => (
-                <div className={ui.row} key={a.id}>
-                  <div>
-                    <b>{a.operation}</b> <Status value={a.status} />
-                    <small className={ui.note}>
-                      {a.agentName ?? a.agentId} · {stamp(a.createdAt)}
-                    </small>
-                    <code>{JSON.stringify(a.input)}</code>
-                    {a.quote && (
-                      <p className="leading-relaxed text-muted-foreground">
-                        {t('报价', 'Quote')} · {JSON.stringify(a.quote)}
-                      </p>
-                    )}
-                  </div>
-                  {a.status === 'pending' && decisions('approval.decide', a.id)}
-                </div>
-              ))}
-            </div>
-          )}
-        />
-      )
-    case 'agents':
-      return (
-        <AdminList<Agent>
-          operation="agent.list"
-          labels={['active', 'expired', 'revoked']}
-          placeholder={t('搜索令牌名称、编号或邮箱', 'Search keys, IDs or email')}
-          render={(page) => (
-            <div className={ui.list}>
-              {page.map((a) => (
-                <div className={ui.row} key={a.id}>
-                  <div>
-                    <b>{a.name}</b> · {a.email ?? a.userId}
-                    <small className={ui.note}>{a.scopes.join(' · ')}</small>
-                  </div>
-                  {a.revokedAt || a.expiresAt <= Date.now() ? (
-                    <small className={ui.note}>{a.revokedAt ? t('已撤销', 'Revoked') : t('已过期', 'Expired')}</small>
-                  ) : (
-                    <AdminButton
-                      onClick={async () =>
-                        (await ask(t('确定撤销令牌？', 'Revoke key?'))) && run('agent.revoke', { id: a.id })
-                      }
-                    >
-                      {t('撤销', 'Revoke')}
-                    </AdminButton>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        />
-      )
-    // @end
     case 'audit':
       return (
         <AdminList<Audit>
@@ -530,6 +262,9 @@ export function Admin() {
   const [initial, setInitial] = useState<string>()
   const [menu, show] = useState(false),
     [loading, spin] = useState(false)
+  const items = (group: string): MenuItem[] =>
+    uiModules.flatMap(module => module.menu.filter(([slot]) => slot === group)
+      .map(([, key, zh, en, icon]): MenuItem => [key, t(zh, en), icon]))
   const groups: [string, MenuItem[]][] = [
     [
       t('工作区', 'Workspace'),
@@ -537,38 +272,26 @@ export function Admin() {
         ['overview', t('概览', 'Overview'), LayoutDashboard],
         ['users', t('用户', 'Users'), Users],
         ['timeline', t('用户时间线', 'Timeline'), HistoryIcon],
-        ['tasks', t('生成任务', 'Tasks'), Workflow, 'ai'], // @only ai
-        ['tickets', t('工单', 'Support'), Headphones, 'support'], // @only support
+        ...items('workspace'),
       ],
     ],
     [
       t('商品与交易', 'Commerce'),
       [
-        ['catalog', t('商品', 'Catalog'), Boxes, 'billing'], // @only billing
-        ['orders', t('订单', 'Orders'), ClipboardList, 'billing'], // @only billing
-        ['payments', t('支付记录', 'Payments'), Receipt, 'billing'], // @only billing
-        ['refunds', t('退款记录', 'Refunds'), CircleDollarSign, 'billing'], // @only billing
-        ['subscriptions', t('订阅台账', 'Subscriptions'), ClipboardList, 'billing'], // @only billing
-        ['credits', t('积分流水', 'Credit ledger'), Wallet, 'billing'], // @only billing
-        ['cohorts', t('注册同期群', 'Signup cohorts'), LayoutDashboard, 'billing'], // @only billing
-        ['period', t('期间对比', 'Period report'), Receipt, 'billing'], // @only billing
-        ['codes', t('兑换码', 'Codes'), Gift, 'billing'], // @only billing
-        ['affiliate', t('佣金与提现', 'Referrals'), Wallet, 'affiliate'], // @only affiliate
+        ...items('commerce'),
       ],
     ],
     [
       t('内容', 'Content'),
       [
-        ['posts', t('博客', 'Posts'), BookOpen, 'content'], // @only content
-        ['submissions', t('投稿', 'Submissions'), TicketCheck, 'showcase'], // @only showcase
+        ...items('content'),
       ],
     ],
     [
       t('系统', 'System'),
       [
         ['roles', t('权限组', 'Roles'), ShieldCheck],
-        ['approvals', t('审批', 'Approvals'), BadgeCheck, 'agents'], // @only agents
-        ['agents', t('令牌', 'Agents'), KeyRound, 'agents'], // @only agents
+        ...items('system'),
         ['audit', t('审计', 'Audit'), HistoryIcon],
         ['services', t('服务', 'Services'), Settings2],
         ['presentation', t('站点设置', 'Site settings'), Settings2],
@@ -578,12 +301,11 @@ export function Admin() {
       ],
     ],
   ]
-  const allowed = ([key, , , feature]: MenuItem) =>
+  const allowed = ([key]: MenuItem) =>
     !(product.lifetime && ['credits','subscriptions'].includes(key)) &&
     (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
     (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
     (key !== 'invitations' || Boolean(admin?.auth?.invitations)) &&
-    (!feature || enabled(feature)) &&
     (admin ? key !== 'timeline' : canVisit(key, permissions))
   const choices = groups.flatMap(([, items]) => items).filter(allowed)
   if (!choices.length) return null
@@ -635,44 +357,11 @@ export function Admin() {
     case 'roles':
       body = <Roles />
       break
-    // @module content
-    case 'posts':
-      body = <Posts />
-      break
-    // @end
-    // @module support
-    case 'tickets':
-      body = admin ? <Operations section={id} initial={initial} /> : <TeamTickets />
-      break
-    // @end
-    // @module ai
-    case 'tasks':
-      body = <Records operation="ai.tasks" />
-      break
-    // @end
-    // @module billing
-    case 'orders':
-    case 'payments':
-    case 'refunds':
-      body = <Records operation={('billing.' + id) as 'billing.orders' | 'billing.refunds' | 'billing.payments'} />
-      break
-    case 'subscriptions':
-    case 'credits':
-    case 'cohorts':
-      body = <BusinessInsights key={id} section={id} />
-      break
-    case 'period':
-      body = <PeriodReport />
-      break
-    case 'codes':
-      body = <Codes />
-      break
-    case 'catalog':
-      body = <Catalog />
-      break
-    // @end
-    default:
-      body = admin ? <Operations section={id} initial={initial} /> : null
+    default: {
+      const Panel = uiModules.find(module => module.menu.some(([, section]) => section === id))?.Panel
+      body = Panel ? <Suspense fallback={<Busy />}><Panel section={id} initial={initial} /></Suspense>
+        : admin ? <Operations section={id} initial={initial} /> : null
+    }
   }
   return (
     <div className="grid min-h-[calc(100dvh-var(--head))] min-w-0 grid-cols-[218px_minmax(0,1fr)] max-[1060px]:grid-cols-[182px_minmax(0,1fr)] max-[870px]:grid-cols-[minmax(0,1fr)]">

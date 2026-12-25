@@ -5,7 +5,7 @@ import { enabled } from '../src/product'
 import { createApi } from '../src/platform/api'
 import { sqliteStore } from '../src/platform/local'
 import { refundReads } from '../src/providers/fixtures'
-import { fit } from './e2e'
+import {openFixture, fit } from './e2e'
 
 test.skip(!enabled('billing'), 'requires billing')
 for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' + (mobile ? 'mobile Chinese dark' : 'desktop English light'), async ({ page,baseURL }) => {
@@ -65,7 +65,7 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
       localStorage.setItem('theme', mobile ? 'dark' : 'light')
     },mobile)
     if (mobile) await page.setViewportSize({width:390,height:844})
-    await page.goto((mobile ? '/zh' : '') + '/admin?section=orders')
+    await openFixture(page, (mobile ? '/zh' : '') + '/admin?section=orders')
     await page.getByRole('button',{name:'spark',exact:true}).click()
     const d=page.getByRole('dialog')
     const panel=d.getByRole('region',{name:mobile ? 'Stripe 全额退款':'Stripe full refund'})

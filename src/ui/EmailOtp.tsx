@@ -112,7 +112,7 @@ export function EmailOtp({
   onPending,
   onSignedIn,
 }: Props) {
-  const { t, state, refresh, busy } = useUi()
+  const { t, state, busy } = useUi('auth/')
   const account = email.trim().toLowerCase()
   const { seconds, start, elsewhere } = useCooldown(account)
   const [verifyAfter, setVerifyAfter] = useState(0)
@@ -249,7 +249,6 @@ export function EmailOtp({
         window.requestAnimationFrame(() => codeInput.current?.focus())
       } else {
         window.clearTimeout(timer)
-        await refresh()
         if (!controller.signal.aborted) onSignedIn()
       }
     } catch {

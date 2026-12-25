@@ -1,27 +1,65 @@
-import { createServerFn } from '@tanstack/react-start'
+import { redirect } from '@tanstack/react-router'
+import { createIsomorphicFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
-import { interactivePath } from './ui/routes.ts'
-import { jsonLd, publicPageData } from './platform/seo.ts'
-import { choices } from './platform/acquisition.ts'
+import { authSearch } from './auth-return.ts'
+import { localized } from './locale.ts'
+import type { loadPage } from './platform/page.ts'
 import { runtime } from './platform/runtime.server.ts'
+import { visible } from './ui/routes.ts'
+import type { State } from './ui/common.tsx'
 
-export const loadRouteData = createServerFn({ method: 'GET' })
-  .validator((path: string) => {
-    if (typeof path !== 'string' || path.length > 4096 || !path.startsWith('/')) throw new Error('无效页面路径')
-    return path
-  })
-  .handler(async ({ data }) => {
+type Input = { pathname: string; section: string; signal: AbortSignal }
+type Page = Awaited<ReturnType<typeof loadPage>>
+
+const loadRoute = createIsomorphicFn()
+  .server(async ({ pathname, section }: Input) => {
+    const { loadPage } = await import('./platform/page.ts')
     const request = getRequest()
     const { store, settings } = await runtime(request)
-    const url = new URL(request.url)
-    url.pathname = data
-    const page = await publicPageData(url, store, settings)
-    return { ...page, schema: jsonLd(page.info), choices: page.info.route === '/privacy' ? choices(request) : undefined }
+    return loadPage(store, settings, request, pathname, section)
+  })
+  .client(async ({ pathname, section, signal }: Input): Promise<Page> => {
+    const search = new URLSearchParams({ page: pathname })
+    if (section) search.set('section', section)
+    if (pathname.endsWith('/admin')) search.set('offset', String(new Date().getTimezoneOffset()))
+    const res = await fetch('/api/session?' + search, { signal, cache: 'no-store' })
+    if (!res.ok) throw Error('Unable to load page (' + res.status + ')')
+    return res.json()
   })
 
-export async function pageLoader({ location }: { location: { publicHref: string } }) {
-  const data = await loadRouteData({ data: new URL(location.publicHref, 'http://localhost').pathname })
-  return { ...data, missing: !data.info.available || !data.info.publicPage && !interactivePath(data.info.route) }
+type PageContext = {
+  location: { publicHref: string }
+  params: { locale?: string; _splat?: string }
+  abortController: AbortController
+}
+
+export async function pageLoader({ location, params, abortController }: PageContext) {
+  const url = new URL(location.publicHref, 'http://localhost')
+  const section = url.pathname.endsWith('/admin') ? (url.searchParams.get('section') ?? '') : ''
+  const { page, ...state } = await loadRoute({ pathname: url.pathname, section, signal: abortController.signal })
+  const { info } = page
+  const missing =
+    (params.locale !== undefined && params.locale !== 'zh') ||
+    !info.available ||
+    !visible(info.route) ||
+    (info.route.startsWith('/blog/') && !info.article)
+  return { ...page, state: state as unknown as State, missing }
+}
+
+export async function requireAccount(context: PageContext) {
+  const accountPage = await pageLoader(context)
+  const { missing, state, info } = accountPage
+  if (!missing && !state.user) {
+    const search = new URL(context.location.publicHref, 'http://localhost').search
+    throw redirect({
+      to: localized('/login', info.zh),
+      search: authSearch(info.route, search),
+      replace: true,
+      headers: { 'cache-control': 'private, no-store' },
+    })
+  }
+  if (info.route === '/admin' && !state.admin && !state.permissions?.length) accountPage.missing = true
+  return { accountPage }
 }
 
 export type RouteData = Awaited<ReturnType<typeof pageLoader>>
@@ -42,6 +80,9 @@ export function routeHead(data?: RouteData) {
       { name: 'twitter:card', content: 'summary_large_image' },
       { 'script:ld+json': schema },
     ],
-    links: [{ rel: 'canonical', href: info.canonical }, ...info.alternates.map(({ lang, href }) => ({ rel: 'alternate', hrefLang: lang, href }))],
+    links: [
+      { rel: 'canonical', href: info.canonical },
+      ...info.alternates.map(({ lang, href }) => ({ rel: 'alternate', hrefLang: lang, href })),
+    ],
   }
 }

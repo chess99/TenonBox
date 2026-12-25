@@ -29,8 +29,8 @@ test('管理导航、表格和筛选：桌面键盘及小屏', async ({ page, ba
     const status=page.getByRole('combobox',{name:'Filter status'})
     await status.focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('option',{name:'paid',exact:true}).click()
-    await expect(status).toContainText('paid')
+    await page.getByRole('option',{name:'Paid',exact:true}).click()
+    await expect(status).toContainText('Paid')
   }
   await fit(page)
 })

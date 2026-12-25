@@ -57,7 +57,7 @@ export function AuthSocial({
   invite: string
   onSignedIn: (result: Result) => void
 }) {
-  const { t, state, run, busy, en } = useUi()
+  const { t, state, run, busy, en } = useUi('auth/')
   const params = new URLSearchParams()
   if (!en) params.set('lang', 'zh')
   if (callbackUrl) params.set('callbackUrl', callbackUrl)

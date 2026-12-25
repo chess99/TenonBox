@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Pricing } from '../ui/Pricing.tsx'
+import { Auth } from '../ui/Account.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/pricing')({
+export const Route = createFileRoute('/{-$locale}/register')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Pricing,
+  component: Auth,
 })

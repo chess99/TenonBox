@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { DocsPage } from '../ui/Content.tsx'
+import { Chat } from '../ui/Chat.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/privacy')({
+export const Route = createFileRoute('/{-$locale}/chat')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: DocsPage,
+  component: Chat,
 })

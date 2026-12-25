@@ -1,9 +1,9 @@
 import { surfaceVisible } from '../contracts/site-presentation'
 import { PreferenceRadios } from '../components/ui/preference-radios'
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link } from './navigation'
 import { ArrowRight, Search } from 'lucide-react'
-import { enabled } from '../product'
+import { enabled, product } from '../product'
 import { Empty, useUi } from './common'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 import { Button, buttonVariants } from '../components/ui/button'
@@ -38,7 +38,6 @@ export function Help() {
         ],
       ],
     },
-    // @module ai
     {
       name: t('创作与下载', 'Creating and downloading'),
       path: '/',
@@ -79,14 +78,12 @@ export function Help() {
         ],
       ],
     },
-    // @end
-    // @module billing
     {
-      name: t('积分与支付', 'Credits and payments'),
+      name: product.lifetime ? t('永久版与支付','Lifetime access and payments') : t('积分与支付', 'Credits and payments'),
       path: '/billing',
       enabled: enabled('billing'),
       questions: [
-        [
+        ...(product.lifetime ? [[t('永久版需要续费吗？', 'Do I need to renew?'), t('一次购买，永久使用。你可在会员与账单页面核对购买记录。', 'No renewal is needed. Review your purchase in Membership & billing.')]] : [[
           t('积分有有效期吗？', 'Do credits expire?'),
           t(
             '注册赠送的积分有效期为 ' +
@@ -96,8 +93,7 @@ export function Help() {
               data.signupDays +
               ' days. One-time packs do not expire. Subscription credits follow the paid period. Billing shows your balance and activity.',
           ),
-        ],
-        // @module ai
+        ]]),
         ...(enabled('ai')
           ? [
               [
@@ -109,7 +105,6 @@ export function Help() {
               ],
             ]
           : []),
-        // @end
         [
           t('如何确认支付状态？', 'How do I check payment status?'),
           t(
@@ -117,17 +112,15 @@ export function Help() {
             'Check the status in Billing. If charged while the order still says pending, refresh the page before paying again. Include the order ID when contacting support.',
           ),
         ],
-        [
+        ...(product.lifetime ? [] : [[
           t('如何停止自动续费？', 'How do I stop automatic renewal?'),
           t(
             '在账单的订阅区域查看续费方式。自动续费方案提供停止按钮，手动购买的时长到期后需要重新支付。',
             'Check your renewal method under Subscription in Billing. Automatic plans have a stop button. Manual plans require another payment to extend.',
           ),
-        ],
+        ]]),
       ],
     },
-    // @end
-    // @module agents
     {
       name: t('账户授权与 API', 'API and access'),
       path: '/api-explorer',
@@ -156,8 +149,6 @@ export function Help() {
         ],
       ],
     },
-    // @end
-    // @module content
     {
       name: t('内容发布', 'Publishing'),
       path: '/blog',
@@ -179,8 +170,6 @@ export function Help() {
         ],
       ],
     },
-    // @end
-    // @module showcase
     {
       name: t('项目展示', 'Projects'),
       path: '/showcase',
@@ -195,8 +184,6 @@ export function Help() {
         ],
       ],
     },
-    // @end
-    // @module affiliate
     {
       name: t('邀请与提现', 'Referrals'),
       path: '/rewards',
@@ -211,8 +198,6 @@ export function Help() {
         ],
       ],
     },
-    // @end
-    // @module support
     {
       name: t('联系支持', 'Support'),
       path: '/support',
@@ -227,7 +212,6 @@ export function Help() {
         ],
       ],
     },
-    // @end
   ].filter((item) => item.enabled !== false && surfaceVisible(item.path,site))
   const searchText = query.trim().toLowerCase()
   const current = active || articles[0].name

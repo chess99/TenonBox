@@ -1,9 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Article } from '../ui/Journal.tsx'
-import { Content } from '../ui/Content.tsx'
+import { MissingPage } from '../ui/Content.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/blog/$slug')({
+export const Route = createFileRoute('/{-$locale}/blog/$slug')({
   loader: pageLoader,
   head: ({ loaderData }) => routeHead(loaderData),
   component: PostPage,
@@ -11,5 +11,5 @@ export const Route = createFileRoute('/blog/$slug')({
 
 function PostPage() {
   const { info } = Route.useLoaderData()
-  return info.article ? <Article post={info.article} /> : <Content missing />
+  return info.article ? <Article post={info.article} /> : <MissingPage />
 }

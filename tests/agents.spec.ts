@@ -1,6 +1,6 @@
 import {enabled} from '../src/product'
 import {test,expect} from '@playwright/test'
-import {fit,ensureAdmin,historySandbox} from './e2e'
+import {openFixture,fit,ensureAdmin,historySandbox} from './e2e'
 
 test.skip(!enabled('agents'), 'agents 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -8,11 +8,11 @@ test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
 test('令牌翻页、筛选与撤销最早令牌',async({page,baseURL})=>{
   const action=await historySandbox(page,baseURL)
   for(let i=0;i<101;i++)await action('agent.create',{name:'钥匙 '+i,scopes:['workspace.read']})
-  await page.goto('/zh/keys')
+  await openFixture(page, '/zh/keys')
   await page.getByTitle('切换主题').click()
   await page.getByTitle('English').click()
   await page.setViewportSize({width:375,height:810})
-  await page.goto('/keys')
+  await openFixture(page, '/keys')
   const filter=page.getByRole('combobox',{name:'Key status'})
   await filter.focus()
   await page.keyboard.press('Enter')
@@ -71,7 +71,7 @@ test('令牌权限可重试，签发后可用键盘关闭且不会再显示明�
   const errors:string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.setViewportSize({width:360,height:780})
-  await page.goto('/zh/keys')
+  await openFixture(page, '/zh/keys')
   const create=page.getByRole('button',{name:'创建令牌',exact:true})
   await expect(create).toBeDisabled()
   await expect(page.getByText('Scopes unavailable')).toBeVisible()
@@ -87,7 +87,7 @@ test('令牌权限可重试，签发后可用键盘关闭且不会再显示明�
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
   await expect(create).toBeFocused()
-  await page.reload()
+  await openFixture(page)
   await expect(page.getByRole('heading',{name:'仅本次显示'})).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await fit(page)
@@ -108,7 +108,7 @@ test('API 目录加载失败可重试，访客只能查看示例',async ({page})
 test('手机端签发服务账户、确认轮换并撤销', async ({page,baseURL}) => {
   await historySandbox(page,baseURL,true)
   await page.setViewportSize({width:375,height:820})
-  await page.goto('/zh/keys')
+  await openFixture(page, '/zh/keys')
   const guide=page.locator('details').filter({hasText:'连接开发工具'})
   await guide.locator('summary').click()
   await expect(guide.locator('pre')).toHaveCount(3)
@@ -137,7 +137,7 @@ test('手机端签发服务账户、确认轮换并撤销', async ({page,baseURL
   expect(await secret.locator('code').innerText()===first).toBe(false)
   await page.keyboard.press('Escape')
   await expect(row).toContainText('v2')
-  await page.reload()
+  await openFixture(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await row.getByRole('button',{name:'撤销'}).click()
   await page.getByRole('dialog',{name:'确定撤销令牌？'}).getByRole('button',{name:'撤销',exact:true}).click()

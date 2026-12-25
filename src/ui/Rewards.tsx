@@ -70,7 +70,7 @@ export function Rewards() {
           </label>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Send disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
+          <Send operation="affiliate.withdraw" disabled={a.available < minimum}>{t('申请提现', 'Request payout')}</Send>
           {a.available < minimum && <p className="text-sm text-muted-foreground">
             {t('可提现余额满 ' + money(minimum) + ' 后可申请。', 'You can request a payout once your available balance reaches ' + money(minimum) + '.')}
           </p>}

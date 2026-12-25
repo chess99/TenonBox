@@ -4,7 +4,8 @@ import { Input } from '../components/ui/input'
 import { useEffect, useState } from 'react'
 import { product } from '../product'
 import { expected } from './Pricing'
-import { Link, useLocation } from '@tanstack/react-router'
+import { Link } from './navigation'
+import { useLocation } from '@tanstack/react-router'
 import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
 import {
@@ -39,7 +40,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
     t,
     notify,
     refresh,
-  } = useUi()
+  } = useUi('billing.pay', 'payments/')
   const [qr, setQR] = useState('')
   const detail = useRemote<Order>('actions/billing.order', { orderId: id }, data)
   const order = detail.value ?? initial
@@ -186,11 +187,11 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
     if (!attempt) return
     let active = true
     set('loading')
-    void request('payments/status', { orderId: id }).then(result => {
+    void request('payments/status', { orderId: id }).then(async result => {
       if (!active) return
       const status = result.status
-      set(status === 'paid' || status === 'refunded' || status === 'processing' || status === 'paid-awaiting-notice' ? status : 'waiting')
-      if (['paid','canceled','refunded','processing','unconfirmed'].includes(status)) void refresh()
+      if (['paid','canceled','refunded','processing','unconfirmed'].includes(status)) await refresh()
+      if (active) set(status === 'paid' || status === 'refunded' || status === 'processing' || status === 'paid-awaiting-notice' ? status : 'waiting')
     }).catch(() => { if (active) set('failed') })
     return () => { active = false }
   }, [id, attempt])
@@ -233,18 +234,16 @@ export function Billing() {
     pager: ledgerPager,
     loading: ledgerLoading,
   } = useHistoryPage('ledger', t('积分明细', 'Credit history'))
-  const [returned, setReturned] = useState('')
-  useEffect(() => {
-    const id = new URL(location.href).searchParams.get('checkout')
-    if (!sandbox && id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) setReturned(id)
-  }, [sandbox])
+  const checkout = useLocation({ select: location => new URLSearchParams(location.searchStr).get('checkout') })
+  const returned = !sandbox && checkout && /^[a-zA-Z0-9_-]{1,128}$/.test(checkout) ? checkout : ''
   const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
       title={product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}
       action={
         product.externalApp ? <a className={buttonVariants()} href={product.externalApp.home[en?1:0]}>{t('返回应用','Back to app')}</a> :
-        <Link to="/pricing" className={buttonVariants()}>{t('充值', 'Get credits')}</Link>
+        product.lifetime && lifetimeOrder?.status === 'paid' ? null :
+        <Link to="/pricing" className={buttonVariants()}>{product.lifetime ? t('购买永久版','Get lifetime access') : t('充值', 'Get credits')}</Link>
       }
     >
       <div className="grid min-w-0 gap-6">
@@ -274,7 +273,7 @@ export function Billing() {
                 placeholder={t('兑换码', 'Redemption code')}
                 required
               />
-              <Send variant="dark">{t('兑换', 'Redeem')}</Send>
+              <Send operation="credits.redeem" variant="dark">{t('兑换', 'Redeem')}</Send>
             </form>
           </div>
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
@@ -442,7 +441,7 @@ export function Billing() {
               key={item.id}
             >
               <div>
-                {t(item.reason, item.type)}
+                {item.reason}
                 <small className="block text-sm leading-relaxed text-muted-foreground">
                   {stamp(item.createdAt)}
                 </small>

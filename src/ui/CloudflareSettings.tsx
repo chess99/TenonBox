@@ -1,3 +1,4 @@
+import { useLocation } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Cloud, HardDrive, Mail, RefreshCw } from 'lucide-react'
 import { AdminButton, AdminDialog, AdminSelect, adminStyle as ui } from '../components/blocks/admin-controls'
@@ -612,7 +613,7 @@ function ConnectionCard({ profile, returned, reload }: { profile: Profile; retur
 
 export function CloudflareSettings() {
   const data = useRemote<Record<Service, Profile>>(api)
-  const [params] = useState(() => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search))
+  const params = new URLSearchParams(useLocation({ select: location => location.searchStr }))
   if (data.error) return <Retry {...data} />
   if (!data.value) return <Busy />
   return (

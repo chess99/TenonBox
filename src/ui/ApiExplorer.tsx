@@ -1,6 +1,6 @@
 import { siteFetch } from './common'
 import { useEffect, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link } from './navigation'
 import { ArrowUpRight, Play } from 'lucide-react'
 import { Busy, Copy, useUi } from './common'
 

@@ -30,21 +30,6 @@ const labels: Record<string, [string, string]> = {
   trial: ['开始试用', 'Trial accepted'],
   revoked: ['试用已撤销', 'Trial revoked'],
 }
-function creditLabel(label: string, t: (zh: string, en: string) => string) {
-  const en: Record<string, string> = {
-    邀请试用积分: 'Trial credits',
-    '终止试用，收回未使用积分': 'Unused trial credits removed',
-    积分到期: 'Credits expired',
-    订单到账: 'Payment received',
-    '订单退款，收回积分': 'Credits reversed after refund',
-    兑换码充值: 'Redemption credit',
-    管理员赠送会员: 'Gift membership',
-    会员码兑换: 'Membership redemption',
-    注册赠送: 'Signup grant',
-    管理员发放: 'Administrator grant',
-  }
-  return Object.hasOwn(en, label) ? t(label, en[label]) : label
-}
 export function Rights({ userId }: { userId?: string }) {
   const ask = useConfirmation()
   const { t, run, state } = useUi()
@@ -91,7 +76,7 @@ export function Rights({ userId }: { userId?: string }) {
               'Only this account can accept within seven days. Active memberships or subscriptions cannot be stacked. No renewal.',
             )}
           </small>
-          <Send>{t('发送站内邀请', 'Send in-app invitation')}</Send>
+          <Send operation="trial.invite">{t('发送站内邀请', 'Send in-app invitation')}</Send>
         </form>
       )}
       <AdminList<Event>
@@ -113,7 +98,7 @@ export function Rights({ userId }: { userId?: string }) {
                   key={v.kind + v.id}
                 >
                   <div>
-                    <b>{name ? t(...name) : v.kind}</b> · {creditLabel(v.label, t)}
+                    <b>{name ? t(...name) : v.kind}</b> · {v.label}
                     {v.memberDays && (
                       <small className="block text-sm leading-relaxed text-muted-foreground">
                         {v.memberDays} {t('天试用，不自动续费', 'trial days, no automatic renewal')}
@@ -121,7 +106,7 @@ export function Rights({ userId }: { userId?: string }) {
                     )}
                     <small className="block text-sm leading-relaxed text-muted-foreground">
                       {stamp(v.createdAt)}
-                      {v.endsAt ? ' · ' + t('截至', 'Until') + ' ' + stamp(v.endsAt) : ''}
+                      {v.endsAt ? <> · {t('截至', 'Until')} {stamp(v.endsAt)}</> : null}
                     </small>
                     {!product.lifetime && v.amount !== undefined && (
                       <small className="block text-sm leading-relaxed text-muted-foreground">

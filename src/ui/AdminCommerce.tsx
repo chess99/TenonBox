@@ -138,7 +138,7 @@ export function Catalog() {
           )}
         </div>
         <div>
-          <Send variant="dark">{t('保存设置', 'Save settings')}</Send>
+          <Send operation="billing.settings" variant="dark">{t('保存设置', 'Save settings')}</Send>
         </div>
       </form>}
       {editing !== undefined && (
@@ -223,7 +223,7 @@ export function Catalog() {
               />
               {t('在定价页销售', 'List on pricing page')}
             </label>
-            <Send>{t('保存套餐', 'Save plan')}</Send>
+            <Send operation="billing.plan">{t('保存套餐', 'Save plan')}</Send>
           </form>
         </Modal>
       )}
@@ -244,7 +244,7 @@ type CampaignClaim = { userId: string; claimedAt: number; codeSuffix: string }
 type CodeClaim = { userId: string; claimedAt: number; status: 'active' | 'revoked' | 'historical' }
 
 export function Codes() {
-  const { t, run, notify, busy } = useUi()
+  const { t, run, notify, busy } = useUi('redeem.create', 'redeem.revoke', 'redeem.codeState')
   const [review, inspect] = useState<{
     input: object
     credits: number
@@ -581,76 +581,3 @@ export function Codes() {
     </div>
   )
 }
-
-// @module affiliate
-export function Commission() {
-  const {
-    state: {
-      data: {
-        affiliate: { policy },
-      },
-    },
-    run,
-    t,
-  } = useUi()
-  const [mode, set] = useState(policy?.mode ?? 'all')
-  if (!policy) return null
-  return (
-    <form
-      className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
-      onSubmit={(e) => {
-        const { rate, freezeDays, firstN, minimum } = values(e)
-        void run('affiliate.configure', {
-          basisPoints: cents(rate),
-          mode,
-          firstN: firstN ? +firstN : policy.firstN,
-          freezeDays: +freezeDays,
-          minimum: cents(minimum),
-        })
-      }}
-    >
-      <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('佣金规则', 'Referral policy')}</h2>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-          {t('美元订单返佣比例（%）', 'USD commission (%)')}
-          <Input
-            name="rate"
-            type="number"
-            step=".01"
-            min="0"
-            max="100"
-            required
-            defaultValue={policy.basisPoints / 100}
-          />
-        </label>
-        <ChoiceField label={t('适用订单', 'Eligible orders')} value={mode} change={set} choices={[{value:'all',label:t('全部订单','All orders')},{value:'first',label:t('首单','First order')},{value:'firstN',label:t('前 N 单','First N orders')}]} />
-        {mode === 'firstN' && (
-          <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-            {t('订单数量', 'Order count')}
-            <Input name="firstN" type="number" min="1" max="1000" required defaultValue={policy.firstN} />
-          </label>
-        )}
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-          {t('冻结期（天）', 'Hold (days)')}
-          <Input name="freezeDays" type="number" min="0" max="365" required defaultValue={policy.freezeDays} />
-        </label>
-        <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-          {t('最低提现额（美元）', 'Payout minimum (USD)')}
-          <Input
-            name="minimum"
-            type="number"
-            min=".01"
-            max="100000"
-            step=".01"
-            required
-            defaultValue={policy.minimum / 100}
-          />
-        </label>
-      </div>
-      <div>
-        <Send variant="dark">{t('保存规则', 'Save policy')}</Send>
-      </div>
-    </form>
-  )
-}
-// @end
