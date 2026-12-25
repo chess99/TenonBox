@@ -2,7 +2,7 @@ import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks
 import { uiModules } from './routes'
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from './navigation'
-import { useLocation } from '@tanstack/react-router'
+import { useHydrated, useLocation } from '@tanstack/react-router'
 import {
   ArrowRight,
   CircleDollarSign,
@@ -251,6 +251,12 @@ function Operations({ section, initial }: { section: string; initial?: string })
   }
 }
 
+// 必须位于分区自己的 Suspense 内。外壳已可用时，延迟加载的分区可能仍没有事件处理器。
+function PanelControls({ children }: {children: ReactNode}) {
+  const ready = useHydrated()
+  return <fieldset className="contents" disabled={!ready} aria-busy={!ready}>{children}</fieldset>
+}
+
 export function Admin() {
   const {
     t,
@@ -359,7 +365,11 @@ export function Admin() {
       break
     default: {
       const Panel = uiModules.find(module => module.menu.some(([, section]) => section === id))?.Panel
-      body = Panel ? <Suspense fallback={<Busy />}><Panel section={id} initial={initial} /></Suspense>
+      body = Panel ? (
+        <Suspense fallback={<Busy />}>
+          <PanelControls><Panel section={id} initial={initial} /></PanelControls>
+        </Suspense>
+      )
         : admin ? <Operations section={id} initial={initial} /> : null
     }
   }

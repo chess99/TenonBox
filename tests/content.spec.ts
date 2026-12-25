@@ -160,8 +160,19 @@ test('英文暗色手机的分类键盘操作与文章图片边界', async ({pag
 test('后台分类目录可复用、重命名和恢复',async({page,baseURL})=>{
   await ensureAdmin(page.request,baseURL,page.context())
   const title='专题-'+randomUUID().slice(0,8),newTitle=title+'-新'
-  await page.goto('/zh/admin?section=posts')
-  await page.getByRole('button',{name:'管理文章分类'}).click()
+  // 服务器已输出按钮时延迟脚本，验证首个可操作的点击一定能打开分类窗口。
+  let resume!: () => void
+  const scripts = new Promise<void>(done => { resume = done })
+  await page.route('**/assets/*.js', async route => {
+    await scripts
+    await route.continue()
+  })
+  const categories = page.getByRole('button',{name:'管理文章分类'})
+  try {
+    await page.goto('/zh/admin?section=posts',{waitUntil:'commit'})
+    await expect(categories).toBeDisabled()
+  } finally { resume() }
+  await categories.click()
   const dialog=page.getByRole('dialog')
   await dialog.getByLabel('分类名称').fill(title)
   await dialog.getByRole('button',{name:'添加分类'}).click()
