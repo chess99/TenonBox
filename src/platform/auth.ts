@@ -1,3 +1,4 @@
+import { discardObject, type FileStores } from './media-files.ts'
 import { installed } from '../modules.gen.ts'
 import { aliveAt, sessionId } from './identity/session.ts'
 import { sign } from './identity/bridge.ts'
@@ -91,14 +92,14 @@ export async function deliver(store: RelationalDb, env: Settings, purpose: 'rese
   return {}
 }
 
-export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input) {
+export async function auth(store: RelationalDb, env: Settings, req: Request, name: string, input: Input, files: FileStores) {
   if (name === 'invitation') return stageInvite(store,env,req,input)
   if (name === 'one-tap/challenge') return oneTapChallenge(store,env,req)
   if (name === 'admin/invitations' || name === 'admin/invitations/revoke' || name === 'admin/invitations/state')
     return Response.json(await adminInvitations(store,req,name.endsWith('/revoke')?'revoke':name.endsWith('/state')?'state':'issue',input))
   if (name === 'admin/password') return Response.json(await adminPassword(store,env,req,input))
   if (name === 'otp/send' || name === 'otp/verify') return sign(store,env,req,name,input)
-  if (name === 'delete' && product.selfServiceDeletion) return closePersonalAccount(store,env,req,input)
+  if (name === 'delete' && product.selfServiceDeletion) return closePersonalAccount(store,env,req,input,files)
   if (name === 'register' || name === 'login' || name === 'logout' || name === 'one-tap') return sign(store,env,req,name,input)
   if (name === 'forgot') {
     const email=emailOf(input.email)
@@ -162,10 +163,10 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
 }
 
 // 保留独立的匿名账务主体，释放邮箱并销毁登录身份。操作与未结订单检查共享工作区锁。
-async function closePersonalAccount(store: RelationalDb, env: Settings, req: Request, input: Input) {
+async function closePersonalAccount(store: RelationalDb, env: Settings, req: Request, input: Input, files: FileStores) {
   const session = await sessionDigest(req)
   const email = emailOf(input.email)
-  await write(store, async q => {
+  const avatar = await write(store, async q => {
     await q.identity({session})
     const user = sessionUser(q.s,session)
     check(user && user.email === email, '请核对当前账号邮箱', 403)
@@ -195,7 +196,7 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
       if (Number(row.n)) q.repo.writes.push({query:sql`DELETE FROM ${name} WHERE user_id=${id}`,expected:Number(row.n)})
     }
     q.repo.writes.push(
-      {query:sql`UPDATE users SET verified_at=NULL,image=NULL WHERE id=${id} AND email=${email}`,expected:1},
+      {query:sql`UPDATE users SET verified_at=NULL,image=NULL,avatar_size=NULL,avatar_digest=NULL WHERE id=${id} AND email=${email}`,expected:1},
       {query:sql`UPDATE workspaces SET name='Deleted account' WHERE id=${space} AND owner_user_id=${id}`,expected:1},
     )
   },s=>{
@@ -203,11 +204,14 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
     user.email = crypto.randomUUID()+'@deleted.invalid'
     user.name = 'Deleted account'
     user.verified = false
+    const prior = user.avatarId
     delete user.avatarId
     s.disabled[user.id] = Date.now()
     s.codes = []
     for (const token of s.agents) token.revokedAt = Date.now()
     record(s,user.id,'auth.deleted')
+    return prior
   },{workspaces:[]})
+  if (avatar) await discardObject(files.avatars, avatar)
   return Response.json({ok:true})
 }

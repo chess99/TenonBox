@@ -5,12 +5,15 @@ import { int, operation, str } from "./operation.ts"
 const id = str(), version = int(Number.MAX_SAFE_INTEGER)
 export const posts = [
   operation("admin", "post.publish", "发布或编辑文章", { title: str(200), body: str(50000), slug: str(120) },
-    { id, version, category: { ...str(40), minLength: 0 } }, (s, { user, now }, a) => {
+    { id, version, category: { ...str(40), minLength: 0 }, cover: { ...str(36), minLength: 0 } }, (s, { user, now }, a) => {
       const slug = a.slug.toLowerCase()
       check(/^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u.test(slug), failure('error.article.invalidSlug'))
       check(!s.article || s.article.slug !== slug || s.article.id === a.id, failure('error.article.slugTaken'), 409)
       const owner = a.id ? requireItem(s.article?.id === a.id ? s.article : undefined) : owned(user.id, now)
-      const post = { ...owner, version: (a.version ?? 0) + 1, title: a.title, body: a.body, slug, category: a.category?.trim().normalize('NFC') || undefined, updatedAt: now }
+      const cover = a.cover ?? (a.id ? s.article?.cover : undefined)
+      const category = a.category ?? (a.id ? s.article?.category : undefined)
+      const post = { ...owner, version: (a.version ?? 0) + 1, title: a.title, body: a.body, slug,
+        cover: cover || undefined, category: category?.trim().normalize('NFC') || undefined, updatedAt: now }
       s.article = post
       s.publication = { article: post, archive: false, version: a.version, editor: user.id }
       log(s, user.id, now, { kind: 'article.published', resourceId: post.id }, { name: a.title })

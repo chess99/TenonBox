@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { sessionDigest, sessionUser } from './auth.ts'
 import { Selection } from './db/select.ts'
-import { access, readOnly, type Repo } from './db/repo.ts'
+import { BatchConflict } from './db/runtime.ts'
+import { access, readOnly, type Repo, type Scope } from './db/repo.ts'
 import { check, hex, object, throttle } from './model.ts'
 import { permissions } from './roles.ts'
 import type { RelationalDb } from './storage.ts'
@@ -28,7 +29,7 @@ export async function actor(repo:Repo, db:RelationalDb, session:string) {
   const user = sessionUser(q.s, session)
   check(user, '请先登录',401)
   const scopes = permissions(q.s,user)
-  return { user, may:(name:string) => user.role==='admin' || scopes.includes(name) }
+  return { user, selection:q, may:(name:string) => user.role==='admin' || scopes.includes(name) }
 }
 export function audit(repo:Repo, user:string, event:string, target:string) {
   repo.writes.push({query:sql`INSERT INTO audit_logs (id,user_id,operation,role_change_json,created_at)
@@ -136,29 +137,38 @@ export async function imageResponse(store:ObjectStore|undefined,id:string,row:Fi
     vary:'Cookie, Authorization','content-security-policy':"default-src 'none'; sandbox",
     ...(attachment && {'content-disposition':'attachment; filename="screenshot-'+id+'.'+ext+'"'})}})
 }
-export async function upload(db:RelationalDb,req:Request,store:ObjectStore|undefined,
+// 仅清理已确认失去引用的对象。数据库已经提交时，清理失败不能改变业务提交结果。
+export async function discardObject(store: ObjectStore | undefined, id: string) {
+  try {
+    if (!store || !uid.test(id)) throw Error('Missing object store or invalid key')
+    await store.delete(id)
+  } catch {
+    console.error('私有文件清理失败', id)
+  }
+}
+
+export async function upload(db:RelationalDb,req:Request,store:ObjectStore|undefined, scope: Scope,
   authorize:(repo:Repo)=>Promise<string>, link:(repo:Repo,user:string,id:string,size:number,hash:string)=>void | Promise<string | undefined>) {
-  const user=await readOnly(db,authorize)
+  const user=await readOnly(db,authorize,scope)
   check(store,'私有文件存储未配置',503)
   await throttle(db,'file-upload:'+user,12)
   await throttle(db,'file-upload-day:'+user,120,86_400_000)
   const bytes=await readImage(req),id=crypto.randomUUID(),hash=await digest(bytes)
-  // 只在事务外写文件。关联失败但提交结果未知时不能删除可能已被引用的对象。
   await store.put(id,bytes)
-  let prepared = false
-  const remove = (key: string) => store.delete(key).catch(() => {
-    console.error('私有文件清理失败', key)
-  })
+  let submitted = false
   try {
     const replaced = await access(db, async repo => {
+      // 能再次进入回调，表明上一次尝试未提交。重新授权失败时应回收本次上传。
+      submitted = false
       check(await authorize(repo)===user,'登录状态已变化',403)
       const prior = await link(repo,user,id,bytes.length,hash)
-      prepared = true
+      submitted = true
       return prior
-    })
-    if (replaced && replaced !== id) await remove(replaced)
+    }, scope)
+    if (replaced && replaced !== id) await discardObject(store, replaced)
   } catch (error) {
-    if (!prepared) await remove(id)
+    // D1 的批内断言能确认回滚。连接中断时提交状态未知，保留可能已被引用的文件。
+    if (!submitted || error instanceof BatchConflict) await discardObject(store,id)
     throw error
   }
   return Response.json({id,size:bytes.length},{status:201})

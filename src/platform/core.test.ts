@@ -433,7 +433,26 @@ test('邮箱登录只返回会话，验证码不可复用，普通用户可销�
   const headers={cookie:login.headers.getSetCookie().find(h=>h.includes('session_token='))!.split(';')[0]}
   assert.ok(!(await execute('auth/otp/verify',{email,otp})).ok)
   assert.equal((await execute('auth/delete',{email:person.email},headers)).status,403)
-  const deleted=await execute('auth/delete',{email},headers)
+  const objects = new Set<string>()
+  const avatars = {
+    async put(id:string) {objects.add(id)},
+    async get() {return null},
+    async delete(id:string) {
+      const [row]=await db.read(rows=>rows(sql`SELECT avatar_id,avatar_size,avatar_digest,disabled_at FROM users WHERE id=${result.user.id}`))
+      assert.equal(row.avatar_id,null)
+      assert.equal(row.avatar_size,null)
+      assert.equal(row.avatar_digest,null)
+      assert.ok(row.disabled_at)
+      objects.delete(id)
+    },
+  }
+  const handle = createApi(db,{...identityTestConfig,TENON_SANDBOX:'true'},{files:{avatars}})
+  const png=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgZuP8DwABNAES0taIMwAAAABJRU5ErkJggg==','base64'))
+  const uploaded = await handle(new Request(origin+'/api/account/avatar',{method:'POST',headers:{...headers,origin,'content-type':'image/png'},body:png}))
+  assert.equal(uploaded.status,201)
+  assert.deepEqual([...objects],[(await uploaded.json()).id])
+  const deleted=await handle(new Request(origin+'/api/auth/delete',{method:'POST',headers:{...headers,origin,'content-type':'application/json'},body:JSON.stringify({email})}))
+  assert.equal(objects.size,0)
   assert.equal(deleted.status,200,await deleted.clone().text())
   assert.equal((await (await execute('state',undefined,headers)).json()).user,null)
   const next=await register(other)

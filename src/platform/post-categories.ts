@@ -19,7 +19,7 @@ export async function postCategories(db:RelationalDb,req:Request) {
     return {items:rows.map(r=>({id:r.id,name:r.name,active:r.retired_at==null}))}
   },{global:true}))
   check(req.method==='POST','Method not allowed',405)
-  const user=await readOnly(db,async repo=>(await actor(repo,db,session)).user)
+  const user=await readOnly(db,async repo=>(await actor(repo,db,session)).user,{workspaces:[]})
   check(user.role==='admin','Only administrators can manage the category catalog',403)
   await throttle(db,'post-category:'+user.id,60)
   const input=await jsonInput(req)

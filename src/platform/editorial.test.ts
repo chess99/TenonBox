@@ -119,3 +119,43 @@ test('category catalog administration retains historical labels and disallows re
   assert.equal((await call(cats,admin,{action:'restore',id})).status,200)
   assert.equal((await call('/api/editorial',admin,{...entry,slug:'forest',category:'Journeys'})).status,200)
 })
+
+test('文章操作与编辑器共用封面、修订和归档规则，未发布稿归档不会删除其他文章', {skip:!enabled('content')},async t=>{
+  const f=await fixture(env)
+  const root=await mkdtemp(join(tmpdir(),'tenon-covers-'))
+  t.after(async()=>{await f.db.close();await rm(root,{recursive:true,force:true})})
+  const {headers}=await f.register()
+  const handle=createApi(f.db,env,{files:localFiles(root,'sandbox')})
+  const get=(path:string)=>handle(new Request(origin+'/api/'+path,{headers}))
+  const post=(path:string,data:object)=>f.execute(path,data,headers)
+  const fields={title:'A',body:'Text',slug:'original',category:'Notes'}
+  const first=await (await post('editorial',fields)).json()
+  const other=await (await post('editorial',{...fields,slug:'draft'})).json()
+  const path='editorial/'+first.id
+  const response=await handle(new Request(origin+'/api/'+path+'/images',{
+    method:'POST',headers:{...headers,origin,'Content-Type':'image/png'},body:img}))
+  assert.equal(response.status,201)
+  const cover=(await response.json()).id
+  const saved=await (await post(path,{...fields,cover,version:first.version})).json()
+  const published=await (await post(path+'/publish',{version:saved.version})).json()
+  const publish=(version:number,patch:object={})=>post('actions/post.publish',
+    {title:'Revision',body:'No inline images',slug:fields.slug,id:first.id,version,...patch})
+  const edited=await publish(published.version)
+  assert.equal(edited.status,200)
+  const version=(await edited.json()).version
+  const publicArticle=await (await post('actions/post.get',{slug:fields.slug})).json()
+  assert.equal(publicArticle.cover,cover)
+  assert.equal(publicArticle.category,fields.category)
+  assert.equal((await get('blog-images/'+cover)).status,200)
+  assert.equal((await post('actions/post.publish',{...fields,slug:'draft',id:other.id,version:other.version,cover})).status,409)
+  assert.equal((await post('actions/post.remove',{id:other.id,version:other.version})).status,200)
+  const archived=await (await get('editorial/'+other.id)).json()
+  assert.equal(archived.archived,true)
+  assert.equal(archived.history.length,1)
+  assert.equal((await get('posts/'+fields.slug)).status,200)
+  assert.equal((await publish(published.version,{cover:''})).status,409)
+  assert.equal((await publish(version,{cover:''})).status,200)
+  assert.equal((await get('blog-images/'+cover)).status,404)
+  assert.equal((await (await get(path)).json()).cover,'')
+  assert.equal((await (await get(path+'?revision=3')).json()).cover,cover)
+})
