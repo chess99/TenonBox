@@ -21,7 +21,7 @@ const loadRoute = createIsomorphicFn()
   .client(async ({ pathname, section, signal }: Input): Promise<Page> => {
     const search = new URLSearchParams({ page: pathname })
     if (section) search.set('section', section)
-    if (pathname.endsWith('/admin')) search.set('offset', String(new Date().getTimezoneOffset()))
+    if (/\/admin\/?$/.test(pathname)) search.set('offset', String(new Date().getTimezoneOffset()))
     const res = await fetch('/api/session?' + search, { signal, cache: 'no-store' })
     if (!res.ok) throw Error('Unable to load page (' + res.status + ')')
     return res.json()
@@ -35,7 +35,7 @@ type PageContext = {
 
 export async function pageLoader({ location, params, abortController }: PageContext) {
   const url = new URL(location.publicHref, 'http://localhost')
-  const section = url.pathname.endsWith('/admin') ? (url.searchParams.get('section') ?? '') : ''
+  const section = /\/admin\/?$/.test(url.pathname) ? (url.searchParams.get('section') ?? '') : ''
   const { page, ...state } = await loadRoute({ pathname: url.pathname, section, signal: abortController.signal })
   const { info } = page
   const missing =

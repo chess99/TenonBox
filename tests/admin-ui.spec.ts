@@ -34,3 +34,26 @@ test('管理导航、表格和筛选：桌面键盘及小屏', async ({ page, ba
   }
   await fit(page)
 })
+
+test('后台只在切换分区时重读会话，逐字搜索只请求当前列表', async ({page, baseURL}) => {
+  await ensureAdmin(page.request, baseURL, page.context())
+  const requests: string[] = []
+  page.on('request', req => {
+    const url = new URL(req.url())
+    if (url.pathname === '/api/session') requests.push(url.searchParams.get('section') ?? '')
+  })
+  await page.goto('/zh/admin?section=users')
+  await expect(page.getByRole('table')).toBeVisible()
+  const search = page.getByRole('searchbox')
+  const query = 'operator@example.org'
+  const filtered = page.waitForResponse(r => r.url().endsWith('/api/actions/admin.accounts') &&
+    r.request().postDataJSON().query === query)
+  await search.pressSequentially(query, {delay: 15})
+  expect((await filtered).status()).toBe(200)
+  expect(requests).toEqual([])
+  await expect(search).toHaveValue(query)
+  await page.getByRole('navigation', {name:'管理导航'}).getByRole('button', {name:'概览', exact:true}).click()
+  await expect(page.getByRole('heading', {name:'概览', exact:true})).toBeVisible()
+  await expect(page.getByText('注册用户', {exact:true})).toBeVisible()
+  expect(requests).toEqual(['overview'])
+})
