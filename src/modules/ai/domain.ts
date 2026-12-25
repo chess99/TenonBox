@@ -1,3 +1,4 @@
+import { failure } from '../../contracts/messages.ts'
 import { conversations } from '../../domain/generation.ts'
 import { render } from '../../domain/render.ts'
 import { generation, sandboxChat } from "../../domain/generation.ts"
@@ -15,7 +16,7 @@ const actions = [
   operation("user", "ai.finish", "沙盒完成或取消本人任务", { taskId, success: bool }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const task = requireItem(mine(s.tasks, ctx.user.id).find(t => t.id === a.taskId))
-    check(!task.chatModel, "请从对话流恢复本轮", 409)
+    check(!task.chatModel, failure('error.chat.resumeRequired'), 409)
     if (task.conversationId && a.success) task.output = sandboxChat(s, task)
     settle(s, task, ctx.now, a.success)
     return taskResult(task)
@@ -24,7 +25,7 @@ const actions = [
     { output: str(32000), error: str(500) }, (s, { now }, a) => {
       const task = requireItem(s.tasks.find(t => t.id === a.taskId))
       if (a.success) {
-        check(a.output, "缺少任务结果")
+        check(a.output, failure('error.task.missingResult'))
         // 私有作品只允许本任务名下的站内对象路径，其他站外结果仍要求 HTTPS。
         const local = /^\/api\/tasks\/([\w-]{1,128})\/object\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(?:png|jpg|webp|mp3|wav|mp4)$/.exec(a.output)
         task.output = task.kind === "text" || local?.[1] === task.id ? a.output : webUrl(a.output)

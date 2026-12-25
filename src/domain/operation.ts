@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import { check } from "./model.ts"
 import type { Context, DomainState, User } from "./model.ts"
 
@@ -36,7 +37,7 @@ export type Operation = {
 }
 
 function normalize(key: string, field: Field, raw: unknown) {
-  const message = `参数 ${key} 格式不正确`
+  const message = failure('input.invalid', { name: key })
   if (field.type === "string") {
     check(typeof raw === "string" && raw.length <= field.maxLength, message)
     const value = raw.trim()
@@ -67,16 +68,16 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
   return {
     meta,
     run(s: DomainState, ctx: Context, input: Record<string, unknown>) {
-      if (meta.browserOnly) check(!ctx.machine, "需要已授权的网页会话", 403)
+      if (meta.browserOnly) check(!ctx.machine, failure('error.auth.browserRequired'), 403)
       if (role !== "system") {
-        check(ctx.user, "请先登录", 401)
+        check(ctx.user, failure('error.auth.signIn'), 401)
         check(role !== "admin" || ctx.user.role === "admin" ||
-          (delegable.has(name) && ctx.permissions?.includes(name)), "需要管理员权限", 403)
+          (delegable.has(name) && ctx.permissions?.includes(name)), failure('error.auth.admin'), 403)
       } else if (name !== "system.signup") {
-        check(ctx.user === null, "仅允许服务端调用", 403)
+        check(ctx.user === null, failure('error.auth.serverOnly'), 403)
       }
-      check(input && typeof input === "object" && !Array.isArray(input), "参数必须为对象")
-      check(Object.keys(input).every(k => Object.hasOwn(properties, k)), "包含未声明的参数")
+      check(input && typeof input === "object" && !Array.isArray(input), failure('error.input.object'))
+      check(Object.keys(input).every(k => Object.hasOwn(properties, k)), failure('error.input.undeclared'))
       const parsed: Record<string, unknown> = {}
       for (const [key, field] of Object.entries(properties)) {
         const raw = Object.hasOwn(input, key) ? input[key] : undefined
@@ -89,12 +90,12 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
 }
 
 export function sandbox(ctx: Context) {
-  check(ctx.sandbox, "生产环境需要服务商回调", 403)
+  check(ctx.sandbox, failure('error.payment.requiresCallback'), 403)
 }
 
 export function webUrl(url: string) {
-  check(URL.canParse(url), "网址格式不正确")
+  check(URL.canParse(url), failure('error.url.invalid'))
   const parsed = new URL(url)
-  check(parsed.protocol === "https:" && !parsed.username && !parsed.password, "请使用 HTTPS 网址")
+  check(parsed.protocol === "https:" && !parsed.username && !parsed.password, failure('error.url.httpsRequired'))
   return parsed.href
 }

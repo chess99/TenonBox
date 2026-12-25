@@ -1,3 +1,4 @@
+import { failure, message, type StoredMessage } from '../contracts/messages.ts'
 import type { Fulfillment } from "./fulfillment.ts"
 import { check, log, mine, owned, requireItem } from "./model.ts"
 import type { Batch, DomainState, Task } from "./model.ts"
@@ -5,7 +6,7 @@ import type { Batch, DomainState, Task } from "./model.ts"
 type Entry = DomainState["ledger"][number]
 
 function record(s: DomainState, userId: string, now: number, type: Entry["type"], amount: number,
-                reason: string, sourceId: string) {
+                reason: StoredMessage, sourceId: string) {
   s.ledger.unshift({ ...owned(userId, now), type, amount, reason, sourceId })
 }
 
@@ -17,7 +18,7 @@ function expired(batch: Batch, now: number) {
 function expiry(batch: Batch): Entry {
   return {
     id: batch.id, userId: batch.userId, createdAt: batch.expiresAt!, type: "expire",
-    amount: -batch.remaining, reason: "积分到期", sourceId: batch.id,
+    amount: -batch.remaining, reason: message('ledger.expire'), sourceId: batch.id,
   }
 }
 export function expire(s: DomainState, now: number) {
@@ -59,7 +60,7 @@ function offset(s: DomainState, userId: string, now: number) {
   }
 }
 
-export function grant(s: DomainState, userId: string, now: number, amount: number, reason: string,
+export function grant(s: DomainState, userId: string, now: number, amount: number, reason: StoredMessage,
                       expiresAt?: number, orderId?: string, batchId?: string) {
   const batch = { ...owned(userId, now), ...(batchId && { id: batchId }), remaining: amount, spent: 0, expiresAt, orderId }
   s.batches.unshift(batch)
@@ -70,7 +71,7 @@ export function grant(s: DomainState, userId: string, now: number, amount: numbe
 
 export function deduct(s: DomainState, userId: string, now: number, amount: number, reason: string) {
   expire(s, now)
-  check(wallet(s, userId, now).balance >= amount, "可用积分不足", 409)
+  check(wallet(s, userId, now).balance >= amount, failure('error.credits.unavailable'), 409)
   let remaining = amount
   for (const lot of available(s, userId)) {
     const take = Math.min(remaining, lot.remaining)
@@ -78,15 +79,15 @@ export function deduct(s: DomainState, userId: string, now: number, amount: numb
     remaining -= take
     if (!remaining) break
   }
-  check(remaining === 0, "可用积分不足", 409)
+  check(remaining === 0, failure('error.credits.unavailable'), 409)
   const id = crypto.randomUUID()
-  record(s, userId, now, 'deduct', -amount, reason, id)
+  record(s, userId, now, 'deduct', -amount, message('ledger.note', { name: reason }), id)
   return id
 }
 
 export function reserve(s: DomainState, task: Task, now: number) {
   const { userId, cost } = task
-  check(wallet(s, userId, now).balance >= cost, "积分不足", 409)
+  check(wallet(s, userId, now).balance >= cost, failure('error.credits.insufficient'), 409)
   let left = cost
   for (const lot of available(s, userId)) {
     const amount = Math.min(left, lot.remaining)
@@ -95,12 +96,12 @@ export function reserve(s: DomainState, task: Task, now: number) {
     left -= amount
     if (left === 0) break
   }
-  check(left === 0, "可用积分不足", 409)
-  record(s, userId, now, "reserve", -cost, "生成任务预占", task.id)
+  check(left === 0, failure('error.credits.unavailable'), 409)
+  record(s, userId, now, "reserve", -cost, message('ledger.reserve'), task.id)
 }
 
 export function settle(s: DomainState, task: Task, now: number, success: boolean, error?: string) {
-  check(task.status === "pending", "任务已经结束", 409)
+  check(task.status === "pending", failure('error.task.ended'), 409)
   if (task.progress) {
     if (success) task.progress = "delivered"
     else if (task.progress === "storing" || task.progress === "legacy_inflight") task.progress = "storage_unconfirmed"
@@ -123,17 +124,14 @@ export function settle(s: DomainState, task: Task, now: number, success: boolean
   }
   const { userId, cost } = task
   if (success) {
-    record(s, userId, now, "consume", 0, `生成完成，已扣除预占的 ${cost} 点`, task.id)
-    log(s, userId, now, { kind: 'task.succeeded', resourceId: task.id }, "生成任务已完成", "作品已就绪")
+    record(s, userId, now, "consume", 0, message('ledger.consume', { amount: cost }), task.id)
+    log(s, userId, now, { kind: 'task.succeeded', resourceId: task.id }, undefined, 'title.ready')
   } else {
     task.error = error ?? "生成失败"
-    const reason = returned === cost ? "任务失败，预占已释放" : [
-      "任务失败", ...(withdrawn ? [`${withdrawn} 点所属订单已退款`] : []),
-      ...(cost - returned > withdrawn ? [`${cost - returned - withdrawn} 点已到期`] : []),
-    ].join("，")
-    record(s, userId, now, "release", returned, reason, task.id)
+    const loss = { withdrawn, expired: cost - returned - withdrawn }
+    record(s, userId, now, "release", returned, message('task.failed', loss), task.id)
     offset(s, userId, now)
-    log(s, userId, now, { kind: 'task.failed', resourceId: task.id }, reason, "任务未完成")
+    log(s, userId, now, { kind: 'task.failed', resourceId: task.id }, loss, 'title.failed')
   }
 }
 
@@ -145,7 +143,7 @@ export function reclaim(s: DomainState, orderId: string, now: number) {
       settle(s, task, now, false, "付款已退回，任务取消")
     }
   }
-  record(s, batch.userId, now, "refund", -(batch.remaining + batch.spent), "订单退款，收回积分", orderId)
+  record(s, batch.userId, now, "refund", -(batch.remaining + batch.spent), message('ledger.refund'), orderId)
   batch.remaining = 0
   batch.refunded = true
   offset(s, batch.userId, now)
@@ -155,19 +153,19 @@ export const credits: Fulfillment = {
   id: "credits",
   paid(s, order, now) {
     if (!order.credits) return
-    grant(s, order.userId, now, order.credits, "订单到账", order.periodEnd, order.id)
-    log(s, order.userId, now, { kind: 'order.paid', resourceId: order.id }, `订单已支付，到账 ${order.credits} 点`, "支付成功")
+    grant(s, order.userId, now, order.credits, message('ledger.purchase'), order.periodEnd, order.id)
+    log(s, order.userId, now, { kind: 'order.paid', resourceId: order.id }, { amount: order.credits }, 'title.paid')
   },
   refunded(s, order, now) {
     if (!order.credits) return
     if (order.stripeRefund?.state === "succeeded" || order.checkout?.refund?.state === "succeeded") {
       // 已核实渠道全额退款时，只收回该订单尚未使用的余额。预占按原任务结算。
       for (const batch of s.batches.filter(b => b.orderId === order.id && !b.refunded)) {
-        record(s, batch.userId, now, "refund", -batch.remaining, "全额退款，收回本单剩余积分", order.id)
+        record(s, batch.userId, now, "refund", -batch.remaining, message('ledger.refundRemaining'), order.id)
         batch.remaining = 0
         batch.refunded = true
       }
     } else reclaim(s, order.id, now)
-    log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id }, "订单已退款，相关积分已扣回", "退款完成")
+    log(s, order.userId, now, { kind: 'order.refunded', resourceId: order.id }, { amount: order.credits }, 'title.refunded')
   },
 }

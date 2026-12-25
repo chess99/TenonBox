@@ -1,3 +1,4 @@
+import { failure, message } from '../../contracts/messages.ts'
 import { wallet, credits } from '../../domain/credits.ts'
 import { subscription as renew } from '../../domain/subscription.ts'
 import { approvalQuote, catalog, membership, effectivePrices } from '../../domain/catalog.ts'
@@ -31,26 +32,26 @@ const actions = [
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
-    check(order.status === "pending", "订单已结算", 409)
+    check(order.status === "pending", failure('error.order.settled'), 409)
     return pay(s, order, ctx.now, "sandbox:" + order.id)
   }, sensitive),
   operation("system", "system.pay", "验证支付后入账",
     { orderId, amount: int(100_000_000), currency: str(3, ["USD", "CNY"]), reference: str(256) }, {}, (s, { now }, a) => {
       const order = requireItem(s.orders.find(o => o.id === a.orderId))
-      check(a.currency === (order.currency ?? "USD"), "支付币种不符", 409)
-      check(a.amount === order.amount, "支付金额不符", 409)
+      check(a.currency === (order.currency ?? "USD"), failure('error.payment.currencyMismatch'), 409)
+      check(a.amount === order.amount, failure('error.payment.amountMismatch'), 409)
       return pay(s, order, now, a.reference)
     }),
   operation("user", "billing.cancel", "取消到期续费", {}, {}, (s, { user, now }) => {
     const sub = requireItem(s.subscriptions.find(x => x.userId === user.id))
-    check(!sub.stripeId && !sub.providerBinding, "请通过原支付渠道停止自动续费", 409)
-    check(sub.expiresAt > now && sub.canceledAt === undefined, "订阅未生效", 409)
+    check(!sub.stripeId && !sub.providerBinding, failure('error.subscription.originalProvider'), 409)
+    check(sub.expiresAt > now && sub.canceledAt === undefined, failure('error.subscription.inactive'), 409)
     sub.canceledAt = now
-    log(s, user.id, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, "订阅将在本期结束时终止", "已取消续费")
+    log(s, user.id, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, undefined, 'title.canceled')
   }, sensitive),
   operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
     const sub = subscription(s, user.id, now)
-    check(sub, "暂无订阅", 409)
+    check(sub, failure('error.subscription.notFound'), 409)
     return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))
   }, sensitive),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
@@ -62,14 +63,14 @@ const actions = [
   operation("admin", "credits.grant", "为指定用户发放积分", { userId: id, amount },
     { reason: str(200), days: int(3650) }, (s, { now, users }, a) => {
       const user = requireItem(users.find(u => u.id === a.userId))
-      grant(s, user.id, now, a.amount, a.reason ?? "管理员发放", a.days ? now + a.days * day : undefined)
-      log(s, user.id, now, { kind: 'credits.granted' }, `管理员发放了 ${a.amount} 点积分`, "积分到账")
+      grant(s, user.id, now, a.amount, a.reason ? message('ledger.note', { name: a.reason }) : message('ledger.admin'), a.days ? now + a.days * day : undefined)
+      log(s, user.id, now, { kind: 'credits.granted' }, { amount: a.amount }, 'title.grant')
     }),
   operation("admin", "credits.deduct", "扣除指定用户的可用积分，不影响预占", { userId:id, amount, reason:str(200) }, {},
     (s, { now,users }, a) => {
       const user=requireItem(users.find(u=>u.id===a.userId))
       const id=deduct(s,user.id,now,a.amount,a.reason)
-      log(s,user.id,now,{ kind:'credits.deducted',resourceId:id }, "管理员已扣除可用积分", "积分调整")
+      log(s,user.id,now,{ kind:'credits.deducted',resourceId:id }, { amount: a.amount }, 'title.deduct')
       return { id, amount:a.amount }
     }),
 ]
@@ -108,8 +109,8 @@ export default {
   signup(s, user, now) {
     const { signupCredits, signupDays } = settings(s)
     if (signupCredits) {
-      grant(s, user.id, now, signupCredits, "注册赠送", now + signupDays * day)
-      log(s, user.id, now, { kind: 'account.signup' }, `已收到 ${signupCredits} 点新用户积分，有效期 ${signupDays} 天`, "欢迎加入")
+      grant(s, user.id, now, signupCredits, message('ledger.signup'), now + signupDays * day)
+      log(s, user.id, now, { kind: 'account.signup' }, { amount: signupCredits, days: signupDays }, 'title.welcome')
       return true
     }
   },

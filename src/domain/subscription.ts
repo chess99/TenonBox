@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import type { Fulfillment } from "./fulfillment.ts"
 import { check, owned, requireItem } from "./model.ts"
 
@@ -16,7 +17,7 @@ export const subscription: Fulfillment = {
     const { userId, planId } = order
     let sub = s.subscriptions.find(x => x.userId === userId)
     if (sub && sub.expiresAt > now) {
-      check(sub.id === order.subscriptionId && order.periodStart === sub.expiresAt, "订阅周期已变化", 409)
+      check(sub.id === order.subscriptionId && order.periodStart === sub.expiresAt, failure('error.subscription.periodChanged'), 409)
     } else {
       sub = { ...owned(userId, now), planId, expiresAt: now }
       s.subscriptions.unshift(sub)

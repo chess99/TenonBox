@@ -1,13 +1,11 @@
+import { failure, message } from '../contracts/messages.ts'
 import { product } from '../product.ts'
 import { check, day, log, owned, plans, requireItem, submissionPrice } from "./model.ts"
-import type { DomainState, Plan, Policy } from "./model.ts"
+import type { DomainState, Plan } from "./model.ts"
 import { bool, int, operation, str } from "./operation.ts"
 import { grant } from "./credits.ts"
 
 export const settings = (s: DomainState) => s.settings ?? { signupCredits: product.lifetime ? 0 : 30, signupDays: 30, submissionPrice }
-export const policy = (s: DomainState): Policy => s.policy ??
-  { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
-
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
   const single = product.lifetime
   const list: Plan[] = s.catalog ?? (single
@@ -27,7 +25,7 @@ export function effectivePrices(s: DomainState, prices: Record<string, number>) 
 
 export function membershipPlan(s: DomainState, id: string) {
   const chosen = requireItem(catalog(s).find(p => p.enabled && p.id === id))
-  check(chosen.interval !== "once" || chosen.id === product.lifetime?.id, "会员权益需要月付或年付方案")
+  check(chosen.interval !== "once" || chosen.id === product.lifetime?.id, failure('error.membership.recurringRequired'))
   return chosen
 }
 
@@ -39,15 +37,15 @@ export function membership(s: DomainState, userId: string, now: number) {
 function give(s: DomainState, userId: string, now: number, planId: string, name: string, credits: number,
               days: number, source: "gift" | "code", batchId?: string, creditDays?: number) {
   const prior = membership(s, userId, now)
-  check(!prior || prior.status === "expired" || prior.planId === planId, "其他会员方案尚未到期", 409)
+  check(!prior || prior.status === "expired" || prior.planId === planId, failure('error.membership.active'), 409)
   const startsAt = Math.max(now, prior?.expiresAt ?? now)
   const expiresAt = startsAt + days * day
-  check(Number.isSafeInteger(expiresAt) && expiresAt <= 8.64e15, "会员到期时间超出范围")
+  check(Number.isSafeInteger(expiresAt) && expiresAt <= 8.64e15, failure('error.membership.expiryRange'))
   const row = { ...owned(userId, now), ...(batchId && { id: batchId }), planId, name, credits, startsAt, expiresAt, source }
   s.memberships ??= []
   s.memberships.unshift(row)
-  if (credits) grant(s, userId, now, credits, source === "gift" ? "管理员赠送会员" : "会员码兑换", creditDays ? now + creditDays * day : expiresAt, undefined, batchId)
-  log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, credits ? `获得 ${name} 会员 ${days} 天和 ${credits} 点积分` : `获得 ${name} 会员 ${days} 天`, "会员权益到账")
+  if (credits) grant(s, userId, now, credits, message(source === 'gift' ? 'ledger.gift' : 'ledger.membership'), creditDays ? now + creditDays * day : expiresAt, undefined, batchId)
+  log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, { name, days, amount: credits }, 'title.membership')
   return { id: row.id, expiresAt }
 }
 
@@ -58,7 +56,7 @@ export function checkQuote(order: { amount: number; currency?: string; credits: 
   check((input.expectedPrice === undefined || (order.currency !== "CNY" && input.expectedPrice === order.amount)) &&
     (input.expectedCredits === undefined || input.expectedCredits === order.credits) &&
     (input.expectedCnyPrice === undefined || input.expectedCnyPrice === (order.cnyPrice ?? 0)),
-    "商品报价已变化，请刷新页面或从账单查看待支付订单", 409)
+    failure('error.quote.changed'), 409)
 }
 
 export function redemptionExposure(count: number, uses: number, amount: number, memberDays = 0) {
@@ -72,32 +70,25 @@ export const catalogActions = [
     interval: str(8, ["month", "year", "once"]), enabled: bool,
   }, { cnyPrice: int(100_000_000, 0) }, (s, { user, now }, a) => {
     check(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(a.id) && a.id !== "submission" &&
-      !Object.hasOwn(Object.prototype, a.id), "商品编号不符合要求")
+      !Object.hasOwn(Object.prototype, a.id), failure('error.plan.invalidId'))
     if (product.lifetime) check(a.id === product.lifetime.id && a.interval === 'once' && !a.credits && !a.cnyPrice,
-      '买断站只能修改原商品的名称、美元价格及上架状态', 409)
-    else check(a.credits > 0, '积分必须大于零')
+      failure('error.plan.lifetimeRestricted'), 409)
+    else check(a.credits > 0, failure('error.credits.positive'))
     s.catalog ??= catalog(s)
     const previous = s.catalog.find(p => p.id === a.id)
-    check(!previous || previous.interval === a.interval, "不能更改已有商品的计费周期", 409)
+    check(!previous || previous.interval === a.interval, failure('error.plan.fixedInterval'), 409)
     const next = { ...a, interval: a.interval as Plan["interval"] }
     if (previous) Object.assign(previous, next)
     else s.catalog.push(next)
-    log(s, user.id, now, { kind: 'plan.updated', resourceId: a.id }, `已更新商品 ${a.id}`)
+    log(s, user.id, now, { kind: 'plan.updated', resourceId: a.id }, { name: a.id })
     return { id: a.id }
   }),
   operation("admin", "billing.settings", "调整注册赠送和展示申请价格", {
     signupCredits: int(1_000_000, 0), signupDays: int(3650), submissionPrice: int(100_000_000),
   }, {}, (s, { user, now }, a) => {
-    check(!product.lifetime || !a.signupCredits, '买断站不发放注册积分')
+    check(!product.lifetime || !a.signupCredits, failure('error.signup.lifetimeCredits'))
     s.settings = a
-    log(s, user.id, now, { kind: 'settings.billing' }, "已调整注册赠送和展示申请价格")
-  }),
-  operation("admin", "affiliate.configure", "设置推广分佣与提现规则", {
-    mode: str(8, ["first", "firstN", "all"]), firstN: int(1000), basisPoints: int(10000, 0),
-    freezeDays: int(365, 0), minimum: int(10_000_000),
-  }, {}, (s, { user, now }, a) => {
-    s.policy = { ...a, mode: a.mode as Policy["mode"] }
-    log(s, user.id, now, { kind: 'settings.commission' }, "已调整推广分佣与提现规则")
+    log(s, user.id, now, { kind: 'settings.billing' })
   }),
   operation("admin", "billing.gift", "赠送限时会员及方案积分", {
     userId: str(), planId: str(32), memberDays: int(3650),
@@ -112,12 +103,12 @@ export const catalogActions = [
       creditDays: int(3650), campaignName: str(80), campaignPolicy: str(8, ['once', 'per-code']) }, (s, { now }, a) => {
       const count = a.count ?? 1
       const campaignId = count > 1 || a.campaignName || a.campaignPolicy ? crypto.randomUUID() : undefined
-      if (product.lifetime) check(a.planId === product.lifetime.id && !a.creditDays, '请选择买断商品的会员权益')
-      check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, "请选择积分或限时会员中的一项")
+      if (product.lifetime) check(a.planId === product.lifetime.id && !a.creditDays, failure('error.redemption.lifetimeOnly'))
+      check(a.amount ? !a.planId && !a.memberDays : a.planId && a.memberDays, failure('error.redemption.chooseBenefit'))
       const plan = a.planId ? membershipPlan(s, a.planId) : undefined
-      check(a.expectedCredits === undefined || a.expectedCredits === (plan?.credits ?? a.amount), "额度已变化，请重新预览", 409)
+      check(a.expectedCredits === undefined || a.expectedCredits === (plan?.credits ?? a.amount), failure('error.redemption.quoteChanged'), 409)
       const gross = redemptionExposure(count, a.limit, plan?.credits ?? a.amount!, a.memberDays)
-      check(gross.credits <= gross.cap && gross.memberDays <= gross.daysCap, "整批可发放的积分或会员天数超过上限", 400)
+      check(gross.credits <= gross.cap && gross.memberDays <= gross.daysCap, failure('error.redemption.limit'), 400)
       if (campaignId) (s.redeemCampaigns ??= []).push({
         id: campaignId, name: a.campaignName ?? '', policy: a.campaignPolicy ?? 'once', status: 'active', createdAt: now,
       })
@@ -142,25 +133,25 @@ export const catalogActions = [
       const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))
       if (a.active) delete row.disabledAt
       else row.disabledAt ??= now
-      log(s, user.id, now, { kind: a.active ? 'redemption.enabled' : 'redemption.disabled' }, (a.active ? "恢复" : "停用") + "兑换码尾号 " + row.code.slice(-6))
+      log(s, user.id, now, { kind: a.active ? 'redemption.enabled' : 'redemption.disabled' }, { name: row.code.slice(-6) })
       return { active: row.disabledAt === undefined }
     }),
   operation("admin", "redeem.revoke", "撤销一笔有归属记录的兑换，仅收回其未使用积分和未履行会员时间",
     { code: str(), userId: str() }, {}, (s, { user, now }, a) => {
       const claim = requireItem(s.redeemClaims?.find(c => c.code === a.code.toUpperCase() && c.userId === a.userId))
       const rights = claim.rights
-      check(rights, "历史兑换没有可核对的积分或会员凭证，不能自动撤销", 409)
+      check(rights, failure('error.redemption.unverified'), 409)
       if (rights.revokedAt !== undefined) return { recovered: rights.recovered ?? 0, removedMs: rights.removedMs ?? 0, alreadyRevoked: true }
       const entitlement = s.memberships?.find(m => m.id === rights.grantId && m.userId === claim.userId && m.source === "code")
       const lot = s.batches.find(b => b.id === rights.grantId && b.userId === claim.userId && !b.orderId)
-      check(lot || entitlement?.credits === 0, "缺少兑换凭证", 409)
+      check(lot || entitlement?.credits === 0, failure('error.redemption.noGrant'), 409)
       const recovered = lot?.remaining ?? 0
       if (lot) {
         lot.remaining = 0
         lot.expiresAt = Math.min(now, lot.expiresAt ?? now)
       }
       if (recovered) s.ledger.unshift({ ...owned(claim.userId, now), type: "revoke", amount: -recovered,
-        sourceId: rights.grantId, reason: "兑换撤销，收回该笔未使用积分" })
+        sourceId: rights.grantId, reason: message('ledger.revoke') })
       let removedMs = 0
       const member = entitlement
       if (member && member.startsAt !== undefined && member.expiresAt > now) {
@@ -179,27 +170,27 @@ export const catalogActions = [
         }
       }
       Object.assign(rights, { revokedAt: now, revokedBy: user.id, recovered, removedMs })
-      log(s, claim.userId, now, { kind: 'redemption.revoked', resourceId: rights.grantId }, "兑换已撤销，收回 " + recovered + " 点未使用积分", "兑换权益变更")
+      log(s, claim.userId, now, { kind: 'redemption.revoked', resourceId: rights.grantId }, { amount: recovered }, 'title.redemption')
       return { recovered, removedMs }
     }),
   operation("user", "credits.redeem", "兑换积分或限时会员", { code: str() }, {}, (s, { user, now }, a) => {
     const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))
-    check(row.disabledAt === undefined && row.expiresAt > now && (row.usedCount ?? row.usedBy.length) < row.limit, "兑换码已失效", 409)
-    check(!row.usedBy.includes(user.id), "已使用该兑换码", 409)
+    check(row.disabledAt === undefined && row.expiresAt > now && (row.usedCount ?? row.usedBy.length) < row.limit, failure('error.redemption.expired'), 409)
+    check(!row.usedBy.includes(user.id), failure('error.redemption.used'), 409)
     const campaign = row.campaignId ? requireItem(s.redeemCampaigns?.find(c => c.id === row.campaignId)) : undefined
-    check(!campaign || campaign.status === 'active', "兑换活动已暂停", 409)
+    check(!campaign || campaign.status === 'active', failure('error.redemption.paused'), 409)
     if (campaign?.policy === 'once') {
       const claims = s.redeemCampaignClaims ??= []
-      check(!claims.some(c => c.campaignId === campaign.id && c.userId === user.id), "已参加该兑换活动", 409)
+      check(!claims.some(c => c.campaignId === campaign.id && c.userId === user.id), failure('error.redemption.participated'), 409)
       claims.push({ campaignId: campaign.id, userId: user.id, code: row.code })
     }
     const grantId = crypto.randomUUID()
     if (row.planId) {
-      check(row.memberDays && row.planName, "兑换码权益不完整", 409)
+      check(row.memberDays && row.planName, failure('error.redemption.incomplete'), 409)
       give(s, user.id, now, row.planId, row.planName, row.amount, row.memberDays, "code", grantId, row.creditDays)
     } else {
-      grant(s, user.id, now, row.amount, "兑换码充值", row.creditDays ? now + row.creditDays * day : undefined, undefined, grantId)
-      log(s, user.id, now, { kind: 'credits.redeemed', resourceId: grantId }, `成功兑换 ${row.amount} 点积分`, "兑换成功")
+      grant(s, user.id, now, row.amount, message('ledger.redeem'), row.creditDays ? now + row.creditDays * day : undefined, undefined, grantId)
+      log(s, user.id, now, { kind: 'credits.redeemed', resourceId: grantId }, { amount: row.amount }, 'title.redeemed')
     }
     ;(s.redeemClaims ??= []).push({ code: row.code, userId: user.id, claimedAt: now, rights: { grantId } })
     row.usedBy.push(user.id)

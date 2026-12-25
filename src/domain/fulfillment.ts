@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import { check, type DomainState, type Order } from "./model.ts"
 import { enabled } from "../product.ts"
 import { builtins } from "./fulfillment.modules.ts"
@@ -14,7 +15,7 @@ const handlers = new Map<string, Fulfillment>()
 // 在应用启动时注册。测试结束后可用返回的函数移除自己的处理器。
 export function registerFulfillment(handler: Fulfillment) {
   const { id } = handler
-  check(id.trim() && !handlers.has(id) && !builtins(enabled).some(item => item.id === id), "履约处理器编号为空或已注册")
+  check(id.trim() && !handlers.has(id) && !builtins(enabled).some(item => item.id === id), failure('error.fulfillment.duplicate'))
   handlers.set(id, handler)
   return () => {
     if (handlers.get(id) === handler) handlers.delete(id)

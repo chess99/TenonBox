@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import { reserve } from "./credits.ts"
 import { check, costs, log, mine, owned } from "./model.ts"
 import type { Context, DomainState, Task, User } from "./model.ts"
@@ -8,19 +9,19 @@ function submit(s: DomainState, ctx: Context & { user: User }, kind: Task["kind"
                 prompt: string, style = "alpine:3:4", conversationId?: string, chatModel?: string) {
   const { sandbox, now, user, providers } = ctx
   check(sandbox || providers?.replicate?.includes(kind) || (kind === "image" && (providers?.images || providers?.imageProviders?.length)) ||
-    (kind === "text" && providers?.models.length), "生成服务尚未配置", 503)
+    (kind === "text" && providers?.models.length), failure('error.ai.unconfigured'), 503)
   const task: Task = { ...owned(user.id, now), kind, prompt, style, conversationId,
     ...(chatModel && { chatModel }), status: "pending", cost: costs[kind], holds: [] }
   reserve(s, task, now)
   s.tasks.unshift(task)
-  log(s, user.id, now, { kind: 'task.submitted', resourceId: task.id }, `已提交任务，预占 ${task.cost} 点`)
+  log(s, user.id, now, { kind: 'task.submitted', resourceId: task.id }, { amount: task.cost })
   return { taskId: task.id }
 }
 
 function conversation(s: DomainState, userId: string, id: string) {
   const turns = mine(s.tasks, userId).filter(t => t.conversationId === id)
-  check(turns.length, "对话不存在", 404)
-  check(!turns.some(t => t.status === "pending"), "请等待本轮对话完成", 409)
+  check(turns.length, failure('error.conversation.notFound'), 404)
+  check(!turns.some(t => t.status === "pending"), failure('error.conversation.pending'), 409)
   return turns
 }
 
@@ -66,21 +67,21 @@ export const generation = [
     { kind: str(10, Object.keys(costs)), prompt: str(2000) }, { style: str(80) },
     (s, ctx, a) => submit(s, ctx, a.kind as Task["kind"], a.prompt, a.style)),
   operation("user", "ai.chat", "新建或继续对话", { prompt: str(4000) }, { id: str(), model: str(140) }, (s, ctx, a) => {
-    if (a.model) check(ctx.sandbox ? a.model === "sandbox:local" : ctx.providers?.chatModels?.includes(a.model), "对话模型未启用", 400)
+    if (a.model) check(ctx.sandbox ? a.model === "sandbox:local" : ctx.providers?.chatModels?.includes(a.model), failure('error.chat.modelUnavailable'), 400)
     if (a.id) conversation(s, ctx.user.id, a.id)
     const id = a.id ?? crypto.randomUUID()
     return { ...submit(s, ctx, "text", a.prompt, "chat", id, a.model), id }
   }),
   operation("user", "ai.deleteWork", "删除本人已结束的作品", { taskId: str() }, {}, (s, ctx, { taskId }) => {
     const item = s.tasks.find(t => t.id === taskId && t.userId === ctx.user.id && !t.conversationId)
-    check(item, "作品不存在", 404)
-    check(item.status !== "pending", "生成中的作品不能删除", 409)
+    check(item, failure('error.work.notFound'), 404)
+    check(item.status !== "pending", failure('error.work.pending'), 409)
     s.tasks = s.tasks.filter(t => t !== item)
-    log(s, ctx.user.id, ctx.now, {kind:'task.deleted', resourceId:taskId}, "已从作品库删除")
+    log(s, ctx.user.id, ctx.now, {kind:'task.deleted', resourceId:taskId})
   }, { approval: true }),
   operation("user", "ai.deleteChat", "删除本人对话记录", { id: str() }, {}, (s, ctx, { id }) => {
     const removed = new Set(conversation(s, ctx.user.id, id))
     s.tasks = s.tasks.filter(t => !removed.has(t))
-    log(s, ctx.user.id, ctx.now, { kind: 'conversation.deleted' }, "已删除对话")
+    log(s, ctx.user.id, ctx.now, { kind: 'conversation.deleted' })
   }, { approval: true }),
 ]

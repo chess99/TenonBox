@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import { check, log, owned, requireItem } from "./model.ts"
 import type { Context, DomainState, User } from "./model.ts"
 import { operation, str } from "./operation.ts"
@@ -7,7 +8,7 @@ const body = str(4000)
 
 function openTicket(s: DomainState, user: User, id: string, operator: boolean) {
   const ticket = requireItem(s.tickets.find(t => t.id === id && (t.userId === user.id || operator)))
-  check(ticket.status !== "closed", "工单已关闭", 409)
+  check(ticket.status !== "closed", failure('error.ticket.closed'), 409)
   return ticket
 }
 
@@ -19,19 +20,19 @@ function handleTicket(s: DomainState, { user, now, machine }: Context & { user: 
     ticket.messages.push({ userId: user.id, createdAt: now, body: input.body })
     s.events.push({ eventType: 'ticket.reply', userId: ticket.userId, aggregateId: ticket.id, occurredAt: now,
       facts: machine ? { actorRole: 'agent' } : { actorId: user.id, actorRole: user.id === ticket.userId ? 'customer' : 'support' } })
-    log(s, ticket.userId, now, { kind: 'ticket.replied', resourceId: ticket.id }, "工单有新回复", ticket.userId === user.id ? undefined : "客服回复")
+    log(s, ticket.userId, now, { kind: 'ticket.replied', resourceId: ticket.id }, undefined, ticket.userId === user.id ? undefined : 'title.reply')
   } else {
     ticket.status = "closed"
-    log(s, ticket.userId, now, { kind: 'ticket.closed', resourceId: ticket.id }, "工单已关闭", "服务状态更新")
+    log(s, ticket.userId, now, { kind: 'ticket.closed', resourceId: ticket.id }, undefined, 'title.service')
   }
   return {status:ticket.status}
 }
 
 function reopen(s:DomainState,c:Context & {user:User},id:string,operator:boolean){
   const ticket=requireItem(s.tickets.find(row=>row.id===id && (operator || row.userId===c.user.id)))
-  check(ticket.status==='closed','只能重开已关闭的工单',409)
+  check(ticket.status==='closed',failure('error.ticket.notClosed'),409)
   ticket.status='open'
-  log(s,ticket.userId,c.now,{kind:'ticket.reopened',resourceId:id},'工单已重新打开','服务状态更新')
+  log(s,ticket.userId,c.now,{kind:'ticket.reopened',resourceId:id}, undefined, 'title.service')
   return {status:ticket.status}
 }
 export const support = [
@@ -42,7 +43,7 @@ export const support = [
     }
     s.tickets.unshift(row)
     s.events.push({ eventType: "ticket.open", userId: user.id, aggregateId: row.id, occurredAt: now, facts: { actorId: user.id } })
-    log(s, user.id, now, { kind: 'ticket.opened', resourceId: row.id }, "已提交工单")
+    log(s, user.id, now, { kind: 'ticket.opened', resourceId: row.id })
     return { id: row.id }
   }),
   operation("user", "ticket.reply", "回复工单", { id, body }, {}, (s, c, a) => handleTicket(s, c, a, false)),

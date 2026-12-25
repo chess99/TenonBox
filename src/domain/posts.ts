@@ -1,3 +1,4 @@
+import { failure } from '../contracts/messages.ts'
 import { check, log, owned, requireItem } from "./model.ts"
 import { int, operation, str } from "./operation.ts"
 
@@ -6,20 +7,20 @@ export const posts = [
   operation("admin", "post.publish", "发布或编辑文章", { title: str(200), body: str(50000), slug: str(120) },
     { id, version, category: { ...str(40), minLength: 0 } }, (s, { user, now }, a) => {
       const slug = a.slug.toLowerCase()
-      check(/^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u.test(slug), "请使用文字、数字和连字符组成文章路径")
-      check(!s.article || s.article.slug !== slug || s.article.id === a.id, "文章路径已存在", 409)
+      check(/^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u.test(slug), failure('error.article.invalidSlug'))
+      check(!s.article || s.article.slug !== slug || s.article.id === a.id, failure('error.article.slugTaken'), 409)
       const owner = a.id ? requireItem(s.article?.id === a.id ? s.article : undefined) : owned(user.id, now)
       const post = { ...owner, title: a.title, body: a.body, slug, category: a.category?.trim().normalize('NFC') || undefined, updatedAt: now }
       s.article = post
       s.publication = { article: post, archive: false, version: a.version, editor: user.id }
-      log(s, user.id, now, { kind: 'article.published', resourceId: post.id }, `发布文章《${a.title}》`)
+      log(s, user.id, now, { kind: 'article.published', resourceId: post.id }, { name: a.title })
       return { id: post.id, ...(post.category && { category: post.category }) }
     }),
   operation("admin", "post.remove", "归档文章", { id, version }, {}, (s, { user, now }, a) => {
     const post = requireItem(s.article?.id === a.id ? s.article : undefined)
     s.publication = { article: post, archive: true, version: a.version, editor: user.id }
     delete s.article
-    log(s, user.id, now, { kind: 'article.removed', resourceId: post.id }, `移除文章《${post.title}》`)
+    log(s, user.id, now, { kind: 'article.removed', resourceId: post.id }, { name: post.title })
   }),
   operation("user", "post.get", "读取已发布文章正文", { slug: str(120) }, {}, (s, _ctx, a) => {
     const { userId, ...post } = requireItem(s.article?.slug === a.slug ? s.article : undefined)

@@ -1,8 +1,11 @@
+import { failure } from '../contracts/messages.ts'
 import type { Fulfillment } from "./fulfillment.ts"
-import { check, day, log, mine, owned, requireItem, type DomainState } from "./model.ts"
-import { policy } from "./catalog.ts"
+import { check, day, log, mine, owned, requireItem, type DomainState, type Policy } from "./model.ts"
 
 import { bool, operation, str } from "./operation.ts"
+
+const policy = (s: DomainState): Policy => s.policy ??
+  { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
 
 export const partnerOperations = [
   operation("user", "affiliate.portal", "本人渠道申请与专属链接", {}, {}, (s, {user}) => {
@@ -15,7 +18,7 @@ export const partnerOperations = [
   operation("user", "affiliate.apply", "申请渠道推广", { reason: str(400) }, {}, (s, {user, now}, a) => {
     const partners = s.partners ??= []
     const last = partners.find(p => p.userId === user.id)
-    check(!last || last.status === "rejected", "已有申请或已通过审核", 409)
+    check(!last || last.status === "rejected", failure('error.partner.exists'), 409)
     // 退回后重提是新申请，原审核人、原因和时间作为历史保留。
     const application = { ...owned(user.id, Math.max(now, (last?.createdAt ?? 0) + 1)), reason: a.reason, status: "pending" as const }
     partners.unshift(application)
@@ -23,18 +26,18 @@ export const partnerOperations = [
   }),
   operation("admin", "affiliate.review", "审核渠道推广申请", {id: str(), approve: bool}, { note: str(240) }, (s, {user, now}, a) => {
     const p = requireItem(s.partners?.find(x => x.id === a.id))
-    check(p.status === "pending", "申请已处理", 409)
-    check(p.userId !== user.id, "请另一位管理员审核本人申请", 403)
-    check(a.approve || a.note, "请说明退回原因")
+    check(p.status === "pending", failure('error.application.closed'), 409)
+    check(p.userId !== user.id, failure('error.review.self'), 403)
+    check(a.approve || a.note, failure('error.review.reasonRequired'))
     Object.assign(p, {status: a.approve ? "approved" : "rejected", reviewedAt: now, reviewerId: user.id, note: a.note})
-    log(s, p.userId, now, { kind: a.approve ? 'partner.approved' : 'partner.rejected', resourceId: p.id }, a.approve ? "渠道推广申请已通过" : "渠道推广申请已退回", "推广申请")
+    log(s, p.userId, now, { kind: a.approve ? 'partner.approved' : 'partner.rejected', resourceId: p.id }, undefined, 'title.partner')
     return { id: p.id, status: p.status }
   }, { browserOnly:true }),
   operation("user", "affiliate.channel", "为本人创建渠道链接", {label: str(60)}, {}, (s, {user, now}, a) => {
-    check(s.partners?.some(p => p.userId === user.id && p.status === "approved"), "需要先通过渠道审核", 403)
+    check(s.partners?.some(p => p.userId === user.id && p.status === "approved"), failure('error.partner.unapproved'), 403)
     const channels = s.channels ??= []
     const own = mine(channels, user.id)
-    check(own.length < 32 && !own.some(c => c.label === a.label), "渠道已存在或达到 32 条上限", 409)
+    check(own.length < 32 && !own.some(c => c.label === a.label), failure('error.channel.limit'), 409)
     const id = "CH-" + crypto.randomUUID().replaceAll("-", "").toUpperCase()
     channels.push({ ...owned(user.id, now), id, label: a.label, status: "active" })
     return { id }
@@ -51,7 +54,7 @@ export const partnerOperations = [
 export function allocatePayment(s: DomainState, payout: DomainState['withdrawals'][number], operatorId: string, now: number, reference?: string) {
   const payments = s.affiliatePayments ??= []
   const lines = s.allocations ??= []
-  check(!payments.some(p => p.id === payout.id || (reference && p.reference === reference)), "打款凭据已登记", 409)
+  check(!payments.some(p => p.id === payout.id || (reference && p.reference === reference)), failure('error.payout.duplicate'), 409)
   const used = new Map<string, number>()
   for (const line of lines) used.set(line.orderId, (used.get(line.orderId) ?? 0) + line.amount)
   const eligible = s.orders.filter(o => o.status === "paid" && (o.currency ?? "USD") === "USD" &&
@@ -63,7 +66,7 @@ export function allocatePayment(s: DomainState, payout: DomainState['withdrawals
     if (n > 0) { lines.push({id: crypto.randomUUID(), payoutId: payout.id, orderId: o.id, amount: n}); need -= n }
     if (!need) break
   }
-  check(need === 0, "可分配佣金不足", 409)
+  check(need === 0, failure('error.commission.insufficient'), 409)
   payments.push({id: payout.id, userId: payout.userId, operatorId, reference, createdAt: now})
 }
 
@@ -102,8 +105,7 @@ export const commission: Fulfillment = {
     if (ordinal <= limit && amount) {
       order.commission = { userId: inviter, amount, availableAt: now + rules.freezeDays * day, basisPoints: rules.basisPoints,
         channelId: s.sources?.find(v => v.userId === userId)?.channelId }
-      log(s, inviter, now, { kind: 'commission.accrued' }, rules.freezeDays ? `推广佣金将在 ${rules.freezeDays} 天后解冻` :
-        "受邀用户已付款，推广佣金已到账", "推广奖励")
+      log(s, inviter, now, { kind: 'commission.accrued' }, { days: rules.freezeDays }, 'title.reward')
     }
   },
   refunded(s, order, now) {
@@ -116,8 +118,8 @@ export const commission: Fulfillment = {
       if (w.status !== "pending") continue
       w.status = "rejected"
       available += w.amount
-      log(s, userId, now, { kind: 'withdrawal.canceled', resourceId: w.id }, "退款后佣金不足，提现申请已撤销", "提现状态变更")
+      log(s, userId, now, { kind: 'withdrawal.canceled', resourceId: w.id }, undefined, 'title.withdrawal')
     }
-    log(s, userId, now, { kind: 'commission.reversed' }, "受邀用户订单已退款，相关佣金已撤回", "佣金调整")
+    log(s, userId, now, { kind: 'commission.reversed' }, undefined, 'title.commission')
   },
 }

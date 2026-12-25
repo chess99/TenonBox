@@ -1,3 +1,4 @@
+import { DomainError, failure, message, type Failure, type MessageParams, type NotificationTitle } from '../contracts/messages.ts'
 import type { TimelineContext } from '../contracts/timeline.ts'
 export type User = {
   avatarId?: string
@@ -30,7 +31,7 @@ export const plans = [
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
   { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
 ] as const
-export const historySize = 20
+export { historySize } from '../contracts/pagination.ts'
 export const submissionPrice = 500
 export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 }
 export const day = 86_400_000
@@ -215,11 +216,13 @@ export function initial(): DomainState {
   }
 }
 
-export function check(value: unknown, message: string, status = 400): asserts value {
-  if (!value) throw Object.assign(new Error(message), { status })
+export function check(value: unknown, problem: string | Failure, status = 400): asserts value {
+  if (value) return
+  if (typeof problem === 'string') throw Object.assign(new Error(problem), { status })
+  throw new DomainError(problem, status)
 }
 export function requireItem<T>(item: T | undefined): T {
-  check(item, "记录不存在", 404)
+  check(item, failure('error.record.notFound'), 404)
   return item
 }
 export function mine<T extends { userId: string }>(items: T[], userId: string) {
@@ -228,7 +231,9 @@ export function mine<T extends { userId: string }>(items: T[], userId: string) {
 export function owned(userId: string, createdAt: number): Owned {
   return { id: crypto.randomUUID(), userId, createdAt }
 }
-export function log(s: DomainState, userId: string, now: number, context: TimelineContext, body: string, title?: string) {
+export function log(s: DomainState, userId: string, now: number, context: TimelineContext,
+                    params?: MessageParams, title?: NotificationTitle) {
+  const body = message(context.kind, params)
   s.timeline.unshift({ ...owned(userId, now), body, context })
-  if (title) s.outbox.unshift({ ...owned(userId, now), title, body, read: false })
+  if (title) s.outbox.unshift({ ...owned(userId, now), title: message(title), body, read: false })
 }

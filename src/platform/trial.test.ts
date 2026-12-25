@@ -132,7 +132,7 @@ test('本地 D1 权益分页：八种来源、稳定顺序、空页计数、账�
   await ok(admin, 'credits.grant', { userId, amount: 7, reason: 'literal %_ test', days: 1 })
   await ok(admin, 'credits.grant', { userId: outsider.id, amount: 99, reason: 'outsider-only-test' })
   await proxy.env.DB.prepare(`UPDATE credit_batches SET expires_at=1 WHERE user_id=? AND id=(
-    SELECT source_id FROM credit_ledger WHERE user_id=? AND reason='literal %_ test')`).bind(userId, userId).run()
+    SELECT source_id FROM credit_ledger WHERE user_id=? AND json_extract(reason,'$.params.name')='literal %_ test')`).bind(userId, userId).run()
 
   const all = await ok(target, 'my.rights', { limit: 100 })
   const kinds = new Set(all.items.map((x: { kind: string }) => x.kind))
