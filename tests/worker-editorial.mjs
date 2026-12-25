@@ -52,15 +52,16 @@ try{
   assert.equal((await call('/api/blog-images/'+file.id)).status,404)
   assert.equal((await call(route+'/'+pic.id,admin)).status,404)
   const blogBucket=await mf.getR2Bucket('JOURNAL_FILES'),ticketBucket=await mf.getR2Bucket('TICKET_FILES')
-  assert.deepEqual((await blogBucket.list()).objects.map(v=>v.key),['sandbox/journal/'+pic.id+'.png'])
-  assert.deepEqual((await ticketBucket.list()).objects.map(v=>v.key),['sandbox/tickets/'+file.id+'.png'])
+  assert.deepEqual((await blogBucket.list()).objects.map(v=>v.key),['sandbox/journal/'+pic.id])
+  assert.deepEqual((await ticketBucket.list()).objects.map(v=>v.key),['sandbox/tickets/'+file.id])
   const pixel={width:1,height:1,data:Buffer.from([80,100,200,255])}
   for(const [mime,input] of [['image/jpeg',jpeg(pixel).data],['image/webp',webp(pixel)]]) {
     const upload=await json(await call('/api/account/avatar',member,null,input,mime),201)
     const image='/api/account/avatar/'+upload.id
-    const stored=await call(image,member);assert.equal(stored.status,200);assert.equal(stored.headers.get('content-type'),'image/png')
+    const stored=await call(image,member);assert.equal(stored.status,200);assert.equal(stored.headers.get('content-type'),mime)
     assert.equal((await call(image,stranger)).status,404)
   }
+  assert.equal((await ticketBucket.list({prefix:'sandbox/avatars/'})).objects.length,1)
   assert.equal((await call('/api/account/avatar',member,null,Buffer.alloc(8*1024*1024+1))).status,413)
   await json(await call(desk+'/archive',admin,{version:pub.version}))
   assert.equal((await call(url)).status,404)

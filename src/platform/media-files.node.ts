@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { relative, resolve, isAbsolute } from 'node:path'
 import { uid, type FileStores, type ObjectStore } from './media-files.ts'
 
@@ -13,9 +13,13 @@ export function localFiles(directory:string, mode:string):FileStores {
         const root=await realpath(resolve(publicDir)).catch(()=>resolve(publicDir)), rel=relative(root,absolute)
         if(!rel || (!rel.startsWith('..')&&!isAbsolute(rel)))throw Error('Private file directory is public')
       }
-      return resolve(absolute,id+'.png')
+      return resolve(absolute,id)
     }
     return {async put(id,bytes){await writeFile(await path(id,true),bytes,{flag:'wx',mode:0o600})},
+      async delete(id) {
+        try { await unlink(await path(id,false)) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      },
       async get(id){try{const buf=await readFile(await path(id,false));return Uint8Array.from(buf).buffer}
       catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e}}}
   }

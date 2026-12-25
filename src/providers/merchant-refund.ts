@@ -1,23 +1,14 @@
 import { checkTransaction } from './creem-amounts.ts'
 import { checkDomestic, domesticAccount, domesticChannel, domesticRefundKey, submitDomestic, type DomesticChannel } from './domestic-refunds.ts'
-import { confirmProviderRefund } from '../domain/commerce.ts'
-import type { Context, DomainState, Order, RefundPeriod, StripeRefundRecord } from '../domain/model.ts'
-import { enabled } from '../product.ts'
+import { applyRefund, refundInput, refundStatus, type RefundAction } from './refund.ts'
+import type { Context, DomainState, RefundPeriod, StripeRefundRecord } from '../domain/model.ts'
 import { ensure, first, object, post, string } from './http.ts'
 import { paypalCents, paypalClient } from './paypal.ts'
 import type { Mutate, ProviderEnv } from './types.ts'
 
 type Channel = 'paypal' | 'creem' | DomesticChannel
 type State = StripeRefundRecord['state']
-type Action = 'record' | 'check' | 'submit'
 function match(ok: unknown): asserts ok { ensure(ok, '渠道交易、金额或商户与订单不符，请人工核对', 409) }
-export function merchantRefundEffects(o: Order) { return (!o.commission || enabled('affiliate')) && (o.planId !== 'submission' || enabled('showcase')) }
-function status(o: Order) {
-  const r = o.checkout?.refund
-  return { orderId:o.id, local:o.status, amount:r?.gross ?? o.amount, currency:o.currency??'USD',
-    recurring:o.interval !== 'once', effectsAvailable:merchantRefundEffects(o), state:r?.state ?? 'unverified', checkedAt:r?.checkedAt,
-    submittedAt:r?.request?.at, charge:r?.charge, refundId:r?.refundId,effects:r?.effects }
-}
 function creemApi(env: ProviderEnv) {
   const base = env.PAYMENT_TEST_MODE === 'true' ? 'https://test-api.creem.io/v1/' : 'https://api.creem.io/v1/'
   const headers = { 'x-api-key':env.CREEM_API_KEY! }
@@ -69,7 +60,7 @@ async function check(env:ProviderEnv, provider:Channel, orderId:string, session:
   return { state, gross, account:mode+':'+session }
 }
 
-async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:string, action:Action, period:RefundPeriod):Promise<ReturnType<typeof status>> {
+async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:string, action:RefundAction, period:RefundPeriod):Promise<ReturnType<typeof refundStatus>> {
   const target={orderId:id,settlement:true}
   function guard(s:DomainState,c:Context) {
     ensure(!c.sandbox && c.user?.role==='admin' && c.user.verified && !c.machine,'需要已验证的站点管理员',403)
@@ -81,7 +72,7 @@ async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:stri
   }
   const start=await mutate((s,c)=>{
     const {o,binding,ref}=guard(s,c)
-    return { result:status(o), session:(domesticChannel(provider)?binding.key:binding.sessionId!), ref, amount:o.amount, recurring:binding.creemSubscription && binding.sourceOrderId ? {subscription:binding.creemSubscription,source:binding.sourceOrderId}:undefined, rev:binding.refund?.revision??0 }
+    return { result:refundStatus(o, c.now), session:(domesticChannel(provider)?binding.key:binding.sessionId!), ref, amount:o.amount, recurring:binding.creemSubscription && binding.sourceOrderId ? {subscription:binding.creemSubscription,source:binding.sourceOrderId}:undefined, rev:binding.refund?.revision??0 }
   },target)
   if(action==='record') return start.result
   const e=await check(env,provider,id,start.session,start.ref,start.amount,start.recurring)
@@ -89,21 +80,13 @@ async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:stri
     const {o,binding,ref}=guard(s,c), prior=binding.refund
     match(start.session===(domesticChannel(provider)?binding.key:binding.sessionId) && start.ref===ref && start.amount===o.amount &&
       (!prior || (prior.account===e.account && prior.charge===ref && prior.gross===e.gross)))
-    if ((prior?.revision??0)!==start.rev) return {result:status(o)}
-    const record: NonNullable<typeof binding.refund>={...prior,account:e.account,charge:ref,gross:e.gross,refundId:e.proofId??prior?.refundId,
-      revision:(prior?.revision??0)+1,checkedAt:c.now,observedRefund:!!prior?.observedRefund || e.state!=='none',
-      state:e.state==='none' && prior?.observedRefund ? 'review' : e.state==='none' && prior?.request ? 'unknown' : e.state}
-    binding.refund=record
-    if(record.state==='succeeded' && o.status==='paid' && merchantRefundEffects(o)) confirmProviderRefund(s,o,c.now,record)
-    if(action==='submit' && !record.request && record.state==='none' && o.status==='paid' && merchantRefundEffects(o)){
-      record.request={key:domesticChannel(provider)?domesticRefundKey(binding.key):crypto.randomUUID(),actor:c.user!.id,at:c.now,period}
-      record.state='unknown'
-      return {result:status(o),key:record.request.key}
-    }
-    return {result:status(o)}
+    if ((prior?.revision??0)!==start.rev) return {result:refundStatus(o, c.now)}
+    const key = applyRefund(s, c, o, { ...e, charge: ref, refundId: e.proofId ?? prior?.refundId },
+      action, period, () => domesticChannel(provider) ? domesticRefundKey(binding.key) : crypto.randomUUID())
+    return { result: refundStatus(o, c.now), key }
   },{...target,refundAudit:action})
   if(!decision.key) return decision.result
-  // 不依赖渠道幂等窗口。一旦发起即永久只许查询；POST 的网络异常不证明失败。
+  // 请求已持久化。无论 POST 结果如何，只有独立查单能确认最终状态。
   try {
     if(domesticChannel(provider))await submitDomestic(env,provider,start.session,start.ref,e.gross,decision.key)
     else if(provider==='paypal'){
@@ -115,9 +98,6 @@ async function process(env:ProviderEnv, mutate:Mutate, provider:Channel, id:stri
   try { return await process(env,mutate,provider,id,'check',period) } catch { return decision.result }
 }
 export function merchantRefund(env:ProviderEnv,mutate:Mutate,provider:Channel,input:Record<string,unknown>) {
-  const { orderId,action,period }=input
-  ensure(Object.keys(input).every(k=>['orderId','action',...(action==='submit'?['period']:[])].includes(k)) &&
-    typeof orderId==='string' && orderId.trim() && orderId.length<=128 && (action==='check'||action==='record'||action==='submit') &&
-    (action!=='submit'||period==='keep'||period==='withdraw'),'无效的退款请求',400)
-  return process(env,mutate,provider,orderId,action,period==='withdraw'?'withdraw':'keep')
+  const { orderId, action, period } = refundInput(input)
+  return process(env, mutate, provider, orderId, action, period)
 }

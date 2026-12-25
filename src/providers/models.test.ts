@@ -1,8 +1,7 @@
 import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
-import { sqliteStore } from "../platform/local.ts"
-import { signup } from "../platform/auth.ts"
+import { fixture, origin } from "../platform/fixtures.ts"
 import { maintain, write } from "../platform/db/select.ts"
 import { snapshot } from "../platform/backup.ts"
 import { downloadWork, runModel } from "./models.ts"
@@ -11,17 +10,17 @@ import { enqueue, poll } from "./queue.ts"
 import type { Task } from "../domain/model.ts"
 import { signedPut, storeMedia } from "./storage.ts"
 import { providers } from "./index.ts"
-import { env, setup, user } from "./fixtures.ts"
+import { env, setup } from "./fixtures.ts"
 import { execute } from "../domain/index.ts"
 
 test("派发后回写中断不重复计费，维护按首次派发时间释放两类预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
-  const db = await sqliteStore(":memory:", "production")
+  const { db, register } = await fixture({ APP_URL: origin })
   t.after(() => db.close())
   const settings = { ...env, FAL_KEY: "test", KIE_API_KEY: "test", REPLICATE_API_TOKEN: "test", REPLICATE_IMAGE_VERSION: "v" }
   const start = Date.now()
   let now = start
   t.mock.method(Date, "now", () => now)
-  const owner = await write(db, q => q.account(user.email, true), s => signup(s, settings, user.email, user.name, true))
+  const { user: owner } = await register()
   const context = () => ({ user: owner, users: [owner], sandbox: false, now, providers: providers(settings) })
   const mutate: Mutate = (fn, target) => write(db, q => q.provider(owner.id, target), s => fn(s.domain, context()))
   const create = async (provider: string) => {
@@ -491,5 +490,11 @@ test('R2 作品在私有路径预览、分段和下载，不信任外部任务�
   const published=await storeMedia({resultStorage},bytes,'image/png','png','mine')
   assert.ok(published.startsWith(resultStorage.publicUrl+'/'))
   assert.deepEqual(new Uint8Array(await (await downloadWork({resultStorage},{...task,output:published})).arrayBuffer()),bytes)
-  assert.equal(objects.size,2)
+  assert.equal(objects.size,1)
+  assert.equal(output.split('/').at(-1), published.split('/').at(-1))
+  const previous = resultStorage.put
+  resultStorage.put = async () => { throw new Error('precondition failed') }
+  assert.equal(await storeMedia({resultStorage}, bytes,'image/png','png','mine'), published)
+  await assert.rejects(storeMedia({resultStorage}, bytes,'image/png','png','other'))
+  resultStorage.put = previous
 })

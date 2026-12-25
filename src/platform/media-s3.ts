@@ -1,5 +1,5 @@
 import { AwsClient } from 'aws4fetch'
-import { uid, imageLimit, type FileStores, type ObjectStore } from './media-files.ts'
+import { uid, imageLimit, imageMime, type FileStores, type ObjectStore } from './media-files.ts'
 
 export type MediaS3Config={
   MEDIA_S3_ENDPOINT?:string; MEDIA_S3_REGION?:string; MEDIA_S3_ACCESS_KEY_ID?:string;
@@ -19,9 +19,14 @@ export function configuredFiles(env:MediaS3Config,mode:string,fallback:FileStore
     (url.protocol!=='https:'&&!(mode==='sandbox'&&url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))))return bad()
   const client=new AwsClient({service:'s3',region,accessKeyId,secretAccessKey,sessionToken:env.MEDIA_S3_SESSION_TOKEN,retries:0})
   function area(bucket:string,scope:string):ObjectStore {
-    function path(id:string){if(!uid.test(id))throw Error('Invalid object ID');return url.origin+'/'+bucket+'/'+mode+'/'+scope+'/'+id+'.png'}
+    function path(id:string){if(!uid.test(id))throw Error('Invalid object ID');return url.origin+'/'+bucket+'/'+mode+'/'+scope+'/'+id}
     return {
-      async put(id,bytes){const r=await fetch(await client.sign(path(id),{method:'PUT',body:bytes,headers:{'Content-Type':'image/png','If-None-Match':'*'}}),{redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Private object storage write unavailable')},
+      async put(id,bytes){const r=await fetch(await client.sign(path(id),{method:'PUT',body:bytes,headers:{'Content-Type':imageMime(bytes),'If-None-Match':'*'}}),{redirect:'error',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Private object storage write unavailable')},
+      async delete(id) {
+        const response = await fetch(await client.sign(path(id), {method:'DELETE'}), {redirect:'error',signal:AbortSignal.timeout(15000)})
+        await response.body?.cancel()
+        if (!response.ok && response.status !== 404) throw Error('Private object storage deletion unavailable')
+      },
       async get(id){
         const r=await fetch(await client.sign(path(id)),{redirect:'error',signal:AbortSignal.timeout(15000)})
         if(r.status===404)return null

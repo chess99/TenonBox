@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { sessionDigest, sessionUser } from './auth.ts'
 import { Selection } from './db/select.ts'
-import { access, type Repo } from './db/repo.ts'
+import { access, readOnly, type Repo } from './db/repo.ts'
 import { check, hex, object, throttle } from './model.ts'
 import { permissions } from './roles.ts'
 import type { RelationalDb } from './storage.ts'
@@ -10,6 +10,7 @@ export type Bytes = Uint8Array<ArrayBuffer>
 export interface ObjectStore {
   put(id: string, bytes: Bytes): Promise<void>
   get(id: string): Promise<ArrayBuffer | null>
+  delete(id: string): Promise<void>
 }
 export type FileStores = { blog?: ObjectStore; tickets?: ObjectStore; avatars?: ObjectStore }
 export const uid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -37,18 +38,24 @@ export async function bounded(req:Request, max:number) {
   check(Number(req.headers.get('content-length')) <= max,'文件过大',413)
   const reader = req.body?.getReader()
   check(reader,'需要请求内容')
-  const parts:Bytes[] = []; let length=0
+  const declared = Number(req.headers.get('content-length'))
+  let output = new Uint8Array(Number.isSafeInteger(declared) && declared > 0 ? declared : Math.min(64 * 1024, max))
+  let length = 0
   try {
     for (;;) {
       const {done,value} = await reader.read(); if(done) break
-      length += value.byteLength
-      if(length>max) { await reader.cancel(); check(false,'文件过大',413) }
-      parts.push(value)
+      const next = length + value.byteLength
+      if (next > max) { await reader.cancel(); check(false,'文件过大',413) }
+      if (next > output.length) {
+        const expanded = new Uint8Array(Math.min(max, Math.max(next, output.length * 2)))
+        expanded.set(output)
+        output = expanded
+      }
+      output.set(value, length)
+      length = next
     }
   } finally {reader.releaseLock()}
-  const out=new Uint8Array(length); let at=0
-  for(const part of parts){out.set(part,at);at+=part.length}
-  return out
+  return output.subarray(0, length)
 }
 export async function jsonInput(req:Request) {
   check(req.headers.get('content-type')?.split(';')[0]==='application/json','请提交 JSON',415)
@@ -61,11 +68,11 @@ export async function jsonInput(req:Request) {
 const crcTable=Array.from({length:256},(_,v)=>{for(let i=0;i<8;i++)v=(v&1?0xedb88320:0)^(v>>>1);return v>>>0})
 // Decode bounded scanlines, reject malformed chunks/animation, and discard ancillary metadata.
 // Only 8-bit, noninterlaced grayscale/RGB/GA/RGBA PNGs; never store the original byte stream.
-export async function png(req:Request):Promise<Bytes> {
+export async function readImage(req:Request):Promise<Bytes> {
   const type=req.headers.get('content-type')?.split(';')[0]??''
   check(['image/png','image/jpeg','image/webp'].includes(type),'Unsupported image format',415)
   const bytes=await bounded(req,imageLimit)
-  if(type!=='image/png')return (await import('./image-normalize.ts')).normalizeImage(type,bytes,imageLimit)
+  if(type!=='image/png')return (await import('./image-normalize.ts')).normalizeImage(type,bytes)
   const bad='PNG 格式无效，需使用 8 位、非交错的灰度或 RGB 图片'
   const sig=[137,80,78,71,13,10,26,10]
   check(sig.every((v,i)=>bytes[i]===v),bad,415)
@@ -105,27 +112,54 @@ export async function png(req:Request):Promise<Bytes> {
     length+=value.length
   }} catch {check(false,bad,415)} finally {reader.releaseLock()}
   check(length===stride*height,bad,415)
-  return new Uint8Array(await new Blob(clean).arrayBuffer())
+  let kept = 0
+  for (const chunk of clean) {
+    if (kept !== chunk.byteOffset) bytes.set(chunk, kept)
+    kept += chunk.length
+  }
+  return bytes.subarray(0, kept)
+}
+// 只有经过上传校验、且与数据库中的大小和散列完全一致的文件才会送到浏览器。
+export function imageMime(bytes: Uint8Array) {
+  if (bytes[0] === 0xff) return 'image/jpeg'
+  if (bytes[0] === 0x52) return 'image/webp'
+  return 'image/png'
 }
 type FileRow={size:unknown;digest:unknown}
 export async function imageResponse(store:ObjectStore|undefined,id:string,row:FileRow,attachment=false) {
   check(store,'私有文件存储未配置',503)
   const file=await store.get(id)
   check(file && file.byteLength===Number(row.size) && await digest(new Uint8Array(file))===row.digest,'文件未恢复或不可用',503)
-  return new Response(file,{headers:{'content-type':'image/png','x-content-type-options':'nosniff','cache-control':'private, no-store',
+  const mime = imageMime(new Uint8Array(file))
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime.slice(6)
+  return new Response(file,{headers:{'content-type':mime,'x-content-type-options':'nosniff','cache-control':'private, no-store',
     vary:'Cookie, Authorization','content-security-policy':"default-src 'none'; sandbox",
-    ...(attachment && {'content-disposition':'attachment; filename="screenshot-'+id+'.png"'})}})
+    ...(attachment && {'content-disposition':'attachment; filename="screenshot-'+id+'.'+ext+'"'})}})
 }
 export async function upload(db:RelationalDb,req:Request,store:ObjectStore|undefined,
-  authorize:(repo:Repo)=>Promise<string>, link:(repo:Repo,user:string,id:string,size:number,hash:string)=>void) {
-  const user=await access(db,authorize)
+  authorize:(repo:Repo)=>Promise<string>, link:(repo:Repo,user:string,id:string,size:number,hash:string)=>void | Promise<string | undefined>) {
+  const user=await readOnly(db,authorize)
   check(store,'私有文件存储未配置',503)
   await throttle(db,'file-upload:'+user,12)
   await throttle(db,'file-upload-day:'+user,120,86_400_000)
-  const bytes=await png(req),id=crypto.randomUUID(),hash=await digest(bytes)
-  // Stage once outside retriable SQL; an interrupted association leaves at most an unreachable object.
+  const bytes=await readImage(req),id=crypto.randomUUID(),hash=await digest(bytes)
+  // 只在事务外写文件。关联失败但提交结果未知时不能删除可能已被引用的对象。
   await store.put(id,bytes)
-  await access(db,async repo=>{check(await authorize(repo)===user,'登录状态已变化',403)
-    link(repo,user,id,bytes.length,hash)})
+  let prepared = false
+  const remove = (key: string) => store.delete(key).catch(() => {
+    console.error('私有文件清理失败', key)
+  })
+  try {
+    const replaced = await access(db, async repo => {
+      check(await authorize(repo)===user,'登录状态已变化',403)
+      const prior = await link(repo,user,id,bytes.length,hash)
+      prepared = true
+      return prior
+    })
+    if (replaced && replaced !== id) await remove(replaced)
+  } catch (error) {
+    if (!prepared) await remove(id)
+    throw error
+  }
   return Response.json({id,size:bytes.length},{status:201})
 }

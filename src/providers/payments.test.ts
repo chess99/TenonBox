@@ -1,3 +1,8 @@
+import { reconcileCheckout } from './checkout-status.ts'
+import { initial } from '../domain/index.ts'
+import { env, user } from './fixtures.ts'
+import { checkoutReturn } from './http.ts'
+import { paymentConfig as capabilities } from '../modules/billing/config.ts'
 import { enabled } from "../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -392,4 +397,50 @@ test('Creem 本币结账核对原单与交易，拒绝跨环境及缺少金额�
   assert.equal(state().balance,130)
   await refund({})
   assert.equal(state().balance,30)
+})
+
+test('回跳保留完整定价地址的查询参数与片段，订单号只能来自服务端', () => {
+  const config = {
+    lifetime: { id: 'lifetime', name: 'Product', price: 100 },
+    externalApp: { pricing: ['/zh/pro?src=mail#pay', 'https://buyer.invalid/pro?checkout=old&x=1#plan', 'javascript:invalid'], home:[], terms:[], privacy:[] },
+  }
+  const order = { id: 'A&B', planId: 'lifetime' }
+  const base = 'https://store.invalid'
+  assert.equal(checkoutReturn(base, order, 'zh', config), base + '/zh/pro?src=mail&checkout=A%26B#pay')
+  assert.equal(checkoutReturn(base, order, 'en', config), 'https://buyer.invalid/pro?checkout=A%26B&x=1#plan')
+  assert.throws(() => checkoutReturn(base, order, 'ja', config))
+  assert.equal(checkoutReturn(base, {...order,planId:'other'}, 'en', config), base + '/billing?checkout=A%26B')
+})
+
+test('收银台关闭渠道与移除 Creem 商品映射均保留历史订单的核对能力', () => {
+  const merchant = { STRIPE_SECRET_KEY: 'fixture', STRIPE_WEBHOOK_SECRET: 'fixture', CREEM_API_KEY: 'fixture', CREEM_WEBHOOK_SECRET: 'fixture' }
+  const config = capabilities(merchant, ['creem'])
+  assert.deepEqual(config.payments, [])
+  assert.deepEqual(config.settlementChannels, ['stripe','creem'])
+  assert.deepEqual(capabilities({...merchant,CREEM_PRODUCTS:'{"custom":"prod"}'}, ['creem']).payments,['creem'])
+})
+
+test('取消已绑定的收银台必须核实原交易已失效，开放的 Stripe 会话由服务端关单', {skip:!enabled('billing')}, async t => {
+  const state = initial()
+  const order = { id:'order', planId:'pro', userId:user.id, interval:'once', credits:0, amount:990, status:'pending', createdAt:1,
+    checkout:{provider:'stripe', sessionId:'cs_test', startedAt:1, key:'stable', automatic:false} } as const
+  state.orders.push(order)
+  let expired = false
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url:string, options:RequestInit) => {
+    requests.push(url)
+    const info = { id:'cs_test', mode:'payment', livemode:false, client_reference_id:'order', payment_status:'unpaid', amount_total:990, currency:'usd' }
+    if (options.method === 'GET') return Response.json({ ...info, status:'open' })
+    assert.equal(options.method, 'POST')
+    assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions/cs_test/expire')
+    assert.equal(new Headers(options.headers).get('idempotency-key'), 'expire:cs_test')
+    return Response.json({ ...info, status: expired ? 'expired' : 'open' })
+  })
+  const close = () => reconcileCheckout(env, async fn => fn(state, {user, now:Date.now(), users:[user], sandbox:false}), order.id, undefined, true)
+  await assert.rejects(close())
+  assert.equal(state.orders[0].status, 'pending')
+  expired = true
+  assert.equal((await close()).status, 'canceled')
+  assert.equal((await close()).status, 'canceled')
+  assert.equal(requests.length,4)
 })

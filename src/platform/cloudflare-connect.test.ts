@@ -83,7 +83,6 @@ async function fixture(t: TestContext, overrides: Settings = {}, d1?: D1Database
     const { user } = await res.json()
     await db.atomic([
       { query: sql`UPDATE users SET verified=1,role=${admin ? 'admin' : 'user'} WHERE id=${user.id}`, expected: 1 },
-      { query: sql`UPDATE identity_users SET email_verified=1 WHERE id=${user.id}`, expected: 1 },
     ])
     return sessionOf(res)
   }
@@ -361,8 +360,8 @@ test('R2 直连允许创建私有桶、试写读取和清理，实际上传头�
       }),
     )
   const { id } = await json(avatar(session), 201)
-  assert.ok(objects.has('uploads/site/avatars/' + id + '.png'))
-  assert.equal((await avatar(session, id)).headers.get('content-type'), 'image/png')
+  assert.ok(objects.has('uploads/site/avatars/' + id))
+  assert.equal((await avatar(session, id)).headers.get('content-type'), 'image/jpeg')
   assert.equal((await avatar(member, id)).status, 404)
   remote.published = true
   assert.equal((await avatar(session)).status, 409)

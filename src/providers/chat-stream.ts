@@ -1,5 +1,6 @@
 import { ensure, https } from './http.ts'
-import { chatModels, isOpenRouter, type ProviderEnv } from './types.ts'
+import { chatModels, isOpenRouter } from '../modules/ai/config.ts'
+import type { ProviderEnv } from './types.ts'
 
 type Message = { role: string; content: string }
 const wireBudget = 2 * 1024 * 1024

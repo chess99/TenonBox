@@ -49,10 +49,11 @@ function setup() {
   return { read, run, orderId, send, open, ctx }
 }
 
-test("人民币价目表不接受字符串、负数、超额或未知套餐，测试开关关闭真实收款", { skip: !enabled("billing") }, () => {
+test("人民币价目表支持自定义套餐，过滤不合法的编号和金额，商户凭证允许使用后台定价", { skip: !enabled("billing") }, () => {
   assert.deepEqual(providers({ ...env, PAYMENT_TEST_MODE: "true" }).payments, [])
-  assert.deepEqual(providers({ ...env, CNY_PRICES: '{"spark":"1","studio-month":-1,"x":1,"studio-year":1e20}' }).payments, [])
-  assert.deepEqual(providers({ ...env, CNY_PRICES: "invalid" }).payments, [])
+  assert.deepEqual(providers({ ...env, CNY_PRICES: '{"spark":"1","studio-month":-1,"custom-v2":1,"studio-year":1e20,"constructor":123,"bad/plan":1}' }).cnyPrices, { 'custom-v2': 1 })
+  assert.deepEqual(providers({ ...env, CNY_PRICES: 'invalid' }).cnyPrices, {})
+  assert.deepEqual(providers({ ...env, CNY_PRICES: undefined }).payments, ['alipay', 'wechat'])
 })
 
 for (const mode of ["pc", "h5"]) {
@@ -133,7 +134,7 @@ for (const mode of ["pc", "h5"]) {
       assert.deepEqual(request.amount, { total: 6001, currency: "CNY" })
       if (mode === "h5") assert.equal(request.scene_info.payer_client_ip, "192.0.2.5")
       number = request.out_trade_no
-      const raw = JSON.stringify(mode === "pc" ? { code_url: "weixin://wxpay/bizpayurl/up?pr=NwY5Mz9&groupid=00" } :
+      const raw = JSON.stringify(mode === "pc" ? { code_url: "weixin://wxpay/bizpayurl/up?pr=NwY5Mz9&groupid=" + "0".repeat(250) } :
         { h5_url: "https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=test" })
       return new Response(raw, { headers: wxHeaders(valid ? raw : "tampered") })
     })

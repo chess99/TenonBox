@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import type { D1Database } from '@cloudflare/workers-types'
@@ -289,12 +291,17 @@ test('Creem 单次订单处理状态跨请求保留，全退先到时不发放�
 })
 
 test('买断商品共用后台目录、权限、赠送和兑换记录，支持退款后回退到限时权益', {skip:!enabled('billing')}, async t=>{
+  // 真实加载独立产品目录。测试期间不改变发行站或其他用例已经导入的配置。
   const { product } = await import('../product.ts')
-  const { fixture } = await import('./fixtures.ts')
-  const prior={lifetime:product.lifetime,paymentChannels:product.paymentChannels,selfServiceDeletion:product.selfServiceDeletion}
   const planId='pro-lifetime'
-  Object.assign(product,{lifetime:{id:planId,name:'PRO',price:1500},paymentChannels:['creem'],selfServiceDeletion:true})
-  t.after(()=>{Object.assign(product,prior)})
+  await mkdir('.data', {recursive:true})
+  const root = await mkdtemp(join('.data','lifetime-'))
+  t.after(() => rm(root, {recursive:true, force:true}))
+  await cp('src', join(root, 'src'), { recursive:true, filter: path => !path.endsWith('.test.ts') })
+  await writeFile(join(root, 'src/product.json'), JSON.stringify({
+    ...product, lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,
+  }))
+  const { fixture }: typeof import('./fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
   const {db,execute,register}=await fixture({TENON_SANDBOX:'true',STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
   t.after(()=>db.close())
   const owner=await register(),buyer=await register(other)

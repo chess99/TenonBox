@@ -1,6 +1,7 @@
 import type { Task } from "../domain/model.ts"
 import { ensure, first, object, post, string } from "./http.ts"
-import { queueModel, type ProviderEnv } from "./types.ts"
+import { queueModel } from '../modules/ai/config.ts'
+import type { ProviderEnv } from './types.ts'
 
 export type Queue = "replicate" | "fal" | "kie"
 type Retry = "status_unavailable" | "status_throttled" | "status_timeout" | "status_network"

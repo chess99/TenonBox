@@ -1,15 +1,14 @@
-import { product as siteProduct } from '../product.ts'
 import { reconcileCheckout } from './checkout-status.ts'
 import { checkTransaction, fullRefund, orderTotals, checkoutProduct } from './creem-amounts.ts'
-import { creemOneTime, creemRecurring } from "./types.ts"
+import { creemOneTime, creemRecurring } from '../modules/billing/config.ts'
 import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
-import { merchantRefundEffects } from "./merchant-refund.ts"
+import { merchantRefundEffects } from "./refund.ts"
 import { confirmProviderRefund, refundBeforeGrant } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
 import { execute } from "../domain/index.ts"
 import type { Order } from "../domain/model.ts"
-import { ensure, https, object, post, string, verify } from "./http.ts"
+import { checkoutReturn, ensure, https, object, post, string, verify } from "./http.ts"
 import { paypalCheckout, paypalWebhook } from "./paypal.ts"
 import type { Mutate, ProviderEnv } from "./types.ts"
 
@@ -97,11 +96,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
     if (provider === 'creem' && !row.checkout.automatic) return reconcileCheckout(env, mutate, row.id, row.checkout.key)
     return { url: row.checkout.url }
   }
-  const app = siteProduct.externalApp
-  const billingPath = ((row.checkout?.stripeLocale ?? locale) === "zh" ? "/zh" : "") + "/billing"
-  const destination = app && siteProduct.lifetime?.id === row.planId
-    ? app.pricing[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] ?? billingPath : billingPath
-  const back = site + destination + "?checkout=" + encodeURIComponent(row.id)
+  const back = checkoutReturn(site, row, row.checkout?.stripeLocale ?? locale)
   const session = provider === "stripe" ? await stripe(env, row, back)
     : provider === "creem" ? await creem(env, row, back, row.customerEmail) : await paypalCheckout(env, row, back)
   const sessionId = string(session.id)

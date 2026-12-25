@@ -88,11 +88,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   assert.ok(taskId)
   assert.equal((await (await post('ai/run',{taskId,provider:'replicate'},cookie)).json()).pending,true)
   await stop()
-  // 模拟旧库中已保存上游编号但没有新进度字段的任务。
   const target = join(root,'tenon.sqlite')
-  const legacy = new DatabaseSync(target)
-  legacy.exec("DELETE FROM schema_migrations WHERE id='0007_ai_progress';ALTER TABLE tasks DROP COLUMN progress;ALTER TABLE tasks DROP COLUMN next_poll_at;")
-  legacy.close()
   await start() // 之后没有任何 HTTP 请求，仅观察 SQLite。
   const observer = new DatabaseSync(target,{readOnly:true})
   try {
@@ -154,16 +150,17 @@ test('Workers 定时事件复查已绑定 D1 的原任务；并发、短暂下�
   assert.equal((await peek(second)).progress,'storage_unconfirmed')
   assert.equal((await peek(second)).status,'failed'); assert.equal(puts,2)
   const third=await create()
-  // 已持久化 PUT 屏障后进程崩溃，过期轮询租约不等于允许再次 PUT。
-  await db.atomic([{query:sql`UPDATE tasks SET progress='storing', next_poll_at=0, polling_at=1 WHERE id=${third}`,expected:1}])
+  // 活跃租约保护原写入者，超时后允许恢复同一预测，两个领取者仍只结算一次。
+  mode='success'
+  await db.atomic([{query:sql`UPDATE tasks SET progress='storing', next_poll_at=0, polling_at=${Date.now()} WHERE id=${third}`,expected:1}])
   await Promise.all([tick(),post('ai/run',{taskId:third,provider:'replicate'},cookie)])
   assert.equal((await peek(third)).status,'pending')
-  await db.atomic([{query:sql`UPDATE tasks SET dispatched_at=1 WHERE id=${third}`,expected:1}])
-  await tick(); await tick()
-  assert.equal((await peek(third)).progress,'storage_unconfirmed')
-  assert.deepEqual([jobs,checks,downloads,puts],[3,3,3,2]); assert.deepEqual(violation,[])
+  await db.atomic([{query:sql`UPDATE tasks SET polling_at=${Date.now()-121000} WHERE id=${third}`,expected:1}])
+  await Promise.all([tick(),post('ai/run',{taskId:third,provider:'replicate'},cookie)])
+  assert.equal((await peek(third)).progress,'delivered')
+  assert.deepEqual([jobs,checks,downloads,puts],[3,4,4,3]); assert.deepEqual(violation,[])
   const ledger=await db.rows(sql`SELECT type,COUNT(*) AS n FROM credit_ledger WHERE source_id IN (${task},${second},${third}) GROUP BY type`)
-  assert.deepEqual(Object.fromEntries(ledger.map(r=>[r.type,r.n])),{consume:1,release:2,reserve:3})
+  assert.deepEqual(Object.fromEntries(ledger.map(r=>[r.type,r.n])),{consume:2,release:1,reserve:3})
 })
 
 test('命名站点 CLI 和 MCP 使用同一只读权限；匿名、普通用户、缺少范围及撤销后均不可读', {skip:!enabled('agents')}, async t => {
@@ -217,7 +214,7 @@ test('命名站点 CLI 和 MCP 使用同一只读权限；匿名、普通用户�
   assert.deepEqual({...rows[0]},{status:'failed',attempts:3})
 })
 
-test('旧任务归档恢复时区分可查询记录和中断的旧写入；损坏的单列快照不被修补', {skip:!enabled('ai')}, async t=>{
+test('任务归档保留可恢复的存储租约，缺列快照被拒绝', {skip:!enabled('ai')}, async t=>{
   const {db,register,execute}=await fixture()
   const sink=await sqliteStore(':memory:'), bad=await sqliteStore(':memory:')
   t.after(async()=>{await db.close();await sink.close();await bad.close()})
@@ -225,17 +222,17 @@ test('旧任务归档恢复时区分可查询记录和中断的旧写入；损�
   const create=async()=> (await (await execute('actions/ai.create',{kind:'video',prompt:'old'},headers)).json()).taskId
   const ready=await create(), uncertain=await create()
   const tables=await snapshot(db)
-  const archive={version:2 as const,createdAt:Date.now(),mode:'sandbox' as const,tables}
-  tables.schema_migrations=tables.schema_migrations.filter(r=>r.id!=='0007_ai_progress')
-  for(const task of tables.tasks){
-    Object.assign(task,{provider:'replicate',prediction_id:task.id,dispatched_at:1,polling_at:task.id===uncertain?2:null})
-    delete task.next_poll_at
-    delete task.progress
+  const archive={version:3 as const,createdAt:Date.now(),mode:'sandbox' as const,tables}
+  for(const task of tables.tasks) {
+    Object.assign(task,{provider:'replicate',prediction_id:task.id,dispatched_at:1,polling_at:task.id===uncertain?2:null,
+      progress:task.id===uncertain?'storing':'provider_running'})
   }
-  const broken=structuredClone(archive);broken.tables.tasks[0].progress=null
+  const broken=structuredClone(archive)
+  delete broken.tables.tasks[0].progress
   await assert.rejects(restore(bad,broken,true))
   await restore(sink,archive,true)
   const rows=(await snapshot(sink)).tasks
-  assert.equal(rows.find(r=>r.id===ready)?.progress,null)
-  assert.equal(rows.find(r=>r.id===uncertain)?.progress,'legacy_inflight')
+  assert.equal(rows.find(r=>r.id===ready)?.progress,'provider_running')
+  assert.equal(rows.find(r=>r.id===uncertain)?.progress,'storing')
+  assert.equal(rows.find(r=>r.id===uncertain)?.polling_at,2)
 })

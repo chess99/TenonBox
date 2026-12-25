@@ -1,13 +1,11 @@
 import type { DomainState, Context, Order, RefundPeriod, StripeRefundRecord } from "../domain/model.ts"
-import { confirmStripeRefund } from "../domain/commerce.ts"
-import { enabled } from "../product.ts"
+import { applyRefund, refundInput, refundStatus, type RefundAction } from "./refund.ts"
 import { ensure, object } from "./http.ts"
 import { stripeVersion } from "./subscriptions.ts"
 import type { Mutate, ProviderEnv, Target } from "./types.ts"
 
 type Ref = { orderId: string } | { reference: string }
 type Evidence = Pick<StripeRefundRecord, "account" | "charge" | "state" | "refundId">
-type Action = "record" | "check" | "submit"
 const valid = (v: unknown, prefix: string): v is string =>
   typeof v === "string" && v.length <= 200 && v.startsWith(prefix + "_") && /^[A-Za-z0-9_]+$/.test(v)
 function matches(ok: unknown): asserts ok { ensure(ok, "Stripe 凭据与本地订单不符；请在商户后台核对，勿重复退款", 409) }
@@ -26,16 +24,6 @@ function snapshot(s: DomainState, o: Order) {
     charge: o.stripeRefund?.charge, revision: o.stripeRefund?.revision ?? 0,
     session: o.checkout?.sessionId, invoice: o.invoiceId, first: first ? first.id : undefined,
     binding: first ? first.checkout?.key : undefined, subscription: s.subscriptions.find(x => x.id === o.subscriptionId)?.stripeId }
-}
-function effectsAvailable(o: Order) {
-  return (!o.commission || enabled("affiliate")) && (o.planId !== "submission" || enabled("showcase"))
-}
-function output(o: Order) {
-  const r = o.stripeRefund
-  return { orderId: o.id, local: o.status, amount: o.amount, currency: o.currency ?? "USD",
-    state: r?.state ?? "unverified", checkedAt: r?.checkedAt, charge: r?.charge, refundId: r?.refundId,
-    submittedAt: r?.request?.at, period: r?.request?.period, recurring: o.interval !== "once",
-    effects: r?.effects, effectsAvailable: effectsAvailable(o) }
 }
 async function stripeApi(env: ProviderEnv, path: string, form?: URLSearchParams, key?: string) {
   const response = await fetch("https://api.stripe.com/v1/" + path, {
@@ -95,7 +83,7 @@ async function evidence(env: ProviderEnv, o: ReturnType<typeof snapshot>): Promi
   return { state, charge: charge.id, account, refundId: ids.size === 1 ? [...ids][0] : undefined }
 }
 
-async function process(env: ProviderEnv, mutate: Mutate, ref: Ref, action: Action, period: RefundPeriod, webhook: boolean) {
+async function process(env: ProviderEnv, mutate: Mutate, ref: Ref, action: RefundAction, period: RefundPeriod, webhook: boolean) {
   const target: Target = "orderId" in ref ? { ...ref, settlement: true } : ref
   const guard = (s: DomainState, ctx: Context) => {
     ensure(!ctx.sandbox && (webhook ? ctx.user === null : ctx.user?.role === "admin" && ctx.user.verified && !ctx.machine),
@@ -104,11 +92,11 @@ async function process(env: ProviderEnv, mutate: Mutate, ref: Ref, action: Actio
   }
   const start = await mutate((s, c) => {
     const o = guard(s, c)
-    return { receipt: output(o), snap: snapshot(s, o) }
+    return { receipt: refundStatus(o, c.now), snap: snapshot(s, o) }
   }, target)
   if (action === "record") return start.receipt
   const e = await evidence(env, start.snap)
-  // 先提交一次性的发起凭据，再离开事务请求 Stripe。即使响应遗失或幂等键过期，也只允许查询。
+  // 原始支付和商户在渠道侧核验，版本与退款凭据在提交事务中复核。
   const result = await mutate((s, ctx) => {
     const o = guard(s, ctx), prev = o.stripeRefund, snap = snapshot(s, o)
     matches(snap.id === start.snap.id && snap.amount === start.snap.amount && snap.pi === start.snap.pi &&
@@ -116,19 +104,10 @@ async function process(env: ProviderEnv, mutate: Mutate, ref: Ref, action: Actio
     if (prev && prev.revision !== start.snap.revision) {
       // 若旧读携带更新的全退证据，不应给通知端一个已成功入账的假象；让其重查。
       ensure(!webhook || e.state !== "succeeded" || o.status === "refunded", "核对记录已更新，请重试", 409)
-      return { receipt: output(o) }
+      return { receipt: refundStatus(o, ctx.now) }
     }
-    const r: StripeRefundRecord = { ...prev, ...e, revision: (prev?.revision ?? 0) + 1, checkedAt: ctx.now,
-      observedRefund: !!prev?.observedRefund || e.state !== "none",
-      state: e.state === "none" && prev?.observedRefund ? "review" : prev?.request && e.state === "none" ? "unknown" : e.state }
-    o.stripeRefund = r
-    if (e.state === "succeeded" && o.status === "paid" && effectsAvailable(o)) confirmStripeRefund(s, o, ctx.now)
-    if (action === "submit" && !r.request && r.state === "none" && o.status === "paid" && effectsAvailable(o)) {
-      r.request = { key: "tenon-full-v1:" + snap.pi, actor: ctx.user!.id, at: ctx.now, period }
-      r.state = "unknown"
-      return { key: r.request.key, receipt: output(o) }
-    }
-    return { receipt: output(o) }
+    const key = applyRefund(s, ctx, o, { ...e, gross: snap.amount }, action, period, () => 'tenon-full-v1:' + snap.pi)
+    return { key, receipt: refundStatus(o, ctx.now) }
   }, { ...target, refundAudit: action })
   if (!result.key) return result.receipt
   const body = new URLSearchParams({ payment_intent: start.snap.pi, amount: String(start.snap.amount),
@@ -140,12 +119,8 @@ async function process(env: ProviderEnv, mutate: Mutate, ref: Ref, action: Actio
 }
 
 export function adminStripeRefund(env: ProviderEnv, mutate: Mutate, input: Record<string, unknown>) {
-  const { action, orderId, period } = input
-  ensure(Object.keys(input).every(k => ["action", "orderId", ...(action === "submit" ? ["period"] : [])].includes(k)) &&
-    typeof orderId === "string" && orderId.trim().length > 0 && orderId.length <= 128 &&
-    (action === "record" || action === "check" || action === "submit") &&
-    (action !== "submit" || period === "keep" || period === "withdraw"), "无效的退款请求", 400)
-  return process(env, mutate, { orderId }, action, period === "withdraw" ? "withdraw" : "keep", false)
+  const { action, orderId, period } = refundInput(input)
+  return process(env, mutate, { orderId }, action, period, false)
 }
 export function reconcileStripeWebhook(env: ProviderEnv, mutate: Mutate, pi: string) {
   matches(valid(pi, "pi"))

@@ -3,19 +3,26 @@ import { resumeTasks } from './jobs.ts'
 import { canFlush, flush } from './outbox.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 
-import type { ObjectStore } from './media-files.ts'
+import { imageMime, uid, type ObjectStore } from './media-files.ts'
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types'
 import { maintain } from './db/select.ts'
 import { withHyperdrive, scopedHyperdrive, deferInScope } from './db/hyperdrive.ts'
-import { openD1 } from './db/runtime.ts'
+import { connectD1 } from './db/runtime.ts'
 
 export type Bindings = Settings & { DB?: D1Database; HYPERDRIVE?: { connectionString: string }; JOURNAL_FILES?:R2Bucket; TICKET_FILES?:R2Bucket }
 function bucket(binding:R2Bucket|undefined, prefix:string):ObjectStore|undefined {
   if(!binding)return
-  return {async put(id,bytes){await binding.put(prefix+'/'+id+'.png',bytes)},
-    async get(id){const file=await binding.get(prefix+'/'+id+'.png');return file?file.arrayBuffer():null}}
+  function key(id:string) {
+    if (!uid.test(id)) throw new Error('Invalid object ID')
+    return prefix + '/' + id
+  }
+  return {
+    async put(id,bytes){await binding.put(key(id),bytes,{httpMetadata:{contentType:imageMime(bytes)}})},
+    async get(id){const file=await binding.get(key(id));return file?file.arrayBuffer():null},
+    async delete(id){await binding.delete(key(id))},
+  }
 }
-const databases = new WeakMap<D1Database, ReturnType<typeof openD1>>()
+const databases = new WeakMap<D1Database, ReturnType<typeof connectD1>>()
 function database(env: Bindings) {
   if (env.HYPERDRIVE && env.DB) throw new Error('D1 与 Hyperdrive 绑定不可同时启用')
   if (env.HYPERDRIVE) return scopedHyperdrive(env.HYPERDRIVE, env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
@@ -23,7 +30,7 @@ function database(env: Bindings) {
   const binding = env.DB
   let db = databases.get(binding)
   if (!db) {
-    db = openD1(env.DB, env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
+    db = connectD1(env.DB, env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
       .catch(error => { databases.delete(binding); throw error })
     databases.set(env.DB, db)
   }

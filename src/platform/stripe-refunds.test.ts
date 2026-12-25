@@ -102,6 +102,16 @@ for (const backend of ['sqlite','local-d1']) test(backend + '：管理员退款�
   assert(!JSON.stringify(durable).includes(attempted))
   const still = await (await refund('submit')).json()
   assert.equal(still.state, 'unknown'); assert.equal(posts, 1)
+  const originalKey = attempted
+  const afterBackoff = Date.now() + 61_000
+  const clock = t.mock.method(Date, 'now', () => afterBackoff)
+  assert.equal((await (await refund('record')).json()).retryable, true)
+  assert.equal((await refund('submit', operator, { period: 'withdraw' })).status, 409)
+  await Promise.all([refund('submit'), refund('submit')])
+  assert.equal(attempted, originalKey)
+  assert.equal(posts, 2)
+  assert.equal((await (await refund('record')).json()).retryable, false)
+  clock.mock.restore()
   for (mode of ['pending','partial','failed'] as const) {
     const unchanged = await (await refund('submit')).json()
     assert.equal(unchanged.state, mode)
@@ -119,7 +129,7 @@ for (const backend of ['sqlite','local-d1']) test(backend + '：管理员退款�
   assert.equal((await notice()).status, 200)
   const done = await (await refund('submit')).json()
   assert.equal(done.local, 'refunded'); assert.equal(done.state, 'succeeded')
-  assert.equal(done.effects.credits, 100); assert.equal(done.refundId, 're_test'); assert.equal(posts, 1)
+  assert.equal(done.effects.credits, 100); assert.equal(done.refundId, 're_test'); assert.equal(posts, 2)
   const ledger = await access(db, tx => tx.rows(sql`SELECT amount FROM credit_ledger WHERE source_id=${orderId} AND type='refund'`))
   assert.deepEqual(ledger.map(r => r.amount), [-100])
   const audit = await access(db, tx => tx.rows(sql`SELECT role_change_json FROM audit_logs WHERE operation LIKE 'stripe.refund.%'`))

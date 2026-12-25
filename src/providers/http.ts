@@ -1,3 +1,4 @@
+import { product } from '../product.ts'
 import { HttpError } from "../platform/storage.ts"
 
 export function gatewayError(provider: "alipay" | "wechat" | "stripe", upstreamStatus: number) {
@@ -24,6 +25,16 @@ export function https(value: unknown) {
   ensure(url.protocol === "https:" && !url.username && !url.password)
   return url
 }
+export function checkoutReturn(site: string, order: { id: string; planId: string }, locale: unknown,
+                               config: Pick<typeof product, 'lifetime' | 'externalApp'> = product) {
+  const fallback = locale === 'zh' ? '/zh/billing' : '/billing'
+  const pricing = config.lifetime?.id === order.planId ? config.externalApp?.pricing : undefined
+  const path = pricing?.[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] || fallback
+  const url = https(new URL(path, site).href)
+  url.searchParams.set('checkout', order.id)
+  return url.href
+}
+
 export async function post(url: string, headers: Record<string, string>, body: unknown, timeout = 15000) {
   const form = body instanceof URLSearchParams
   const response = await fetch(url, {

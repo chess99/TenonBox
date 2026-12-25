@@ -1,9 +1,9 @@
 import { confirmProviderRefund } from "../domain/commerce.ts"
 import { domesticAccount } from "./domestic-refunds.ts"
-import { merchantRefundEffects } from "./merchant-refund.ts"
+import { merchantRefundEffects } from "./refund.ts"
 import { sign, verify, nonce, bytes, unbase64, canonical, cents, wxVerify, wxRequest } from "./domestic-client.ts"
 import { execute } from "../domain/index.ts"
-import { ensure, https, object, string } from "./http.ts"
+import { checkoutReturn, ensure, https, object, string } from "./http.ts"
 import { paymentQR } from "./qr.ts"
 import type { Mutate, ProviderEnv } from "./types.ts"
 
@@ -70,7 +70,7 @@ async function wechat(env: ProviderEnv, bill: Bill, ip: string) {
   }
   const code = string(reply.code_url)
   const target = new URL(code)
-  ensure(code.length <= 134 && target.protocol === "weixin:" && target.host === "wxpay" &&
+  ensure(/^[\x21-\x7e]{1,2048}$/.test(code) && !target.username && !target.password && !target.hash && target.protocol === "weixin:" && target.host === "wxpay" &&
     ["/bizpayurl", "/bizpayurl/up"].includes(target.pathname) && target.searchParams.has("pr"))
   return code
 }
@@ -130,7 +130,7 @@ async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input
   const active = row.checkout!
   const format = (url: string) => channel === "wechat" && mode === "pc" ? { qr: paymentQR(url) } : { url }
   if (active.url) return format(active.url)
-  const returnUrl=origin+(input.locale==="zh"?"/zh":"")+"/billing?checkout="+encodeURIComponent(row.id)
+  const returnUrl = checkoutReturn(origin, row, input.locale)
   const bill = { origin, returnUrl, mode, number: active.key, total: row.amount, subject: "TenonBox " + row.planId } as const
   const url = channel === "alipay" ? await alipay(env, bill) : await wechat(env, bill, ip)
   await mutate((s, ctx) => {

@@ -4,10 +4,8 @@ import { history, sandboxChat } from '../domain/generation.ts'
 import { settle } from '../domain/credits.ts'
 import { taskTimedOut, type Task } from '../domain/model.ts'
 import { streamAnswer } from '../providers/chat-stream.ts'
-import { chatModels } from '../providers/types.ts'
+import { chatModels } from '../modules/ai/config.ts'
 import { sessionDigest, sessionUser } from './auth.ts'
-import { activeSession } from './identity/session.ts'
-import { access } from './db/repo.ts'
 import { read, write } from './db/select.ts'
 import { check, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
@@ -15,8 +13,53 @@ import type { RelationalDb } from './storage.ts'
 const pause = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 type Snapshot = { taskId: string; status: Task['status']; text: string; model: string; error?: string }
 function snapshot(t: Task): Snapshot {
-  return { taskId:t.id, status:t.status, text:t.status === 'succeeded' ? t.output! : t.status === 'pending' ? t.chatDraft ?? '' : '',
+  return { taskId:t.id, status:t.status, text:t.status === 'succeeded' ? t.output! : '',
     model:t.chatModel!, ...(t.status === 'failed' && {error:t.error}) }
+}
+
+// 只保留当前一份快照，每个连接最多等待一次唤醒。慢读者直接取得最新快照。
+// 实例间只共享已提交的领取和结算，其他实例的浏览器连接按同一任务重连，不派发模型。
+type Feed = { current: Snapshot; listeners: Set<() => void>; done: boolean }
+const streams = new WeakMap<RelationalDb['atomic'], Map<string, Feed>>()
+function publish(feed: Feed, value: Snapshot) {
+  feed.current = value
+  for (const wake of feed.listeners) wake()
+}
+
+function streamResponse(req: Request, initial: Task, feed: Feed | undefined) {
+  const encode = new TextEncoder(), language = requestLanguage(req)
+  let cursor = req.headers.get('last-event-id') ?? '', stopped = false, wake: (() => void) | undefined
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (!stopped) {
+        const value = feed?.current ?? snapshot(initial)
+        const seq = value.status + '-' + value.text.length
+        if (value.status !== 'pending' || (seq !== cursor && (value.text || !cursor))) {
+          cursor = seq
+          const frame = value.error ? { ...value, error: errorText(value.error, language) } : value
+          controller.enqueue(encode.encode('id: ' + seq + '\nevent: snapshot\ndata: ' + JSON.stringify(frame) + '\n\n'))
+          if (value.status !== 'pending') { stopped = true; controller.close() }
+          return
+        }
+        // 其他实例或未确认的终态。限速重连，由下一次鉴权读取持久结果。
+        if (!feed || feed.done) {
+          await pause(3_000)
+          if (!stopped) controller.close()
+          return
+        }
+        const heartbeat = await new Promise<boolean>(resolve => {
+          const timer = setTimeout(() => { detach(); resolve(true) }, 12_000)
+          const detach = () => { clearTimeout(timer); feed.listeners.delete(wake!); wake = undefined }
+          wake = () => { detach(); resolve(false) }
+          feed.listeners.add(wake)
+        })
+        if (heartbeat && !stopped) { controller.enqueue(encode.encode(': keep-alive\n\n')); return }
+      }
+    },
+    cancel() { stopped = true; wake?.() },
+  })
+  return new Response(body, { headers:{ 'content-type':'text/event-stream; charset=utf-8','cache-control':'private, no-store, no-transform',
+    'x-accel-buffering':'no', vary:'Cookie, Authorization' } })
 }
 
 // 请求体仅含已预占的任务编号；不能创建新消息、更改模型、指定所有者或按浏览器声称的结果扣积分。
@@ -37,14 +80,9 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     return t
   }
   let t = owned(await read(store, load(), scope))
-  const ownerId = t.userId
-  const scopedRows = () => sql`user_id=${ownerId} AND ${activeSession(store.kind === 'postgres', session, ownerId)}
-    AND EXISTS (SELECT 1 FROM workspaces w WHERE w.id=tasks.workspace_id AND w.owner_user_id=${ownerId} AND w.kind='personal')`
-  const observe = async () => {
-    const [task] = await access(store, repo => repo.list<Task>('tasks', sql`WHERE id=${id} AND ${scopedRows()}`),scope)
-    check(task, '对话任务不可读取', 404)
-    return task
-  }
+  const feeds = streams.get(store.atomic) ?? new Map<string, Feed>()
+  streams.set(store.atomic, feeds)
+  const key = t.userId + ':' + t.id
   if (t.status === 'pending' && (t.dispatchedAt === undefined || taskTimedOut(t, Date.now()))) {
     const claim = await write(store, load(true), s => {
       const task = owned(s), now = Date.now()
@@ -61,9 +99,11 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     t = claim.task
     if (claim.messages) {
       // 外部请求在领取提交后只发一次。HTTP 观察者断开不终止生成；宿主若被终止，稍后释放预占而不重发。
+      const feed: Feed = { current: snapshot(t), listeners: new Set(), done: false }
+      feeds.set(key, feed)
       const job = (async () => {
         const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 90_000)
-        let answer = '', last = 0, at = 0, checkpoints = 0, confirmed = false
+        let answer = '', last = 0, at = 0, confirmed = false
         try {
           async function* demo(value: string) {
             const pieces = Array.from(value)
@@ -75,56 +115,33 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
             if (answer.length + delta.length > 32_000) throw new Error('answer too large')
             answer += delta
             const now = Date.now()
-            // 有界检查点，避免每个 token 都写一次 D1。只把已落库的正文交给观察者。
-            if (checkpoints<32 && (!last || now-at >= (checkpoints<4 ? 500 : 3500) || answer.length-last >= 2048)) {
-              // 同一批次确认所属工作区及本轮领取尚有效；余额只在最后的业务事务中变动。
-              await store.atomic([
-                {query:sql`UPDATE workspaces SET version=version+1 WHERE id=(SELECT workspace_id FROM tasks WHERE id=${id})`,expected:1},
-                {query:sql`UPDATE tasks SET chat_draft=${answer} WHERE id=${id} AND status='pending' AND dispatched_at=${t.dispatchedAt} AND ${scopedRows()}`,expected:1}
-              ])
-              checkpoints++; last = answer.length; at = now
+            if (!last || now - at >= 75 || answer.length - last >= 2048) {
+              publish(feed, { ...feed.current, text: answer })
+              last = answer.length
+              at = now
             }
           }
           confirmed = Boolean(answer.trim())
         } catch { /* 不记录原始响应、提示词、用户信息或密钥。无完整结束帧则释放。 */ }
         finally { clearTimeout(timer); abort.abort() }
-        await write(store, load(true), s => {
+        const terminal = await write(store, load(true), s => {
           const current = owned(s), now = Date.now()
-          if (current.status !== 'pending' || current.dispatchedAt !== t.dispatchedAt) return
+          if (current.status !== 'pending' || current.dispatchedAt !== t.dispatchedAt) return snapshot(current)
           const ok = confirmed && !taskTimedOut(current, now)
           if (ok) current.output = answer.trim()
           else current.progress = 'stream_interrupted'
           settle(s.domain, current, now, ok, !ok ? (taskTimedOut(current,now) ? '等待生成超时' : '生成未完整结束，预占已释放') : undefined)
+          return snapshot(current)
         }, scope)
-      })().catch(() => { console.error('对话结算未确认，等待读取或超时核查') })
+        publish(feed, terminal)
+      })().catch(() => { console.error('对话结算未确认，等待读取或超时核查') }).finally(() => {
+        feed.done = true
+        feeds.delete(key)
+        for (const wake of feed.listeners) wake()
+      })
       defer?.(job)
+      return streamResponse(req, t, feed)
     }
   }
-  const encode = new TextEncoder(), until = Date.now() + 20_000
-  let stopped = false, cursor = req.headers.get('last-event-id') ?? '', first = true
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      while (!stopped) {
-        try {
-          const task = first ? t : await observe()
-          first = false
-          if (stopped) return
-          const value = snapshot(task), seq = value.status + '-' + value.text.length
-          if(value.error) value.error=errorText(value.error,requestLanguage(req))
-          // terminal 总是重发：可能上次终帧已收到，但浏览器尚未来得及确认本地状态。
-          if (seq !== cursor || value.status !== 'pending') {
-            cursor = seq
-            controller.enqueue(encode.encode('id: ' + seq + '\nevent: snapshot\ndata: ' + JSON.stringify(value) + '\n\n'))
-            if (value.status !== 'pending') { stopped = true; controller.close() }
-            return
-          }
-          if (Date.now() >= until || taskTimedOut(task,Date.now())) { stopped = true; controller.close(); return }
-          await pause(350)
-        } catch { if (!stopped) { stopped = true; controller.close() }; return }
-      }
-    },
-    cancel() { stopped = true },
-  })
-  return new Response(body, { headers:{ 'content-type':'text/event-stream; charset=utf-8','cache-control':'private, no-store, no-transform',
-    'x-accel-buffering':'no', vary:'Cookie, Authorization' } })
+  return streamResponse(req, t, t.status === 'pending' ? feeds.get(key) : undefined)
 }

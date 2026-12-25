@@ -4,7 +4,8 @@ import { execute } from "../domain/index.ts"
 import { taskResult, taskTimedOut, type Context, type DomainState, type Task } from "../domain/model.ts"
 import { ensure, first, https, object, post, string } from "./http.ts"
 import { allowedOutput, enqueue, poll, type Queue } from "./queue.ts"
-import { isOpenRouter, providers, type Mutate, type ProviderEnv } from "./types.ts"
+import { isOpenRouter, modelConfig } from '../modules/ai/config.ts'
+import type { Mutate, ProviderEnv } from './types.ts'
 
 async function storePng(base64: string, env: ProviderEnv, taskId:string) {
   ensure(base64.length < 28_000_000)
@@ -53,7 +54,7 @@ function finishOverdue(s: DomainState, ctx: Context, task: Task) {
 export async function runModel(env: ProviderEnv, mutate: Mutate, data: Record<string, unknown>) {
   const { provider, taskId } = data
   if (provider === "replicate" || provider === "fal" || provider === "kie") return predict(env, mutate, taskId, provider)
-  const enabled = providers(env)
+  const enabled = modelConfig(env)
   ensure(typeof provider === "string" && enabled.models.includes(provider), "模型未启用", 400)
   // 先持久化领取标记，CAS 重试范围内只读取和修改状态，网络请求只在提交后发起。
   const claim = await mutate((s, ctx) => {
@@ -204,8 +205,8 @@ export async function downloadWork(env: ProviderEnv, task: Task, preview=false, 
     'cache-control':'private, no-store', 'x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox"}})
 }
 
-// 用户入口可首次派发，后台入口绝不派发。仅已知上游编号可恢复。
-export const pollLease = 90_000
+// 用户入口可首次派发，后台入口只复查已知的上游编号。租约覆盖查询、下载及持久化。
+export const pollLease = 120_000
 export async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown, provider: Queue, resumeOnly = false) {
   const claim = await mutate((s, ctx) => {
     const task = s.tasks.find(t => t.id === taskId && t.userId === ctx.user?.id)
@@ -214,10 +215,10 @@ export async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown,
     if (resumeOnly && (!task.predictionId || task.provider !== provider || (task.nextPollAt ?? 0) > ctx.now))
       return { result: taskResult(task) }
     if (finishOverdue(s, ctx, task)) return { result: taskResult(task) }
-    // 写入开始之后，即使租约过期也不再下载或 PUT。等待原处理者确认或超时释放。
-    if (task.progress === "storing" || task.progress === "legacy_inflight" || (task.dispatchedAt !== undefined && !task.predictionId) ||
+    // 失联的存储阶段也受同一租约保护。同一结果有稳定的存储键，旧领取者不能结算新领取。
+    if (task.progress === "legacy_inflight" || (task.dispatchedAt !== undefined && !task.predictionId) ||
         (task.pollingAt !== undefined && ctx.now - task.pollingAt < pollLease)) return { result: taskResult(task) }
-    const enabled = providers(env)
+    const enabled = modelConfig(env)
     const configured = provider === "replicate" ? enabled.replicate.includes(task.kind)
       : task.kind === "image" && enabled.imageProviders.includes(provider)
     if (resumeOnly && !configured) {

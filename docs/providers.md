@@ -8,12 +8,15 @@
 
 浏览器先通过 billing.checkout、billing.renew 或 submission.create 取得订单。随后 POST /api/payments/{渠道}/session，传入 `{orderId}`。有 `url` 时才跳转。重开 Creem 单次结账可能只返回订单状态，此时刷新原订单，勿沿用缓存的收银台地址。APP_URL 必须为 HTTPS。托管结账回跳后，网站从商户接口复查本站绑定的原交易或首期发票；也接受独立验签通知，不依据 URL 里的成功标记入账。每份订单锁定一个支付渠道并复用会话。请求正在处理时不重新创建。Creem 自动订阅首次创建响应遗失后，只能等待签名完成通知恢复绑定并查单；不要在渠道或本站重复创建。请勿在待付款订单存在时切换商户、环境或续订方式。
 
+产品配置 `paymentChannels` 只限制新建收银台。关闭某渠道或移除 Creem 商品映射后，保留商户凭据即可继续接收回调、核对旧订单和处理退款。买断站可在 `externalApp.pricing` 中为不同语言配置定价页的站内路径或完整 HTTPS 地址。服务端保留已有参数和片段，用当前订单号设置 `checkout`。
+
 | 渠道 | 环境变量 | 事件目的地 |
 | --- | --- | --- |
 | Stripe | STRIPE_SECRET_KEY、STRIPE_WEBHOOK_SECRET | /api/payments/stripe/webhook |
 | Creem | CREEM_API_KEY、CREEM_WEBHOOK_SECRET、CREEM_PRODUCTS | /api/payments/creem/webhook |
 | PayPal | PAYPAL_CLIENT_ID、PAYPAL_CLIENT_SECRET、PAYPAL_WEBHOOK_ID | /api/payments/paypal/webhook |
 
+- 买断订单没有收银台时，买家可直接取消。已绑定的 Stripe 待付会话先向渠道申请过期。其他渠道以原单查证为准，无法确认已失效时继续保留绑定，避免发生两次有效付款。
 - Stripe 创建结账会话时使用首次选择的中文或英文，并用当前已验证账号的邮箱预填收据地址。重试沿用首次参数，获得会话后移除临时邮箱副本。客户端不能指定收据地址。
 - 支付接口的渠道请求异常和回调失败以 `payment_failed` 记录请求编号、操作、分类和状态。微信普通网关错误保留 HTTP 状态码，查单与查退款的 404 仍须通过验签才可作为业务判断依据。日志不记录请求体、商户响应、邮箱和支付凭据。
 - Stripe 使用原始请求体和 Stripe-Signature 校验，接受 5 分钟内签名。请配置结账及退款事件 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.expired、charge.refunded、refund.created、refund.updated、refund.failed。会话过期事件会释放待支付订单。
@@ -24,13 +27,13 @@
 - 若单次付款的全退通知先到，服务端核实签名、环境、原会话、商品、订单及交易金额后直接将订单记为已退款，不发放积分、不计佣金。查单确认全退也按此处理。后到的付款通知不会再发货。缺少关联信息时按已有交易号核对，尚未入账且无法关联时返回 409，需保留通知并重试。部分退款保留原权益。
 - Creem 自动续费单独配置 `CREEM_RECURRING_PRODUCTS`，如 `{"studio-month":"prod_recurring"}`。对应的 USD 月/年商品必须启用、定价与本地一致、单数量、无试用或折扣。订阅不传单次动态价格，并在创建前读取商户商品核价。自动续费按 USD 发票逐期核对，不套用单次付款的换汇快照。订阅 `subscription.paid`、`subscription.active`、`subscription.scheduled_cancel`、`subscription.canceled` 和 `subscription.expired` 通知；按已付交易逐期入账，绑定首期会话，授权与开通消息不发积分。失败或拖欠不延长已付权益；期末取消独立回查渠道，不自动退款。若创建时网络断开且未取得会话号，签名结账通知可在独立回查后恢复原绑定；通知也缺失则人工核对，不自动重建。
 - PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
-- Stripe、PayPal、Creem、支付宝与微信支付的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；[国内通道](domestic.md)仅处理有原商户绑定、币种金额明确的人民币订单。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前先持久化唯一请求，响应丢失后只能复查；只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
+- Stripe、PayPal、Creem、支付宝与微信支付的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；[国内通道](domestic.md)仅处理有原商户绑定、币种金额明确的人民币订单。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前持久化唯一请求，响应丢失后先查单。只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
 
 ### Stripe 退款：商户核对与恢复
 
 仅支持直连商户、USD 和原渠道全额退款，不支持 Connect 或指定其他收款人。需允许读取当前账户、原 Checkout Session / 发票、PaymentIntent（含 Charge）和退款列表，以及创建退款。核对商户、模式、交易、币种和金额后才允许发起；订阅续费须能溯源至首次绑定与原发票。找不到历史凭据时不要猜测或补造。
 
-已提交后网络断开、页面关闭、商户仍处理或无法断定结果：重新打开订单，选择「向 Stripe 核对」，不要在其他窗口重复退款。本站会保留发起记录，之后只查询；即使幂等键已过期也不自动重发。当站点已记录发起、但 Stripe 长时间没有记录时，须由商户用原交易核对。已失败、部分退款或异常组合不允许本站补退。渠道后续报告失败或状态改变时，对照渠道状态与本地已处理记录人工对账，不自动把权益发放第二次。退款列表超过 100 条需人工核对。从旧快照恢复后须先核对快照时间之后发生的渠道交易，再重新开放退款。并发查询、通知和重放不会重复处理权益。Stripe 确认为全额退款仅表示渠道处理结果，无法证明持卡人账单已显示入账。
+提交后若网络断开或无法判定结果，请重新打开订单核对商户状态。仅在始终未查到任何退款、金额与商户相符且渠道支持幂等键时，管理员可沿用原请求号和原权益处理方式重试。重试至少间隔 60 秒。Stripe、微信、支付宝的重试窗口为首次提交起 23 小时，PayPal 为 5 小时。Creem 缺少可验证的幂等请求号，提交后只允许查单。超过窗口时须由商户核对原交易。已失败、部分退款或异常组合不允许本站补退。渠道后续报告失败或状态改变时，对照渠道状态与本地已处理记录人工对账，不自动把权益发放第二次。退款列表超过 100 条需人工核对。从旧快照恢复后须先核对快照时间之后发生的渠道交易，再重新开放退款。并发查询、通知和重放不会重复处理权益。Stripe 确认为全额退款仅表示渠道处理结果，无法证明持卡人账单已显示入账。
 
 ## 生成服务
 
@@ -42,7 +45,7 @@
 | Gemini 文本 | GEMINI_API_KEY，GEMINI_MODEL 默认 gemini-2.5-flash，使用 v1beta generateContent |
 | OpenAI 图像 | 同上 OpenAI 配置，OPENAI_IMAGE_MODEL 默认 gpt-image-1.5，要求 images/generations 返回 PNG 的 b64_json，另配置媒体存储 |
 
-可选简单的 HTTPS 存储网关。IMAGE_PUT_URL 为可接受 PUT 的目录，IMAGE_WRITE_TOKEN 使用 Bearer 认证，IMAGE_PUBLIC_URL 指向对应的公开读取目录。写入文件名为随机 UUID。
+可选简单的 HTTPS 存储网关。IMAGE_PUT_URL 为可接受 PUT 的目录，IMAGE_WRITE_TOKEN 使用 Bearer 认证，IMAGE_PUBLIC_URL 指向对应的公开读取目录。服务端根据任务编号和内容摘要生成稳定的对象键。网关须支持同一地址、同一内容的幂等 PUT。
 
 ## 协议参考
 
@@ -63,7 +66,7 @@
 | S3_ACCESS_KEY_ID、S3_SECRET_ACCESS_KEY | 针对该桶的写入密钥。临时凭据另设 S3_SESSION_TOKEN |
 | S3_PUBLIC_URL | 指向该桶根目录的 HTTPS 文件分发地址，按实际配置带目录或桶名 |
 
-服务端以 SHA-256 计算内容摘要，用 Web Crypto 签署 SigV4 单次 PUT。媒体使用随机文件名，返回的分发 URL 允许持有链接的人读取。部署前确认媒体公开策略、跨域下载和生命周期设置。此实现不提供私有读签名、自动清理或分片上传。协议依据见 [AWS SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html) 和 [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/)。
+服务端以 SHA-256 计算内容摘要，用 `aws4fetch` 签署 SigV4 单次 PUT。相同任务与内容使用同一对象键，分发 URL 允许持有链接的人读取。部署前确认媒体公开策略、跨域下载和生命周期设置。此实现不提供私有读签名、自动清理或分片上传。协议依据见 [AWS SigV4](https://docs.aws.amazon.com/IAM/latest/UserGuide/create-signed-request.html) 和 [R2 S3 API](https://developers.cloudflare.com/r2/api/s3/api/)。
 
 ## Replicate 异步媒体
 
@@ -72,13 +75,13 @@
 对话页只展示服务端允许的具体模型。`OPENAI_CHAT_MODELS`、`GEMINI_CHAT_MODELS` 可分别列出最多 16 个逗号分隔的模型 ID；未设置时使用各自的单模型配置。OpenRouter 使用 OpenAI 兼容入口和路由商的实际模型 ID。沙盒只列出 `sandbox:local`，不外连。
 
 1. 先用带稳定 `Idempotency-Key` 的 `actions/ai.chat` 提交 `{prompt, model, id?}`。获得回执前丢线，可在核对期限内复用原键和相同输入取回同一个任务；不创建第二轮。积分此时只是预占。
-2. 用本人的浏览器会话和同源 POST `/api/ai/stream`，正文 `{taskId}`。接口先持久化领取，再向所选模型发起一次请求；每个 `snapshot` SSE 事件包含已保存的本轮全文（非增量拼接）和状态。续传使用同一任务；`Last-Event-ID` 可跳过已见快照。原始 HTML 和回答内图片不渲染，已确认的正文支持 Markdown。
+2. 用本人的浏览器会话和同源 POST `/api/ai/stream`，正文 `{taskId}`。接口先持久化领取，再向所选模型发起一次请求；每个 `snapshot` SSE 事件包含当前已生成的全文与状态。中间正文留在处理实例的内存中，慢连接只接收最新快照。续传使用同一任务，`Last-Event-ID` 可跳过已见快照。重连至其他实例时等待持久化的终态。原始 HTML 和回答内图片不渲染，已确认的正文支持 Markdown。
 3. 供应商明确完整结束且正文落库，才把预占记为消耗。取消观察不代表取消生成；如服务仍在运行可重新打开接着读。进程异常退出且无法确认上游结果时不重新派发；已领取任务超过 5 分钟，在维护或下次读取时释放。输出超过限制、截断、供应商不完整结束均不作为完成交付；本地释放不能撤销供应商已经产生的费用。被停用的账户／会话不能重新读取结果。
 4. 先运行本地模拟供应商专项 `node --import tsx --test src/platform/chat-stream.test.ts`。发行仓库构建两个目标后，还可分别运行 `node tests/chat-runtimes.mjs node` 和 `node tests/chat-runtimes.mjs d1`。它们不调用真实模型；部署前仍需单独确认模型可用、实际账单与输出上限。
 
 POST /api/ai/run 传入 `{taskId,provider:"replicate"}`。首次创建预测，后续同参请求使用已持久化的预测 ID 查询。返回 pending=true 表示尚未交付。作品库可查看服务商进度、文件下载、存储确认或具体重试原因。已提交但未收到预测 ID 的请求不会重发，超时退回积分。已持久化 ID 时轮询网络异常保留任务，等待重查，最长 1 小时。常驻 Node 服务每 15 秒、Workers Cron 每分钟扫描到期任务，每批最多顺序处理 4 个。Node 服务在进程启动时初始化任务定时器。服务进程休眠、未启动或未启用 Cron 时不会后台处理，超时后按既有规则释放预占。
 
-Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。已保存预测编号的任务可以在关闭页面后继续。未开始派发、缺少上游编号、同步文本/图像调用均不由后台另行派发。升级前已有编号且仍有轮询租约的旧记录，无法确定此前是否已写存储，保守等待超时，不重放。开始 PUT 前持久化保存阶段；PUT 结果未知或服务在此处中断时不再重写文件，即使租约过期。失败或超时释放预占，可能的孤立文件需站长在存储端独立核实。
+Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载返回 408、429、5xx 或明确触发 30 秒下载超时，任务仍为 pending，下次轮询用原预测 ID 查询并重新下载。首次派发起 1 小时的期限不延长，也不会重新提交生成。下载不跟随重定向；地址、大小或格式验证失败、其他下载错误及存储写入失败均按失败处理。已保存预测编号的任务可以在关闭页面后继续。未开始派发、缺少上游编号、同步文本/图像调用均不由后台另行派发。开始 PUT 前持久化保存阶段。进程中断后，2 分钟领取租约到期即可用原预测 ID 重取结果。同一任务的相同内容复用原对象键，过期领取者失去结算权。失败或超时释放预占，可能的孤立文件需站长在存储端独立核实。
 
 模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。不可重试的下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 

@@ -1,5 +1,6 @@
 // Run after building the chosen Nitro target. No external network, account, or real model.
 import assert from 'node:assert/strict'
+import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -44,6 +45,7 @@ async function open(){
     mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,compatibilityDate:cfg.compatibility_date,compatibilityFlags:cfg.compatibility_flags,bindings,
       cf:false,host:'127.0.0.1',d1Databases:{DB:'fixture-chat'},resourcePersistencePath:dir,outboundService:fixture}))
     await mf.ready
+    await bootstrapD1(await mf.getD1Database('DB'), 'production')
     return
   }
   const sock=createServer();actual=await listen(sock);await new Promise(r=>sock.close(r))
@@ -94,17 +96,17 @@ async function firstPartial(id, stage) {
     let persisted
     if(target==='node'){
       const db=new DatabaseSync(join(dir,'tenon.sqlite'),{readOnly:true})
-      try{persisted=db.prepare('SELECT status, progress, length(chat_draft) draft_length FROM tasks WHERE id=?').get(id)}finally{db.close()}
+      try{persisted=db.prepare('SELECT status, progress FROM tasks WHERE id=?').get(id)}finally{db.close()}
     }else{
       const db=await mf.getD1Database('DB')
-      persisted=await db.prepare('SELECT status, progress, length(chat_draft) draft_length FROM tasks WHERE id=?').bind(id).first()
+      persisted=await db.prepare('SELECT status, progress FROM tasks WHERE id=?').bind(id).first()
     }
     assert.fail('partial snapshot missing: '+JSON.stringify({stage,received,persisted,posts,fixtureErrors}))
   }finally{await reader.cancel()}
 }
 async function age(id){
   // Skip a real five-minute wait only after actually terminating/reopening the process.
-  if(target==='node'){const db=new DatabaseSync(join(dir,'tenon.sqlite'));try{assert.equal(db.prepare('UPDATE tasks SET dispatched_at=? WHERE id=? AND status=\'pending\' AND chat_draft IS NOT NULL').run(Date.now()-400000,id).changes,1)}finally{db.close()}}
+  if(target==='node'){const db=new DatabaseSync(join(dir,'tenon.sqlite'));try{assert.equal(db.prepare('UPDATE tasks SET dispatched_at=? WHERE id=? AND status=\'pending\' AND progress=\'streaming\'').run(Date.now()-400000,id).changes,1)}finally{db.close()}}
   else {const db=await mf.getD1Database('DB');assert.equal((await db.prepare("UPDATE tasks SET dispatched_at=? WHERE id=? AND status='pending'").bind(Date.now()-400000,id).run()).meta.changes,1)}
 }
 try{
@@ -126,7 +128,7 @@ try{
   }else{
     // Deterministic persisted claim from an interrupted worker (no upstream request for this fixture).
     const lost=await send('interrupted isolate'),db=await mf.getD1Database('DB')
-    await db.prepare("UPDATE tasks SET dispatched_at=?,chat_draft='partial',progress='streaming' WHERE id=?").bind(Date.now(),lost.taskId).run()
+    await db.prepare("UPDATE tasks SET dispatched_at=?,progress='streaming' WHERE id=?").bind(Date.now(),lost.taskId).run()
     await stop();await open();await age(lost.taskId)
     assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,1)
   }

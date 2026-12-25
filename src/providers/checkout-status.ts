@@ -4,11 +4,12 @@ import { aliRequest, cents, wxRequest } from './domestic-client.ts'
 import { domesticAccount, domesticChannel, type DomesticChannel } from './domestic-refunds.ts'
 import { pay, refundBeforeGrant } from '../domain/commerce.ts'
 import type { Context, DomainState, Order } from '../domain/model.ts'
-import { ensure, first, object, string } from './http.ts'
+import { ensure, first, object, post, string } from './http.ts'
 import { paypalCents, paypalClient } from './paypal.ts'
 import { creemEvent } from './creem-subscriptions.ts'
 import { recurringEvent, stripeVersion } from './subscriptions.ts'
-import { providers, type Mutate, type ProviderEnv } from './types.ts'
+import { paymentConfig } from '../modules/billing/config.ts'
+import type { Mutate, ProviderEnv } from './types.ts'
 
 function match(ok: unknown): asserts ok { ensure(ok, '渠道记录与原订单不匹配，请联系商户核对', 409) }
 async function read(url: string, headers: Record<string, string>) {
@@ -24,13 +25,23 @@ function owned(s: DomainState, ctx: Context, id: string) {
 }
 
 // 仅从本地结账绑定取查询参数，返回链接和浏览器不能指定渠道、凭证或金额。
-async function paidReference(env: ProviderEnv, o: Order, provider: string, session: string) {
+async function paidReference(env: ProviderEnv, o: Order, provider: string, session: string, cancel: boolean) {
   const key = encodeURIComponent(session)
   const live = env.PAYMENT_TEST_MODE !== 'true'
   if (provider === 'stripe') {
     const p = await read('https://api.stripe.com/v1/checkout/sessions/' + key + '?expand[]=payment_intent.latest_charge',
       { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': stripeVersion })
     match(p.id === session && p.livemode === live && p.client_reference_id === o.id && p.mode === 'payment')
+    if (p.status === 'expired' && p.payment_status === 'unpaid') return { state: 'expired' as const }
+    if (cancel && p.status === 'open' && p.payment_status === 'unpaid') {
+      match(p.currency === 'usd' && p.amount_total === o.amount)
+      const closed = await post('https://api.stripe.com/v1/checkout/sessions/' + key + '/expire',
+        { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Stripe-Version': stripeVersion,
+          'Idempotency-Key': 'expire:' + session }, new URLSearchParams())
+      match(closed.id === session && closed.livemode === live && closed.client_reference_id === o.id &&
+        closed.status === 'expired' && closed.payment_status === 'unpaid')
+      return { state: 'expired' as const }
+    }
     if (p.status !== 'complete' || p.payment_status !== 'paid') return
     const intent = object(p.payment_intent), charge = object(intent.latest_charge)
     match(p.currency === 'usd' && p.amount_total === o.amount && intent.livemode === live && intent.currency === 'usd' &&
@@ -47,6 +58,7 @@ async function paidReference(env: ProviderEnv, o: Order, provider: string, sessi
     const unit = first(p.purchase_units)
     match(unit.custom_id === o.id && paypalCents(unit.amount) === o.amount)
     // 回跳是查询，不代替 webhook 捕获资金。授权或等待中的状态均不发放权益。
+    if (p.status === 'VOIDED' && !unit.payments) return { state: 'expired' as const }
     if (p.status !== 'COMPLETED') return
     const captures = object(unit.payments).captures
     match(Array.isArray(captures) && captures.length === 1)
@@ -169,16 +181,16 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
   const start = await mutate((s, c) => owned(s, c, id), { orderId: id })
   const binding = start.checkout, p = binding?.provider, session = binding?.sessionId
   if (start.status !== 'pending') return { status: start.status }
-  if (cancel) match(p === 'creem' && !binding?.automatic && session)
+  if (cancel) match(p && !binding?.automatic && (session || domesticChannel(p)))
   if (resumeKey) match(p === 'creem' && binding?.key === resumeKey && !binding.automatic && session)
   if(p && domesticChannel(p)){
-    ensure(providers(env).payments.includes(p),'该渠道暂不可查询',409)
+    ensure(paymentConfig(env).settlementChannels.includes(p),'该渠道暂不可查询',409)
     return domesticReturn(env,mutate,start,p)
   }
   if (!p || !session || !['stripe', 'paypal', 'creem'].includes(p)) return { status: 'awaiting-notice' }
-  ensure(providers(env).payments.includes(p), '该渠道暂不可查询', 409)
+  ensure(paymentConfig(env).settlementChannels.includes(p), '该渠道暂不可查询', 409)
   if (binding?.automatic) return recurringReturn(env,mutate,start,p,session)
-  const observed = await paidReference(env, start, p, session)
+  const observed = await paidReference(env, start, p, session, cancel)
   if (!observed) return { status: 'unconfirmed' }
   return mutate((s, c) => {
     const current = owned(s, c, id)
@@ -195,7 +207,7 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
         current.checkout.processing = true
         return {status:'processing'}
       }
-      if (cancel || (product.lifetime && observed.state === 'expired')) {
+      if ((cancel || product.lifetime?.id === current.planId) && observed.state === 'expired') {
         current.status = 'canceled'
         delete current.checkout.url
         delete current.checkout.processing
@@ -213,7 +225,8 @@ export async function reconcileCheckout(env: ProviderEnv, mutate: Mutate, id: st
   }, { orderId: id, settlement: true })
 }
 
-// Creem 无远程关单接口。本地只关闭经复查仍待付的订单，保留原会话用于迟到回执。
+// 买断订单在尚无收银台时可本地关闭。已绑定的订单只在原渠道确认失效后释放，
+// 防止新订单支付后仍收到上一笔会话的扣款。不能证明原单失效时仅返回查单结果。
 export async function cancelPurchase(env: ProviderEnv, mutate: Mutate, id: string) {
   const closed = await mutate((s,c) => {
     ensure(product.lifetime && c.user && !c.machine, '仅支持本人买断订单', 403)
@@ -221,7 +234,7 @@ export async function cancelPurchase(env: ProviderEnv, mutate: Mutate, id: strin
     ensure(row, '未找到本人订单', 404)
     if (row.status !== 'pending') return {status:row.status}
     if (row.checkout) {
-      ensure(!c.sandbox && row.checkout.provider==='creem' && row.checkout.sessionId && !row.checkout.automatic,
+      ensure(!c.sandbox && (row.checkout.sessionId || domesticChannel(row.checkout.provider)) && !row.checkout.automatic,
         '结账结果未知，请先查单',409)
       return null
     }

@@ -1,6 +1,6 @@
 import { AwsClient } from 'aws4fetch'
 import { check, type Settings } from './model.ts'
-import { uid, imageLimit, type ObjectStore } from './media-files.ts'
+import { uid, imageLimit, imageMime, type ObjectStore } from './media-files.ts'
 import { cloudflareBucketDomains, cloudflareR2Request } from './cloudflare-resources.ts'
 
 export type Bucket = {
@@ -91,7 +91,7 @@ export function storage(bucket: Bucket, token: () => Promise<string>) {
   function area(scope: string): ObjectStore {
     function path(id: string) {
       check(uid.test(id), '文件编号无效')
-      return 'site/' + scope + '/' + id + '.png'
+      return 'site/' + scope + '/' + id
     }
     return {
       async put(id, bytes) {
@@ -103,7 +103,12 @@ export function storage(bucket: Bucket, token: () => Promise<string>) {
           '站点文件需要未开放公网访问的存储桶',
           409,
         )
-        return put(path(id), bytes, 'image/png')
+        return put(path(id), bytes, imageMime(bytes))
+      },
+      async delete(id) {
+        const response = await request(path(id), 'DELETE')
+        await response.body?.cancel()
+        check(response.ok || response.status === 404, 'R2 文件删除失败', 502)
       },
       async get(id) {
         const response = await request(path(id), 'GET')
