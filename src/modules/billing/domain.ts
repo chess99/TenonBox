@@ -1,0 +1,119 @@
+import { wallet, credits } from '../../domain/credits.ts'
+import { subscription as renew } from '../../domain/subscription.ts'
+import { approvalQuote, catalog, membership, effectivePrices } from '../../domain/catalog.ts'
+import { promotionActions, promotionInput } from "../../domain/promotions.ts"
+import { catalogActions, expected, settings } from "../../domain/catalog.ts"
+import { trialActions } from "../../domain/trial.ts"
+import { checkout, pay, refund, subscription } from "../../domain/commerce.ts"
+import { expire } from "../../domain/credits.ts"
+import { publicOrder } from "../../domain/view.ts"
+import { check, day, log, mine, requireItem, type Order } from "../../domain/model.ts"
+import { grant, deduct } from "../../domain/credits.ts"
+import { int, operation, sandbox, str } from '../../domain/operation.ts'
+import { filters, page, query, read } from '../../domain/query.ts'
+import type { TenonModule } from '../../domain/module.ts'
+
+const orderId = str()
+function orderResult(order: Order) {
+  return { orderId: order.id, order: publicOrder(order) }
+}
+const id = str(), amount = int()
+const sensitive = { approval: true }
+
+const actions = [
+  ...trialActions,
+  ...promotionActions,
+  ...catalogActions,
+  operation("user", "billing.checkout", "创建订单", { planId: str(32) }, { ...expected, ...promotionInput },
+    (s, { user, now, providers }, a) => orderResult(checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a)), sensitive),
+  operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
+    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),
+  operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
+    sandbox(ctx)
+    const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
+    check(order.status === "pending", "订单已结算", 409)
+    return pay(s, order, ctx.now, "sandbox:" + order.id)
+  }, sensitive),
+  operation("system", "system.pay", "验证支付后入账",
+    { orderId, amount: int(100_000_000), currency: str(3, ["USD", "CNY"]), reference: str(256) }, {}, (s, { now }, a) => {
+      const order = requireItem(s.orders.find(o => o.id === a.orderId))
+      check(a.currency === (order.currency ?? "USD"), "支付币种不符", 409)
+      check(a.amount === order.amount, "支付金额不符", 409)
+      return pay(s, order, now, a.reference)
+    }),
+  operation("user", "billing.cancel", "取消到期续费", {}, {}, (s, { user, now }) => {
+    const sub = requireItem(s.subscriptions.find(x => x.userId === user.id))
+    check(!sub.stripeId && !sub.providerBinding, "请通过原支付渠道停止自动续费", 409)
+    check(sub.expiresAt > now && sub.canceledAt === undefined, "订阅未生效", 409)
+    sub.canceledAt = now
+    log(s, user.id, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, "订阅将在本期结束时终止", "已取消续费")
+  }, sensitive),
+  operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
+    const sub = subscription(s, user.id, now)
+    check(sub, "暂无订阅", 409)
+    return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))
+  }, sensitive),
+  operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
+    sandbox(ctx)
+    return refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), ctx.now)
+  }),
+  operation("system", "system.refund", "全额退款入账", { orderId }, {}, (s, { now }, a) =>
+    refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), now)),
+  operation("admin", "credits.grant", "为指定用户发放积分", { userId: id, amount },
+    { reason: str(200), days: int(3650) }, (s, { now, users }, a) => {
+      const user = requireItem(users.find(u => u.id === a.userId))
+      grant(s, user.id, now, a.amount, a.reason ?? "管理员发放", a.days ? now + a.days * day : undefined)
+      log(s, user.id, now, { kind: 'credits.granted' }, `管理员发放了 ${a.amount} 点积分`, "积分到账")
+    }),
+  operation("admin", "credits.deduct", "扣除指定用户的可用积分，不影响预占", { userId:id, amount, reason:str(200) }, {},
+    (s, { now,users }, a) => {
+      const user=requireItem(users.find(u=>u.id===a.userId))
+      const id=deduct(s,user.id,now,a.amount,a.reason)
+      log(s,user.id,now,{ kind:'credits.deducted',resourceId:id }, "管理员已扣除可用积分", "积分调整")
+      return { id, amount:a.amount }
+    }),
+]
+const queries = [
+  operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "redeem.list", "查询兑换码及使用次数", {}, { ...page, campaignId: str() }, (_s, _ctx, a) => a, read),
+  operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
+  operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, read),
+  operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,read),
+  operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
+  operation("admin", "redeem.codeClaims", "查询一枚兑换码的领取记录及撤销状态", { code: str() }, page,
+    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
+  operation("admin", "redeem.campaignClaims", "查询指定兑换活动的领取记录", { campaignId: str() }, page,
+    (_s, _ctx, a) => a, read),
+  operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
+    { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
+  operation("admin", "billing.periodReport", "按入账事件日期及币种比较两个等长期间",
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, read),
+  ...([
+    ['billing.subscriptions', '全站已登记的订阅', ['active','ending','expired']],
+    ['billing.creditLedger', '全站积分流水和已生效的到期', ['grant','reserve','consume','release','expire','refund','revoke','deduct']],
+  ] as const).map(([name, title, statuses]) => operation("admin", name, title, {},
+    { ...filters, status: str(16, [...statuses]) }, (_s,_ctx,a) => a, { ...read, browserOnly: true })),
+  operation("admin", "billing.signupCohorts", "按注册日比较完整观察窗内的账户转化",
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]), days: int(90) }, { source: str(32), country: str(7) },
+    (_s,_ctx,a) => a, { ...read, browserOnly: true }),
+  query("billing.payments", "查询支付记录，包括后续退回的付款", ["paid", "refunded"]),
+  query("billing.refunds", "查询全额退款记录", ["refunded"]),
+]
+
+export default {
+  name: 'billing',
+  actions, queries,
+  services: { wallet, subscription, settings, membership, approvalQuote, catalog, effectivePrices, expire },
+  fulfillment: [renew, credits],
+  signup(s, user, now) {
+    const { signupCredits, signupDays } = settings(s)
+    if (signupCredits) {
+      grant(s, user.id, now, signupCredits, "注册赠送", now + signupDays * day)
+      log(s, user.id, now, { kind: 'account.signup' }, `已收到 ${signupCredits} 点新用户积分，有效期 ${signupDays} 天`, "欢迎加入")
+      return true
+    }
+  },
+  beforeWrite(s, ctx) {
+    if (s.batches.length) expire(s, ctx.now)
+  },
+} satisfies TenonModule

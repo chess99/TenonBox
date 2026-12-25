@@ -18,11 +18,11 @@ export const bool = { type: "boolean" as const }
 // 仅允许明确列出的管理操作被委托。新增管理功能默认保持超级管理员专用。
 export const delegable = new Set([
   "admin.users", "admin.timeline", "site.health",
-  "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger", // @only billing
-  "billing.signupCohorts", "billing.periodReport", // @only billing
-  "ai.tasks", // @only ai
-  "ticket.list", "ticket.respond", "ticket.resolve", "ticket.reopenAny", // @only support
-  "post.publish", "post.remove", // @only content
+  "billing.orders", "billing.payments", "billing.refunds", "billing.subscriptions", "billing.creditLedger",
+  "billing.signupCohorts", "billing.periodReport",
+  "ai.tasks",
+  "ticket.list", "ticket.respond", "ticket.resolve", "ticket.reopenAny",
+  "post.publish", "post.remove",
 ])
 type Role = "user" | "admin" | "system"
 export type Operation = {

@@ -1,17 +1,19 @@
+import { installed } from './modules.gen.ts'
 import config from './product.json' with { type: 'json' }
 
 // 仅放入前后端都允许公开的配置。
 type Pair = [string, string]
-export const product: { brand: string; brandZh: string; home: string; preset: string; supportEmail?: string
+export type ProductConfig = { brand: string; brandZh: string; home: string; preset: string; supportEmail?: string
   /** 可选的单商品买断站。价格只用于首次初始化目录，后续以后台报价为准。 */
   lifetime?: { id: string; name: string; price: number; regular?: number }
   paymentChannels?: string[]
   emailOtp?: boolean
   selfServiceDeletion?: boolean
   externalApp?: { home: string[]; pricing: string[]; privacy: string[]; terms: string[] }
-  features: string[]; blocks?: string[]; launchTestimonial?: { author: string; quote: string[] }; launchCopy?: { title: string[]; summary: string[] } } = config
+  features: string[]; blocks?: string[]; launchTestimonial?: { author: string; quote: string[] }; launchCopy?: { title: string[]; summary: string[] } }
+export const product: ProductConfig = config
 export type Feature = 'ai' | 'billing' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
-export const enabled = (feature: Feature) => product.features.includes(feature)
+export const enabled = (feature: string) => installed(feature) && product.features.includes(feature)
 
 export function landingCopy(): { title: Pair; summary: Pair } {
   const directory = product.preset === 'directory' && enabled('showcase')
@@ -20,6 +22,10 @@ export function landingCopy(): { title: Pair; summary: Pair } {
   if (directory) return {
     title: ['发现下一件好作品。', 'Find your next discovery.'],
     summary: ['浏览经编辑审核的独立项目，也为自己的作品找到一席之地。', 'Explore independent projects reviewed by an editor, or submit one of your own.'],
+  }
+  if (enabled('billing') && product.lifetime) return {
+    title: [product.lifetime.name, product.lifetime.name],
+    summary: ['一次购买，永久使用。', 'One payment for lifetime access.'],
   }
   if (enabled('billing')) return {
     title: ['选合适的方案，按自己的节奏开始。', 'Start with the plan that fits.'],

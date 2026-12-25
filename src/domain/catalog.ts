@@ -5,10 +5,8 @@ import { bool, int, operation, str } from "./operation.ts"
 import { grant } from "./credits.ts"
 
 export const settings = (s: DomainState) => s.settings ?? { signupCredits: product.lifetime ? 0 : 30, signupDays: 30, submissionPrice }
-// @module affiliate
 export const policy = (s: DomainState): Policy => s.policy ??
   { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
-// @end
 
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
   const single = product.lifetime
@@ -94,7 +92,6 @@ export const catalogActions = [
     s.settings = a
     log(s, user.id, now, { kind: 'settings.billing' }, "已调整注册赠送和展示申请价格")
   }),
-  // @module affiliate
   operation("admin", "affiliate.configure", "设置推广分佣与提现规则", {
     mode: str(8, ["first", "firstN", "all"]), firstN: int(1000), basisPoints: int(10000, 0),
     freezeDays: int(365, 0), minimum: int(10_000_000),
@@ -102,7 +99,6 @@ export const catalogActions = [
     s.policy = { ...a, mode: a.mode as Policy["mode"] }
     log(s, user.id, now, { kind: 'settings.commission' }, "已调整推广分佣与提现规则")
   }),
-  // @end
   operation("admin", "billing.gift", "赠送限时会员及方案积分", {
     userId: str(), planId: str(32), memberDays: int(3650),
   }, {}, (s, { now, users }, a) => {

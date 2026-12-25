@@ -3,7 +3,7 @@
 export const core = {
   tables: [
     'tenon_meta', 'schema_migrations', 'tenon_limits', 'app_config', 'credentials', 'users', 'signup_origins', 'workspaces', 'workspace_members',
-    'identity_invitations', 'identity_challenges', 'identity_users', 'identity_sessions', 'identity_accounts', 'identity_verifications', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
+    'identity_invitations', 'identity_challenges', 'identity_sessions', 'identity_accounts', 'identity_verifications', 'verification_codes', 'roles', 'user_roles', 'idempotency_receipts', 'audit_logs',
     'outbox_deliveries', 'timeline_events', 'inbox_messages',
   ],
   operations: [
@@ -12,12 +12,13 @@ export const core = {
   ],
 }
 
-type ModuleSpec = {
+export type ModuleSpec = {
   deps: string[]
   tables: string[]
   operations: string[]
   platformActions?: string[]
   routes: string[]
+  shared?: string[]
   files: string[]
   npmDeps: string[]
 }
@@ -32,17 +33,22 @@ export const modules: Record<string, ModuleSpec> = {
     ],
     routes: ['/', '/create', '/chat', '/studio'],
     files: [
+      'src/modules/ai/domain.ts', 'src/modules/ai/store.ts', 'src/modules/ai/search.ts', 'src/modules/ai/schema.sqlite.ts',
+      'src/modules/ai/schema.pg.ts', 'src/modules/ai/migrations.ts', 'src/modules/ai/ui.tsx',
+      'src/modules/ai/admin.tsx', 'src/modules/ai/config.ts', 'src/modules/ai/providers.ts',
+      'src/routes/{-$locale}.chat.tsx', 'src/routes/{-$locale}.studio.tsx', 'src/routes/{-$locale}.create.tsx',
       'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
       'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
       'src/ui/RichAnswer.tsx', 'src/ui/StreamTurn.tsx', 'src/platform/chat-stream.ts', 'src/providers/chat-stream.ts', 'src/platform/chat-stream.test.ts',
       'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/providers/storage.ts',
     ],
+    shared: ['src/domain/art.ts', 'src/ui/art.ts'],
     npmDeps: ['remark-gfm','highlight.js'],
   },
   billing: {
     deps: [],
     tables: [
-      'promotions', 'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger',
+      'promotions', 'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger', 'credit_balances',
       'trial_invitations', 'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
     ],
     operations: [
@@ -54,16 +60,20 @@ export const modules: Record<string, ModuleSpec> = {
     ],
     routes: ['/billing', '/pricing'],
     files: [
+      'src/modules/billing/domain.ts', 'src/modules/billing/store.ts', 'src/modules/billing/search.ts', 'src/modules/billing/schema.sqlite.ts',
+      'src/modules/billing/schema.pg.ts', 'src/modules/billing/migrations.ts', 'src/modules/billing/ui.tsx',
+      'src/modules/billing/admin.tsx', 'src/modules/billing/config.ts', 'src/modules/billing/providers.ts',
+      'src/modules/billing/records.tsx', 'src/modules/billing/benefits.tsx', 'src/routes/{-$locale}.billing.tsx',
       'src/ui/BusinessInsights.tsx', 'src/platform/db/business-insights.ts', 'src/platform/business-insights.test.ts', 'tests/business-insights.spec.ts', 'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/stripe-refunds.test.ts', 'src/platform/merchant-refunds.test.ts', 'src/platform/concurrency.test.ts',
       'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts', 'tests/stripe-refund.spec.ts',
       'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
       'src/domain/promotions.ts', 'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
       'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
-      'src/ui/PromoBuyer.tsx', 'src/ui/Promotions.tsx', 'src/ui/Pricing.tsx', 'src/routes/pricing.tsx',
+      'src/ui/PromoBuyer.tsx', 'src/ui/Promotions.tsx', 'src/ui/Pricing.tsx', 'src/routes/{-$locale}.pricing.tsx',
       'src/providers/creem-amounts.ts', 'src/providers/creem-subscriptions.ts', 'src/providers/merchant-refund.ts', 'src/providers/checkout-status.ts', 'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/stripe-refunds.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
-      'src/providers/domestic.ts', 'src/providers/domestic-client.ts', 'src/providers/domestic-refunds.ts', 'src/providers/qr.ts',
+      'src/providers/domestic.ts', 'src/providers/domestic-client.ts', 'src/providers/domestic-refunds.ts', 'src/providers/http.ts', 'src/providers/qr.ts', 'src/providers/refund.ts',
     ],
-    npmDeps: [],
+    npmDeps: ['qrcode-generator'],
   },
   content: {
     deps: [],
@@ -72,10 +82,14 @@ export const modules: Record<string, ModuleSpec> = {
     // /blog 同时管辖文章详情 /blog/<slug>。
     routes: ['/cases', '/blog'],
     files: [
+      'src/modules/content/domain.ts', 'src/modules/content/store.ts', 'src/modules/content/search.ts', 'src/modules/content/schema.sqlite.ts',
+      'src/modules/content/schema.pg.ts', 'src/modules/content/migrations.ts', 'src/modules/content/ui.tsx',
+      'src/modules/content/admin.tsx', 'src/modules/content/publication.ts',
       'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
       'src/platform/editorial.ts','src/platform/post-categories.ts','src/ui/CategoryCatalog.tsx', 'src/platform/editorial.test.ts', 'src/ui/EditorialDesk.tsx', 'src/ui/Journal.tsx', 'src/domain/posts.ts',
-      'src/routes/blog.index.tsx', 'src/routes/blog.$slug.tsx', 'src/routes/cases.tsx',
+      'src/routes/{-$locale}.blog.index.tsx', 'src/routes/{-$locale}.blog.$slug.tsx', 'src/routes/{-$locale}.cases.tsx',
     ],
+    shared: ['src/domain/art.ts', 'src/ui/art.ts'],
     npmDeps: ['mdast-util-from-markdown'],
   },
   showcase: {
@@ -84,8 +98,11 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
     files: [
+      'src/modules/showcase/domain.ts', 'src/modules/showcase/store.ts', 'src/modules/showcase/search.ts', 'src/modules/showcase/schema.sqlite.ts',
+      'src/modules/showcase/schema.pg.ts', 'src/modules/showcase/migrations.ts', 'src/modules/showcase/ui.tsx',
+      'src/modules/showcase/admin.tsx',
       'src/domain/showcase.test.ts', 'src/platform/showcase.test.ts', 'tests/showcase.spec.ts',
-      'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'src/routes/showcase.tsx',
+      'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'src/routes/{-$locale}.showcase.tsx',
     ],
     npmDeps: [],
   },
@@ -95,6 +112,9 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['affiliate.apply', 'affiliate.review', 'affiliate.channel', 'affiliate.channelState', 'affiliate.portal', 'affiliate.applications', 'affiliate.payoutExport', 'affiliate.lines', 'affiliate.myLines', 'affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
     routes: ['/rewards'],
     files: [
+      'src/modules/affiliate/domain.ts', 'src/modules/affiliate/store.ts', 'src/modules/affiliate/search.ts', 'src/modules/affiliate/schema.sqlite.ts',
+      'src/modules/affiliate/schema.pg.ts', 'src/modules/affiliate/migrations.ts', 'src/modules/affiliate/ui.tsx',
+      'src/modules/affiliate/admin.tsx', 'src/routes/{-$locale}.rewards.tsx',
       'tests/affiliate.spec.ts', 'src/ui/PartnerOps.tsx', 'src/platform/db/affiliate-lines.ts', 'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
       'src/domain/affiliate.ts', 'src/ui/Rewards.tsx',
     ],
@@ -106,6 +126,9 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.reopen', 'ticket.reopenAny', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
     files: [
+      'src/modules/support/domain.ts', 'src/modules/support/store.ts', 'src/modules/support/search.ts', 'src/modules/support/schema.sqlite.ts',
+      'src/modules/support/schema.pg.ts', 'src/modules/support/migrations.ts', 'src/modules/support/ui.tsx',
+      'src/modules/support/admin.tsx', 'src/routes/{-$locale}.support.tsx',
       'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',
       'src/platform/ticket-files.ts', 'src/ui/TicketFiles.tsx', 'src/ui/Support.tsx', 'src/domain/support.ts',
     ],
@@ -118,6 +141,10 @@ export const modules: Record<string, ModuleSpec> = {
     platformActions: ['agent.create', 'agent.revoke', 'serviceAccount.create', 'serviceAccount.rotate', 'approval.decide'],
     routes: ['/keys', '/api-explorer'],
     files: [
+      'src/modules/agents/domain.ts', 'src/modules/agents/store.ts', 'src/modules/agents/search.ts', 'src/modules/agents/schema.sqlite.ts',
+      'src/modules/agents/schema.pg.ts', 'src/modules/agents/migrations.ts', 'src/modules/agents/ui.tsx',
+      'src/modules/agents/admin.tsx', 'src/modules/agents/mcp.ts', 'src/routes/{-$locale}.api-explorer.tsx',
+      'src/routes/{-$locale}.keys.tsx',
       'src/platform/agents.test.ts', 'src/platform/mcp-guide.mjs', 'src/platform/mcp-server.mjs', 'cli/mcp-stdio.mjs', 'cli/site-ops.mjs', 'src/contracts/mcp-client.mjs', 'tests/mcp-transports.mjs', 'tests/agents.spec.ts',
       'src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx',
     ],
@@ -126,6 +153,8 @@ export const modules: Record<string, ModuleSpec> = {
 }
 
 export const allModules = Object.keys(modules)
+export const operationOwners = new Map(allModules.flatMap(key =>
+  [...modules[key].operations, ...modules[key].platformActions ?? []].map(name => [name, key] as const)))
 export const tableOwners: ReadonlyMap<string, string> = new Map(allModules.flatMap(key => modules[key].tables.map(table => [table, key])))
 
 export function validateModules(names: readonly string[]) {
@@ -144,10 +173,15 @@ export function selectModules(base: readonly string[], include: readonly string[
     if (include.includes(key) && exclude.includes(key)) throw new Error('不能同时添加和排除 ' + key)
   }
   const selected = new Set(base)
+  const visiting = new Set<string>()
   function add(key: string) {
-    if (selected.has(key)) return
+    if (visiting.has(key)) throw new Error('模块依赖存在环 ' + key)
+    if (!Object.hasOwn(modules, key)) throw new Error('未知模块 ' + key)
+    visiting.add(key)
+    if (selected.has(key)) { visiting.delete(key); return }
     for (const dep of modules[key].deps) add(dep)
     selected.add(key)
+    visiting.delete(key)
   }
   include.forEach(add)
   exclude.forEach(key => selected.delete(key))

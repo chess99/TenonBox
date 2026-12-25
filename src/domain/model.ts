@@ -25,16 +25,14 @@ export type Policy = {
   freezeDays: number
   minimum: number
 }
-// @module billing
 export const plans = [
   { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
   { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
   { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
 ] as const
-// @end
 export const historySize = 20
-export const submissionPrice = 500 // @only billing
-export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 } // @only ai
+export const submissionPrice = 500
+export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 }
 export const day = 86_400_000
 type Owned = { id: string; userId: string; createdAt: number }
 export type RefundPeriod = "keep" | "withdraw"
@@ -46,7 +44,7 @@ export type StripeRefundRecord = {
   observedRefund?: boolean
   state: "none" | "unknown" | "pending" | "partial" | "failed" | "review" | "succeeded"
   refundId?: string
-  request?: { key: string; actor: string; at: number; period: RefundPeriod }
+  request?: { key: string; actor: string; at: number; lastAttemptAt?: number; period: RefundPeriod }
   effects?: { credits: number; period: RefundPeriod | "none"; commission: number; frozenCommission?: boolean; futureOffset?: number; rejectedWithdrawals: number; showcase: boolean }
 }
 export type Promotion = { id: string; planId: string; basisPoints:number; startsAt:number; expiresAt:number; status:"active"|"paused"; createdAt:number }
@@ -95,7 +93,6 @@ export type Task = Owned & {
   error?: string
   output?: string
   chatModel?: string
-  chatDraft?: string
   dispatchedAt?: number
   conversationId?: string
   provider?: string
@@ -104,7 +101,6 @@ export type Task = Owned & {
   nextPollAt?: number
   pollingAt?: number
 }
-// @module ai
 // 已派发但缺少可查询编号时，缩短等待时间且不再派发。
 export const dispatchTimeout = 300_000
 export const taskTimeout = 3_600_000
@@ -112,7 +108,6 @@ export function taskTimedOut(task: Task, now: number) {
   const limit = task.dispatchedAt !== undefined && !task.predictionId ? dispatchTimeout : taskTimeout
   return now - (task.dispatchedAt ?? task.createdAt) > limit
 }
-// @end
 
 type Entry = Owned & {
   amount: number
@@ -123,11 +118,9 @@ type Entry = Owned & {
 type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; startsAt?: number; source: "gift" | "code"
 }
-// @module ai
 export function taskResult({ id, status, error }: Task) {
   return { taskId: id, status, pending: status === "pending", ...(status === "failed" && error && { error }) }
 }
-// @end
 
 // Only opaque server-issued IDs, enumerated roles/channels and settled minor units may cross into chat notifications.
 export type EventFacts = {
@@ -148,6 +141,7 @@ export type RedemptionClaim = {
   code: string; userId: string; claimedAt: number
   rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
 }
+export type Article = Owned & { title: string; body: string; slug: string; category?: string; updatedAt: number }
 export type DomainState = {
   conversationSummaries?: { userId: string; items: ConversationSummary[] }
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。
@@ -177,7 +171,8 @@ export type DomainState = {
   batches: Batch[]
   ledger: Entry[]
   tasks: Task[]
-  posts: (Owned & { title: string; body: string; slug: string; category?: string; updatedAt: number })[]
+  article?: Article
+  publication?: { article: Article; version?: number; archive: boolean; editor: string }
   tickets: (Owned & {
     subject: string
     hasEarlier?: boolean
@@ -215,7 +210,7 @@ export type DomainState = {
 
 export function initial(): DomainState {
   return {
-    events: [], orders: [], subscriptions: [], batches: [], ledger: [], tasks: [], posts: [], tickets: [],
+    events: [], orders: [], subscriptions: [], batches: [], ledger: [], tasks: [], tickets: [],
     submissions: [], referrals: [], codes: [], withdrawals: [], timeline: [], outbox: [],
   }
 }

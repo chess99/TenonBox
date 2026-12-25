@@ -3,7 +3,7 @@ import { check, log, mine, owned, requireItem } from "./model.ts"
 import { applyPromotion, matchPromotion, type AcceptedPromotion } from "./promotions.ts"
 import { catalog, checkQuote } from "./catalog.ts"
 import type { DomainState, Order } from "./model.ts"
-import { affiliate } from "./affiliate.ts" // @only affiliate
+import { services } from "./modules.gen.ts"
 import { expire } from "./credits.ts"
 import { fulfill } from "./fulfillment.ts"
 
@@ -104,10 +104,8 @@ export function refundBeforeGrant(s: DomainState, order: Order, reference: strin
   order.paidAt = now
   order.refundedAt = now
   order.status = "refunded"
-  // @module showcase
   const entry = s.submissions.find(item => item.orderId === order.id)
   if (entry?.status === "unpaid") entry.status = "rejected"
-  // @end
   log(s, order.userId, now, {kind:"order.refunded", resourceId:order.id}, "此订单在开通前已全额退款")
   recordRefund(s, order, now)
 }
@@ -133,13 +131,11 @@ export function confirmProviderRefund(s: DomainState, order: Order, now: number,
     period: order.subscriptionId ? proof.request?.period ?? "keep" : "none",
     rejectedWithdrawals: pending.filter(w => (w.status as string) === "rejected").length,
     showcase: entry?.status === "rejected" }
-  // @module affiliate
-  if (order.commission) {
+  if (order.commission && services.affiliate) {
     proof.effects.frozenCommission = (order.commission.availableAt ?? 0) > now
     // 提现按账户汇总；仅报告退款后尚待未来佣金抵扣的余额，不把某笔转账归因于此订单。
-    proof.effects.futureOffset = Math.max(0, -affiliate(s, order.commission.userId, now).available)
+    proof.effects.futureOffset = Math.max(0, -services.affiliate(s, order.commission.userId, now).available)
   }
-  // @end
 }
 
 export type Invoice = {

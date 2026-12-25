@@ -19,7 +19,7 @@ test("佣金超提、退款撤销未支付申请、已付追缴", { skip: !enabl
     if (paid) run(admin, "affiliate.decide", { ...id, approve: true })
     run(admin, "billing.refund", ref)
     assert.throws(() => run(admin, "affiliate.decide", { ...id, approve: true }))
-    assert.equal(state(b).affiliate.available, paid ? -180 : 0)
+    assert.equal(state(b).affiliate!.available, paid ? -180 : 0)
   }
 })
 
@@ -37,24 +37,24 @@ test("首购、前 N 笔、佣金取整、解冻边界、提现门槛、退款�
     return ref
   }
   const first = buy()
-  assert.equal(state(b).affiliate.frozen, 179)
+  assert.equal(state(b).affiliate!.frozen, 179)
   run(admin, "billing.refund", first)
   buy()
-  assert.equal(state(b).affiliate.frozen, 0)
+  assert.equal(state(b).affiliate!.frozen, 0)
   run(admin, "affiliate.configure", { ...rules, firstN: 3, mode: "firstN" })
   buy()
   buy()
-  assert.equal(state(b).affiliate.frozen, 179)
+  assert.equal(state(b).affiliate!.frozen, 179)
   run(admin, "affiliate.configure", { ...rules, mode: "all", freezeDays: 0, basisPoints: 0 })
   buy()
   ctx.now += 2 * day - 1
   const withdraw = (amount: number) => run(b, "affiliate.withdraw", { amount, account: "bank" })
   assert.throws(() => withdraw(179))
   ctx.now++
-  assert.equal(state(b).affiliate.available, 179)
+  assert.equal(state(b).affiliate!.available, 179)
   assert.throws(() => withdraw(149))
   withdraw(150)
-  assert.equal(state(b).affiliate.available, 29)
+  assert.equal(state(b).affiliate!.available, 29)
 })
 
 test("Stripe 全额确认后区分冻结、可提、待打款和已打款，不重复支付或追回外部款项", {
@@ -77,7 +77,7 @@ test("Stripe 全额确认后区分冻结、可提、待打款和已打款，不�
     assert.equal(o.stripeRefund.effects?.frozenCommission, stage === "frozen")
     assert.equal(o.stripeRefund.effects?.futureOffset, stage === "paid" ? 180 : 0)
     assert.equal(o.stripeRefund.effects?.rejectedWithdrawals, stage === "pending" ? 1 : 0)
-    const result = state(b).affiliate
+    const result = state(b).affiliate!
     assert.equal(result.frozen, 0); assert.equal(result.pending, 0)
     assert.equal(result.available, stage === "paid" ? -180 : 0)
     assert.equal(result.paid, stage === "paid" ? 180 : 0)
