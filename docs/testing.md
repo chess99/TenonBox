@@ -111,7 +111,7 @@ git diff --check
 | `node --import tsx --test tests/mcp-transports.mjs`（agents + content） | 官方 SDK 客户端分别连接真实本机 HTTP 端口、子进程 stdio，验证预览、人工批准、轮换、撤销和托管指南；构建 Worker 后加环境变量 `TENON_MCP_WORKER=1`，同一官方客户端再验本地 workerd 和 D1 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
-根目录验收数据以默认 studio 产品为基准。定制功能后同步调整产品级验收场景。`minimal` 和 `studio` 在各自的生成目录执行 `npm ci --offline`，其余组合复用发行源的依赖；先在发行源完成 `npm ci` 以填充本机 npm 缓存。
+根目录验收采用默认 studio 配置。定制功能后同步调整产品级场景。预设矩阵在每个生成项目中独立执行 `npm ci --prefer-offline`，加装模块后再按新锁文件安装。脚本优先读取本机 npm 缓存，缺少包时需要访问配置的 registry。`minimal` 运行账户和会话浏览器测试，`launch`、`directory` 运行品牌首页和注册流程测试。
 
 ## 真实服务验收
 

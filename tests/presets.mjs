@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {spawn,spawnSync,execFileSync,execSync} from 'node:child_process'
-import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,symlinkSync,rmSync} from 'node:fs'
+import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
 import {resolve,join,dirname} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -95,7 +95,11 @@ function unitTests(dir){
 
 async function checkUpgrade(dir,users){
   const added=tool('add','billing,affiliate','--dir',dir,'--source',source)
-  assert.ok(added.ok && added.plan.add.includes('src/routes/{-$locale}.pricing.tsx'))
+  assert.ok(added.ok)
+  for (const name of ['billing','affiliate']) {
+    for (const file of modules[name].files) assert.ok(added.plan.add.includes(file),file)
+  }
+  install(dir)
   assert(tool('check','--dir',dir,'--source',source).ok)
   execSync('npm run check:arch',{cwd:dir,stdio:'inherit',windowsHide:true})
   build(dir)
@@ -131,6 +135,10 @@ async function checkUpgrade(dir,users){
     for(const account of [first,second,referred])await account.client.close()
     console.log('minimal 加装计费与推广，旧账户购买、新用户返佣通过')
   })
+}
+
+function install(dir){
+  execSync('npm ci --prefer-offline --no-audit --no-fund',{cwd:dir,stdio:'inherit',windowsHide:true})
 }
 
 function build(dir){
@@ -169,6 +177,11 @@ function checkProject(dir,framework,name,features){
       assert.equal(existsSync(join(dir,file)),included,dir+' '+file)
       assert.equal(Object.hasOwn(manifest.files,file),included,file)
     }
+    for(const file of spec.shared ?? []){
+      const included=features.some(feature=>modules[feature].shared?.includes(file))
+      assert.equal(existsSync(join(dir,file)),included,dir+' '+file)
+      assert.equal(Object.hasOwn(manifest.files,file),included,file)
+    }
     for(const dep of spec.npmDeps){
       const required=features.some(feature=>modules[feature].npmDeps.includes(dep))
       const declared = (manifest) => ['dependencies', 'devDependencies'].some(group => Object.hasOwn(manifest[group] ?? {}, dep))
@@ -198,16 +211,16 @@ try{
  for(const [name,features] of Object.entries(tests)){
   if(requested.length && !requested.includes(name))continue
   const dir=join(root,name)
+  console.log('验证预设',name)
   assert(tool('create',dir,'--preset',...presetArgs(name),'--source',source).ok)
   assert(!['.git','.env','.dev.vars','dist','.data','node_modules'].some(file=>existsSync(join(dir,file))))
   if(name==='minimal')writeFileSync(join(dir,'src/ui/ReviewPage.tsx'),'export const ReviewPage = () => <main />')
-  if(name==='minimal' || name==='studio') execSync('npm ci --offline --no-audit --no-fund',{cwd:dir,stdio:'inherit',windowsHide:true})
-  else symlinkSync(resolve('node_modules'),join(dir,'node_modules'),'junction')
+  install(dir)
   const {files,pkg}=checkProject(dir,'start',name,features)
   build(dir)
   if(name==='minimal'||name==='noSupport')unitTests(dir)
-  if(name==='minimal'){
-    execFileSync(process.execPath,[join(dir,'node_modules/@playwright/test/cli.js'),'test','tests/core.spec.ts'],{
+  if(['minimal','launch','directory'].includes(name)){
+    execFileSync(process.execPath,[join(dir,'node_modules/@playwright/test/cli.js'),'test', name==='minimal'?'tests/core.spec.ts':'tests/launch.spec.ts'],{
       cwd:dir,env:{...process.env,PLAYWRIGHT_CHANNEL:channel,TENON_E2E_PORT:await freePort()},stdio:'inherit',windowsHide:true,
     })
   }
