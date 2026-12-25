@@ -1,4 +1,4 @@
-import { ticketFiles } from '../../platform/ticket-files.ts'
+import { ticketFiles } from './platform/ticket-files.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''

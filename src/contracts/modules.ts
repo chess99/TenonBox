@@ -26,7 +26,10 @@ export type ModuleSpec = {
   npmDeps: string[]
 }
 
-export const modules: Record<string, ModuleSpec> = {
+// 模块实现与单测采用模块内的相对路径。框架、命令行和集成测试在各自约定的入口目录。
+type Definition = ModuleSpec & { entries: string[] }
+export const entryFiles = ['domain.ts', 'store.ts', 'search.ts', 'schema.sqlite.ts', 'schema.pg.ts', 'migrations.ts', 'ui.tsx']
+const definitions: Record<string, Definition> = {
   ai: {
     deps: ['billing'],
     tables: ['tasks', 'task_holds'],
@@ -36,16 +39,19 @@ export const modules: Record<string, ModuleSpec> = {
     ],
     routes: ['/', '/create', '/chat', '/studio'],
     files: [
-      'src/modules/ai/domain.ts', 'src/modules/ai/settlement.ts', 'src/modules/ai/store.ts', 'src/modules/ai/search.ts', 'src/modules/ai/schema.sqlite.ts',
-      'src/modules/ai/schema.pg.ts', 'src/modules/ai/migrations.ts', 'src/modules/ai/ui.tsx',
-      'src/modules/ai/admin.tsx', 'src/modules/ai/config.ts', 'src/modules/ai/providers.ts',
-      'src/routes/{-$locale}.chat.tsx', 'src/routes/{-$locale}.studio.tsx', 'src/routes/{-$locale}.create.tsx',
-      'src/domain/ai.test.ts', 'src/platform/ai.test.ts', 'src/providers/models.test.ts', 'tests/ai.spec.ts',
-      'src/domain/generation.ts', 'src/domain/render.ts', 'src/providers/models.ts', 'src/providers/queue.ts',
-      'src/ui/RichAnswer.tsx', 'src/ui/StreamTurn.tsx', 'src/platform/chat-stream.ts', 'src/providers/chat-stream.ts', 'src/platform/chat-stream.test.ts',
-      'src/ui/Creator.tsx', 'src/ui/Chat.tsx', 'src/providers/storage.ts',
+      'config.ts', 'providers.ts',
+      'domain/ai.test.ts', 'domain/generation.ts', 'domain/render.ts', 'domain/samples.ts',
+      'domain/settlement.ts',
+      'platform/ai.test.ts', 'platform/chat-stream.test.ts', 'platform/chat-stream.ts',
+      'providers/chat-stream.ts', 'providers/models.test.ts', 'providers/models.ts', 'providers/queue.ts',
+      'providers/storage.ts',
+      'ui/Admin.tsx', 'ui/Chat.tsx', 'ui/Creator.tsx', 'ui/RichAnswer.tsx', 'ui/StreamTurn.tsx',
     ],
-    shared: ['src/domain/art.ts', 'src/ui/art.ts'],
+    entries: [
+      'src/routes/{-$locale}.chat.tsx', 'src/routes/{-$locale}.studio.tsx',
+      'src/routes/{-$locale}.create.tsx', 'tests/ai.spec.ts',
+    ],
+    shared: ['src/components/blocks/admin-records.tsx', 'src/providers/http.ts', 'src/domain/art.ts'],
     npmDeps: ['remark-gfm','highlight.js'],
   },
   billing: {
@@ -63,19 +69,28 @@ export const modules: Record<string, ModuleSpec> = {
     ],
     routes: ['/billing', '/pricing'],
     files: [
-      'src/modules/billing/domain.ts', 'src/modules/billing/store.ts', 'src/modules/billing/search.ts', 'src/modules/billing/schema.sqlite.ts',
-      'src/modules/billing/schema.pg.ts', 'src/modules/billing/migrations.ts', 'src/modules/billing/ui.tsx',
-      'src/modules/billing/admin.tsx', 'src/modules/billing/config.ts', 'src/modules/billing/providers.ts',
-      'src/modules/billing/records.tsx', 'src/modules/billing/benefits.tsx', 'src/routes/{-$locale}.billing.tsx',
-      'src/ui/BusinessInsights.tsx', 'src/platform/db/business-insights.ts', 'src/platform/business-insights.test.ts', 'tests/business-insights.spec.ts', 'src/ui/PeriodReport.tsx', 'src/platform/db/period-report.ts', 'src/domain/billing.test.ts', 'src/platform/billing.test.ts', 'src/platform/stripe-refunds.test.ts', 'src/platform/merchant-refunds.test.ts', 'src/platform/concurrency.test.ts',
-      'src/providers/payments.test.ts', 'src/providers/domestic.test.ts', 'tests/billing.spec.ts', 'tests/stripe-refund.spec.ts',
-      'src/domain/trial.ts', 'src/ui/Rights.tsx', 'src/platform/trial.test.ts', 'tests/rights.spec.ts',
-      'src/domain/promotions.ts', 'src/domain/catalog.ts', 'src/ui/AdminCommerce.tsx', 'src/ui/StripeRefund.tsx', 'src/domain/commerce.ts', 'src/domain/credits.ts', 'src/domain/subscription.ts',
-      'src/domain/fulfillment.ts', 'src/domain/fulfillment.modules.ts', 'src/ui/Billing.tsx',
-      'src/ui/PromoBuyer.tsx', 'src/ui/Promotions.tsx', 'src/ui/Pricing.tsx', 'src/routes/{-$locale}.pricing.tsx',
-      'src/providers/creem-amounts.ts', 'src/providers/creem-subscriptions.ts', 'src/providers/merchant-refund.ts', 'src/providers/checkout-status.ts', 'src/providers/fixtures.ts', 'src/providers/payments.ts', 'src/providers/stripe-refunds.ts', 'src/providers/paypal.ts', 'src/providers/subscriptions.ts',
-      'src/providers/domestic.ts', 'src/providers/domestic-client.ts', 'src/providers/domestic-refunds.ts', 'src/providers/http.ts', 'src/providers/qr.ts', 'src/providers/refund.ts',
+      'config.ts', 'providers.ts',
+      'domain/billing.test.ts', 'domain/catalog.ts', 'domain/commerce.ts', 'domain/credits.ts',
+      'domain/fulfillment.modules.ts', 'domain/fulfillment.ts', 'domain/promotions.ts',
+      'domain/subscription.ts', 'domain/trial.ts',
+      'platform/billing.test.ts', 'platform/business-insights.test.ts', 'platform/concurrency.test.ts',
+      'platform/merchant-refunds.test.ts', 'platform/stripe-refunds.test.ts', 'platform/trial.test.ts',
+      'platform/db/business-insights.ts', 'platform/db/period-report.ts',
+      'providers/checkout-status.ts', 'providers/creem-amounts.ts', 'providers/creem-subscriptions.ts',
+      'providers/domestic-client.ts', 'providers/domestic-refunds.ts', 'providers/domestic.test.ts',
+      'providers/domestic.ts', 'providers/fixtures.ts', 'providers/gateway.ts',
+      'providers/merchant-refund.ts', 'providers/payments.test.ts', 'providers/payments.ts',
+      'providers/paypal.ts', 'providers/qr.ts', 'providers/refund.ts', 'providers/stripe-refunds.ts',
+      'providers/subscriptions.ts',
+      'ui/Admin.tsx', 'ui/AdminCommerce.tsx', 'ui/Benefits.tsx', 'ui/Billing.tsx',
+      'ui/BusinessInsights.tsx', 'ui/PeriodReport.tsx', 'ui/Pricing.tsx', 'ui/PromoBuyer.tsx',
+      'ui/Promotions.tsx', 'ui/Records.tsx', 'ui/Rights.tsx', 'ui/StripeRefund.tsx',
     ],
+    entries: [
+      'src/routes/{-$locale}.billing.tsx', 'tests/business-insights.spec.ts', 'tests/billing.spec.ts',
+      'tests/stripe-refund.spec.ts', 'tests/rights.spec.ts', 'src/routes/{-$locale}.pricing.tsx',
+    ],
+    shared: ['src/components/blocks/admin-records.tsx', 'src/providers/http.ts'],
     npmDeps: ['qrcode-generator'],
   },
   content: {
@@ -85,14 +100,16 @@ export const modules: Record<string, ModuleSpec> = {
     // /blog 同时管辖文章详情 /blog/<slug>。
     routes: ['/cases', '/blog'],
     files: [
-      'src/modules/content/domain.ts', 'src/modules/content/store.ts', 'src/modules/content/search.ts', 'src/modules/content/schema.sqlite.ts',
-      'src/modules/content/schema.pg.ts', 'src/modules/content/migrations.ts', 'src/modules/content/ui.tsx',
-      'src/modules/content/admin.tsx', 'src/modules/content/publication.ts',
-      'src/domain/content.test.ts', 'src/platform/content.test.ts', 'tests/content.spec.ts',
-      'src/platform/editorial.ts','src/platform/post-categories.ts','src/ui/CategoryCatalog.tsx', 'src/platform/editorial.test.ts', 'src/ui/EditorialDesk.tsx', 'src/ui/Journal.tsx', 'src/domain/posts.ts',
-      'src/routes/{-$locale}.blog.index.tsx', 'src/routes/{-$locale}.blog.$slug.tsx', 'src/routes/{-$locale}.cases.tsx',
+      'domain/content.test.ts', 'domain/posts.ts',
+      'platform/content.test.ts', 'platform/editorial.test.ts', 'platform/editorial.ts',
+      'platform/post-categories.ts', 'platform/publication.ts',
+      'ui/CategoryCatalog.tsx', 'ui/EditorialDesk.tsx', 'ui/Journal.tsx',
     ],
-    shared: ['src/domain/art.ts', 'src/ui/art.ts'],
+    entries: [
+      'tests/content.spec.ts', 'src/routes/{-$locale}.blog.index.tsx',
+      'src/routes/{-$locale}.blog.$slug.tsx', 'src/routes/{-$locale}.cases.tsx',
+    ],
+    shared: ['src/domain/art.ts'],
     npmDeps: ['mdast-util-from-markdown'],
   },
   showcase: {
@@ -102,11 +119,12 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
     files: [
-      'src/modules/showcase/domain.ts', 'src/modules/showcase/store.ts', 'src/modules/showcase/search.ts', 'src/modules/showcase/schema.sqlite.ts',
-      'src/modules/showcase/schema.pg.ts', 'src/modules/showcase/migrations.ts', 'src/modules/showcase/ui.tsx',
-      'src/modules/showcase/admin.tsx',
-      'src/domain/showcase.test.ts', 'src/platform/showcase.test.ts', 'tests/showcase.spec.ts',
-      'src/domain/showcase.ts', 'src/ui/Showcase.tsx', 'src/routes/{-$locale}.showcase.tsx',
+      'domain/showcase.test.ts', 'domain/showcase.ts',
+      'platform/showcase.test.ts',
+      'ui/Admin.tsx', 'ui/ListingCover.tsx', 'ui/Showcase.tsx',
+    ],
+    entries: [
+      'tests/showcase.spec.ts', 'src/routes/{-$locale}.showcase.tsx',
     ],
     npmDeps: [],
   },
@@ -117,11 +135,13 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['affiliate.apply', 'affiliate.review', 'affiliate.channel', 'affiliate.channelState', 'affiliate.portal', 'affiliate.applications', 'affiliate.payoutExport', 'affiliate.lines', 'affiliate.myLines', 'affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
     routes: ['/rewards'],
     files: [
-      'src/modules/affiliate/domain.ts', 'src/modules/affiliate/store.ts', 'src/modules/affiliate/search.ts', 'src/modules/affiliate/schema.sqlite.ts',
-      'src/modules/affiliate/schema.pg.ts', 'src/modules/affiliate/migrations.ts', 'src/modules/affiliate/ui.tsx',
-      'src/modules/affiliate/admin.tsx', 'src/routes/{-$locale}.rewards.tsx',
-      'tests/affiliate.spec.ts', 'src/ui/PartnerOps.tsx', 'src/platform/db/affiliate-lines.ts', 'src/domain/affiliate.test.ts', 'src/platform/affiliate.test.ts',
-      'src/domain/affiliate.ts', 'src/ui/Rewards.tsx',
+      'domain/affiliate.test.ts', 'domain/affiliate.ts',
+      'platform/affiliate.test.ts',
+      'platform/db/affiliate-lines.ts',
+      'ui/Admin.tsx', 'ui/PartnerOps.tsx', 'ui/Rewards.tsx',
+    ],
+    entries: [
+      'src/routes/{-$locale}.rewards.tsx', 'tests/affiliate.spec.ts',
     ],
     npmDeps: [],
   },
@@ -131,11 +151,12 @@ export const modules: Record<string, ModuleSpec> = {
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.reopen', 'ticket.reopenAny', 'ticket.list', 'my.tickets'],
     routes: ['/support'],
     files: [
-      'src/modules/support/domain.ts', 'src/modules/support/store.ts', 'src/modules/support/search.ts', 'src/modules/support/schema.sqlite.ts',
-      'src/modules/support/schema.pg.ts', 'src/modules/support/migrations.ts', 'src/modules/support/ui.tsx',
-      'src/modules/support/admin.tsx', 'src/routes/{-$locale}.support.tsx',
-      'src/domain/support.test.ts', 'src/platform/support.test.ts', 'tests/support.spec.ts',
-      'src/platform/ticket-files.ts', 'src/ui/TicketFiles.tsx', 'src/ui/Support.tsx', 'src/domain/support.ts',
+      'domain/support.test.ts', 'domain/support.ts',
+      'platform/support.test.ts', 'platform/ticket-files.ts',
+      'ui/Admin.tsx', 'ui/Support.tsx', 'ui/TicketFiles.tsx',
+    ],
+    entries: [
+      'src/routes/{-$locale}.support.tsx', 'tests/support.spec.ts',
     ],
     npmDeps: [],
   },
@@ -146,16 +167,24 @@ export const modules: Record<string, ModuleSpec> = {
     platformActions: ['agent.create', 'agent.revoke', 'serviceAccount.create', 'serviceAccount.rotate', 'approval.decide'],
     routes: ['/keys', '/api-explorer'],
     files: [
-      'src/modules/agents/domain.ts', 'src/modules/agents/store.ts', 'src/modules/agents/search.ts', 'src/modules/agents/schema.sqlite.ts',
-      'src/modules/agents/schema.pg.ts', 'src/modules/agents/migrations.ts', 'src/modules/agents/ui.tsx',
-      'src/modules/agents/admin.tsx', 'src/modules/agents/mcp.ts', 'src/routes/{-$locale}.api-explorer.tsx',
-      'src/routes/{-$locale}.keys.tsx',
-      'src/platform/agents.test.ts', 'src/platform/mcp-guide.mjs', 'src/platform/mcp-server.mjs', 'cli/mcp-stdio.mjs', 'cli/site-ops.mjs', 'src/contracts/mcp-client.mjs', 'tests/mcp-transports.mjs', 'tests/agents.spec.ts',
-      'src/ui/ApiExplorer.tsx', 'src/ui/Keys.tsx',
+      'contracts/mcp-client.mjs',
+      'platform/agents.test.ts', 'platform/mcp-guide.mjs', 'platform/mcp-server.mjs', 'platform/mcp.ts',
+      'ui/Admin.tsx', 'ui/ApiExplorer.tsx', 'ui/Keys.tsx',
+    ],
+    entries: [
+      'src/routes/{-$locale}.api-explorer.tsx', 'src/routes/{-$locale}.keys.tsx', 'cli/mcp-stdio.mjs',
+      'cli/site-ops.mjs', 'tests/mcp-transports.mjs', 'tests/agents.spec.ts',
     ],
     npmDeps: ['@modelcontextprotocol/server', '@modelcontextprotocol/client'],
   },
 }
+
+export const modules: Record<string, ModuleSpec> = Object.fromEntries(
+  Object.entries(definitions).map(([name, { files, entries, ...spec }]) => [name, {
+    ...spec,
+    files: [...entryFiles, ...files].map(file => `src/modules/${name}/${file}`).concat(entries),
+  }]),
+)
 
 export const allModules = Object.keys(modules)
 export const catalog: Record<string, ModuleSpec> = { ...modules }

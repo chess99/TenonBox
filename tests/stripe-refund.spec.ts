@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm'
 import { enabled } from '../src/product'
 import { createApi } from '../src/platform/api'
 import { sqliteStore } from '../src/platform/local'
-import { refundReads } from '../src/providers/fixtures'
+import { refundReads } from '../src/modules/billing/providers/fixtures'
 import {openFixture, fit } from './e2e'
 
 test.skip(!enabled('billing'), 'requires billing')

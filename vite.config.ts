@@ -15,10 +15,10 @@ function posterAssets(): Plugin {
     if (images) return images
     const files = new Map<string,string>()
     if (JSON.parse(readFileSync(resolve('src/product.json'), 'utf8')).features.includes('ai')) {
-      // A generated project without AI may physically omit the artwork module.
       const art = await import(pathToFileURL(resolve('src/domain/art.ts')).href)
-      art.posterSamples.forEach((pair:string[], index:number) => pair.forEach((prompt, lang) =>
-        files.set(art.posterSamplePath(index,lang), art.image(prompt, art.styles[index] + ':3:4'))))
+      const samples = await import(pathToFileURL(resolve('src/modules/ai/domain/samples.ts')).href)
+      samples.posterSamples.forEach((pair:string[], index:number) => pair.forEach((prompt, lang) =>
+        files.set(samples.posterSamplePath(index,lang), art.image(prompt, art.styles[index] + ':3:4'))))
     }
     return images = files
   }

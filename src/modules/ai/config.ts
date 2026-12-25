@@ -1,4 +1,4 @@
-import { hasStorage } from '../../providers/storage.ts'
+import { hasStorage } from './providers/storage.ts'
 import type { ProviderModule, ProviderEnv } from '../../providers/types.ts'
 
 // 公开字段只含明确的模型 ID；客户端不得指定服务地址、密钥或价格。

@@ -1,9 +1,7 @@
-
 import { operation, str } from '../../domain/operation.ts'
 import { range, query, read } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'
 
-const actions: TenonModule['actions'] = []
 const queries = [
   operation("user", "my.agents", "查询本人访问令牌", {}, { ...range, status: str(10, ["active", "revoked", "expired"]) },
     (_s, _ctx, args) => args, read),
@@ -13,5 +11,5 @@ const queries = [
 
 export default {
   name: 'agents',
-  actions, queries,
+  actions: [], queries,
 } satisfies TenonModule

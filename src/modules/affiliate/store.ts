@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
-import { affiliateLines, payoutExport } from '../../platform/db/affiliate-lines.ts'
-import type { ReportInput } from '../../platform/db/period-report.ts'
+import { affiliateLines, payoutExport } from './platform/db/affiliate-lines.ts'
+import type { ReportInput } from '../billing/platform/db/period-report.ts'
 import type { Filter } from '../../domain/query.ts'
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 const newest = sql`ORDER BY created_at DESC, id DESC`

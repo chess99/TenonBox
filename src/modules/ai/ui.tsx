@@ -10,8 +10,8 @@ export default {
     [20, '/chat', '对话', 'Chat'],
   ],
   account: [[10, '/studio', '作品库', 'Library']],
-  home: { path: '/', component: lazyRouteComponent(() => import('../../ui/Creator'), 'Creator') },
-  userTabs: [['tasks', '任务', 'Tasks', lazy(() => import('./admin'))]],
+  home: { path: '/', component: lazyRouteComponent(() => import('./ui/Creator'), 'Creator') },
+  userTabs: [['tasks', '任务', 'Tasks', lazy(() => import('./ui/Admin'))]],
   menu: [['workspace', 'tasks', '生成任务', 'Tasks', Workflow]],
-  Panel: lazy(() => import('./admin').then((m) => ({ default: m.TaskPanel }))),
+  Panel: lazy(() => import('./ui/Admin').then((m) => ({ default: m.TaskPanel }))),
 } satisfies ModuleUi

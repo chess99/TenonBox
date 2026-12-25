@@ -7,14 +7,14 @@ import type { ModuleUi } from '../../ui/module'
 export default {
   navigation: [[40, '/pricing', '定价', 'Pricing']],
   account: [[20, '/billing', product.lifetime ? '会员与账单' : '账单与积分', 'Billing']],
-  home: { path: '/pricing', component: lazyRouteComponent(() => import('../../ui/Pricing'), 'Pricing') },
-  Checkout: lazy(() => import('../../ui/Billing').then((m) => ({ default: m.Checkout }))),
-  Overview: lazy(() => import('../../ui/PeriodReport').then((m) => ({ default: m.PeriodReport }))),
-  UserActions: lazy(() => import('./benefits').then((m) => ({ default: m.UserActions }))),
-  UserTools: lazy(() => import('./benefits').then((m) => ({ default: m.UserTools }))),
+  home: { path: '/pricing', component: lazyRouteComponent(() => import('./ui/Pricing'), 'Pricing') },
+  Checkout: lazy(() => import('./ui/Billing').then((m) => ({ default: m.Checkout }))),
+  Overview: lazy(() => import('./ui/PeriodReport').then((m) => ({ default: m.PeriodReport }))),
+  UserActions: lazy(() => import('./ui/Benefits').then((m) => ({ default: m.UserActions }))),
+  UserTools: lazy(() => import('./ui/Benefits').then((m) => ({ default: m.UserTools }))),
   userTabs: [
-    ['rights', '权益', 'Benefits', lazy(() => import('../../ui/Rights').then((m) => ({ default: m.Rights })))],
-    ['orders', '订单', 'Orders', lazy(() => import('./admin').then((m) => ({ default: m.UserOrders })))],
+    ['rights', '权益', 'Benefits', lazy(() => import('./ui/Rights').then((m) => ({ default: m.Rights })))],
+    ['orders', '订单', 'Orders', lazy(() => import('./ui/Admin').then((m) => ({ default: m.UserOrders })))],
   ],
   menu: [
     ['commerce', 'catalog', '商品', 'Catalog', Boxes],
@@ -27,5 +27,5 @@ export default {
     ['commerce', 'period', '期间对比', 'Period report', Receipt],
     ['commerce', 'codes', '兑换码', 'Codes', Gift],
   ],
-  Panel: lazy(() => import('./admin')),
+  Panel: lazy(() => import('./ui/Admin')),
 } satisfies ModuleUi

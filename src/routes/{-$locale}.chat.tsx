@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Chat } from '../ui/Chat.tsx'
+import { Chat } from '../modules/ai/ui/Chat.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/{-$locale}/chat')({

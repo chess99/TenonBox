@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Rewards } from '../ui/Rewards.tsx'
+import { Rewards } from '../modules/affiliate/ui/Rewards.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/{-$locale}/rewards')({

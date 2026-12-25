@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Billing } from '../ui/Billing.tsx'
+import { Billing } from '../modules/billing/ui/Billing.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/{-$locale}/billing')({

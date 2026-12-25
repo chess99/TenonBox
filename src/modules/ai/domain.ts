@@ -1,10 +1,8 @@
 import { failure } from '../../contracts/messages.ts'
-import { conversations } from '../../domain/generation.ts'
-import { render } from '../../domain/render.ts'
-import { generation, sandboxChat } from "../../domain/generation.ts"
-import { creditHolds, settle, timeout } from './settlement.ts'
-import { taskResult, taskTimedOut } from "../../domain/model.ts"
-import { check, mine, requireItem } from "../../domain/model.ts"
+import { conversations, generation, sandboxChat } from './domain/generation.ts'
+import { render } from './domain/render.ts'
+import { creditHolds, settle, timeout } from './domain/settlement.ts'
+import { taskResult, taskTimedOut, check, mine, requireItem } from '../../domain/model.ts'
 import { bool, operation, sandbox, str, webUrl } from '../../domain/operation.ts'
 import { range, query, read } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'

@@ -8,5 +8,5 @@ export default {
     ['system', 'approvals', '审批', 'Approvals', BadgeCheck],
     ['system', 'agents', '令牌', 'Agents', KeyRound],
   ],
-  Panel: lazy(() => import('./admin')),
+  Panel: lazy(() => import('./ui/Admin')),
 } satisfies ModuleUi

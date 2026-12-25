@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Keys } from '../ui/Keys.tsx'
+import { Keys } from '../modules/agents/ui/Keys.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/{-$locale}/keys')({

@@ -2,7 +2,7 @@ import { roleScopes } from '../../platform/roles.ts'
 import { operations } from '../../domain/index.ts'
 import { check, nameOf, day } from '../../platform/model.ts'
 import type { PlatformCommand } from '../../platform/module.ts'
-import { mcp } from './mcp.ts'
+import { mcp } from './platform/mcp.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 const activePrincipal = sql`(credential_version IS NULL OR EXISTS (SELECT 1 FROM service_accounts p WHERE p.id=agent_tokens.service_account_id AND p.sponsor_id=agent_tokens.user_id))`
@@ -94,7 +94,7 @@ export default {
   async route({ path, req }) {
     if (path === '/api/mcp' && req.method !== 'POST') return new Response(null, {status:405,headers:{allow:'POST'}})
     if (path === '/api/agents/SKILL.md' && req.method === 'GET')
-      return new Response((await import('../../platform/mcp-guide.mjs')).skill, {headers:{'content-type':'text/markdown; charset=utf-8'}})
+      return new Response((await import('./platform/mcp-guide.mjs')).skill, {headers:{'content-type':'text/markdown; charset=utf-8'}})
   },
   async post({path, store, env, req}, input) {
     if (path === '/api/mcp') return mcp(store, env, req, input)

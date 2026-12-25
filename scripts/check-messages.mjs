@@ -111,7 +111,7 @@ function messageArgument(node, checker, file) {
         return node.arguments[1]
     }
     const name = callee(node.expression,checker)
-    if (file === 'src/platform/mcp-server.mjs' && ['failure','displayError'].includes(name))
+    if (file === 'src/modules/agents/platform/mcp-server.mjs' && ['failure','displayError'].includes(name))
       return node.arguments[0]
     if (['check','ensure','invitationCheck'].includes(name)) return node.arguments[1]
     if (['errorText','systemText'].includes(name)) return node.arguments[0]

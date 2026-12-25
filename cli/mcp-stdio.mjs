@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
-import { operationServer } from '../src/platform/mcp-server.mjs'
+import { operationServer } from '../src/modules/agents/platform/mcp-server.mjs'
 
 async function main() {
   const raw = process.env.TENONBOX_SITE

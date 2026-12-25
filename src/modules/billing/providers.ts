@@ -1,11 +1,11 @@
-import { domestic } from "../../providers/domestic.ts"
-import { cancelCreem } from "../../providers/creem-subscriptions.ts"
-import { merchantRefund } from "../../providers/merchant-refund.ts"
-import { adminStripeRefund } from "../../providers/stripe-refunds.ts"
-import { cancel } from "../../providers/subscriptions.ts"
+import { domestic } from "./providers/domestic.ts"
+import { cancelCreem } from "./providers/creem-subscriptions.ts"
+import { merchantRefund } from "./providers/merchant-refund.ts"
+import { adminStripeRefund } from "./providers/stripe-refunds.ts"
+import { cancel } from "./providers/subscriptions.ts"
 import { ensure, object } from "../../providers/http.ts"
-import { cancelPurchase, reconcileCheckout } from "../../providers/checkout-status.ts"
-import { checkout, webhook } from "../../providers/payments.ts"
+import { cancelPurchase, reconcileCheckout } from "./providers/checkout-status.ts"
+import { checkout, webhook } from "./providers/payments.ts"
 import { paymentConfig } from './config.ts'
 import type { ProviderModule } from '../../providers/types.ts'
 

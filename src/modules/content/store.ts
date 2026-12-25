@@ -1,6 +1,6 @@
-import { editorial } from '../../platform/editorial.ts'
+import { editorial } from './platform/editorial.ts'
 import type { ModuleStore } from '../../platform/module.ts'
-import { prepare, persist } from './publication.ts'
+import { prepare, persist } from './platform/publication.ts'
 
 export default {
   name: 'content',

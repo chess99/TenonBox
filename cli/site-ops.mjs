@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Local profiles contain origins and environment variable names, never token values.
 import {readFile} from 'node:fs/promises'
-import {clientConfig} from '../src/contracts/mcp-client.mjs'
+import {clientConfig} from '../src/modules/agents/contracts/mcp-client.mjs'
 async function main([file,alias,command,name,...rest]) {
   if (!file || !alias || !['list','call','config'].includes(command)) throw Error('Usage: node cli/site-ops.mjs profiles.json ALIAS list | config claude|cursor|codex | call NAME [--commit IDEMPOTENCY_KEY]; JSON arguments on stdin.')
   const profiles=JSON.parse(await readFile(file,'utf8'))

@@ -1,3 +1,4 @@
+import { templateVersion } from '../contracts/version.mjs'
 import { enabled, product } from '../product.ts'
 import { available } from './features.ts'
 import { operations } from '../domain/index.ts'
@@ -17,7 +18,7 @@ export function openapi() {
     }
   ]))
   return Response.json({
-    openapi: '3.1.0', info: { title: product.brand, version: '0.3.1' }, paths,
+    openapi: '3.1.0', info: { title: product.brand, version: templateVersion }, paths,
     ...(enabled('agents') && {
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }, security: [{ bearer: [] }],
     }),

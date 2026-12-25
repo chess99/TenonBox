@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Support } from '../ui/Support.tsx'
+import { Support } from '../modules/support/ui/Support.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
 export const Route = createFileRoute('/{-$locale}/support')({

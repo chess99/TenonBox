@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Article } from '../ui/Journal.tsx'
+import { Article } from '../modules/content/ui/Journal.tsx'
 import { MissingPage } from '../ui/Content.tsx'
 import { pageLoader, routeHead } from '../ssr.ts'
 

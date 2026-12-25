@@ -1,6 +1,5 @@
 import { failure } from '../../contracts/messages.ts'
-import { commission } from '../../domain/affiliate.ts'
-import { affiliate, allocatePayment, partnerOperations } from "../../domain/affiliate.ts"
+import { commission, affiliate, allocatePayment, partnerOperations } from './domain/affiliate.ts'
 import { check, log, owned, requireItem, type Policy } from "../../domain/model.ts"
 import { bool, int, operation, sandbox, str } from '../../domain/operation.ts'
 import { filters, page, read } from '../../domain/query.ts'
