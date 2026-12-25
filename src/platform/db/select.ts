@@ -98,6 +98,14 @@ export class Selection {
     this.s.roles = unique([...this.s.roles, ...roles])
   }
 
+  // 邮箱认领先由认证服务核验，再在业务事务内撤销旧凭据。两步之间不接受原身份。
+  async principal(id: string, password = false) {
+    const ready = sql`id=${id} AND provisioned_at IS NOT NULL AND (NOT verified OR verified_at IS NOT NULL)`
+    const [user] = await this.users(sql`WHERE ${ready}`, password)
+    if (user) this.repo.window?.guard(sql`EXISTS (SELECT 1 FROM users WHERE ${ready})`)
+    return user
+  }
+
   async identity({ bearer, session }: Identity, password = false) {
     const s = this.s
     if (bearer && enabled('agents')) s.agents = await this.owned('agentTokens', sql`WHERE digest=${bearer} AND ${activePrincipal}`)
@@ -105,7 +113,7 @@ export class Selection {
     if (session && s.sessions[0]) this.repo.window?.guard(sql`EXISTS(SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${s.sessions[0].userId} AND expires_at>${this.now})`)
     const id = s.agents[0]?.userId ?? s.sessions[0]?.userId
     if (id) {
-      await this.users(sql`WHERE id=${id}`, password)
+      if (!await this.principal(id, password)) return
       if (s.users[0]?.role === 'user') await this.roles(sql`id IN (SELECT role_id FROM user_roles WHERE user_id=${id})`, id)
     }
     return id
@@ -434,7 +442,7 @@ export class Selection {
     if (!enabled('billing')) return
     if (route === '/pricing') await this.catalogPreview()
     if (route === '/welcome') {
-      await this.catalogPage(await this.repo.list('plans', sql`WHERE enabled=1 ORDER BY sort_order, id LIMIT 3`,
+      await this.catalogPage(await this.repo.list('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
         sql`id,name,price,cny_price,credits,"interval",enabled`), true)
     }
     if (['/pricing','/help','/register','/create','/welcome'].includes(route) || (route === '/' && enabled('ai'))) await this.config('settings')

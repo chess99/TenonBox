@@ -30,8 +30,8 @@ for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) tes
     const r=await send('auth/register',data);assert.equal(r.status,200);return r.headers.get('set-cookie')!.split(';')[0]
   }
   const operator=await register(person),buyer=await register(other)
-  await db.atomic([{query:sql`UPDATE users SET verified=1,role='admin' WHERE email=${person.email}`,expected:1},
-    {query:sql`UPDATE users SET verified=1 WHERE email=${other.email}`,expected:1}])
+  await db.atomic([{query:sql`UPDATE users SET verified=1,verified_at=created_at,role='admin' WHERE email=${person.email}`,expected:1},
+    {query:sql`UPDATE users SET verified=1,verified_at=created_at WHERE email=${other.email}`,expected:1}])
   const orderId=(await(await send('actions/billing.checkout',{planId:'spark'},buyer)).json()).orderId
   let posts=0, gets=0, refunded=false, partial=false,wrong=false
   const amount={currency_code:'USD',value:'9.00'}
@@ -97,7 +97,7 @@ test('Creem 真实 SQLite：按已付账期开单、重开后保留续费绑定�
     {method:'POST',headers:{origin,'content-type':'application/json','idempotency-key':crypto.randomUUID(),...headers},body:JSON.stringify(body)}))
   const register=async(data:typeof person)=>({cookie:(await send('auth/register',data)).headers.get('set-cookie')!.split(';')[0]})
   const a=await register(person),b=await register(other)
-  await db.atomic([{query:sql`UPDATE users SET verified=1,role='admin' WHERE email=${person.email}`,expected:1}])
+  await db.atomic([{query:sql`UPDATE users SET verified=1,verified_at=created_at,role='admin' WHERE email=${person.email}`,expected:1}])
   const firstOrder=await send('actions/billing.checkout',{planId:'studio-month'},b);const firstBody=await firstOrder.json();assert.equal(firstOrder.status,200,JSON.stringify(firstBody));const first=firstBody.orderId
   let meta:Record<string,string>={}, refunded=false,refunds=0
   const product={id:'p',mode:'test',billing_type:'recurring',billing_period:'every-month',status:'active',currency:'USD',price:1900}
@@ -153,7 +153,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
   const send=(route:string,obj:object,cookie='')=>api(new Request(origin+'/api/'+route,{method:'POST',headers:{origin,cookie,
     'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify(obj)}))
   const login=async(u:typeof person)=>{const r=await send('auth/register',u);assert.equal(r.status,200);return r.headers.get('set-cookie')!.split(';')[0]}
-  const operator=await login(person),buyer=await login(other);await db.atomic([{query:sql`UPDATE users SET role='admin',verified=1 WHERE email=${person.email}`,expected:1}])
+  const operator=await login(person),buyer=await login(other);await db.atomic([{query:sql`UPDATE users SET role='admin',verified=1,verified_at=created_at WHERE email=${person.email}`,expected:1}])
   const orderId=(await(await send('actions/billing.checkout',{planId:'spark'},buyer)).json()).orderId
   let returnState:'wait'|'paid'='wait',number='',grossOK=true,posts=0,phase:'absent'|'processing'|'partial'|'done'='absent',query=0
   const tx='630000008888',proof=()=> 'TB'+number

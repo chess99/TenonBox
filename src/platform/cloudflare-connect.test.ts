@@ -82,7 +82,7 @@ async function fixture(t: TestContext, overrides: Settings = {}, d1?: D1Database
     assert.equal(res.status, 200, await res.clone().text())
     const { user } = await res.json()
     await db.atomic([
-      { query: sql`UPDATE users SET verified=1,role=${admin ? 'admin' : 'user'} WHERE id=${user.id}`, expected: 1 },
+      { query: sql`UPDATE users SET verified=1,verified_at=created_at,role=${admin ? 'admin' : 'user'} WHERE id=${user.id}`, expected: 1 },
     ])
     return sessionOf(res)
   }

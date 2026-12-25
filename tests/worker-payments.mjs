@@ -98,7 +98,7 @@ try {
   const operator = await ok(admin('auth/register', account('运营', operatorEmail)))
   // 仅在此全新合成绑定内为已注册的操作员设置已核验身份，不投递邮件。
   const db = await mf.getD1Database('DB')
-  await db.prepare("UPDATE users SET verified=1, role='admin' WHERE id=?").bind(operator.user.id).run()
+  await db.prepare("UPDATE users SET verified=1,verified_at=created_at, role='admin' WHERE id=?").bind(operator.user.id).run()
   const adminState = await ok(admin('state'))
   assert.equal(adminState.sandbox, false)
   assert.equal(adminState.user.role, 'admin')

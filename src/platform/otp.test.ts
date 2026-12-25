@@ -265,3 +265,30 @@ test('站点设置的 OTP 开关在首屏和接口即时生效，部署值优先
   assert.equal((await (await execute('state')).json()).emailOtpEnabled,false)
   assert.equal((await execute(verify,{email,otp:code})).status,404)
 })
+
+test('邮箱已认领但旧凭据清理中断时拒绝会话、令牌和重置链接，验证码重试可完成开通', async t => {
+  const {db, execute, register} = await fixture(sandbox)
+  t.after(() => db.close())
+  await register()
+  const {user, headers} = await register(other)
+  const email = user.email
+  const recovery = await (await execute('auth/forgot',{email})).json()
+  const token = new URL(recovery.previewUrl, origin).searchParams.get('token')
+  const personal = enabled('agents') && (await (await execute('actions/agent.create',
+    { name:'Pending claim', scopes:['my.agents'] }, headers)).json()).token
+  // 模拟邮箱证明落库后、业务钩子提交前的主机中断。
+  await db.atomic([{query:sql`UPDATE users SET verified=1 WHERE id=${user.id} AND verified_at IS NULL`,expected:1}])
+  assert.equal((await (await execute('state',undefined,headers)).json()).user, null)
+  assert.equal((await execute('auth/reset',{token,password:other.password})).status, 400)
+  const checkToken = () => execute('actions/my.agents',{}, {authorization:'Bearer '+personal})
+  if (enabled('agents')) {
+    assert.ok(personal)
+    assert.equal((await checkToken()).status, 401)
+  }
+  const otp = await codeOf(await execute(send,{email}))
+  const claimed = await execute(verify,{email,otp})
+  assert.equal(claimed.status,200)
+  assert.equal((await claimed.json()).user.id,user.id)
+  if (personal) assert.equal((await checkToken()).status, 401)
+  assert.equal((await execute('auth/reset',{token,password:other.password})).status,400)
+})

@@ -34,8 +34,8 @@ for (const backend of ['sqlite','local-d1']) test(backend + '：管理员退款�
     return { cookie: res.headers.get('set-cookie')!.split(';')[0] }
   }
   const operator = await reg(person), buyer = await reg(other)
-  await db.atomic([{ query: sql`UPDATE users SET verified=1,role='admin' WHERE email=${person.email}`, expected: 1 },
-    { query: sql`UPDATE users SET verified=1 WHERE email=${other.email}`, expected: 1 }])
+  await db.atomic([{ query: sql`UPDATE users SET verified=1,verified_at=created_at,role='admin' WHERE email=${person.email}`, expected: 1 },
+    { query: sql`UPDATE users SET verified=1,verified_at=created_at WHERE email=${other.email}`, expected: 1 }])
   const order = await send('actions/billing.checkout', { planId: 'spark' }, buyer)
   assert.equal(order.status, 200)
   const { orderId } = await order.json()

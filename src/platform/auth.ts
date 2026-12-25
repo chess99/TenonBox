@@ -128,7 +128,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
       sql`WHERE digest=${digest} AND purpose=${name} AND expires_at>${q.now}`)
     if (link) {
       const id = link.userId
-      await q.users(sql`WHERE id=${id}`, true)
+      check(await q.principal(id, true), '链接无效或已过期')
       await q.security(id)
       if (password && !q.s.credentialIds[id]) {
         // Only a valid single-use mailbox recovery can introduce the first local password.

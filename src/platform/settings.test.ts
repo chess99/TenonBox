@@ -40,7 +40,7 @@ async function fixture() {
     assert.equal(res.status,200,await res.clone().text())
     cookies[name]=res.headers.getSetCookie().find(c=>c.includes('better-auth.session_token='))!.split(';')[0]
     const {user}=await res.json()
-    await db.atomic([{query:sql`UPDATE users SET verified=1,role=${name==='member'?'user':'admin'} WHERE id=${user.id}`,expected:1}])
+    await db.atomic([{query:sql`UPDATE users SET verified=1,verified_at=created_at,role=${name==='member'?'user':'admin'} WHERE id=${user.id}`,expected:1}])
   }
   function client(config: Settings = env) {
     const api = createApi(db, config)

@@ -102,13 +102,14 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
         check(!emailOtp?.userId || emailOtp.userId === id, '登录权限已变更', 403)
         const acquired = await intake(store,req,input.ref)
         const email = String(identity.email), verified = !!identity.verified
-        const claim = !!emailOtp && verified && identity.verified_at == null
+        const claim = verified && identity.verified_at == null
         await write(store,async q=>{
           await q.account(email,true,true,acquired.ref)
           if (!q.s.users.length) {
             await requireInvite(q.repo,env,token,email,true)
             q.provision = id
           } else if (claim) {
+            check(emailOtp, '登录权限已变更', 403)
             q.repo.writes.push({ query: sql`UPDATE users SET verified_at=${q.now} WHERE id=${id} AND verified_at IS NULL`, expected: 1 })
             // Better Auth 已清理未证明邮箱归属时建立的密码、第三方关联与会话。
             // 一并撤回本站自己的验证链接、令牌与审批，不能让旧凭据继承新权限。

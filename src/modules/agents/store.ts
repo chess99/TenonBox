@@ -74,7 +74,7 @@ export default {
         s.agents = await q.owned('agentTokens', sql`WHERE id=${approval.agentId} AND ${activePrincipal}`)
         const owner = s.agents[0]?.userId
         if (!owner) break
-        await q.users(sql`WHERE id=${owner}`)
+        check(await q.principal(owner), '授权已失效', 403)
         await q.roles(sql`id IN (SELECT role_id FROM user_roles WHERE user_id=${owner})`)
         await q.action(owner, approval.operation, approval.input)
         break
