@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {enabled} from '../src/product'
-import {openFixture,fit,ensureAdmin,adminPassword,historySandbox} from './e2e'
+import {openFixture,fit,ensureAdmin,historySandbox} from './e2e'
 
 test.skip(!enabled('billing'), 'billing 模块未启用')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -24,9 +24,7 @@ test('注册后购买积分并确认余额',async({page})=>{
 })
 
 test('管理员发布套餐，定价页同步，移动后台不溢出',async({page,baseURL})=>{
-  const session=await page.request.post('/api/auth/login',{headers:{Origin:baseURL!},
-    data:{email:'operator@example.org',password:adminPassword}})
-  expect(session.ok()).toBeTruthy()
+  await ensureAdmin(page.request, baseURL, page.context())
   await page.goto('/zh/admin?section=catalog')
   await page.getByRole('button',{name:'新增套餐'}).click()
   const dialog=page.getByRole('dialog')
@@ -53,8 +51,7 @@ test('后台发放积分、筛选订单和移动端兑换码翻页',async({page,
   expect(signup.ok()).toBeTruthy()
   const post=(op:string,data:object)=>page.request.post('/api/actions/'+op,{
     headers:{...headers,'Idempotency-Key':randomUUID()},data})
-  expect((await page.request.post('/api/auth/login',{headers,
-    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  await ensureAdmin(page.request, baseURL, page.context())
   expect((await post('redeem.create',{amount:12,limit:2,count:12,days:7})).ok()).toBeTruthy()
   await page.goto('/zh/admin')
   await expect(page.getByRole('list',{name:'每日注册和订单'}).getByRole('listitem')).toHaveCount(7)
@@ -224,8 +221,7 @@ test('投稿审核按关联买家读取订单并刷新本地状态',async({page,
   }
   const {orderId}=await action('submission.create',{title:'Local review exercise',body:'Synthetic review',url:'https://example.org/'})
   await action('billing.pay',{orderId})
-  expect((await page.request.post('/api/auth/login',{headers,
-    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  await ensureAdmin(page.request, baseURL, page.context())
   let result:'real'|'mismatch'|'forbidden'='real'
   const reads:unknown[]=[]
   await page.route('**/api/actions/billing.orders',async route=>{
@@ -295,8 +291,7 @@ test('单码停用不影响已兑权益，管理员只撤销选中的一笔',asy
   const userId=(await signup.json()).user.id
   const wallet=async()=>(await (await request.get('/api/state')).json()).data.balance as number
   const initial=await wallet()
-  expect((await page.request.post('/api/auth/login',{headers:origin,
-    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  await ensureAdmin(page.request, baseURL, page.context())
   const issue=async(amount:number)=>{
     const response=await page.request.post('/api/actions/redeem.create',{
       headers:{...origin,'Idempotency-Key':randomUUID()},data:{amount,days:7,limit:2,creditDays:2}})

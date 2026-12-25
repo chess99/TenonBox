@@ -378,6 +378,7 @@ test('依赖、版本、脚本按发行字段合并，双方争用同一字段�
   pkg.scripts.build = 'echo local-build'
   pkg.dependencies['lucide-react'] = '~1.93.0'
   pkg.engines.application = '>=1'
+  pkg.overrides ??= {}
   pkg.overrides.local = { custom:'^1.0.0' }
   write(dir,pkg)
   incoming.version = '0.5.0'

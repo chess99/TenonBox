@@ -21,10 +21,15 @@ export async function postgresStore(connectionString: string, mode: EnvMode) {
   } catch (error) { await db.end(); throw error }
 }
 
+// 生产卷路径保持固定。默认本机开发库与部署数据分开，显式目录由调用方选择。
+export function dataDirectory(env: NodeJS.ProcessEnv) {
+  return env.TENON_DATA_DIR || (env.TENON_SANDBOX === 'true' ? '.data/sandbox' : '.data')
+}
+
 export async function localStore(env: NodeJS.ProcessEnv) {
   const mode = env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
   const connection = env.DATABASE_URL || env.TURSO_DATABASE_URL
-  if (!connection) return sqliteStore(env.TENON_DATA_DIR || '.data', mode)
+  if (!connection) return sqliteStore(dataDirectory(env), mode)
   if (!URL.canParse(connection)) throw new Error('数据库连接串无效')
   if (/^postgres(ql)?:/i.test(connection)) return postgresStore(connection, mode)
   if (/^(?:libsql|https?|file):/i.test(connection)) return (await import('./turso.ts')).tursoStore(connection, env.TURSO_AUTH_TOKEN, mode)

@@ -41,7 +41,7 @@
 
 支持工单接受相同格式的截图，每单最多 12 张。同一账号合计每分钟最多上传 12 次、每天最多 120 次。只有该工单的用户、站点管理员和具有处理工单权限的客服可以下载，关闭工单后不能再添加。文章和工单使用独立数据表、访问端点和对象存储位置；不会生成对象直链。不要将这两种存储设置为公开访问。
 
-- **Node**：文件在 `TENON_DATA_DIR/private-media/{sandbox|production}/{journal|tickets|avatars}/` 下；未指定目录时为 `.data`。使用未对外提供静态服务、仅应用账号可读写的持久卷。不要使用公共目录或将其映射为 CDN 源。
+- **Node**：文件在 `TENON_DATA_DIR/private-media/{sandbox|production}/{journal|tickets|avatars}/` 下；未指定目录时沙盒使用 `.data/sandbox`，生产使用 `.data`。使用未对外提供静态服务、仅应用账号可读写的持久卷。不要使用公共目录或将其映射为 CDN 源。
 - **Workers**：为应用分别绑定两个非公开 R2 桶 `JOURNAL_FILES` 和 `TICKET_FILES`；配置在对应环境的 Wrangler 配置中。不要开启公开域名或 r2.dev。生产与沙盒使用不同资源。未绑定时可保存纯文字草稿，上传或读取需要对象的图片会返回 503。
 - **S3 兼容存储**：Node 与 Workers 可设置 `MEDIA_S3_ENDPOINT`（仅 origin，例如 https://s3.example.org）、`MEDIA_S3_REGION`、`MEDIA_S3_ACCESS_KEY_ID`、`MEDIA_S3_SECRET_ACCESS_KEY`，临时凭据另设 `MEDIA_S3_SESSION_TOKEN`。指定两个不同且均为私有的桶：`MEDIA_S3_PUBLIC_BUCKET`（可发布文章）和 `MEDIA_S3_PRIVATE_BUCKET`（工单、账户头像）。后端用 path-style、SigV4 签名 GET/PUT/DELETE，不生成公开直链。任何部分配置都会拒绝降级；部署前在隔离桶验证权限、条件 PUT 与读回。不同环境使用不同凭据及桶。
 - **头像**：上传与预览在账户页，头像数据与工单隔离（Workers 使用私有桶的 avatars 前缀）。限本人读取，替换后旧链接失效，系统在数据库提交后删除旧对象。头像、工单和文章一起备份。

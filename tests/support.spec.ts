@@ -33,8 +33,7 @@ test('后台待处理工单跳转、筛选和正文检索',async({page,request,b
   const ticket=await request.post('/api/actions/ticket.open',{headers:{...headers,'Idempotency-Key':randomUUID()},
     data:{subject:'测试分页工单',body:'检索消息正文'}})
   expect(ticket.ok()).toBeTruthy()
-  expect((await page.request.post('/api/auth/login',{headers,
-    data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+  await ensureAdmin(page.request, baseURL, page.context())
   await page.goto('/zh/admin')
   await expect(page.getByRole('list',{name:'每日注册和订单'}).getByRole('listitem')).toHaveCount(7)
   await page.getByRole('button',{name:/等待客服/}).click()

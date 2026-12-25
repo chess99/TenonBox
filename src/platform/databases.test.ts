@@ -8,11 +8,18 @@ import { DatabaseSync } from 'node:sqlite'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
-import { localStore, sqliteStore } from './local.ts'
+import { dataDirectory, localStore, sqliteStore } from './local.ts'
 import { write } from './db/select.ts'
 import { connectLibsql, libsqlConfig, openTurso, tursoStore } from './turso.ts'
 import { backup, restore, verify, snapshot } from './backup.ts'
 
+
+test('本机沙盒与生产默认目录隔离，显式目录优先', () => {
+  assert.equal(dataDirectory({ TENON_SANDBOX: 'true' }), '.data/sandbox')
+  assert.equal(dataDirectory({}), '.data')
+  assert.equal(dataDirectory({ TENON_SANDBOX: 'false' }), '.data')
+  assert.equal(dataDirectory({ TENON_SANDBOX: 'true', TENON_DATA_DIR: ':memory:' }), ':memory:')
+})
 
 async function seed(source: import('./db/runtime.ts').RelationalDb) {
   await write(source, async () => {}, s => {

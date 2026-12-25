@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
@@ -32,11 +32,24 @@ const hostEnv = () => Object.fromEntries(['PATH','SYSTEMROOT','TEMP','TMP','LOCA
 const jsonHeaders = { 'content-type': 'application/json' }
 
 test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中交付，只扣一次积分', {skip: !enabled('ai')}, async t => {
-  // Exercise the packaged application, never an alternate HTTP host.
-  await promisify(execFile)(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {windowsHide:true, maxBuffer:8*1024*1024})
   const dir = resolve('.data')
   await mkdir(dir, { recursive: true })
   const root = await mkdtemp(join(dir, 'task-resume-'))
+  // 为重启验收构建独立产物，避免与主工程的 Node / Worker 构建争用 Vite 锁或改写服务中的资源。
+  let child: ReturnType<typeof spawn> | undefined
+  const stop = async () => {
+    if (!child || child.exitCode !== null || child.signalCode) return
+    const ended = once(child,'exit'); child.kill(); await ended; child = undefined
+  }
+  t.after(async () => { await stop(); await rm(root, { recursive:true, force:true }) })
+  const app = join(root, 'app')
+  await mkdir(app)
+  for (const entry of ['src','public','package.json','tsconfig.json','vite.config.ts','wrangler.jsonc']) {
+    await cp(entry, join(app,entry), { recursive:true, filter: file => !file.endsWith('.test.ts') })
+  }
+  await promisify(execFile)(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build'], {
+    cwd: app, windowsHide:true, maxBuffer:8*1024*1024,
+  })
   const log = join(root, 'calls.txt'), preload = join(root, 'mock.mjs')
   await writeFile(preload, `import { appendFileSync } from 'node:fs'
     globalThis.fetch = async (input, opts) => {
@@ -59,15 +72,9 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   await new Promise<void>(res => probe.close(() => res()))
   const origin = 'http://127.0.0.1:' + port
   const signingKey = crypto.randomUUID() + crypto.randomUUID()
-  let child: ReturnType<typeof spawn> | undefined
-  const stop = async () => {
-    if (!child || child.exitCode !== null || child.signalCode) return
-    const ended = once(child,'exit'); child.kill(); await ended; child = undefined
-  }
-  t.after(async () => { await stop(); await rm(root, {recursive:true,force:true}) })
   async function start() {
     const proc = spawn(process.execPath, ['--import',pathToFileURL(preload).href,
-      '.output/server/index.mjs'], { env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
+      join(app,'.output/server/index.mjs')], { cwd:app, env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
         APP_URL: origin, BETTER_AUTH_SECRET: signingKey, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port) }, windowsHide:true })
     child = proc
     let errors = ''

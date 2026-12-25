@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { enabled } from '../src/product'
-import { ensureAdmin, adminPassword, fit } from './e2e'
+import { ensureAdmin, fit } from './e2e'
 
 test('手机作者付费、修订、重新送审，桌面编辑发布，作者下架', async ({ page, request, browser, baseURL }) => {
   test.skip(!enabled('showcase'), '未启用项目目录')
@@ -27,8 +27,7 @@ test('手机作者付费、修订、重新送审，桌面编辑发布，作者�
   await fit(page)
   const editor = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } })
   try {
-    expect((await editor.request.post('/api/auth/login', { data: { email: 'operator@example.org', password: adminPassword },
-      headers: { Origin: baseURL! } })).ok()).toBeTruthy()
+    await ensureAdmin(editor.request, baseURL, editor.context())
     await editor.goto('/zh/admin?section=submissions')
     const row = editor.locator('.list .row').filter({ hasText: title })
     await row.getByRole('button', { name: '退回修改' }).click()

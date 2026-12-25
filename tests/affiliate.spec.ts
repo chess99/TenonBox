@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {enabled} from '../src/product'
-import {adminPassword,ensureAdmin,fit} from './e2e'
+import {ensureAdmin,fit} from './e2e'
 
 test.skip(!enabled('affiliate'),'需要推广模块')
 test.beforeAll(async({request,baseURL})=>ensureAdmin(request,baseURL))
@@ -14,7 +14,7 @@ test('渠道申请、审核、实际注册链接、佣金打款、运营报表�
     const member=await page.request.post('/api/auth/register',{headers:origin,
       data:{name:'推广成员',email:'partner-'+randomUUID()+'@example.org',password:randomUUID()}})
     expect(member.ok()).toBeTruthy()
-    expect((await operator.request.post('/api/auth/login',{headers:origin,data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
+    await ensureAdmin(operator.request, baseURL, operator.context())
     await page.goto('/zh/rewards')
     await page.getByLabel('准备在哪些渠道推广？').fill('合成测试周报')
     await page.getByRole('button',{name:'提交渠道申请'}).click()

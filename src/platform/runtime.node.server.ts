@@ -3,7 +3,7 @@ import { startTaskTimer } from './jobs.ts'
 import { maintain } from './db/select.ts'
 import { createApi, isolated, type Settings } from './api.ts'
 import { localFiles } from './media-files.node.ts'
-import { localStore } from './local.ts'
+import { localStore, dataDirectory } from './local.ts'
 import { canFlush, flush } from './outbox.ts'
 import type { RelationalDb } from './storage.ts'
 
@@ -17,7 +17,8 @@ const cache = globalThis as typeof globalThis & { tenonboxRuntime?: Promise<Inst
 
 // Nitro 在 Node 启动时初始化；路由和定时任务共用连接，构建不触及应用数据。
 async function start() {
-  const store = await localStore({ ...process.env, TENON_SANDBOX: settings.TENON_SANDBOX })
+  const environment = { ...process.env, TENON_SANDBOX: settings.TENON_SANDBOX }
+  const store = await localStore(environment)
   startTaskTimer(isolated(store, settings), settings)
   setInterval(() => {
     void maintain(store).catch(() => console.error('过期记录清理失败'))
@@ -27,7 +28,7 @@ async function start() {
       void flush(isolated(store, settings), settings).catch(() => console.error('通知任务暂时无法执行'))
     }, 15000).unref()
   }
-  return { store, handle: createApi(store, settings, { defer: task => { void task }, files: configuredFiles(settings,store.mode,localFiles(process.env.TENON_DATA_DIR || '.data',store.mode)) }) }
+  return { store, handle: createApi(store, settings, { defer: task => { void task }, files: configuredFiles(settings,store.mode,localFiles(dataDirectory(environment),store.mode)) }) }
 }
 export function instance() {
   return cache.tenonboxRuntime ??= start().catch(error => { delete cache.tenonboxRuntime; throw error })

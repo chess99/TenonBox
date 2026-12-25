@@ -6,7 +6,7 @@ Node 服务与备份工具读取相同的进程环境变量。配置数据库之
 
 | 存储 | 配置 | 注意事项 |
 | --- | --- | --- |
-| SQLite | 不设 DATABASE_URL 与 TURSO_DATABASE_URL，设置 TENON_DATA_DIR | 默认目录为 .data，文件名 tenon.sqlite，使用 WAL。容器需挂载持久卷 |
+| SQLite | 不设 DATABASE_URL 与 TURSO_DATABASE_URL，设置 TENON_DATA_DIR | 默认沙盒目录为 `.data/sandbox`，生产目录为 `.data`，文件名为 `tenon.sqlite`，使用 WAL。容器需挂载持久卷 |
 | PostgreSQL | DATABASE_URL 使用 postgres:// 或 postgresql:// | 应使用主库地址，按托管商要求设置 TLS 和可信证书 |
 | Cloudflare D1 | Workers 环境的 DB 绑定 | 生产部署前运行下文的 D1 建表脚本，使用平台原生快照或 SQL 导出做恢复演练 |
 | Turso / libSQL（Node） | 设置 TURSO_DATABASE_URL 和 TURSO_AUTH_TOKEN；DATABASE_URL 优先 | 采用官方客户端的 HTTPS 事务，令牌不放进 URL；独立文件型 libSQL 可用 file: 连接且不设置令牌 |

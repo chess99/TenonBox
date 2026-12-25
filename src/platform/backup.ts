@@ -4,7 +4,7 @@ import { extensions } from './db/extensions.ts'
 import { open, realpath, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { localStore } from './local.ts'
+import { localStore, dataDirectory } from './local.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, statSync } from 'node:fs'
 import { getTableName, sql } from 'drizzle-orm'
@@ -412,7 +412,7 @@ async function readOnly<T>(env: NodeJS.ProcessEnv, inspect: (rows: Reader, pg: b
         { isolationLevel: 'repeatable read', accessMode: 'read only' })
     } finally { await pool.end() }
   }
-  const file = resolve(env.TENON_DATA_DIR || '.data', 'tenon.sqlite')
+  const file = resolve(dataDirectory(env), 'tenon.sqlite')
   const exists = env.TENON_DATA_DIR !== ':memory:' && existsSync(file)
   // 静止的 WAL 库即使只读打开也可能创建 -wal 和 -shm。已有日志时必须由 SQLite
   // 读取一致快照，不能用 immutable 忽略尚未合并的提交。

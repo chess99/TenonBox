@@ -7,7 +7,7 @@
 | 变量 | 作用 |
 | --- | --- |
 | HOST、PORT | Node 监听地址、端口 |
-| TENON_DATA_DIR | SQLite 存储目录，默认 .data，测试可设为 :memory: |
+| TENON_DATA_DIR | SQLite 存储目录。沙盒默认 `.data/sandbox`，生产默认 `.data`，测试可设为 `:memory:` |
 | DATABASE_URL | PostgreSQL 连接串，设置后优先使用，首次运行需有建表权限 |
 | TENON_SANDBOX | 显式设为 true 启用本机沙盒。生产和沙盒数据强制隔离 |
 | ADMIN_EMAIL | 生产站点所有者邮箱，验证后获得管理员权限 |

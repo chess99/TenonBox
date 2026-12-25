@@ -43,8 +43,8 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
       return r.headers.get('set-cookie')!.split(';')[0]
     }
     const cookie=await reg('admin@example.invalid'), buyer=await reg('buyer@example.invalid')
-    await db.atomic([{query:sql`UPDATE users SET verified=1,role='admin' WHERE email='admin@example.invalid'`,expected:1},
-      {query:sql`UPDATE users SET verified=1 WHERE email='buyer@example.invalid'`,expected:1}])
+    await db.atomic([{query:sql`UPDATE users SET verified=1,verified_at=created_at,role='admin' WHERE email='admin@example.invalid'`,expected:1},
+      {query:sql`UPDATE users SET verified=1,verified_at=created_at WHERE email='buyer@example.invalid'`,expected:1}])
     const res=await post('actions/billing.checkout',{planId:'spark'},{cookie:buyer})
     orderId=(await res.json()).orderId
     expect((await post('payments/stripe/session',{orderId},{cookie:buyer})).status).toBe(200)
