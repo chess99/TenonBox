@@ -192,7 +192,7 @@ function checkProject(dir,framework,name,features){
   }
   assert.ok(pkg.dependencies['react-markdown'])
   const files=distribution(framework,features)
-  assert.equal(manifest.format,4)
+  assert.equal(manifest.format,5)
   assert.deepEqual([...Object.keys(manifest.files),...starterFiles].sort(),files.sort())
   const report=tool('check','--dir',dir,'--source',source)
   assert.deepEqual({...report.plan,starter:report.plan.starter.sort()},

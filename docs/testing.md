@@ -65,13 +65,13 @@ git diff --check
 
 矩阵覆盖七种产品预设，以及纯内容站、最小项目加 AI、创作站去工单三种裁剪组合。可追加预设名运行单项，例如 `node tests/presets.mjs launch directory`。每个生成项目构建自己的路由树与 Nitro Node 产物，检查注册、SQLite 表、启用模块的实际写入、OpenAPI 和关闭模块的拒绝响应。最小项目加入自定义页面，停服加装计费与推广，再连接同一数据库验证旧账户购买、新用户返佣。另有测试核对定价和内容路由是否随模块增删。
 
-`src/platform/cli.test.ts` 对 `sqlite`、`pg`、`d1` 三种目标逐一检查新工程只有一份锁文件、不含旧适配器、工作流对应 PostgreSQL 和 Workers 配置。升级用例保留用户文件；退役入口如有本地改动，整批更新停止。
+`src/platform/cli.test.ts` 对 `sqlite`、`pg`、`d1` 三种目标逐一检查新工程只有一份锁文件、不含旧适配器、工作流对应 PostgreSQL 和 Workers 配置。升级用例保留用户文件，并核对发行基线不包含项目定制内容。
 
 发行验收 `node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。未验证真实商户或远端部署。
 
 ### 升级与迁移回归
 
-- `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划。双方修改同一受管文件时整批停止。初始文件和自建文件保持原样。应用后用 `upgrade verify` 检查完整性，旧清单转为格式 3 后不应含初始文件指纹。
+- `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划，不启动 npm。受管文本的独立改动自动合并，重叠改动整批停止，使用 `--resolved` 仅确认已经手工合并的冲突。初始文件和自建文件保持原样。应用后用 `upgrade verify` 核对格式 5 的清单和 `.tenonbox-base/` 内每份原文，校验目录中没有重复、缺失或过期的内容。
 - `src/platform/cli.test.ts` 核对新库预演不建表、版本首次登记、重复执行结果及缺失登记的只读预演。
 - `src/platform/db/schema.test.ts` 检查模块清单和双方言构建结果、结构漂移拒绝、D1 生产连接只读核验、触发器及跨工作区并发冲突。为 PostgreSQL 测试单独提供 `TEST_POSTGRES_URL`，身份与恢复回归还需指定本机测试库 `TEST_AUTH_POSTGRES`。
 

@@ -1,6 +1,6 @@
 # 项目生成和升级
 
-使用 Node.js 22.22+（22 LTS）或 24.12+，准备 npm。需要合并双方都修改的源码时还需 Git。从可信的 TenonBox 发行目录执行生成命令。目标需为空或尚未创建。
+使用 Node.js 22.22+（22 LTS）或 24.12+，准备 npm。需要合并双方都修改的受管文本时还需 Git。从可信的 TenonBox 发行目录执行生成命令。目标需为空或尚未创建。
 
 ```sh
 node cli/tenonbox.mjs create ../my-site --preset studio
@@ -23,7 +23,7 @@ node cli/tenonbox.mjs create ../creator --preset minimal --with ai,support --dat
 
 ## 依赖与编辑器
 
-CLI 在临时目录用 npm 生成 `package-lock.json`，以现有锁文件保留已解析的依赖版本。依赖发生变化时执行 `npm install --package-lock-only --ignore-scripts`，不运行项目的安装脚本。首次解析需要访问 npm 仓库，缓存完整时可离线执行。npm 11.6.2 会在重新生成时遗漏部分跨平台打包依赖。检测到该版本时，CLI 使用 `npm exec` 运行固定的官方 npm 11.19.0，首次获取该版本也需要联网。项目本身仍用 `npm ci` 安装。
+仅实际写入且锁文件需要更新时，CLI 在临时目录用 npm 生成 `package-lock.json`，以现有锁文件保留已解析的依赖版本。依赖发生变化时执行 `npm install --package-lock-only --ignore-scripts`，不运行项目的安装脚本。首次解析需要访问 npm 仓库，缓存完整时可离线执行。只读命令和 `--dry-run` 不启动 npm，不访问包仓库，遇到依赖变化会列出 `package-lock.json` 并返回 `lockfile: "regenerate"`。计划不会验证这些依赖能否成功下载。npm 11.6.2 会在重新生成时遗漏部分跨平台打包依赖。CLI 识别 Windows 安装目录、Unix 全局安装路径及符号链接。检测到该版本时使用 `npm exec` 运行固定的官方 npm 11.19.0，首次获取该版本也需要联网。项目本身仍用 `npm ci` 安装。
 
 项目指南集中保存在 `skills/`。需要对应 IDE 的快捷入口时，在生成项目根目录运行以下命令，可一次选择多个目录。
 
@@ -96,14 +96,18 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 | 归属 | 范围 | 升级行为 |
 | --- | --- | --- |
-| `starter` | 产品配置、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src` 各层的 `project.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
+| `starter` | 产品配置、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src` 各层的 `project.ts`、`project.migrations.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
 | `generated` | `package.json`、`package-lock.json`、`.tenonbox.json` | 按发行字段更新包配置，必要时交给 npm 解析锁，最后写入清单 |
-| `managed` | 其余分发文件，包括框架源码、脚本和测试 | 比较上次发行、本地、新发行三份内容，符合条件的源码自动合并 |
+| `managed` | 其余分发文件，包括框架源码、脚本和测试 | 比较上次发行、本地、新发行三份内容，符合条件的文本自动合并 |
 | `user` | 项目自行添加的文件 | 保留在原处，不写入清单 |
 
-格式 4 的 `.tenonbox.json` 保存发行版本、安装范围、文件 SHA-256、包配置的字段摘要及受管源码的压缩基线。请纳入版本控制。基线来自可信发行源，不收集本地定制内容、品牌配置、部署参数或环境变量。仅 `src/` 内清单允许的 UTF-8 TypeScript、TSX、MJS 和 CSS 文件参与三方合并，生成注册表除外。单文件原文上限 1 MiB，解压合计上限 32 MiB，清单上限 16 MiB。超出单文件限制或含二进制内容时按整文件比较。解压后的源码必须匹配对应文件指纹。指纹用于发现内容变化，请另行确认发行目录和项目清单的来源可信。
+**提交时同时纳入 `.tenonbox.json` 和 `.tenonbox-base/`。** 格式 5 的清单只保存发行版本、安装范围、文件摘要和包配置的字段指纹。CLI 以发行原文的 SHA-256 为文件名，在独立目录中保存 `.tenonbox-base/<摘要>.base`。相同内容共用一份基线，移除模块或升级时只清理不再使用的原文。工作副本仍与发行原文一致时，Git 可以复用同一内容对象。
 
-`inspect` 跳过依赖、构建输出、版本库、运行数据和框架自动生成的路由树及类型文件。`upgradeReady` 说明受管文件齐全且未发现受管源码改动。有本地改动时先查看 `modifiedManaged`、`missingManaged`，再用 `upgrade plan` 判断有无冲突。
+受管脚本、部署模板、文档和源码均参与三方合并，例如 `vite.config.ts`、`tsconfig.json`、`Dockerfile` 和 `src/documents/*.md`。自动生成的模块注册表由生成器负责。项目自有文件、包配置和锁文件不复制到基线目录。基线单文件上限为 1 MiB，总量上限为 32 MiB，主清单上限为 1 MiB。含二进制的文件只做整文件比较。
+
+升级前校验每个摘要和实际字节，拒绝符号链接、硬链接、目录联接、缺失或多余的基线文件。发现异常应从同一次可信提交恢复清单与基线。不要手改摘要，摘要只用于判断内容变化，发行源与提交本身需来自可信渠道。CLI 不读取格式 4 及更早版本。
+
+`inspect` 跳过基线目录、依赖、构建输出、版本库、运行数据和框架自动生成的路由树及类型文件。`upgradeReady` 说明受管文件齐全且未发现受管源码改动。有本地改动时先查看 `modifiedManaged`、`missingManaged`，再用 `upgrade plan` 判断有无冲突。
 
 准备可信的新发行目录，建议先提交项目改动并备份数据库。若 `src/product.json` 丢失，升级会按已安装模块重新生成默认配置并启用这些模块。原品牌和停用状态需从备份还原。以下命令从新发行目录执行。也可从项目目录运行本地 CLI 并明确提供 `--source <发行目录>`，若新版本增加文件，应优先使用新版本 CLI。
 
@@ -116,12 +120,12 @@ node cli/tenonbox.mjs upgrade apply --dir ../my-site
 node cli/tenonbox.mjs upgrade verify --dir ../my-site
 ```
 
-- `upgrade check`、`upgrade plan` 和 `--dry-run` 只读。计划列出版本、数量汇总和下一步建议。有自动合并的源码时，`plan.merged` 单独列出这些路径。`plan.add`、`replace`、`remove`、`preserve`、`starter` 和 `conflicts` 分别列出新增、替换、移除、保留的本地改动、保留的初始文件和冲突。原有 `check`、`update` 仍可使用。
+- `upgrade check`、`upgrade plan` 和 `--dry-run` 只读。计划列出版本、数量汇总和下一步建议。有自动合并的文件时，`plan.merged` 单独列出这些路径。`plan.add`、`replace`、`remove`、`preserve`、`starter` 和 `conflicts` 分别列出新增、替换、移除、保留的本地改动、保留的初始文件和冲突。原有 `check`、`update` 仍可使用。
 - `upgrade apply` 按已安装模块装配发行源，关闭开关不改变升级范围。仅处理明确列出的路径，禁止复制符号链接、硬链接及目录联接。请使用干净的可信发行源，自定义代码和文档中不得硬编码凭据。
-- `upgrade verify` 在目标目录核对清单格式、指纹范围、分发文件是否齐全和启用模块是否已安装。允许保留本地修改。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
-- 仅本地修改的源码会保留。双方修改不同区域时，CLI 在隔离目录执行 `git merge-file`，成功后把合并结果写回目标，基线推进到新发行原文。发生重叠修改或 Git 不可用时只报告冲突路径，不把冲突标记写进文件。修改过的模块专属文件在移除时也会触发冲突。
+- `upgrade verify` 在目标目录核对清单格式、基线内容、指纹范围、分发文件是否齐全和启用模块是否已安装。允许保留本地修改。成功退出码为 0，检查未通过或有冲突为 2，参数错误或执行失败为 1。
+- 仅本地修改的文件会保留。双方修改不同区域时，CLI 在隔离目录执行 `git merge-file`，成功后把合并结果写回目标，基线推进到新发行原文。发生重叠修改或 Git 不可用时只报告冲突路径，不把冲突标记写进文件。修改过的模块专属文件在移除时也会触发冲突。
 - `package.json` 的依赖、脚本、`engines` 和 `overrides` 按各组下的键独立合并。仅本地修改的字段保留。双方把同一字段改成不同值，或一方删除而另一方修改时，冲突项形如 `package.json#scripts.build`。项目名和其他自定义字段归项目所有。应用版本仍与原发行版本一致时才随升级更新，独立维护的应用版本保留。
-- 任意冲突都会阻止整批升级。可在目标项目中先合并所需改动，再用 `--resolved` 逐项确认采用目标文件或字段。该选项只接受本次计划仍存在的源码合并冲突和包字段冲突，不适用于覆盖新增文件、强制物理删除或任意路径。例如已处理下列两个冲突时，可先预演再应用。
+- 任意冲突都会阻止整批升级。可在目标项目中先合并所需改动，再用 `--resolved` 逐项确认采用目标文件或字段。该选项只接受本次计划仍存在的受管文件合并冲突和包字段冲突，不适用于覆盖新增文件、强制物理删除或任意路径。例如已处理下列两个冲突时，可先预演再应用。
 
 ```sh
 node cli/tenonbox.mjs upgrade plan --dir ../my-site --resolved src/ui/common.tsx --resolved "package.json#scripts.build"

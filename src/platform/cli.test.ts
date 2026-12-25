@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
+import { copyFileSync, linkSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { dirname, join, matchesGlob, resolve, sep } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -136,8 +135,9 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   put(pg, schema.replace("table('reviews', { id: id(), userId: text('user_id').notNull()", "table('reviews', { id: id()"))
   const manifest = join(root, 'src/contracts/modules.ts')
   const original = readFileSync(manifest, 'utf8')
+  // 保持声明的模块依赖不变，单独破坏声明的表、操作、PG 列以及外键归属。
   writeFileSync(manifest, original.replace("'posts'", "'absent'").replace("'post.list'", "'post.missing'")
-    .replace("deps: ['billing']", 'deps: []'))
+    .replace("'tasks', 'task_holds'", "'tasks'").replace("'post_works'", "'post_works','task_holds'"))
   const drift = checkArch(root)
   assert.equal(drift.status, 1)
   assert.match(drift.stderr, /SQLite 表 无对应实现 absent/)
@@ -165,6 +165,25 @@ test('生成项目能独立检查，拒绝清单漂移、跨层导入和间接�
   assert.doesNotMatch(bad.stderr, /domain\/custom\.ts:1 |未登记到|a{32}/)
   rmSync(join(root, '.tenonbox.json'))
   assert.match(checkArch(root).stderr, /ReviewPage\.tsx:1 未登记到 cli\/files\.mjs/)
+})
+
+test('模块依赖检查同时覆盖静态和动态导入，计费不得反向依赖创作模块', t => {
+  const root = temporaryRoot(t)
+  assert(run('create', root, '--preset', 'studio').ok)
+  const manifest = join(root, 'src/contracts/modules.ts')
+  const original = readFileSync(manifest, 'utf8')
+  writeFileSync(manifest, original.replace("deps: ['billing']", 'deps: []'))
+  const incomplete = checkArch(root)
+  assert.equal(incomplete.status, 1)
+  assert.match(incomplete.stderr, /ai 未声明对 billing 的模块依赖/)
+  writeFileSync(manifest, original)
+  const billing = join(root, 'src/modules/billing/domain.ts')
+  writeFileSync(billing, readFileSync(billing,'utf8') +
+    '\nimport "../ai/domain.ts"\nvoid import("../../domain/generation.ts")\n')
+  const reverse = checkArch(root)
+  assert.equal(reverse.status, 1)
+  assert.match(reverse.stderr, /billing 未声明对 ai 的模块依赖 \.\.\/ai\/domain\.ts/)
+  assert.match(reverse.stderr, /billing 未声明对 ai 的模块依赖 \.\.\/\.\.\/domain\/generation\.ts/)
 })
 
 test('脚手架清单覆盖代码，升级遇到冲突或路径越界时不写入', t => {
@@ -245,7 +264,7 @@ test('检查四类文件，预演、应用和验证升级，保留品牌和自�
   write('.data/local.txt', 'local')
   write('next-env.d.ts', 'export {}')
   const { format, ownership, upgradeReady, modules, enabledModules } = inspect()
-  assert.equal(format, 4)
+  assert.equal(format, 5)
   assert.deepEqual([modules, enabledModules], [[], []])
   assert.equal(upgradeReady, true)
   assert.deepEqual(ownership.starter.sort(), starterFiles.toSorted())
@@ -309,15 +328,25 @@ test('源码按原发行基线三方合并，预演、冲突和伪造基线均�
   const read = (name:string) => readFileSync(join(dir, name),'utf8')
   const write = (name:string, body:string) => writeFileSync(join(dir,name),body)
   const upgrade = (action:string,...args:string[]) => run('upgrade', action, '--dir',dir, '--source',source,...args)
-  const names = ['src/domain/view.ts','src/ui/common.tsx']
+  const names = ['src/domain/view.ts','src/ui/common.tsx','vite.config.ts','tsconfig.json','Dockerfile','src/documents/docs.zh.md']
   const manifest = '.tenonbox.json', before = read(manifest)
   const meta = JSON.parse(before)
-  for (const key of Object.keys(meta.sources)) {
-    assert.match(key,/^src\/.*\.(?:tsx?|css|mjs)$/)
-    assert(!starterFiles.includes(key as typeof starterFiles[number]))
-    const original = inflateRawSync(Buffer.from(meta.sources[key],'base64'))
-    assert.equal(createHash('sha256').update(original).digest('hex'),meta.files[key])
+  assert.equal(meta.format,5)
+  assert.ok(!Object.hasOwn(meta,'sources'))
+  assert.ok(Buffer.byteLength(before) < 100 * 1024)
+  const base = (id: string) => '.tenonbox-base/' + id + '.base'
+  const all = readdirSync(join(dir,'.tenonbox-base'))
+  assert(all.length > 0)
+  for (const filename of all) {
+    const bytes = readFileSync(join(dir,'.tenonbox-base',filename))
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    assert.equal(filename,digest+'.base')
+    assert(Object.values(meta.files).includes(digest))
   }
+  assert(!all.includes(meta.files['package-lock.json']+'.base'))
+  assert(!all.includes(meta.files['package.json']+'.base'))
+  assert(!all.includes(meta.files['src/modules.gen.ts']+'.base'))
+  assert(!all.includes(createHash('sha256').update(read('src/product.json')).digest('hex')+'.base'))
   const bases = names.map(read)
   const saved = names.map((name,i) => {
     const local = '// 本地 ' + i + '\n' + bases[i]
@@ -330,38 +359,123 @@ test('源码按原发行基线三方合并，预演、冲突和伪造基线均�
   assert.deepEqual(planned.plan.merged.sort(),[...names].sort())
   assert.deepEqual(names.map(read),saved)
   assert.equal(read(manifest),before)
-  write('src/domain/index.ts',read('src/domain/index.ts')+'\n// 本地结尾')
-  writeFileSync(join(source,'src/domain/index.ts'),readFileSync(join(source,'src/domain/index.ts'),'utf8')+'\n// 发行结尾')
-  assert.deepEqual(upgrade('apply').plan.conflicts,['src/domain/index.ts'])
+  const overlaps=['src/domain/index.ts','docs/contract.md','tsconfig.worker.json']
+  for(const name of overlaps){
+    write(name,read(name)+'\n// 本地结尾')
+    writeFileSync(join(source,name),readFileSync(join(source,name),'utf8')+'\n// 发行结尾')
+  }
+  assert.deepEqual(upgrade('apply').plan.conflicts.sort(),overlaps.toSorted())
   assert.deepEqual(names.map(read),saved)
   assert.equal(read(manifest),before)
+  assert.deepEqual(readdirSync(join(dir,'.tenonbox-base')),all)
   assert(!upgrade('apply','--resolved','../outside').ok)
   assert.equal(read(manifest),before)
-  assert(upgrade('apply','--resolved','src/domain/index.ts').ok)
-  assert(read('src/domain/index.ts').endsWith('// 本地结尾'))
+  assert(upgrade('apply',...overlaps.flatMap(name=>['--resolved',name])).ok)
+  for(const name of overlaps) assert(read(name).endsWith('// 本地结尾'))
   const updated = JSON.parse(read(manifest))
   for (const [i,name] of names.entries()) {
     const remote = readFileSync(join(source,name),'utf8')
     assert.equal(read(name).replaceAll('\r\n','\n'),'// 本地 '+i+'\n'+remote)
-    assert.equal(inflateRawSync(Buffer.from(updated.sources[name],'base64')).toString(),remote)
+    assert.equal(read(base(updated.files[name])),remote)
+    assert(!existsSync(join(dir,base(meta.files[name]))))
     assert.equal(updated.files[name],createHash('sha256').update(remote).digest('hex'))
   }
   assert(read(names[1]).includes('\r\n'))
   assert(upgrade('verify').ok)
-  assert.deepEqual(upgrade('plan').plan.preserve.sort(),[...names,'src/domain/index.ts'].sort())
+  assert.deepEqual(upgrade('plan').plan.preserve.sort(),[...names,...overlaps].sort())
   const merged = names.map(read)
-  for (const [path,content] of [
-    ['../outside',updated.sources[names[0]]],
-    [names[0],updated.sources[names[1]]],
-    [names[0],deflateRawSync(Buffer.alloc(1024*1024+1)).toString('base64')],
-  ]) {
-    const invalid=JSON.stringify({...updated,sources:{...updated.sources,[path]:content}})
-    write(manifest,invalid)
+  const current = read(manifest)
+  const corrupted = [
+    { ...updated, sources:{} },
+    { ...updated, files: { ...updated.files, '../outside':updated.files[names[0]] } },
+    { ...updated, files: { ...updated.files, [names[0]]:'../outside' } },
+  ]
+  for (const invalid of corrupted) {
+    write(manifest,JSON.stringify(invalid))
     assert(!upgrade('verify').ok)
     assert(!upgrade('apply').ok)
-    assert.equal(read(manifest),invalid)
+    assert.equal(read(manifest),JSON.stringify(invalid))
     assert.deepEqual(names.map(read),merged)
   }
+  write(manifest,current)
+  const savedPath = base(updated.files[names[0]])
+  const savedFile = join(dir,savedPath), original = read(savedPath)
+  for (const bad of ['不同发行原文','X'.repeat(1024*1024+1)]) {
+    write(savedPath,bad)
+    assert(!upgrade('verify').ok)
+    assert(!upgrade('apply').ok)
+    assert.equal(read(savedPath),bad)
+    assert.equal(read(manifest),current)
+  }
+  rmSync(savedFile)
+  assert(!upgrade('apply').ok)
+  const outside = join(root,'external-base')
+  writeFileSync(outside,original)
+  linkSync(outside,savedFile)
+  assert(!upgrade('apply').ok)
+  assert.equal(readFileSync(outside,'utf8'),original)
+  rmSync(savedFile)
+  write(savedPath,original)
+  assert(upgrade('verify').ok)
+})
+
+test('预演和升级检查只报告锁文件计划，实际解析失败时保留项目和基线', t => {
+  const root = temporaryRoot(t), site = join(root,'site'), source = join(root,'release')
+  const fake = join(root,'npm','bin','npm-cli.js'), called = join(root,'called')
+  mkdirSync(dirname(fake), {recursive:true})
+  writeFileSync(join(root,'npm','package.json'),JSON.stringify({name:'npm',version:'11.19.0'}))
+  writeFileSync(fake,`import('node:fs').then(fs=>{fs.writeFileSync(${JSON.stringify(called)},'called'); process.exit(3)})`)
+  function cli(...args:string[]) {
+    const proc = spawnSync(process.execPath,['cli/tenonbox.mjs',...args,'--json'],{
+      encoding:'utf8',windowsHide:true,env:{...process.env,npm_execpath:fake},
+    })
+    const result=JSON.parse(proc.stdout)
+    assert.equal(result.ok,proc.status===0)
+    return result
+  }
+  const empty=join(root,'minimal')
+  const preview=cli('create',empty,'--preset','minimal','--dry-run')
+  assert.equal(preview.lockfile,'regenerate')
+  assert(preview.plan.add.includes('package-lock.json'))
+  assert(!existsSync(empty))
+  assert(run('create',site).ok)
+  assert(run('create',source).ok)
+  const before=readFileSync(join(site,'.tenonbox.json'),'utf8')
+  const bases=readdirSync(join(site,'.tenonbox-base'))
+  const manifest=join(source,'package.json')
+  const pkg=JSON.parse(readFileSync(manifest,'utf8'))
+  pkg.version='9.0.0'
+  writeFileSync(manifest,JSON.stringify(pkg))
+  for (const args of [
+    ['upgrade','plan'],['upgrade','check'],['upgrade','apply','--dry-run'],['check'],['update','--dry-run'],['remove','ai','--dry-run'],
+  ]) {
+    const result=cli(...args,'--dir',site,'--source',source)
+    assert(result.ok,JSON.stringify(result))
+    assert.equal(result.lockfile,'regenerate')
+    assert(result.plan.replace.includes('package-lock.json'))
+    assert(!existsSync(called))
+  }
+  assert(!cli('remove','ai','--dir',site).ok)
+  assert(existsSync(called))
+  assert.equal(readFileSync(join(site,'.tenonbox.json'),'utf8'),before)
+  assert.deepEqual(readdirSync(join(site,'.tenonbox-base')),bases)
+  assert(existsSync(join(site,'src/modules/ai/domain.ts')))
+})
+
+test('独立 Node 能发现 Unix 全局 npm 并为 11.6.2 选用固定解析器', t => {
+  const root=temporaryRoot(t), node=join(root,'bin','node')
+  const lib=join(root,'lib','node_modules','npm'), cli=join(lib,'bin','npm-cli.js')
+  mkdirSync(dirname(cli),{recursive:true})
+  writeFileSync(cli,'')
+  const probe = () => JSON.parse(projectCommand('.', '--input-type=module', '-e',
+    `import {npmCommand} from './cli/assemble.mjs'
+     console.log(JSON.stringify(npmCommand(${JSON.stringify(node)}, {PATH:''},'linux')))`))
+  writeFileSync(join(lib,'package.json'), JSON.stringify({name:'npm',version:'11.6.2'}))
+  const pinned=probe()
+  assert.deepEqual(pinned.slice(0,3),[node,cli,'exec'])
+  assert(pinned.includes('--package=npm@11.19.0'))
+  writeFileSync(join(lib,'package.json'), JSON.stringify({name:'npm',version:'11.19.0'}))
+  assert.deepEqual(probe(),[node,cli])
 })
 
 test('依赖、版本、脚本按发行字段合并，双方争用同一字段须逐项解决', t => {
@@ -425,7 +539,7 @@ test('拒绝无字段基线的清单，检查生成项目不得接管品牌文�
   assert(run('create', root, '--preset', 'minimal').ok)
   const path = join(root, '.tenonbox.json')
   const current = JSON.parse(readFileSync(path, 'utf8'))
-  writeFileSync(path, JSON.stringify({...current, format: 3}))
+  writeFileSync(path, JSON.stringify({...current, format: 4}))
   assert(!run('upgrade', 'apply', '--dir', root).ok)
   current.files['README.md'] = current.files.LICENSE
   writeFileSync(path, JSON.stringify(current))
@@ -604,6 +718,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert.deepEqual(JSON.parse(read('src/product.json')).features, ['content'])
   assert.deepEqual(modify('disable').config.features, [])
   assert.equal(read(journal), original)
+  assert.equal(read('.tenonbox-base/'+JSON.parse(manifest).files[journal]+'.base'), original)
   assert.equal(read('.tenonbox.json'), manifest)
   assert.match(read('src/modules/content/schema.sqlite.ts'), /table\('posts'/)
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
@@ -623,7 +738,8 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert.equal(removed.status, 0, removed.stdout)
   assert.deepEqual(JSON.parse(removed.stdout).retainedTables, ['posts', 'post_works', 'post_revisions', 'post_images', 'post_categories'])
   assert(!existsSync(file(journal)))
-  assert(!Object.hasOwn(JSON.parse(read('.tenonbox.json')).sources,journal))
+  assert(!Object.hasOwn(JSON.parse(read('.tenonbox.json')).files,journal))
+  assert(!existsSync(file('.tenonbox-base/'+JSON.parse(manifest).files[journal]+'.base')))
   const offline = spawnSync(process.execPath, ['cli/tenonbox.mjs','add','content','--json'],
     { cwd:root,encoding:'utf8',windowsHide:true })
   assert.equal(offline.status,1)
@@ -646,6 +762,7 @@ test('开关保留安装范围，离线移除和恢复文章模块保留原库�
   assert(!existsSync(file(journal)))
   assert(modify('add', '--source', '.').ok)
   assert.equal(read(journal), original)
+  assert.equal(read('.tenonbox-base/'+JSON.parse(manifest).files[journal]+'.base'), original)
   assert.ok(JSON.parse(read('package.json')).dependencies['react-markdown'])
   assert.equal(checkArch(root).status, 0)
   history()

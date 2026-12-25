@@ -2,13 +2,13 @@
 import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, parse, resolve, sep } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { distribution, secretPattern } from './files.mjs'
 import { allModules, modules, selectModules, validateModules } from './modules.mjs'
 import {
   json, hash, templatePackage, packageBase, validatePackageBase, modulePackageBase, mergePackage,
-  needsLock, lockfile, workflow, sourceBase, readSourceBases, mergeSource,
+  needsLock, lockfile, workflow, mergeSource, baseChanges, baseDirectory, trackedSource, verifyBases, safe,
 } from './assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
 import { starterFiles, generatedFiles, fileOwnership } from '../src/contracts/ownership.ts'
@@ -46,21 +46,9 @@ function applyBrand(data, config) {
 }
 const localConfig = 'src/product.json'
 const manifest = '.tenonbox.json'
-const manifestLimit = 16 * 1024 * 1024
+const manifestLimit = 1024 * 1024
 const fail = message => { throw new Error(message) }
 const stat = file => lstatSync(file, { throwIfNoEntry: false })
-
-function safe(file) {
-  const root = parse(file).root
-  let current = root
-  for (const part of file.slice(root.length).split(sep)) {
-    current = join(current, part)
-    const info = stat(current)
-    if (info?.isSymbolicLink()) fail('路径包含符号链接或目录联接 ' + current)
-    if (!info) break
-  }
-  return file
-}
 
 function read(root, name) {
   const path = safe(join(root, name))
@@ -191,9 +179,9 @@ function doctor(root, production) {
   return { ok: checks.every(v => v.ok), checks }
 }
 
-function readManifest(original) {
+function readManifest(root, original) {
   const project = original && JSON.parse(original)
-  if (project?.format !== 4 || !project.package || !project.files || typeof project.files !== 'object' || Array.isArray(project.files))
+  if (project?.format !== 5 || Object.hasOwn(project, 'sources') || !project.package || !project.files || typeof project.files !== 'object' || Array.isArray(project.files))
     fail('目标项目缺少有效的 .tenonbox.json 指纹清单')
   if (project.framework !== 'start')
     fail('项目框架无效')
@@ -201,13 +189,8 @@ function readManifest(original) {
   validatePackageBase(project.package)
   const known = new Set(distribution(project.framework, project.modules))
   const generated = registries(project.modules)
-  const bases = readSourceBases(project.sources, project.files, name => trackedSource(name, known, generated))
+  const bases = verifyBases(root, project.files, known, generated)
   return { ...project, bases }
-}
-
-function trackedSource(name, known, generated) {
-  return known.has(name) && fileOwnership(name, known) === 'managed' && !Object.hasOwn(generated, name) &&
-    /^src\/.*\.(?:tsx?|mjs|css)$/.test(name)
 }
 
 function inspectProject(root, project, config, distributed) {
@@ -223,7 +206,7 @@ function inspectProject(root, project, config, distributed) {
     if (data === null) ownership.missingManaged.push(name)
     else if (tier === 'managed' && hash(data) !== project.files[name]) ownership.modifiedManaged.push(name)
   }
-  const ignored = new Set(['node_modules', '.git', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'playwright-report', 'test-results'])
+  const ignored = new Set([baseDirectory, 'node_modules', '.git', 'dist', '.data', '.next', '.tanstack', '.wrangler', '.output', '.output-worker', '.nitro', 'coverage', 'playwright-report', 'test-results'])
   function walk(dir) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = dir ? dir + '/' + entry.name : entry.name
@@ -242,7 +225,7 @@ function verifyProject(root) {
   const issues = []
   const suggestedCommands = ['npm run check:arch', 'npm test', 'npm run build']
   try {
-    const project = readManifest(read(root, manifest))
+    const project = readManifest(root, read(root, manifest))
     const { format, version, framework, database, modules, files } = project
     if (!version || typeof version !== 'string' || framework !== 'start' ||
         !['sqlite', 'pg', 'd1', 'turso'].includes(database)) fail('发行版本、框架或数据库无效')
@@ -327,7 +310,7 @@ function run(argv) {
   if (create && stat(root) && readdirSync(root).length) fail('请使用空目录')
   if (subcommand === 'verify') return verifyProject(root)
   const original = read(root, manifest)
-  const old = create ? null : readManifest(original)
+  const old = create ? null : readManifest(root, original)
   const framework = opts['--framework'] || 'start'
   if (framework !== 'start') fail('仅支持 TanStack Start 根工程；旧项目请使用 upgrade plan 检查迁移')
   const database = opts['--database'] || old?.database || 'sqlite'
@@ -413,7 +396,7 @@ function run(argv) {
   const files = change ? {...old.files} : {}
   const plan = { add: [], replace: [], remove: [], preserve: [], starter: [], conflicts: [] }
   const writes = []
-  const sources = change ? { ...old.sources } : {}
+  const incomingBases = new Map()
   const oldPackage = read(root, 'package.json'), oldLock = read(root, 'package-lock.json')
   if (!create && (!oldPackage || !oldLock)) fail('项目缺少 package.json 或 package-lock.json')
   const currentPackage = oldPackage && JSON.parse(oldPackage)
@@ -440,16 +423,13 @@ function run(argv) {
     const current = hash(before), baseline = old?.files[name], next = hash(incoming)
     files[name] = next
     const sourceFile = trackedSource(name, distributed, generated)
-    if (sourceFile) {
-      const packed = old?.files[name] === next ? old.sources[name] : sourceBase(incoming)
-      if (packed) sources[name] = packed
-    }
+    if (sourceFile) incomingBases.set(next, incoming)
     if (current === next) continue
     if (!current && !baseline) plan.add.push(name)
     else if (current === baseline || name === 'package.json' || name === 'package-lock.json') plan.replace.push(name)
     else if (baseline === next && current) { plan.preserve.push(name); continue }
     else if (sourceFile && current && baseline) {
-      const merged = mergeSource(old.bases.get(name), before, incoming)
+      const merged = mergeSource(old.bases.get(baseline), before, incoming)
       if (merged === null) {
         if (resolved.delete(name)) plan.preserve.push(name)
         else plan.conflicts.push(name)
@@ -464,39 +444,40 @@ function run(argv) {
   for (const name of previousFiles) {
     if (distributed.has(name) || starterFiles.includes(name)) continue
     delete files[name]
-    delete sources[name]
     const before = read(root, name)
     if (before === null) continue
     if (hash(before) !== old.files[name]) { plan.conflicts.push(name); continue }
     plan.remove.push(name)
     writes.push([name, null, before])
   }
-  if (resolved.size) fail('只可确认本次冲突中的受管源码或 package.json 字段')
+  if (resolved.size) fail('只可确认本次冲突中的受管文件或 package.json 字段')
   const ok = plan.conflicts.length === 0
-  let metadata
   if (ok) {
-    const lock = needsLock(pkg, create ? incomingPackage : currentPackage, seed) ? lockfile(pkgBytes, seed) : seed
-    files['package-lock.json'] = hash(lock)
-    if (hash(oldLock) !== files['package-lock.json']) {
-      (oldLock ? plan.replace : plan.add).push('package-lock.json')
-      writes.push(['package-lock.json', lock, oldLock])
-    }
-    metadata = json({ format: 4, version, framework, database, modules: selected, files, package: nextBase, sources })
-    if (metadata.length > manifestLimit) fail('项目清单过大')
-  }
-  if (!dryRun && ok) {
-    // npm 或 git 规划期间若文件发生变化，写入前整批停止。
-    for (const [name, , before] of [...writes, [manifest, null, original]]) {
-      if (hash(read(root, name)) !== hash(before)) fail('文件在检查后发生变化 ' + name)
-    }
-    for (const [name, incoming, before] of writes) {
-      if (incoming) put(root, name, incoming, before)
-      else {
+    // 计划仅报告是否需要重新解析依赖，不启动 npm、不读取 npm 配置或访问网络。
+    const regenerate = needsLock(pkg, create ? incomingPackage : currentPackage, seed)
+    if (regenerate) result.lockfile = 'regenerate'
+    if (!oldLock || regenerate) (oldLock ? plan.replace : plan.add).push('package-lock.json')
+    const changes = baseChanges(old?.bases ?? new Map(), incomingBases, files, distributed, generated)
+    if (!dryRun) {
+      const lock = regenerate ? lockfile(pkgBytes, seed) : seed
+      files['package-lock.json'] = hash(lock)
+      if (hash(oldLock) !== files['package-lock.json']) writes.push(['package-lock.json', lock, oldLock])
+      const metadata = json({ format: 5, version, framework, database, modules: selected, files, package: nextBase })
+      if (metadata.length > manifestLimit) fail('项目清单过大')
+      if (old) verifyBases(root, old.files, previousFiles, registries(installed))
+      // 先核对整个写集，再按已验证的内容提交，清单始终最后更新。
+      writes.push(...changes, [manifest, metadata, original])
+      for (const [name, , before] of writes) {
         if (hash(read(root, name)) !== hash(before)) fail('文件在检查后发生变化 ' + name)
-        unlinkSync(safe(join(root, name)))
+      }
+      for (const [name, incoming, before] of writes) {
+        if (incoming) put(root, name, incoming, before)
+        else {
+          if (hash(read(root, name)) !== hash(before)) fail('文件在检查后发生变化 ' + name)
+          unlinkSync(safe(join(root, name)))
+        }
       }
     }
-    put(root, manifest, metadata, original)
   }
   if (upgrade) {
     const summary = { ...(plan.merged && { merged: plan.merged.length }), adds: plan.add.length, replacements: plan.replace.length, removals: plan.remove.length,

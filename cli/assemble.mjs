@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { isUtf8 } from 'node:buffer'
-import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { isDeepStrictEqual } from 'node:util'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, parse, sep } from 'node:path'
+import { fileOwnership } from '../src/contracts/ownership.ts'
 import { allModules, modules } from './modules.mjs'
 
 export const json = value => Buffer.from(JSON.stringify(value, null, 2) + '\n')
@@ -95,32 +95,76 @@ export function needsLock(pkg, previous, seed) {
     !isDeepStrictEqual(previous?.overrides, pkg.overrides)
 }
 
-// 基线限于发行源码。文件名只在发行清单内选择，压缩内容不产生任何文件路径。
+// 基线以发行原文的 SHA-256 寻址。同一字节串只存一份，Git 也会与未修改的源码复用对象。
+export const baseDirectory = '.tenonbox-base'
 const sourceLimit = 1024 * 1024
 const totalLimit = 32 * 1024 * 1024
 const textSource = bytes => bytes.length <= sourceLimit && isUtf8(bytes) && !bytes.includes(0)
-export function sourceBase(bytes) {
-  if (textSource(bytes)) return deflateRawSync(bytes).toString('base64')
+export function basePath(id) {
+  if (typeof id !== 'string' || !digest.test(id)) throw Error('无效的基线指纹')
+  return baseDirectory + '/' + id + '.base'
 }
-export function readSourceBases(entries, files, allowed) {
-  if (!record(entries)) throw Error('项目缺少源码基线')
-  const result = new Map()
-  let total = 0
-  for (const [name, content] of Object.entries(entries)) {
-    if (!allowed(name) || typeof content !== 'string' || content.length > 2 * sourceLimit)
-      throw Error('无效的源码基线')
-    let plain
-    try {
-      const packed = Buffer.from(content, 'base64')
-      if (packed.toString('base64') !== content) throw Error()
-      plain = inflateRawSync(packed, { maxOutputLength: sourceLimit })
-    } catch { throw Error('源码基线已损坏 ' + name) }
-    total += plain.length
-    if (total > totalLimit || !textSource(plain) || hash(plain) !== files[name])
-      throw Error('源码基线与指纹不符 ' + name)
-    result.set(name, plain)
+
+export function safe(file) {
+  const root = parse(file).root
+  let current = root
+  for (const part of file.slice(root.length).split(sep)) {
+    current = join(current, part)
+    const info = lstatSync(current, { throwIfNoEntry:false })
+    if (info?.isSymbolicLink()) throw Error('路径包含符号链接或目录联接 ' + current)
+    if (!info) break
   }
-  return result
+  return file
+}
+
+export function trackedSource(name, distributed, generated) {
+  return fileOwnership(name, distributed) === 'managed' && !Object.hasOwn(generated, name)
+}
+
+// 不以清单中的文件名拼路径。仅为当前分发范围内的受管文件读取经格式验证的摘要。
+function references(files, distributed, generated) {
+  const ids = new Set()
+  for (const [name, id] of Object.entries(files)) {
+    if (!distributed.has(name) || fileOwnership(name, distributed) === 'starter' ||
+        typeof id !== 'string' || !digest.test(id)) throw Error('无效的文件指纹 ' + name)
+    if (trackedSource(name, distributed, generated)) ids.add(id)
+  }
+  return ids
+}
+
+export function verifyBases(root, files, distributed, generated) {
+  const directory = safe(join(root, baseDirectory))
+  const info = lstatSync(directory, { throwIfNoEntry:false })
+  if (!info?.isDirectory()) throw Error('缺少发行基线目录 ' + baseDirectory)
+  const expected = references(files, distributed, generated)
+  const bases = new Map()
+  let total = 0
+  for (const id of expected) {
+    const name = basePath(id)
+    const path = join(root, name)
+    const file = lstatSync(path, { throwIfNoEntry:false })
+    if (!file?.isFile() || file.nlink !== 1 || file.size > sourceLimit || (total += file.size) > totalLimit)
+      throw Error('基线文件缺失、非独立文件或过大 ' + name)
+    const bytes = readFileSync(path)
+    if (hash(bytes) !== id) throw Error('基线内容与指纹不符 ' + name)
+    bases.set(id, bytes)
+  }
+  if (readdirSync(directory).length !== expected.size) throw Error('发行基线目录存在未登记文件，请核对版本控制记录')
+  return bases
+}
+
+export function baseChanges(previous, incoming, files, distributed, generated) {
+  const next = references(files, distributed, generated)
+  const writes = []
+  let total = 0
+  for (const id of next) {
+    const bytes = previous.get(id) ?? incoming.get(id)
+    if (!bytes || bytes.length > sourceLimit || (total += bytes.length) > totalLimit)
+      throw Error('发行基线缺失或过大 ' + basePath(id))
+    if (!previous.has(id)) writes.push([basePath(id), bytes, null])
+  }
+  for (const [id, bytes] of previous) if (!next.has(id)) writes.push([basePath(id), null, bytes])
+  return writes
 }
 
 // git merge-file 仅接收内存中已核验的三个内容，项目无需是 Git 仓库。冲突标记不会写回用户文件。
@@ -142,21 +186,42 @@ export function mergeSource(base, local, incoming) {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-function npmCommand() {
-  // 独立发行的 Node 二进制不一定附带 npm。Windows 的 npm.cmd 只能由 shell 执行，
-  // 因此从标准安装目录定位 npm 的 JS 入口，始终以参数数组调用。
-  const locations = [dirname(process.execPath), ...(process.env.PATH ?? '').split(delimiter).filter(isAbsolute)]
-  const cli = [process.env.npm_execpath, ...locations.map(dir => join(dir, 'node_modules/npm/bin/npm-cli.js'))]
-    .find(path => path && isAbsolute(path) && basename(path).toLowerCase() === 'npm-cli.js' && existsSync(path))
-  if (cli) {
-    const version = JSON.parse(readFileSync(join(dirname(cli), '../package.json'), 'utf8')).version
-    // npm 11.6.2 会丢失部分跨平台打包依赖，随后 npm ci 将拒绝它自行生成的锁。
-    if (version === '11.6.2') return [process.execPath, cli, 'exec', '--yes', '--ignore-scripts', '--prefer-offline',
-      '--no-audit', '--no-fund', '--package=npm@11.19.0', '--', 'npm']
-    return [process.execPath, cli]
+// Windows 使用 npm-cli.js 避免通过 shell 执行 npm.cmd。Unix 的 npm 通常是指向
+// ../lib/node_modules/npm/bin/npm-cli.js 的符号链接，发行版还可能在 /usr/share 下安装。
+export function npmCommand(node = process.execPath, env = process.env, platform = process.platform) {
+  const dirs = [...new Set([dirname(node), ...(env.PATH ?? '').split(delimiter).filter(isAbsolute)])]
+  const candidates = [env.npm_execpath]
+  for (const dir of dirs) {
+    if (platform !== 'win32') candidates.push(join(dir, 'npm'))
+    candidates.push(join(dir, 'node_modules/npm/bin/npm-cli.js'))
+    if (platform !== 'win32') candidates.push(join(dir, '../lib/node_modules/npm/bin/npm-cli.js'))
   }
-  if (process.platform === 'win32') throw Error('找不到 npm-cli.js，请检查 npm 安装目录和 PATH')
-  return ['npm']
+  let executable
+  for (const path of candidates) {
+    if (!path || !isAbsolute(path) || !existsSync(path)) continue
+    const cli = realpathSync(path)
+    if (basename(cli).toLowerCase() !== 'npm-cli.js') {
+      if (platform !== 'win32' && basename(path) === 'npm') executable ??= path
+      continue
+    }
+    const manifest = join(dirname(cli), '../package.json')
+    if (!existsSync(manifest)) continue
+    const {name, version} = JSON.parse(readFileSync(manifest, 'utf8'))
+    if (name === 'npm') return compatibleNpm([node, cli], version)
+  }
+  if (!executable) throw Error('找不到 npm，请检查安装目录和 PATH')
+  // 发行包管理器也可能提供无 JS 入口的包装器。此探测只会发生在实际写锁时。
+  const result = spawnSync(executable, ['--version'], { windowsHide:true, encoding:'utf8', timeout:15_000 })
+  if (result.status !== 0) throw Error('无法确认 npm 版本')
+  return compatibleNpm([executable], result.stdout.trim())
+}
+
+function compatibleNpm(command, version) {
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+].*)?$/.test(version)) throw Error('无效的 npm 版本')
+  // npm 11.6.2 在重写锁文件时会遗漏部分跨平台依赖，随后 npm ci 将拒绝该锁。
+  if (version === '11.6.2') return [...command, 'exec', '--yes', '--ignore-scripts', '--prefer-offline',
+    '--no-audit', '--no-fund', '--package=npm@11.19.0', '--', 'npm']
+  return command
 }
 
 // 在一次性目录里让 npm 解析 peer、可选和跨平台依赖。规划失败不触碰项目。
