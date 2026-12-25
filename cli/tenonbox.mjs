@@ -12,6 +12,7 @@ import {
 } from './assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
 import { starterFiles, generatedFiles, fileOwnership } from '../src/contracts/ownership.ts'
+import { parseProjectModules, validateProjectDependencies } from '../src/contracts/project.ts'
 import { configuredOrigin } from '../src/contracts/site-origin.ts'
 import { providers } from '../src/providers/index.ts'
 
@@ -355,6 +356,11 @@ function run(argv) {
   const selected = create ? config.features : toggle ? installed : selectModules(installed, include, exclude)
   const missing = config.features.filter(key => !selected.includes(key))
   if (missing.length) fail('缺少模块源码，请先执行 add ' + missing.join(' ') + ' --source <发行源>')
+  if (!create) {
+    const spec = read(root, 'src/contracts/project.json')
+    if (!spec && (command === 'remove' || command === 'disable')) fail('缺少 src/contracts/project.json，无法核对项目模块依赖')
+    if (spec) validateProjectDependencies(parseProjectModules(JSON.parse(spec)), allModules, config.features)
+  }
   const targetFiles = distribution(framework, selected)
   const distributed = new Set(targetFiles)
   const removed = installed.filter(k => !selected.includes(k))

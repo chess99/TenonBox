@@ -10,7 +10,7 @@ import { allowed, coreFiles, distribution, secretPattern } from '../cli/files.mj
 import { verifyBases, baseDirectory } from '../cli/assemble.mjs'
 import { registries } from '../scripts/generate-modules.mjs'
 import { checkMessages } from './check-messages.mjs'
-import { projectModules } from '../src/contracts/project.ts'
+import { projectModules, validateProjectDependencies } from '../src/contracts/project.ts'
 import { allModules, core, catalog as modules, entryFiles, validateModules } from '../cli/modules.mjs'
 import { starterFiles } from '../src/contracts/ownership.ts'
 import { templateVersion } from '../src/contracts/version.mjs'
@@ -62,6 +62,7 @@ const active = [...selected, ...Object.keys(projectModules)]
 const features = JSON.parse(read('src/product.json')).features
 validateModules(selected)
 validateModules(features)
+validateProjectDependencies(projectModules, allModules, features)
 if (features.some(key => !selected.includes(key))) fail('src/product.json', 1, '启用了未安装的模块')
 const messages = checkMessages()
 errors.push(...messages.errors)
@@ -277,10 +278,6 @@ async function checkModules() {
       if ((featureFor(name) ?? 'core') !== key) issue(name, '与 src/platform/features.ts 归属不符')
     }
   }
-  for (const [key, spec] of Object.entries(projectModules)) {
-    for (const dep of spec.deps) if (!active.includes(dep) || !features.includes(dep) && !Object.hasOwn(projectModules,dep))
-      issue(key, '自有模块依赖未启用 ' + dep)
-  }
   function compare(expected, actual, label, extensible) {
     const reserved = extensible && new Set(allModules.flatMap(key => modules[key][extensible]))
     const seen = new Set()
@@ -302,11 +299,14 @@ async function checkModules() {
       for (const {operation} of spec.delegations ?? [])
         if (matches(operation)?.role !== 'admin') issue(operation,'只允许委派本模块的管理操作')
       const handlers = [...Object.keys(mod.search?.lists ?? {}), ...Object.keys(mod.search?.reports ?? {})]
-      for (const name of handlers) if (matches(name)?.write !== false || mod.reports?.includes(name)) issue(name,'查询归属或注册冲突')
-      for (const name of spec.lists ?? []) if (!handlers.includes(name) && !mod.reports?.includes(name)) issue(name,'列表缺少检索实现')
+      for (const name of handlers) if (matches(name)?.write !== false || mod.queries?.[name]) issue(name,'查询归属或注册冲突')
+      for (const name of spec.lists ?? []) if (!handlers.includes(name) && !mod.queries?.[name]) issue(name,'列表缺少检索实现')
     }
     compare(new Set(modules[mod.name].platformActions ?? []), Object.keys(mod.commands ?? {}), '平台动作')
-    for (const name of mod.reports ?? []) if (owners.operations.get(name) !== mod.name) issue(name, '报表归属不符')
+    for (const name of Object.keys(mod.queries ?? {})) {
+      if (owners.operations.get(name) !== mod.name || operations.find(action => action.name === name)?.write !== false)
+        issue(name, '查询处理器须属于本模块的只读操作')
+    }
   }
   for (const mod of domainModules) {
     for (const op of [...mod.actions, ...mod.queries])

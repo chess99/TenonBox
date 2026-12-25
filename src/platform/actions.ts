@@ -6,13 +6,11 @@ import { read, write, Selection } from './db/select.ts'
 import { ensureReferral } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
-import { conversationPage } from './db/search.ts'
 import { historyPage, search } from './db/search.ts'
 import { changeRole, permissions, roleScopes } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, featureFor, visible } from './features.ts'
-import { historySize, type Plan } from '../domain/model.ts'
 import { operations, type User } from '../domain/index.ts'
 import { services } from '../domain/modules.gen.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
@@ -170,27 +168,16 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
     const ctx = actionContext(q.s, env, user, agent)
     const raw = run(q.s, ctx, name, input)
     let result: unknown = raw
-    const report = moduleStores.find(m => m.reports?.includes(name))?.query
+    const query = moduleStores.find(m => m.name === featureFor(name))?.queries?.[name]
     const history = historyKeys.find(key => name === 'my.' + key)
     if (name === 'site.health') {
       result = await siteHealth(repo, store.mode, q.now)
     } else if (history) {
       result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
-    } else if (name === 'my.conversations' || name === 'my.conversation') {
-      result = await conversationPage(repo, await q.space(user.id), user.id, raw as Filter)
-    } else if (name === 'my.agents') {
-      result = await search(repo, 'agent.list', { limit: historySize, ...raw as Filter, userId: user.id }, false, await q.space(user.id))
-    } else if (report) {
-      result = await report(repo, name, raw, q.now, user.id)
+    } else if (query) {
+      result = await query({ q, raw, userId: user.id, context: ctx })
     } else if (queries.some(v => v.meta.name === name)) {
-      const page = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
-      result = page
-      if (name === 'billing.plans') {
-        const { query, offset = 0, limit = 25 } = raw as Filter
-        await q.catalogPage(page.items as Plan[], !page.total && !query)
-        const items = services.catalog!(q.s.domain, ctx.providers?.cnyPrices)
-        result = q.s.domain.catalog ? { ...page, items } : { total: items.length, items: items.slice(offset, offset + limit) }
-      }
+      result = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
     }
     return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
       quote: services.approvalQuote?.(q.s.domain, name, input, result),

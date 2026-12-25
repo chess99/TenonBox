@@ -86,7 +86,8 @@ test('生成项目停用和重新启用推广后，架构检查和完整单测�
     const files = globSync('src/**/*.test.ts', { cwd: root }).map(file => resolve(root, file))
     assert.ok(files.length > 0)
     assert.ok(files.every(file => file.startsWith(root + sep) && !file.endsWith(sep + 'cli.test.ts')))
-    const report = projectCommand(root, '--import', 'tsx', '--test', '--test-reporter=tap', ...files)
+    // 外层测试也在运行本地 D1 实例，限制嵌套进程，避免同时启动大量 workerd。
+    const report = projectCommand(root, '--import', 'tsx', '--test', '--test-concurrency=4', '--test-reporter=tap', ...files)
     assert.match(report, /^# fail 0$/m)
     for (const [name, active] of [['停用 affiliate 后', command === 'disable'], ['佣金超提', command === 'enable']] as const) {
       const line = report.split('\n').find(s => s.startsWith('ok ') && s.includes(name))

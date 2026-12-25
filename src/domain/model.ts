@@ -26,14 +26,7 @@ export type Policy = {
   freezeDays: number
   minimum: number
 }
-export const plans = [
-  { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
-  { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
-  { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
-] as const
 export { historySize } from '../contracts/pagination.ts'
-export const submissionPrice = 500
-export const costs: Record<Task["kind"], number> = { image: 4, text: 1, music: 6, video: 10 }
 export const day = 86_400_000
 type Owned = { id: string; userId: string; createdAt: number }
 export type RefundPeriod = "keep" | "withdraw"
@@ -102,14 +95,6 @@ export type Task = Owned & {
   nextPollAt?: number
   pollingAt?: number
 }
-// 已派发但缺少可查询编号时，缩短等待时间且不再派发。
-export const dispatchTimeout = 300_000
-export const taskTimeout = 3_600_000
-export function taskTimedOut(task: Task, now: number) {
-  const limit = task.dispatchedAt !== undefined && !task.predictionId ? dispatchTimeout : taskTimeout
-  return now - (task.dispatchedAt ?? task.createdAt) > limit
-}
-
 type Entry = Owned & {
   amount: number
   type: "grant" | "reserve" | "consume" | "release" | "expire" | "refund" | "revoke" | "deduct"
@@ -119,10 +104,6 @@ type Entry = Owned & {
 type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; startsAt?: number; source: "gift" | "code"
 }
-export function taskResult({ id, status, error }: Task) {
-  return { taskId: id, status, pending: status === "pending", ...(status === "failed" && error && { error }) }
-}
-
 // Only opaque server-issued IDs, enumerated roles/channels and settled minor units may cross into chat notifications.
 export type EventFacts = {
   actorId?: string; actorRole?: 'customer' | 'support' | 'agent'; orderId?: string

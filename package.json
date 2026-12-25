@@ -11,7 +11,7 @@
     "dev": "vite dev",
     "check:arch": "node scripts/check-arch.mjs",
     "typecheck": "node scripts/generate-routes.mjs && tsc --noEmit && node scripts/check-worker.mjs",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "node --import tsx --test --test-concurrency=6 \"src/**/*.test.ts\"",
     "build": "vite build && tsc --noEmit && node scripts/check-bundle.mjs Start .output/public",
     "start": "node .output/server/index.mjs",
     "worker:dev": "npm run build:worker && wrangler dev --local --config .output-worker/server/wrangler.json --var TENON_SANDBOX:true",

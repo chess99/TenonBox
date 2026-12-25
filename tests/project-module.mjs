@@ -20,18 +20,15 @@ const node = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, encod
 const cli = (...args) => JSON.parse(node(source, 'cli/tenonbox.mjs', ...args, '--json'))
 
 const files = {
-  'src/contracts/project.ts': `import type { ProjectModule } from './capabilities.ts'
-
-export const projectModules: Record<string, ProjectModule> = {
-  reviews: {
-    version: 2, deps: [], routes: ['/reviews'], tables: ['reviews'],
-    publicPages:[{path:'/reviews',title:['评价','Reviews'],description:['全部公开评价','Published reviews']}],
-    delegations:[{operation:'review.list',section:'reviews',label:['读取全部评价','Read all reviews']}],
-    lists:['review.list'],
-    operations: ['review.submit', 'review.mine', 'review.list'],
-  },
-}
-`,
+  'src/contracts/project.json': JSON.stringify({
+    reviews: {
+      version: 2, deps: ['support'], routes: ['/reviews'], tables: ['reviews'],
+      publicPages:[{path:'/reviews',title:['评价','Reviews'],description:['全部公开评价','Published reviews']}],
+      delegations:[{operation:'review.list',section:'reviews',label:['读取全部评价','Read all reviews']}],
+      lists:['review.list'],
+      operations: ['review.submit', 'review.mine', 'review.list'],
+    },
+  }),
   'src/domain/project.ts': `import type { TenonModule } from './module.ts'
 import type { DomainState } from './model.ts'
 import { bool, operation, str } from './operation.ts'
@@ -63,7 +60,6 @@ import { sql } from 'drizzle-orm'
 export const projectStores: ModuleStore[] = [{
   name: 'reviews',
   bind(s, unit) { unit.append('reviews', () => reviews(s.domain)) },
-  reports: ['review.mine'],
   search: {
     accountFields: () => sql\`, (SELECT CAST(COUNT(*) AS INTEGER) FROM reviews WHERE user_id=users.id) AS review_count\`,
     lists: {
@@ -72,9 +68,10 @@ export const projectStores: ModuleStore[] = [{
       }),
     },
   },
-  async query(repo, name, _raw, _now, userId) {
-    const where = name === 'review.mine' ? sql\`WHERE user_id=\${userId}\` : sql\`\`
-    return {items: await repo.list('reviews', sql\`\${where} ORDER BY created_at, id LIMIT 20\`, sql\`id,body\`)}
+  queries: {
+    async 'review.mine'({q, userId}) {
+      return {items: await q.repo.list('reviews', sql\`WHERE user_id=\${userId} ORDER BY created_at, id LIMIT 20\`, sql\`id,body\`)}
+    },
   },
 }]
 `,
@@ -278,6 +275,15 @@ try {
     assert(!Object.hasOwn(manifest.files, file), '项目入口不应由发行源接管 ' + file)
   }
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
+  const unchanged = ['src/product.json', '.tenonbox.json', 'src/contracts/project.json']
+  const installed = unchanged.map(read)
+  for (const operation of ['disable', 'remove']) {
+    const attempt = spawnSync(process.execPath, [join(source, 'cli/tenonbox.mjs'), operation, 'support', '--dir', root, '--json'], {encoding:'utf8', windowsHide:true})
+    assert.equal(attempt.status, 1, attempt.stdout)
+    assert.match(JSON.parse(attempt.stdout).error, /reviews 依赖 support/)
+    assert.deepEqual(unchanged.map(read), installed)
+    assert(existsSync(path('src/modules/support/store.ts')))
+  }
   const moduleDir = 'src/modules/reviews'
   mkdirSync(path(moduleDir), { recursive:true })
   const implementation = files['src/domain/project.ts'].replaceAll("from './", "from '../../domain/")

@@ -34,7 +34,7 @@ export interface Services {
   subscription(s: DomainState, id: string, now: number): (Omit<DomainState['subscriptions'][number],'stripeId'|'providerBinding'> & {status:string; automatic:boolean; provider?:string; cancelRequested:boolean}) | null
   approvalQuote(s: DomainState, name:string, input: Record<string,unknown>, result:unknown): Record<string,unknown> | undefined
   expire(s: DomainState, now:number): void
-  timeout(s: DomainState, task: Task, now:number): void
+  costs: Record<Task['kind'], number>
   affiliate(s: DomainState, id:string, now:number): {available:number; policy:Policy; invited:number; paid:number; pending:number; frozen:number}
   render(task: Task): Rendered
   conversations(tasks: Task[]): (ConversationSummary & {turns:Rendered[]})[]

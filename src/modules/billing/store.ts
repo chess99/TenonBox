@@ -2,8 +2,13 @@ import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 import { check } from '../../platform/model.ts'
 import { decode } from '../../platform/db/repo.ts'
-import type { DomainState } from '../../domain/model.ts'
-import { product } from '../../product.ts'
+import type { DomainState, Plan } from '../../domain/model.ts'
+import { enabled, product } from '../../product.ts'
+import { registerBillingWrites } from './platform/db/writes.ts'
+import { search } from '../../platform/db/search.ts'
+import { catalog } from './domain/catalog.ts'
+import { accessRoute } from './platform/access.ts'
+import { accessRights, catalogPage, catalogPreview, codes, plan } from './platform/db/selection.ts'
 import { businessRegister, signupCohorts } from './platform/db/business-insights.ts'
 import { periodReport, type ReportInput } from './platform/db/period-report.ts'
 import type { Filter } from '../../domain/query.ts'
@@ -12,18 +17,52 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 
 export default {
   name: 'billing',
-  reports: ['billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport'],
-  async query(repo, name, raw, now, userId) {
-    if (name === 'billing.subscriptions' || name === 'billing.creditLedger') {
-      return await businessRegister(repo, name, raw as Filter, now)
-    } else if (name === 'billing.signupCohorts') {
-      return await signupCohorts(repo, raw as ReportInput & { days:number }, now)
-    } else if (name === 'billing.periodReport') {
-      return await periodReport(repo, raw as ReportInput)
+  async workspace(q, { workspace, needs, first }) {
+    const d = q.s.domain
+    await accessRights(q, workspace)
+    await q.totals(workspace)
+    if (needs('/billing')) {
+      d.ledger = await first('ledger')
+      d.orders = await first('orders')
     }
+    d.subscriptions = await q.repo.list('subscriptions', sql`WHERE workspace_id=${workspace} ${newest} LIMIT 1`)
+  },
+  route: accessRoute,
+  async page(q, { route, publicOnly, admin, summaryOnly }) {
+    if (publicOnly) {
+      if (route === '/pricing') await catalogPreview(q)
+      if (route === '/welcome') {
+        const items = await q.repo.list<Plan>('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
+          sql`id,name,price,cny_price,credits,"interval",enabled`)
+        await catalogPage(q, items, true)
+      }
+      if (route && (['/pricing','/help','/register','/create','/welcome'].includes(route) ||
+          route === '/' && enabled('ai') || route === '/showcase' && enabled('showcase'))) await q.config('settings')
+      return
+    }
+    if (admin || route === undefined || ['/billing','/pricing','/welcome'].includes(route)) await catalogPreview(q)
+    if (!summaryOnly && (admin || route === undefined ||
+        ['/','/create','/studio','/welcome','/pricing','/register','/help','/showcase','/billing'].includes(route)))
+      await q.config('settings')
+  },
+  queries: {
+    'billing.subscriptions': ({ q, raw }) => businessRegister(q.repo, 'billing.subscriptions', raw as Filter, q.now),
+    'billing.creditLedger': ({ q, raw }) => businessRegister(q.repo, 'billing.creditLedger', raw as Filter, q.now),
+    'billing.signupCohorts': ({ q, raw }) => signupCohorts(q.repo, raw as ReportInput & { days:number }, q.now),
+    'billing.periodReport': ({ q, raw }) => periodReport(q.repo, raw as ReportInput),
+    async 'billing.plans'({ q, raw, context }) {
+      const filter = raw as Filter
+      const page = await search(q.repo, 'billing.plans', filter)
+      const { query, offset = 0, limit = 25 } = filter
+      await catalogPage(q, page.items as Plan[], !page.total && !query)
+      const items = catalog(q.s.domain, context.providers?.cnyPrices)
+      return q.s.domain.catalog ? { ...page, items } : { total: items.length, items: items.slice(offset, offset + limit) }
+    },
   },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id), user = text(input.userId)
+    if (['billing.plan', 'billing.settings', 'redeem.create', 'redeem.campaignState', 'redeem.codeState'].includes(name))
+      await repo.window?.global()
     if (['billing.promoCreate','billing.promoState','billing.promoQuote'].includes(name) || (name === 'billing.checkout' && input.promoCode)) {
       const code=text(input.promoCode ?? input.code).trim().toUpperCase()
       const old=await repo.rows(sql`SELECT * FROM promotions WHERE id=${code} ${repo.pg && name!=='billing.promoQuote' ? sql`FOR UPDATE` : sql``}`)
@@ -34,7 +73,7 @@ export default {
       if(name==='billing.promoCreate' || name==='billing.promoState') await repo.window?.global()
     }
     if (name === 'billing.promoQuote' || name === 'billing.promoCreate' || name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
-      await q.plan(name === 'billing.plan' ? item : text(input.planId))
+      await plan(q, name === 'billing.plan' ? item : text(input.planId))
     switch (name) {
       case 'billing.settings': return q.config('settings')
       case 'billing.checkout': case 'billing.renew': case 'billing.cancel': {
@@ -42,7 +81,7 @@ export default {
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} ${newest} LIMIT 1`)
         if (name === 'billing.cancel') break
         const planId = name === 'billing.renew' ? d.subscriptions[0]?.planId : text(input.planId)
-        await q.plan(planId ?? '')
+        await plan(q, planId ?? '')
         if (product.lifetime && planId === product.lifetime.id) {
           d.orders = await repo.list('orders', sql`WHERE workspace_id=${w} AND plan_id=${planId}
             AND status IN ('paid','pending')`)
@@ -78,7 +117,7 @@ export default {
         d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${item}`)
         break
       case 'redeem.codeState':
-        await q.codes(sql`WHERE code=${text(input.code).toUpperCase()} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
+        await codes(q, sql`WHERE code=${text(input.code).toUpperCase()} ${repo.pg ? sql`FOR UPDATE` : sql``}`)
         break
       case 'redeem.revoke': {
         if (!(await q.users(sql`WHERE id=${user}`)).length) break
@@ -93,7 +132,7 @@ export default {
       }
       case 'credits.redeem': {
         const code = text(input.code).toUpperCase()
-        await q.codes(sql`WHERE code=${code}`)
+        await codes(q, sql`WHERE code=${code}`)
         if (!d.codes.length) break
         const campaignId = d.codes[0].campaignId
         if (campaignId) {
@@ -108,6 +147,7 @@ export default {
     }
   },
   bind(s, unit, now) {
+    registerBillingWrites(unit)
     unit.save('plans', () => s.domain.catalog?.map((plan, sortOrder) => ({sortOrder,...plan})))
     unit.save('promotions', () => s.domain.promotions)
     unit.save('subscriptions', () => s.domain.subscriptions)

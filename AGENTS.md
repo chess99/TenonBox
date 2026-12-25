@@ -20,7 +20,7 @@
 ## 二次开发与发布
 
 - [立项和首跑](skills/tenon-project-kickoff/SKILL.md)、[业务模块和 Drizzle](skills/tenon-business-module/SKILL.md)、[Cloudflare 部署](skills/tenon-cloudflare-deploy/SKILL.md)、[安全和审美审计](skills/tenon-quality-audit/SKILL.md)和[跨站运维](skills/tenon-remote-operations/SKILL.md)都有可执行检查。需要 IDE 入口时执行 `node cli/tenonbox.mjs init-skills agents`，也可选 `claude` 或 `catpaw`。真实敏感动作始终保留现场审批。
-- 项目自有业务使用 `src/contracts/project.ts` 和各层的 `project.ts`。把自有表登记在 `src/platform/db/project.sqlite.ts`，生成另一方言并验收加密恢复。D1 使用 batch，事务内禁止 HTTP 或文件 I/O。独立于模板的其他表须另外备份。参考[数据库指南](docs/databases.md)。
+- 项目自有业务使用 `src/contracts/project.json` 和各层的 `project.ts`。把自有表登记在 `src/platform/db/project.sqlite.ts`，生成另一方言并验收加密恢复。D1 使用 batch，事务内禁止 HTTP 或文件 I/O。独立于模板的其他表须另外备份。参考[数据库指南](docs/databases.md)。
 - 不从浏览器导入服务端驱动，不在生产请求内做 DDL，不把日常测试密钥当生产配置，不凭客户端回跳确认支付。所有写操作都需要明确角色、归属、幂等及失败处理。
 
 ## 提交前

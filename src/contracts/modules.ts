@@ -42,7 +42,7 @@ const definitions: Record<string, Definition> = {
       'config.ts', 'providers.ts',
       'domain/ai.test.ts', 'domain/generation.ts', 'domain/render.ts', 'domain/samples.ts',
       'domain/settlement.ts',
-      'platform/ai.test.ts', 'platform/chat-stream.test.ts', 'platform/chat-stream.ts',
+      'platform/db/holds.ts', 'platform/ai.test.ts', 'platform/chat-stream.test.ts', 'platform/chat-stream.ts',
       'providers/chat-stream.ts', 'providers/models.test.ts', 'providers/models.ts', 'providers/queue.ts',
       'providers/storage.ts',
       'ui/Admin.tsx', 'ui/Chat.tsx', 'ui/Creator.tsx', 'ui/RichAnswer.tsx', 'ui/StreamTurn.tsx',
@@ -73,9 +73,9 @@ const definitions: Record<string, Definition> = {
       'domain/billing.test.ts', 'domain/catalog.ts', 'domain/commerce.ts', 'domain/credits.ts',
       'domain/fulfillment.modules.ts', 'domain/fulfillment.ts', 'domain/promotions.ts',
       'domain/subscription.ts', 'domain/trial.ts',
-      'platform/billing.test.ts', 'platform/business-insights.test.ts', 'platform/concurrency.test.ts',
+      'platform/access.ts', 'platform/billing.test.ts', 'platform/business-insights.test.ts', 'platform/concurrency.test.ts',
       'platform/merchant-refunds.test.ts', 'platform/stripe-refunds.test.ts', 'platform/trial.test.ts',
-      'platform/db/business-insights.ts', 'platform/db/period-report.ts',
+      'platform/db/business-insights.ts', 'platform/db/period-report.ts', 'platform/db/writes.ts', 'platform/db/selection.ts',
       'providers/checkout-status.ts', 'providers/creem-amounts.ts', 'providers/creem-subscriptions.ts',
       'providers/domestic-client.ts', 'providers/domestic-refunds.ts', 'providers/domestic.test.ts',
       'providers/domestic.ts', 'providers/fixtures.ts', 'providers/gateway.ts',
@@ -137,7 +137,7 @@ const definitions: Record<string, Definition> = {
     files: [
       'domain/affiliate.test.ts', 'domain/affiliate.ts',
       'platform/affiliate.test.ts',
-      'platform/db/affiliate-lines.ts',
+      'platform/db/affiliate-lines.ts', 'platform/db/commissions.ts',
       'ui/Admin.tsx', 'ui/PartnerOps.tsx', 'ui/Rewards.tsx',
     ],
     entries: [
@@ -189,8 +189,7 @@ export const modules: Record<string, ModuleSpec> = Object.fromEntries(
 export const allModules = Object.keys(modules)
 export const catalog: Record<string, ModuleSpec> = { ...modules }
 for (const [key, spec] of Object.entries(projectModules)) {
-  if (!/^[a-z][a-z0-9_-]*$/.test(key) || key in catalog || key === 'core' ||
-      !Number.isSafeInteger(spec.version) || spec.version < 1) throw Error('无效项目模块 ' + key)
+  if (key in catalog) throw Error('项目模块与内置模块重名 ' + key)
   catalog[key] = { ...spec, files: [], npmDeps: [] }
 }
 export const operationOwners = new Map(Object.entries(catalog).flatMap(([key, spec]) =>

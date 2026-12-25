@@ -14,6 +14,7 @@ export async function prepare(q: Selection, name: string, input: Input, actor: s
     return
   }
   if (name !== 'post.publish' && name !== 'post.remove') return
+  await q.repo.window?.global()
   const id = String(input.id ?? ''), slug = String(input.slug ?? '').trim().toLowerCase()
   const [work] = await q.repo.rows(sql`SELECT w.*, r.title, r.body, r.category, r.cover
     FROM post_works w JOIN post_revisions r ON w.id=r.post_id AND w.head=r.seq

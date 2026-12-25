@@ -3,6 +3,8 @@
 @source "../ui";
 @source "../components";
 @source "../routes";
+@source "../modules/*/ui.tsx";
+@source "../modules/*/ui/**/*.{ts,tsx}";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 @theme inline {

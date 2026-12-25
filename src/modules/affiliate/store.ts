@@ -1,13 +1,22 @@
 import { sql } from 'drizzle-orm'
-import type { ModuleStore } from '../../platform/module.ts'
+import type { ModuleQuery, ModuleStore } from '../../platform/module.ts'
+import { commissionTotals, commissions } from './platform/db/commissions.ts'
 import { affiliateLines, payoutExport } from './platform/db/affiliate-lines.ts'
 import type { ReportInput } from '../billing/platform/db/period-report.ts'
 import type { Filter } from '../../domain/query.ts'
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 const newest = sql`ORDER BY created_at DESC, id DESC`
 
+const lines: ModuleQuery = ({ q, raw }) => affiliateLines(q.repo, raw as Filter, q.now)
+
 export default {
   name: 'affiliate',
+  async workspace(q, { id, workspace, needs, first }) {
+    if (!needs('/rewards')) return
+    await commissionTotals(q, id, workspace)
+    q.s.domain.referrals = await q.repo.list('referrals', sql`WHERE user_id=${id}`)
+    q.s.domain.withdrawals = await first('withdrawals')
+  },
   async settlement(q, row, w, renewal) {
     const d = q.s.domain, id = row.userId
     if (row.status === 'pending' || renewal) {
@@ -21,22 +30,23 @@ export default {
           AND currency='USD' AND paid_at IS NOT NULL`)
         d.paidCount = Number(count.n)
       }
-    } else if (row.commission) await q.commissions(row.commission.userId, row)
+    } else if (row.commission) await commissions(q, row.commission.userId, row)
   },
-  reports: ['affiliate.portal', 'affiliate.payoutExport', 'affiliate.myLines', 'affiliate.lines'],
-  async query(repo, name, raw, now, userId) {
-    if (name === 'affiliate.portal') {
-      const counts = await repo.rows(sql`SELECT c.id, COUNT(DISTINCT s.user_id) AS signups,COUNT(o.id) AS orders,
+  queries: {
+    'affiliate.payoutExport': ({ q, raw }) => payoutExport(q.repo, raw as ReportInput),
+    'affiliate.myLines': lines,
+    'affiliate.lines': lines,
+    async 'affiliate.portal'({ q, raw, userId }) {
+      const counts = await q.repo.rows(sql`SELECT c.id, COUNT(DISTINCT s.user_id) AS signups,COUNT(o.id) AS orders,
         COUNT(DISTINCT o.user_id) AS buyers FROM affiliate_channels c
         LEFT JOIN affiliate_sources s ON s.channel_id=c.id LEFT JOIN orders o ON o.user_id=s.user_id AND o.paid_at IS NOT NULL
         WHERE c.user_id=${userId} GROUP BY c.id`)
       return {...raw as object, stats:Object.fromEntries(counts.map(r=>[String(r.id),{
         signups:Number(r.signups),orders:Number(r.orders),buyers:Number(r.buyers)}]))}
-    } else if (name === 'affiliate.payoutExport') {
-      return await payoutExport(repo, raw as ReportInput)
-    } else if (name === 'affiliate.myLines' || name === 'affiliate.lines') {
-      return await affiliateLines(repo, raw as Filter, now)
-    }
+    },
+  },
+  async page(q, { route, publicOnly, admin, summaryOnly }) {
+    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/rewards')) await q.config('policy')
   },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)
@@ -49,13 +59,15 @@ export default {
         d.partners = await repo.list('affiliatePartners', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
         d.channels = await repo.list('affiliateChannels', sql`WHERE user_id=${id} ${newest}`)
         break
-      case 'affiliate.configure': return q.config('policy')
-      case 'affiliate.withdraw': return q.commissions(id)
+      case 'affiliate.configure':
+        await repo.window?.global()
+        return q.config('policy')
+      case 'affiliate.withdraw': return commissions(q, id)
       case 'affiliate.decide':
         d.withdrawals = await q.owned('withdrawals', sql`WHERE id=${item}`)
         if (d.withdrawals[0]?.status === 'pending' && input.approve) {
           const owner = d.withdrawals[0].userId
-          await q.commissions(owner)
+          await commissions(q, owner)
           const payout = d.withdrawals[0]
           d.affiliatePayments = await repo.list('affiliatePayments',
             sql`WHERE id=${payout.id} OR reference=${text(input.reference) || null}`)

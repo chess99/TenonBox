@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { parseProjectModules, validateProjectDependencies } from '../contracts/project.ts'
 import { generateSchema } from '../../scripts/generate-schema.mjs'
 import { workerDiagnostics } from '../../scripts/check-worker.mjs'
 
@@ -16,6 +17,18 @@ function project(t:TestContext) {
   }
   return {root, put, read:(file:string) => readFileSync(join(root,file),'utf8')}
 }
+
+test('项目清单拒绝缺失依赖、循环和无效声明，允许自有模块互相引用', () => {
+  const spec = { version: 1, tables: [], operations: [], routes: [], deps: ['billing'] }
+  const reviews = { ...spec, deps: ['products'] }
+  const project = parseProjectModules({ reviews, products: spec })
+  assert.doesNotThrow(() => validateProjectDependencies(project, ['billing'], ['billing']))
+  assert.throws(() => validateProjectDependencies(project, ['billing'], []), /products 依赖 billing/)
+  assert.throws(() => validateProjectDependencies(project, ['reviews'], ['billing']), /重名/)
+  assert.throws(() => parseProjectModules({ reviews, products: { ...spec, deps: ['reviews'] } }), /依赖存在环/)
+  assert.throws(() => parseProjectModules({ reviews: { ...spec, deps: ['billing','billing'] } }), /依赖重复/)
+  assert.throws(() => parseProjectModules({ reviews: { ...spec, publicPages: [{ path: '/reviews' }] } }), /无效项目模块/)
+})
 
 test('Worker 类型边界能发现依赖间接引入的 Node 全局，局部变量和普通属性合法', t => {
   const {root,put} = project(t)

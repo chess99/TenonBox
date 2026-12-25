@@ -1,10 +1,10 @@
 import { aliveAt } from '../identity/session.ts'
 import { safeFacts } from '../notification-text.ts'
-import { enabled, product } from '../../product.ts'
+import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import type { Target } from '../../providers/types.ts'
-import { dispatchTimeout, taskTimeout } from '../../domain/model.ts'
-import { historySize, type DomainState, type Order, type Plan, type Task, type User } from '../../domain/model.ts'
+import type { WalletScope } from '../module.ts'
+import { historySize, type DomainState, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
 import { services } from '../../domain/modules.gen.ts'
 import { installed } from '../../modules.gen.ts'
@@ -12,7 +12,6 @@ import { operationOwners, settlementOwners } from '../../contracts/modules.ts'
 import { moduleStores } from '../modules.gen.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
-import { conversationRows } from './search.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
 import { access, readOnly, UnitOfWork, columns, primaryKey, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
@@ -26,9 +25,8 @@ type Load = (q: Selection) => Promise<unknown>
 const newest = sql`ORDER BY created_at DESC, id DESC`
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
 const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map(r => [r.id, r])).values()]
-const overdue = (now: number) => sql`status='pending' AND COALESCE(dispatched_at, created_at) <
-  CASE WHEN dispatched_at IS NOT NULL AND COALESCE(prediction_id, '') = ''
-    THEN CAST(${now - dispatchTimeout} AS BIGINT) ELSE CAST(${now - taskTimeout} AS BIGINT) END`
+// 已停用模块仍要为历史订单释放预占，只有卸载才会移除处理器。
+const holdStores = () => moduleStores.flatMap(m => m.creditHolds ? [m.creditHolds] : [])
 const personal = (id: string) => sql`SELECT w.id,w.version FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
   WHERE w.kind='personal' AND w.owner_user_id=${id} AND m.user_id=w.owner_user_id AND m.role='owner'`
 
@@ -146,42 +144,6 @@ export class Selection {
     if (row) this.s.domain[key] = JSON.parse(String(row.value_json))
   }
 
-  async accessRights(workspace: string) {
-    const d = this.s.domain, mine = sql`WHERE workspace_id=${workspace}`
-    if (product.lifetime) {
-      // 权益不依赖历史列表分页、商品是否下架或其他订单的退款时间。
-      const [order] = await this.repo.list<Order>('orders', sql`${mine} AND plan_id=${product.lifetime.id}
-        ORDER BY CASE status WHEN 'paid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, created_at DESC, id DESC LIMIT 1`)
-      d.lifetimeOrder = order
-    }
-    d.trials = await this.repo.list('trialInvitations', sql`${mine} AND status='active' AND expires_at>${this.now} ${newest} LIMIT 1`)
-    d.memberships = await this.repo.list('memberships', sql`${mine} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
-  }
-
-  async catalogPreview() {
-    await this.catalogPage(await this.repo.list('plans', sql`ORDER BY sort_order, id`,
-      sql`id,name,price,cny_price,credits,"interval",enabled`), true)
-  }
-
-  async catalogPage(items: Plan[], preview: boolean) {
-    const d = this.s.domain
-    d.catalog = items
-    if (items.length || !preview) return
-    const [row] = await this.repo.rows(sql`SELECT 1 FROM app_config WHERE key=${seedKey}`)
-    this.repo.window?.guard(sql`EXISTS(SELECT 1 FROM app_config WHERE key=${seedKey}) = ${Number(!!row)}`)
-    if (!row) delete d.catalog
-  }
-
-  async plan(id: string) {
-    const rows = await this.repo.rows(sql`SELECT * FROM plans WHERE id=${id}`)
-    this.s.domain.catalog = rows.map(row => decode(row) as Plan)
-    // 校验实际报价，包括停卖、币种和权益。不能只依赖读阶段的审批快照。
-    const [row] = rows
-    this.repo.window?.guard(row
-      ? sql`EXISTS (SELECT 1 FROM plans WHERE ${sql.join(Object.entries(row).map(([k, v]) => sql`${sql.identifier(k)} IS ${v}`), sql` AND `)})`
-      : sql`NOT EXISTS (SELECT 1 FROM plans WHERE id=${id})`)
-  }
-
   async account(email: string, signup = false, login = false, ref?: unknown) {
     if (signup && this.repo.pg && !(await this.repo.rows(sql`SELECT 1 FROM users WHERE email=${email} AND provisioned_at IS NOT NULL`)).length)
       await this.repo.rows(sql`SELECT id FROM tenon_meta WHERE id=1 FOR UPDATE`)
@@ -239,74 +201,19 @@ export class Selection {
     }
   }
 
-  async taskRows(where: SQL, holds: boolean) {
-    const rows = await this.repo.list<Task>('tasks', sql`WHERE ${where} ${newest}`)
-    const links = holds && rows.length ? await this.repo.list<Task['holds'][number] & { taskId: string }>(
-      'taskHolds', sql`WHERE task_id IN (SELECT id FROM tasks WHERE ${where})`) : []
-    const tasks = new Map(rows.map(t => [t.id, t]))
-    for (const task of rows) task.holds = []
-    for (const { taskId, ...hold } of links) tasks.get(taskId)?.holds.push(hold)
-    this.s.domain.tasks = rows
-  }
-
-  async wallet(id: string, options: { task?: string; chat?: string; deleteChat?: boolean; order?: string; batch?: string } = {}) {
+  async wallet(id: string, options: WalletScope = {}) {
     const w = await this.space(id)
     const d = this.s.domain
-    let held = sql``
-    if (installed('ai')) {
-      const conditions = this.db.mode === 'production' ? [overdue(this.now)] : []
-      if (options.task) conditions.push(sql`id=${options.task} OR id IN (SELECT id FROM tasks WHERE workspace_id=${w}
-        AND status='succeeded' AND conversation_id IN (SELECT conversation_id FROM tasks WHERE id=${options.task}
-          AND workspace_id=${w}) ${newest} LIMIT 12)`)
-      // 续写只需确认归属和在途轮次。删除时才加载完整对话及其预占明细。
-      if (options.chat) {
-        const chat = sql`workspace_id=${w} AND user_id=${id} AND conversation_id=${options.chat}`
-        conditions.push(options.deleteChat ? chat : sql`(${chat} AND status='pending') OR
-          id=(SELECT id FROM tasks WHERE ${chat} ${newest} LIMIT 1)`)
-      }
-      if (options.order) conditions.push(sql`status='pending' AND id IN (SELECT task_id FROM task_holds
-        WHERE batch_id IN (SELECT id FROM credit_batches WHERE order_id=${options.order}))`)
-      const where = sql`workspace_id=${w} AND (${sql.join(conditions, sql` OR `)})`
-      if (conditions.length) await this.taskRows(where, true)
-      held = d.tasks.length ? sql`OR id IN (SELECT batch_id FROM task_holds WHERE task_id IN
-        (SELECT id FROM tasks WHERE ${where} AND status='pending'))` : sql``
+    const held: SQL[] = []
+    for (const provider of holdStores()) {
+      const condition = await provider.load(this, id, w, options)
+      if (condition) held.push(sql`OR (${condition})`)
     }
     const order = options.order ? sql`OR order_id=${options.order}` : sql``
-    d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${held} ${order} ${options.batch ? sql`OR id=${options.batch}` : sql``})
+    d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${sql.join(held, sql` `)} ${order} ${options.batch ? sql`OR id=${options.batch}` : sql``})
       ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC`)
     const [sum] = await this.repo.rows(sql`SELECT COALESCE((SELECT balance FROM credit_balances WHERE workspace_id=${w}),0) AS balance`)
     d.openingBalance = Number(sum.balance)
-  }
-
-  private async commissionTotals(id: string, workspace: string) {
-    const repo = this.repo, d = this.s.domain, mine = sql`WHERE workspace_id=${workspace}`
-    const [account] = await repo.rows(sql`SELECT
-      (SELECT COUNT(*) FROM referrals WHERE invited_by=${id}) AS invited,
-      (SELECT COALESCE(SUM(amount),0) FROM withdrawals ${mine} AND status='pending') AS pending,
-      (SELECT COALESCE(SUM(amount),0) FROM withdrawals ${mine} AND status='paid') AS paid,
-      COALESCE(SUM(CASE WHEN unlock_at>${this.now} THEN amount ELSE 0 END),0) AS frozen,
-      COALESCE(SUM(CASE WHEN unlock_at>${this.now} THEN 0 ELSE amount END),0) AS earned
-      FROM (SELECT CAST(${repo.json('commission_json', 'amount')} AS BIGINT) AS amount,
-        CAST(${repo.json('commission_json', 'availableAt')} AS BIGINT) AS unlock_at
-        FROM orders WHERE status='paid' AND currency='USD' AND ${repo.json('commission_json', 'userId')}=${id}) AS commissions`)
-    d.affiliateTotals = { invited: Number(account.invited), pending: Number(account.pending), paid: Number(account.paid),
-      earned: Number(account.earned), frozen: Number(account.frozen) }
-  }
-
-  async commissions(id: string, refund?: Order) {
-    const w = await this.space(id)
-    await this.commissionTotals(id, w)
-    await this.config('policy')
-    if (!refund?.commission) return
-    const totals = this.s.domain.affiliateTotals!
-    const deficit = totals.pending + totals.paid - totals.earned +
-      ((refund.commission.availableAt ?? 0) <= this.now ? refund.commission.amount : 0)
-    if (deficit <= 0) return
-    // 仅取需要撤销的最近几笔待处理申请。已打款明细不进入退款事务。
-    this.s.domain.withdrawals = await this.repo.list('withdrawals', sql`WHERE id IN (
-      SELECT id FROM (SELECT id, SUM(amount) OVER (ORDER BY created_at DESC,id DESC) - amount AS prior
-        FROM withdrawals WHERE workspace_id=${w} AND status='pending') ranked
-      WHERE prior < CAST(${deficit} AS BIGINT)) ${newest}`)
   }
 
   async settlement(condition: SQL, invoice?: { invoiceId?: string; stripeId?: string }) {
@@ -358,12 +265,7 @@ export class Selection {
     const s = this.s, d = s.domain, repo = this.repo
     const item = text(input.id), user = text(input.userId)
     // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
-    if (name.startsWith('role.') || [
-      'user.update', 'delivery.retry',
-      'billing.plan', 'billing.settings', 'redeem.create', 'redeem.campaignState', 'redeem.codeState',
-      'affiliate.configure',
-      'post.publish', 'post.remove',
-    ].includes(name)) await repo.window?.global()
+    if (name.startsWith('role.') || name === 'user.update' || name === 'delivery.retry') await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
     const owner = operationOwners.get(name)
     if (owner) {
@@ -384,11 +286,6 @@ export class Selection {
         d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read"`)
         break
     }
-  }
-
-  async codes(tail: SQL) {
-    const rows = await this.repo.list<DomainState['codes'][number] & { limitCount: number }>('redeemCodes', tail)
-    this.s.domain.codes = rows.map(({ limitCount, ...row }) => ({ ...row, limit: limitCount, usedBy: [] }))
   }
 
   async overview(offset: number) {
@@ -420,31 +317,23 @@ export class Selection {
     }
   }
 
-  async totals(id: string, workspace: string, rewards: boolean) {
+  async totals(workspace: string) {
     const repo = this.repo, d = this.s.domain
     const mine = sql`WHERE workspace_id=${workspace}`
-    let reserved = sql`0`
-    if (installed('ai')) reserved = sql`(SELECT COALESCE(SUM(cost),0) FROM tasks ${mine} AND status='pending')`
+    const reserved = sql.join([sql`0`, ...holdStores().map(store => store.reserved(workspace))], sql` + `)
     const [wallet] = await repo.rows(sql`SELECT
       (SELECT COALESCE((SELECT balance FROM credit_balances ${mine}),0)) -
       (SELECT COALESCE(SUM(remaining),0) FROM credit_batches ${mine} AND expires_at<=${this.now}) AS balance,
       ${reserved} AS reserved`)
     d.walletTotals = { balance: Number(wallet.balance), reserved: Number(wallet.reserved) }
-    if (enabled('affiliate') && rewards) await this.commissionTotals(id, workspace)
   }
 
   async publicView(route: string) {
     await this.repo.window?.global(false)
-    // 非定价页也不回退到默认商品。
     this.s.domain.catalog = []
-    if (!enabled('billing')) return
-    if (route === '/pricing') await this.catalogPreview()
-    if (route === '/welcome') {
-      await this.catalogPage(await this.repo.list('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
-        sql`id,name,price,cny_price,credits,"interval",enabled`), true)
+    for (const module of moduleStores) {
+      if (enabled(module.name)) await module.page?.(this, {route, publicOnly:true, admin:false, summaryOnly:false})
     }
-    if (['/pricing','/help','/register','/create','/welcome'].includes(route) || (route === '/' && enabled('ai'))) await this.config('settings')
-    if (route === '/showcase' && enabled('showcase')) await this.config('settings')
   }
 
   async view(id: string | undefined, admin: boolean, platform = false, offset = 0, route?: string, section = '') {
@@ -452,42 +341,26 @@ export class Selection {
     const needs = (...paths: string[]) => route === undefined || paths.includes(route)
     const overview = admin && (!section || section === 'overview')
     await repo.window?.global(overview)
-    if (enabled('billing') && (needs('/billing','/pricing','/welcome') || admin)) await this.catalogPreview()
-    else d.catalog = []
+    d.catalog = []
+    for (const module of moduleStores) {
+      if (enabled(module.name)) await module.page?.(this, {route, publicOnly:false, admin, summaryOnly:admin && !id})
+    }
     if (admin) {
       if (overview) await this.overview(offset)
       if (platform) s.roleSummary = await repo.list('roles', newest, roleFields)
       if (!id) return
     }
-    if (enabled('billing') && (admin || needs('/','/create','/studio','/welcome','/pricing','/register','/help','/showcase','/billing'))) await this.config('settings')
-    if (enabled('affiliate') && (admin || needs('/rewards'))) await this.config('policy')
     if (!id) return
-    const w = await this.space(id)
-    const mine = sql`WHERE workspace_id=${w}`
+    const workspace = await this.space(id)
     const first = <K extends HistoryKey>(key: K) =>
-      historyRows(repo, key, historySource(key, w, this.now), historySize + 1, 0, true)
-    if (enabled('billing')) {
-      await this.accessRights(w)
-      await this.totals(id, w, needs('/rewards'))
-      if (needs('/billing')) d.ledger = await first('ledger')
-      d.subscriptions = await repo.list('subscriptions', sql`${mine} ${newest} LIMIT 1`)
+      historyRows(repo, key, historySource(key, workspace, this.now), historySize + 1, 0, true)
+    for (const module of moduleStores) {
+      if (enabled(module.name)) await module.workspace?.(this, {id, workspace, needs, platform, first})
     }
-    if (needs('/inbox')) d.outbox = await first('notifications')
-    else d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read" LIMIT 1`, sql`id, user_id, "read", created_at`)
-    if (enabled('affiliate') && needs('/rewards')) d.referrals = await repo.list('referrals', sql`WHERE user_id=${id}`)
-    if (enabled('ai')) {
-      if (needs('/','/create','/studio')) d.tasks = await first('tasks')
-      if (needs('/chat')) d.conversationSummaries = { userId: id, items: await conversationRows(repo, w, id, historySize + 1) }
-    }
-    if (enabled('billing') && needs('/billing')) d.orders = await first('orders')
-    if (enabled('support') && needs('/support')) d.tickets = await first('tickets')
-    if (enabled('affiliate') && needs('/rewards')) d.withdrawals = await first('withdrawals')
-    if (needs('/inbox')) d.timeline = await first('timeline')
-    if (enabled('showcase') && needs('/showcase')) d.ownSubmissions = await first('submissions')
-    if (enabled('agents')) {
-      if (platform && needs('/keys')) s.agents = await repo.list('agentTokens', sql`${mine} AND user_id=${id} ${newest} LIMIT ${historySize}`,
-        sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
-    }
+    if (needs('/inbox')) {
+      d.outbox = await first('notifications')
+      d.timeline = await first('timeline')
+    } else d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read" LIMIT 1`, sql`id, user_id, "read", created_at`)
   }
 }
 
@@ -583,7 +456,7 @@ export async function write<T>(db: RelationalDb, load: Load, change: (records: S
 }
 
 // 注册和旧库补齐共用同一标记。已有商品或管理员清空过的目录都保持原样。
-const seedKey = 'module:billing:seeded'
+export const seedKey = 'module:billing:seeded'
 async function prepareCatalog(repo: Repo, now: number, dryRun = false, hasPlans = true) {
   const key = seedKey
   const populated = hasPlans ? sql`EXISTS(SELECT 1 FROM plans)` : sql`FALSE`
@@ -809,12 +682,17 @@ export async function maintain(db: RelationalDb) {
       }
       if (expected) repo.writes.push({ query: sql`DELETE FROM ${source} WHERE ${column} IN (${range})`, expected })
     }
-    return !installed('ai') || db.mode === 'sandbox' ? [] : repo.rows(sql`SELECT DISTINCT user_id FROM tasks WHERE ${overdue(now)} LIMIT 8`)
+    const users = new Set<string>()
+    if (db.mode !== 'sandbox') {
+      for (const provider of holdStores()) for (const id of await provider.due(repo, now)) users.add(id)
+    }
+    return [...users]
   }, { global: true })
-  for (const { user_id } of due) {
-    await write(db, q => q.wallet(String(user_id)), s => {
-      services.expire!(s.domain, Date.now())
-      for (const task of s.domain.tasks) services.timeout!(s.domain, task, Date.now())
+  for (const id of due) {
+    await write(db, q => q.wallet(id), s => {
+      const at = Date.now()
+      services.expire?.(s.domain, at)
+      for (const provider of holdStores()) provider.release(s.domain, at)
     }, { workspaces: [] })
   }
 }

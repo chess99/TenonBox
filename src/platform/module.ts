@@ -1,5 +1,7 @@
+import type { History } from './db/search.ts'
 import type { SearchModule } from './db/search-types.ts'
-import type { Order } from '../domain/model.ts'
+import type { HistoryKey } from '../domain/query.ts'
+import type { Context, DomainState, Order } from '../domain/model.ts'
 import type { SQL } from 'drizzle-orm'
 import type { Selection } from './db/select.ts'
 import type { Repo, UnitOfWork } from './db/repo.ts'
@@ -17,8 +19,29 @@ export type PlatformCommand = (ctx: {
   permitted: typeof import('./actions.ts').permitted
   decide: (s: SelectedRecords, env: Settings, input: Input, user: SelectedRecords['users'][number]) => unknown
 }) => {result:unknown; event?:string; cache?:Input}
+export type WalletScope = { task?: string; chat?: string; deleteChat?: boolean; order?: string; batch?: string }
+export type WorkspaceView = {
+  id: string
+  workspace: string
+  platform: boolean
+  needs(...routes: string[]): boolean
+  first<K extends HistoryKey>(key: K): Promise<History[K]>
+}
+
+export type ModuleQuery = (request: {
+  q: Selection; raw: unknown; userId: string; context: Context
+}) => Promise<unknown>
+
 export interface ModuleStore {
-  search?: Pick<SearchModule, 'reports' | 'lists'>
+  page?(q: Selection, request: { route?: string; publicOnly: boolean; admin: boolean; summaryOnly: boolean }): Promise<void>
+  workspace?(q: Selection, view: WorkspaceView): Promise<void>
+  creditHolds?: {
+    load(q: Selection, id: string, workspace: string, scope: WalletScope): Promise<SQL | undefined>
+    reserved(workspace: string): SQL
+    due(repo: Repo, now: number): Promise<string[]>
+    release(state: DomainState, now: number): void
+  }
+  search?: Pick<SearchModule, 'reports' | 'lists' | 'accountFields'>
   commands?: Record<string, PlatformCommand>
   name: string
   settlement?(q:Selection, order:Order, workspace:string, renewal:boolean): Promise<void>
@@ -26,8 +49,7 @@ export interface ModuleStore {
   persist?(q: Selection): Promise<void>
   bind?(s: SelectedRecords, unit: UnitOfWork, now: number): void
   summary?: SQL[]
-  reports?: string[]
-  query?(repo: Repo, name: string, raw: unknown, now: number, userId:string): Promise<unknown>
+  queries?: Record<string, ModuleQuery>
   route?(ctx: HttpContext): Promise<Response | undefined>
   post?(ctx: HttpContext, input: Input): Promise<Response | undefined>
   hasStorage?(env: Settings): boolean

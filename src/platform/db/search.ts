@@ -95,7 +95,6 @@ function service<K extends keyof Services>(key: K): Services[K] {
 
 export const article: Services['article'] = (...args) => service('article')(...args)
 export const showcase: Services['showcase'] = (...args) => service('showcase')(...args)
-export const conversationPage: Services['conversationPage'] = (...args) => service('conversationPage')(...args)
 
 export async function search(repo: Repo, name: string, filter: Filter, adminSession = false, workspace?: string) {
   const ctx = { repo, filter, adminSession }

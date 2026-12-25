@@ -82,7 +82,7 @@ async function withServer(dir,check){
 }
 
 function unitTests(dir){
-  const result=spawnSync(process.execPath,['--import','tsx','--test','--test-reporter=tap','src/**/*.test.ts'],{
+  const result=spawnSync(process.execPath,['--import','tsx','--test','--test-concurrency=4','--test-reporter=tap','src/**/*.test.ts'],{
     cwd:dir,env:{...process.env,TEST_POSTGRES_URL:''},encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','inherit'],
   })
   const report=result.stdout

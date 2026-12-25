@@ -39,7 +39,7 @@ npm run db -- status
 
 ### 项目自有表的增量迁移
 
-项目表从版本 1 开始。在 `src/platform/db/project.sqlite.ts` 中定义表，也可从子目录重导出。给已有的 `reviews` 表增加可选摘要和默认 0 的置顶标记时，先把 `src/contracts/project.ts` 对应模块的 `version` 提升到 2，更新表定义，再在 `src/platform/db/project.migrations.ts` 追加一步。
+项目表从版本 1 开始。在 `src/platform/db/project.sqlite.ts` 中定义表，也可从子目录重导出。给已有的 `reviews` 表增加可选摘要和默认 0 的置顶标记时，先把 `src/contracts/project.json` 对应模块的 `version` 提升到 2，更新表定义，再在 `src/platform/db/project.migrations.ts` 追加一步。
 
 ```ts
 export const projectMigrations: readonly ProjectMigration[] = [

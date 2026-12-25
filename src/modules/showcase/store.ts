@@ -4,6 +4,9 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'showcase',
+  async workspace(q, { needs, first }) {
+    if (needs('/showcase')) q.s.domain.ownSubmissions = await first('submissions')
+  },
   async settlement(q, order) {
     if (order.planId === 'submission')
       q.s.domain.submissions = await q.repo.list('submissions', sql`WHERE order_id=${order.id} AND user_id=${order.userId}`)

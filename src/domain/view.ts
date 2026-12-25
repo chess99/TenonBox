@@ -1,5 +1,5 @@
 import { domainModules, services } from './modules.gen.ts'
-import { costs, historySize, mine } from './model.ts'
+import { historySize, mine } from './model.ts'
 import type { Context, ConversationSummary, DomainState, Order } from './model.ts'
 import type { HistoryKey } from './query.ts'
 
@@ -31,7 +31,7 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
   return {
     lifetimeOrder: s.lifetimeOrder ? publicOrder(s.lifetimeOrder) : null,
     plans: catalog?.(s, providers?.cnyPrices).filter(p => p.enabled) ?? [], ...settings?.(s),
-    costs,
+    costs: services.costs,
     membership: (() => {
       const current = membership?.(s, uid, now) ?? null
       const trial = s.trials?.find(v => v.userId === uid && v.status === 'active' && v.expiresAt! > now)

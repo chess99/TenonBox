@@ -57,15 +57,20 @@ node cli/tenonbox.mjs create ./my-directory --preset directory --brand "Atelier"
 
 ## 自有业务模块
 
-项目的七个扩展文件归项目维护者所有，升级时保留。操作和表名须全局唯一。以评价模块 `reviews` 为例，在 `src/contracts/project.ts` 的 `projectModules` 内登记下列条目。
+项目的七个扩展文件归项目维护者所有，升级时保留。操作和表名须全局唯一。以评价模块 `reviews` 为例，在 `src/contracts/project.json` 登记公开元数据。CLI 在修改功能开关或文件前检查该清单，依赖项缺失、重复或成环都会中止操作。`src/contracts/project.ts` 负责校验清单，随框架升级。
 
-```ts
-reviews: {
-  version: 1, deps: [], routes: ['/reviews'], tables: ['reviews'],
-  publicPages: [{path:'/reviews', title:['评价','Reviews'], description:['公开评价','Published reviews']}],
-  delegations: [{operation:'review.list', section:'reviews', label:['查看全部评价','Read all reviews']}],
-  lists: ['review.list'],
-  operations: ['review.submit', 'review.mine', 'review.list'],
+```json
+{
+  "reviews": {
+    "version": 1,
+    "deps": [],
+    "routes": ["/reviews"],
+    "tables": ["reviews"],
+    "publicPages": [{"path":"/reviews", "title":["评价","Reviews"], "description":["公开评价","Published reviews"]}],
+    "delegations": [{"operation":"review.list", "section":"reviews", "label":["查看全部评价","Read all reviews"]}],
+    "lists": ["review.list"],
+    "operations": ["review.submit", "review.mine", "review.list"]
+  }
 }
 ```
 
@@ -77,6 +82,10 @@ reviews: {
 | `src/platform/db/project.sqlite.ts` | 使用 `columns.sqlite.ts` 定义 Drizzle 表和约束 |
 | `src/platform/db/project.pg.ts` | 由 `node scripts/generate-schema.mjs` 递归生成并随项目提交 |
 | `src/platform/db/project.migrations.ts` | 按版本逐步登记自有表的新增列，详见[版本化迁移](databases.md#版本化迁移) |
+
+`ModuleStore.page` 按页面读取公开配置，`workspace` 只在已确认账户及工作区归属后运行。两者只对启用的模块生效。`creditHolds` 的超时和退款处理覆盖已安装但停用的模块，以便结清历史预占。模块可用 `unit.registerWrites` 为自己的表登记写入顺序、插入条件或并发更新保护。每张表只接受一份策略。
+
+`ModuleStore.queries` 按名称登记已声明的只读操作，接收授权后的用户、查询窗口和领域计算结果。`search.accountFields` 可在管理员浏览器会话的 `admin.accounts` 查询中追加列。普通用户、受委派人员和机器令牌均无法读取这些附加列。
 
 公开路由须有对应的 `src/routes/{-$locale}.reviews.tsx` 文件，使用 `pageLoader` 和 `routeHead`。只有在 `publicPages` 明确配置的项目页面会进入双语 SEO、站点地图和 `llms.txt`。私有页用 `requireAccount` 进行会话鉴权。
 

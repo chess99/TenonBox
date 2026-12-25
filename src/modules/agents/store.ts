@@ -1,3 +1,6 @@
+import { historySize } from '../../domain/model.ts'
+import type { Filter } from '../../domain/query.ts'
+import { search } from '../../platform/db/search.ts'
 import { roleScopes } from '../../platform/roles.ts'
 import { operations } from '../../domain/index.ts'
 import { check, nameOf, day } from '../../platform/model.ts'
@@ -56,6 +59,16 @@ export default {
     },
   },
   name: 'agents',
+  queries: {
+    async 'my.agents'({ q, raw, userId }) {
+      return search(q.repo, 'agent.list', { limit: historySize, ...raw as Filter, userId }, false, await q.space(userId))
+    },
+  },
+  async workspace(q, { id, workspace, needs, platform }) {
+    if (!platform || !needs('/keys')) return
+    q.s.agents = await q.repo.list('agentTokens', sql`WHERE workspace_id=${workspace} AND user_id=${id}
+      ORDER BY created_at DESC, id DESC LIMIT ${historySize}`, sql`id,user_id,name,scopes_json,expires_at,created_at,revoked_at`)
+  },
   async prepare(q, name, input, id) {
     const { s, repo } = q, item = text(input.id)
     switch (name) {
@@ -82,6 +95,7 @@ export default {
     }
   },
   bind(s, unit) {
+    unit.registerWrites('serviceAccounts', { parent: true })
     unit.append('serviceAccounts', () => s.newServicePrincipal ? [s.newServicePrincipal] : [])
     unit.save('agentTokens', () => s.agents)
     unit.save('approvals', () => s.approvals.map(item => ({

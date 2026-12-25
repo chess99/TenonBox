@@ -1,7 +1,8 @@
 import { downloadWork } from './providers/models.ts'
 import { media, mediaType } from './domain/render.ts'
 import { historySize, type Task } from '../../domain/model.ts'
-import { conversationRows } from './search.ts'
+import type { Filter } from '../../domain/query.ts'
+import { conversationPage, conversationRows } from './search.ts'
 import { creditHolds } from './platform/db/holds.ts'
 import { chatStream } from './platform/chat-stream.ts'
 import { hasStorage, hasBucket } from './providers/storage.ts'
@@ -10,12 +11,16 @@ import { read } from '../../platform/db/select.ts'
 import { requestSettings } from '../../platform/settings.ts'
 import { check, sandbox, throttle } from '../../platform/model.ts'
 import { sql } from 'drizzle-orm'
-import type { ModuleStore } from '../../platform/module.ts'
+import type { ModuleQuery, ModuleStore } from '../../platform/module.ts'
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+
+const conversation: ModuleQuery = async ({ q, userId, raw }) =>
+  conversationPage(q.repo, await q.space(userId), userId, raw as Filter)
 
 export default {
   name: 'ai',
   creditHolds,
+  queries: { 'my.conversations': conversation, 'my.conversation': conversation },
   async workspace(q, { id, workspace, needs, first }) {
     const d = q.s.domain
     if (needs('/', '/create', '/studio')) d.tasks = await first('tasks')

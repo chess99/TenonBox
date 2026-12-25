@@ -5,6 +5,9 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'support',
+  async workspace(q, { needs, first }) {
+    if (needs('/support')) q.s.domain.tickets = await first('tickets')
+  },
   async prepare(q, name, input, id) {
     const d = q.s.domain, item = text(input.id)
     switch (name) {

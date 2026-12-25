@@ -1,5 +1,5 @@
 import type { SQL } from 'drizzle-orm'
-import type { ConversationSummary, DomainState } from '../../domain/model.ts'
+import type { DomainState } from '../../domain/model.ts'
 import type { Filter, HistoryKey } from '../../domain/query.ts'
 import type { Repo } from './repo.ts'
 import type { Row } from './runtime.ts'
@@ -40,8 +40,6 @@ export type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'titl
 export type Services = {
   showcase(repo: Repo, filter: Filter): Promise<{ total: number; items: ShowcaseItem[] }>
   article(repo: Repo, slug: string): Promise<(Row & { related: Row[] }) | undefined>
-  conversationPage(repo: Repo, workspace: string, user: string, filter: Filter): Promise<unknown>
-  conversationRows(repo: Repo, workspace: string, user: string, limit: number, offset?: number): Promise<ConversationSummary[]>
 }
 
 export type SearchModule = {

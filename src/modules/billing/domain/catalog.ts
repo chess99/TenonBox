@@ -1,9 +1,16 @@
 import { failure, message } from '../../../contracts/messages.ts'
 import { product } from '../../../product.ts'
-import { check, day, log, owned, plans, requireItem, submissionPrice } from "../../../domain/model.ts"
+import { check, day, log, owned, requireItem } from "../../../domain/model.ts"
 import type { DomainState, Plan } from "../../../domain/model.ts"
 import { bool, int, operation, str } from "../../../domain/operation.ts"
 import { grant } from "./credits.ts"
+
+const plans = [
+  { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
+  { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
+  { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
+] as const
+const submissionPrice = 500
 
 export const settings = (s: DomainState) => s.settings ?? { signupCredits: product.lifetime ? 0 : 30, signupDays: 30, submissionPrice }
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {

@@ -50,7 +50,7 @@ node cli/tenonbox.mjs init-skills agents claude catpaw
 
 | 命令 | 生效范围 |
 | --- | --- |
-| `disable content` | 关闭文章入口和操作，仅写产品配置，保留源码、依赖和表定义 |
+| `disable content` | 关闭文章入口和操作，仅写产品配置，保留源码、依赖和表定义。自有模块在 `src/contracts/project.json` 声明的依赖须保持启用 |
 | `enable content` | 启用已安装模块并打开依赖开关，缺少源码时提示恢复 |
 | `remove content` | 删除独占文件及其源码基线，重建模块注册表，移除独占依赖 |
 | `add content --source ../TenonBox` | 仅从同版本可信发行源复制新增模块文件，重建注册表、合并新增依赖并启用功能。从完整发行目录执行时可用 `--dir` 指向目标，省略 `--source` |
@@ -100,7 +100,7 @@ CLI 不操作数据库，`remove` 的 `retainedTables` 列出旧库中会保留�
 
 | 归属 | 范围 | 升级行为 |
 | --- | --- | --- |
-| `starter` | 产品配置、`src/ui/site.json`、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src` 各层的 `project.ts`、`project.migrations.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
+| `starter` | 产品配置、`src/ui/site.json`、品牌图、README、`wrangler.jsonc`、CI 工作流，以及 `src/contracts/project.json`、领域、平台和界面的 `project.ts`、`project.migrations.ts`、`project.sqlite.ts` 和 `project.pg.ts` 等自有业务入口 | 首次生成或文件缺失时写入。已有内容原样保留，显式增删或开关模块时更新产品功能配置 |
 | `generated` | `package.json`、`package-lock.json`、`.tenonbox.json` | 按发行字段更新包配置，必要时交给 npm 解析锁，最后写入清单 |
 | `managed` | 其余分发文件，包括框架源码、脚本和测试 | 比较上次发行、本地、新发行三份内容，符合条件的文本自动合并 |
 | `user` | 项目自行添加的文件 | 保留在原处，不写入清单 |
