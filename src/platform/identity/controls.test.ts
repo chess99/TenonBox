@@ -7,6 +7,25 @@ import { sqliteStore } from '../local.ts'
 import { sql } from 'drizzle-orm'
 import {backup, restore, verify} from '../backup.ts'
 
+test('查询邀请码只读，保持站点管理员验证与列表保密', async t => {
+  const db = await sqliteStore(':memory:', 'sandbox')
+  t.after(() => db.close())
+  const env = { TENON_SANDBOX:'true' }
+  const { register, execute } = fixtureDb(db, env)
+  const { headers, previewUrl } = await register()
+  const before = await execute('admin/invitations', undefined, headers)
+  assert.equal(before.status, 403)
+  const token = new URL(previewUrl, origin).searchParams.get('token')
+  assert.equal((await execute('auth/verify', { token }, headers)).status, 200)
+  assert.equal((await execute('auth/admin/invitations', { days:1 }, headers)).status, 200)
+  const quiet = fixtureDb({ ...db, unit: async () => { throw Error('意外进入写事务') } }, env)
+  const response = await quiet.execute('admin/invitations', undefined, headers)
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.total, 1)
+  assert.equal(result.items[0].digest, undefined)
+})
+
 test('邀请不可替代现账号登录；一次使用及撤销；管理员改密仅触达目标账户', async () => {
   const db=await sqliteStore(':memory:','sandbox')
   try {

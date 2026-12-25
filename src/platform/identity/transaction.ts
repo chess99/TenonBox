@@ -10,7 +10,7 @@ export function identityDatabase(root: RelationalDb) {
   async function enlist<T>(tx: unknown, unit: Unit, work: (value: unknown) => Promise<T>) {
     const wake: string[] = []
     const policy = root.policy && { ...root.policy, afterCommit: (ids: string[]) => { wake.push(...ids) } }
-    current = { ...databaseRoot, policy, unit: fn => fn(unit), read: fn => fn(unit.rows) }
+    current = { ...databaseRoot, enlisted:true, policy, unit: fn => fn(unit), read: fn => fn(unit.rows) }
     try { return { result: await work(tx), wake } }
     finally { current = root }
   }

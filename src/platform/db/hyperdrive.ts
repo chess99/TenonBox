@@ -8,7 +8,7 @@ async function openHyperdrive(binding: { connectionString: string }, mode: EnvMo
   const pool = new Pool({ connectionString: binding.connectionString, max: 2,
     connectionTimeoutMillis: 8000, idleTimeoutMillis: 0, allowExitOnIdle: true })
   pool.on('error', () => { console.error('数据库连接中断') })
-  try { return { ...await openPostgres(pool, mode, true), close: () => pool.end() } }
+  try { return { ...await openPostgres(pool, mode, true), reconciliationKey: binding, close: () => pool.end() } }
   catch (error) { await pool.end(); throw error }
 }
 

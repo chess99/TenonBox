@@ -1,8 +1,8 @@
 import { createClient, type Client, type Config, type InStatement, type ResultSet, type Transaction } from '@libsql/client/http'
 import { drizzle } from 'drizzle-orm/libsql/http'
 import type { SQL } from 'drizzle-orm'
-import { ensureEnvMode, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './db/bootstrap.ts'
-import { migrations, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
+import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './db/bootstrap.ts'
+import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
 
@@ -46,6 +46,11 @@ async function initialize(client: Client, mode: EnvMode) {
   try {
     const [, , meta] = await tx.batch([metaDDL, { sql: seed, args: [mode, version, Date.now()] }, read])
     ensureEnvMode(mode, records(meta)[0])
+    if (projects.length) {
+      await tx.execute(historyDDL)
+      const upgrades = projectPlan(records(await tx.execute(projectInventory(false)))).flatMap(upgradeSQLite)
+      if (upgrades.length) await tx.batch(upgrades)
+    }
     await tx.batch(sqliteDDL)
     await tx.batch([...probes, ...migrations.map(m => ({ sql: recordMigrationSQL, args: [...migrationValues(m)] }))])
     await tx.commit()
@@ -54,17 +59,25 @@ async function initialize(client: Client, mode: EnvMode) {
 
 export async function openTurso(client: Client, mode: EnvMode) {
   await initialize(client, mode)
-  const orm = drizzle(client, { schema })
-  // In-process serialization avoids competing local writers; the provider's write transaction
-  // also isolates other instances. A lost commit response is never replayed here.
-  let tail = Promise.resolve()
+  // 身份、业务写入和扩展表事务共享同一串行队列。远端并发仍由数据库裁决。
+  let tail: Promise<void> = Promise.resolve()
+  function enqueue<T>(run: () => Promise<T>) {
+    const next = tail.then(run)
+    tail = next.then(() => {}, () => {})
+    return next
+  }
+  function adapter<S extends Record<string, unknown>>(model: S) {
+    const db = drizzle(client, { schema: model })
+    const transaction = db.transaction.bind(db)
+    db.transaction = (work, config) => enqueue(() => transaction(work, config))
+    return db
+  }
+  const orm = adapter(schema)
   function write<T>(fn: (tx: Transaction) => Promise<T>) {
-    const next = tail.then(async () => {
+    return enqueue(async () => {
       const tx = await client.transaction('write')
       try { const result = await fn(tx); await tx.commit(); return result } finally { tx.close() }
     })
-    tail = next.then(() => {}, () => {})
-    return next
   }
   async function apply(tx: Transaction, writes: Writes) {
     validate(writes)
@@ -74,7 +87,7 @@ export async function openTurso(client: Client, mode: EnvMode) {
   }
   return {
     kind: 'turso' as const, mode, orm,
-    withSchema<E extends Record<string, unknown>>(extra:E) { return drizzle(client,{schema:extendedSchema(schema,extra)}) },
+    withSchema<E extends Record<string, unknown>>(extra:E) { return adapter(extendedSchema(schema,extra)) },
     transaction: orm.transaction.bind(orm),
     read<T>(work: (rows: Reader) => Promise<T>) {
       return readLibsql(client, work)

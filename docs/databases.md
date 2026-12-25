@@ -12,7 +12,7 @@ Node 服务与备份工具读取相同的进程环境变量。配置数据库之
 | Turso / libSQL（Node） | 设置 TURSO_DATABASE_URL 和 TURSO_AUTH_TOKEN；DATABASE_URL 优先 | 采用官方客户端的 HTTPS 事务，令牌不放进 URL；独立文件型 libSQL 可用 file: 连接且不设置令牌 |
 | Workers + PostgreSQL | 用 HYPERDRIVE 替换 DB 绑定，开启 nodejs_compat | 使用主库，**关闭 Hyperdrive 查询缓存**，由 Node 运维命令在主库完成迁移后再切换。绑定不可同时出现 |
 
-Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)。在自己的 Wrangler 文件里把 `d1_databases` 换为 `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<实际 ID>" }]`。正式运行时仅校验环境与迁移状态，不用请求账号执行 DDL。每次请求或定时事件按需创建一个轻量池，SSR 及同一请求内的查询复用；响应流结束或取消并完成关联后台任务后关闭池。不同请求不共享池，由 Hyperdrive 管理跨请求连接。通过本地 Wrangler 的 `localConnectionString` 可连隔离的本机 PG 检查相同 Worker 代码。托管链路的 TLS、实际绑定和缓存策略仍须在自己的预发布环境确认。
+Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)。在自己的 Wrangler 文件里把 `d1_databases` 换为 `"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<实际 ID>" }]`。正式运行时仅校验环境与迁移状态，不用请求账号执行 DDL。每次请求或定时事件按需创建一个轻量池，SSR 及同一请求内的查询复用；响应流结束或取消并完成关联后台任务后关闭池。不同请求不共享池，由 Hyperdrive 管理跨请求连接。同一绑定在隔离实例中只缓存模块初始化进度。没有进度缓存时先只读探测，存在缺口才进入写事务。通过本地 Wrangler 的 `localConnectionString` 可连隔离的本机 PG 检查相同 Worker 代码。托管链路的 TLS、实际绑定和缓存策略仍须在自己的预发布环境确认。
 
 Turso 事务应保持短小，不能把网络调用、文件处理放进业务事务。SDK 连不上、提交结果未知或超时就返回失败，不自动重放。远程服务的事务超时和写入配额也适用于初始化与整库恢复；遇到超限使用供应商原生快照，在隔离环境预演。详见 [Turso TypeScript SDK](https://docs.turso.tech/sdk/ts/reference)。
 
@@ -30,14 +30,30 @@ npm run db -- status
 ```
 
 - `status` 展示配置环境、库内环境、结构版本、已安装表、历史表、自建表及行数。未初始化时库内环境和版本为 `null`。它和 `migrate --dry-run` 都不会初始化数据库，可检查缺表、缺列的旧库。
-- `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 按模块列出待登记版本、缺失表（`missingTables`）和缺失列（`missingColumns`）。新库按当前结构建表。如果已有表缺列，初始化会停止，先核查目标库与版本，再执行对应的显式迁移。
+- `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 按模块列出待登记版本、缺失表（`missingTables`）和缺失列（`missingColumns`）。新库按当前结构建表。项目表的待执行增量列在 `upgrades`。未声明的缺列、已登记版本与字段不一致、版本跳跃或降级都会阻止初始化。
 - `migrate` 和服务启动使用相同的初始化流程。`appliedNow` 列出本次处理的编号，`alreadyApplied` 列出此前已完成的编号。再次执行会保留原时间戳。迁移完成后确认 `pendingMigrations` 为空。
 
 `schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 冷启动用一次查询校验环境、结构版本、受管表、模块触发器和迁移记录。生产环境缺少结构时拒绝启动，沙盒仅在缺失时初始化。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。安装模块时补建该模块的表，移除后保留旧表和历史记录。
 
 结构版本为 2。账户和认证共用 `users`，原来的 v1 库不能直接使用。建立新的空库进行开发。备份命令会拒绝只包含初始化元数据、迁移记录和限流记录的空库。恢复保留目标库自己的迁移记录。
 
+### 项目自有表的增量迁移
+
+项目表从版本 1 开始。在 `src/platform/db/project.sqlite.ts` 中定义表，也可从子目录重导出。给已有的 `reviews` 表增加可选摘要和默认 0 的置顶标记时，先把 `src/contracts/project.ts` 对应模块的 `version` 提升到 2，更新表定义，再在 `src/platform/db/project.migrations.ts` 追加一步。
+
+```ts
+export const projectMigrations: readonly ProjectMigration[] = [
+  { module: 'reviews', to: 2, add: { reviews: ['summary', 'pinned'] } },
+]
+```
+
+`add` 使用数据库表名和列名，支持模块自身已有表的普通可空列，以及带常量字符串或零默认值的非空列。列类型来自当前方言的表定义。涉及表级检查、主外键变更、列重命名、删除、类型转换或历史数据重算时，需单独设计、备份和演练原生迁移。保留从版本 2 开始的每个递增步骤。
+
+运行 `node scripts/generate-schema.mjs` 生成 PostgreSQL 定义。先在副本运行 `npm run db -- migrate --dry-run` 核对计划，再执行迁移。SQLite、PostgreSQL 和 Turso 在事务内复核来源版本、执行新增列、验证字段并登记版本。任何一步失败都会回滚。空库直接创建最新版，打开已升级的库不会重放旧步骤。
+
 ### D1 部署
+
+生产 D1 的项目增量由部署工具执行。本地 D1 沙盒可在启动时自动补齐。给已有 `reviews.v1` 的正式库升级时，先生成单步文件，例如 `npm run db -- d1-upgrade reviews 2 migrations/0001_reviews_v2.sql`。逐版生成，核对数据库、执行环境和顺序，使用 Wrangler 的 `d1 migrations apply` 作为事务执行和记账入口。已应用的文件由 Wrangler 跳过。直接重放同一份 SQL 将在第一条修改前因来源版本不匹配而拒绝。全新空库只需当前版本的完整建库脚本。
 
 生产环境请先生成当前模块集合的 SQL 并检查目标绑定，首次部署或增加模块时执行。CLI 不访问远端，执行 Wrangler 命令才会写入指定数据库。脚本按当前结构建表，不能替代后续版本特有的数据迁移。
 
@@ -87,7 +103,7 @@ npm run db -- reconcile
 - `--dry-run` 只预估本次是否需要写入默认商品（`billingSeeded`）及待补码人数（`remainingReferrals`）。与其他参数组合时仍只预演，不建表、不更新游标，`referralsBackfilled` 为 0。
 - 单独指定 `--batch-size N` 时只处理一批，N 为 1 至 1000 的整数。加上 `--drain` 后按指定批量逐批提交，直至补齐。省略批量时默认每批最多 200 人，连续处理至完成。
 - 每个满批的进度随邀请码一起提交到 `app_config` 的 `module:affiliate:cursor`。中断后重新执行可从上次位置继续，处理到末尾后清除游标。`referralsBackfilled` 是本次新增邀请码总数，`remainingReferrals` 是剩余人数。
-- API 自动补齐时每次最多处理 50 人，定时维护每次最多处理 100 人。登录后读取工作区状态时可单独补齐本人的邀请码。批量导入后可手动运行命令核对结果。
+- API 自动补齐时每次最多处理 50 人，定时维护每次最多处理 100 人。读取个人页面只探测商品目录，推广码按需单独补齐。个人访问不会标记所有账户都已补码，后续普通访问和定时维护仍可处理历史账户。批量导入后可手动运行命令核对结果。
 
 从 `minimal` 加装 `billing,affiliate` 后，重新构建并用原数据库启动。已有用户可用原账户下单或邀请新用户，系统不会补发注册赠送的积分。使用邀请码注册的新用户完成付款后，邀请人按当前规则获得佣金。重复执行 `reconcile` 不会重置商品或改写邀请码。
 
@@ -143,7 +159,7 @@ npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 
 - Node 从 `runtime.node.ts` 调用 `openSQLite` 或 `openPostgres`，传入连接或连接池和环境。Turso 由 openTurso 初始化；调用方负责关闭连接。Workers 默认从 `runtime.ts` 调用 `connectD1`，传入 D1 绑定和环境，也可使用 Hyperdrive 绑定选择预迁移的 PostgreSQL。
 - 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内通过专用视图 `tenon_assert` 检查 `changes()`。影响行数不符时由触发器中止批次，每条写入额外需要一条不存储数据的断言。
-- PostgreSQL、Turso 和 SQLite 支持 `transaction`。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
+- PostgreSQL、Turso 和 SQLite 支持 `transaction`。身份钩子借用外层事务时，冲突会返回 409 并回滚，不会在已中止的 PostgreSQL 事务中重放。Turso 的身份事务、业务写入和扩展表事务共用同一客户端的串行队列。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
 `node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。已安装推广模块时，`src/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
 

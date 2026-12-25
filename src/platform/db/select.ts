@@ -14,7 +14,7 @@ import { check, day, emptyRecords, type Input, type SelectedRecords } from '../m
 import type { RelationalDb } from './runtime.ts'
 import { conversationRows } from './search.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
-import { access, readOnly, UnitOfWork, decode, insert, Repo, table, type Scope } from './repo.ts'
+import { access, readOnly, UnitOfWork, columns, primaryKey, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 import { eligibleReferral } from '../acquisition.ts'
 
@@ -54,19 +54,26 @@ export class Selection {
 
   // 会话、订单、工单等入口直到查出记录才知道归属。必须在同一条查询捕获版本，
   // 否则可能用旧记录搭配新版本提交。随后读取的空集合、汇总和子表共享此窗口。
-  async owned<T>(key: 'users' | 'identitySessions' | 'verificationCodes' | 'agentTokens' | 'orders' |
-    'affiliatePartners' |
-    'subscriptions' | 'approvals' | 'withdrawals' | 'submissions' | 'tickets', tail: SQL, fields = sql`*`): Promise<T[]> {
+  async owned<T>(key: Table, tail: SQL, fields = sql`*`): Promise<T[]> {
+    const byUser = key === 'users' || key === 'identitySessions' || key === 'verificationCodes'
+    if (!byUser) {
+      const fields = columns(key)
+      check(primaryKey(key).length === 1 && primaryKey(key)[0] === 'id' &&
+        fields.some(c => c.name === 'user_id') && fields.some(c => c.name === 'workspace_id' && c.notNull),
+        '个人表必须包含 id 主键、user_id 和非空 workspace_id', 500)
+    }
     const window = this.repo.window
     if (!window) return this.repo.list(key, tail, fields)
-    const owner = key === 'users' ? sql`r.id` : sql`r.user_id`
-    const byUser = key === 'users' || key === 'identitySessions' || key === 'verificationCodes'
-    const match = byUser ? sql`w.owner_user_id=${owner} AND w.kind='personal'` : sql`w.id=r.workspace_id`
-    const rows = await this.repo.rows(sql`SELECT r.*, w.id AS space_id, w.version AS space_version
-      FROM (SELECT ${fields} FROM ${table(key)} ${tail}) r LEFT JOIN workspaces w ON ${match}`)
-    return rows.map(({ space_id, space_version, ...row }) => {
-      check(typeof space_id === 'string' && typeof space_version === 'number', '工作区归属异常', 409)
-      window.observe(space_id, space_version)
+    const owner = sql.identifier(key === 'users' ? 'id' : 'user_id')
+    const workspace = byUser ? sql`` : sql`, workspace_id AS __space`
+    const match = byUser ? sql`` : sql`AND w.id=r.__space`
+    // 归属列不依赖业务投影；调用方只选正文时也必须在同一读窗口核对工作区。
+    const rows = await this.repo.rows(sql`SELECT r.*, w.id AS __space_id, w.version AS __space_version
+      FROM (SELECT ${fields}, ${owner} AS __owner ${workspace} FROM ${table(key)} ${tail}) r
+      LEFT JOIN workspaces w ON w.kind='personal' AND w.owner_user_id=r.__owner ${match}`)
+    return rows.map(({ __space_id, __space_version, __owner, __space, ...row }) => {
+      check(typeof __space_id === 'string' && typeof __space_version === 'number', '工作区归属异常', 409)
+      window.observe(__space_id, __space_version)
       return decode(row) as T
     })
   }
@@ -636,9 +643,10 @@ export async function ensureReferral(db: RelationalDb, userId: string) {
   }, { workspaces: [], queueKey: userId })
 }
 
-// isolated 会按请求包装连接，atomic 在同一数据库实例上保持不变。空库不缓存，允许随后导入用户。
-const reconciled = new WeakMap<RelationalDb['atomic'], string>()
-const moduleSet = () => [enabled('billing'), enabled('affiliate')].join(',')
+// 同一 Hyperdrive 绑定只共享已完成的步骤，不持有连接、用户记录或正在进行的请求。
+const reconciled = new WeakMap<object, { features:string; referrals:boolean }>()
+const readinessKey = (db: RelationalDb) => db.reconciliationKey ?? db.atomic
+const moduleSet = (db: RelationalDb) => [db.mode,enabled('billing'),enabled('affiliate')].join(',')
 type ReconcileOptions = { batchSize?: number; dryRun?: boolean; drain?: boolean }
 
 // CLI 预演直接读取历史库，此时新安装的模块可能尚未建表。
@@ -700,10 +708,10 @@ export async function reconcileModules(db: RelationalDb, options: ReconcileOptio
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000)
     throw new RangeError('batchSize 必须是 1 到 1000 的整数')
   if (dryRun) return readOnly(db, repo => previewModules(repo), { global: true })
-  const features = moduleSet()
+  const features = moduleSet(db)
   const summary = { billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0 }
   if (!enabled('billing') && !enabled('affiliate')) return summary
-  reconciled.delete(db.atomic)
+  reconciled.delete(readinessKey(db))
   let pending: number | undefined
   do {
     const batch = await reconcileBatch(db, batchSize, true, pending)
@@ -713,22 +721,41 @@ export async function reconcileModules(db: RelationalDb, options: ReconcileOptio
     summary.remainingReferrals = batch.remainingReferrals
     pending = batch.remainingReferrals
   } while (drain && summary.remainingReferrals)
-  if (!summary.remainingReferrals) reconciled.set(db.atomic, features)
+  if (!summary.remainingReferrals) reconciled.set(readinessKey(db), {features, referrals:true})
   return summary
 }
 
-// 请求和维护只取一批，避免在每次访问时统计全站。个人请求单独按用户补码。
-async function automaticBatch(db: RelationalDb, size: number) {
-  const features = moduleSet()
-  if (!enabled('billing') && !enabled('affiliate')) return
-  if (!(await readOnly(db, r => r.rows(sql`SELECT 1 FROM workspaces LIMIT 1`), { workspaces: [] })).length) return
-  const batch = await reconcileBatch(db, size, false)
-  if (batch && (!enabled('affiliate') || batch.referralsBackfilled < size)) reconciled.set(db.atomic, features)
+// 个人访问只核对商品初始化状态。批量补码与个人请求独立，维护任务可再次发现导入的账户。
+async function automaticBatch(db: RelationalDb, size: number, maintenance = false) {
+  const features = moduleSet(db), key = readinessKey(db)
+  const previous = reconciled.get(key)
+  if (previous && previous.features !== features) reconciled.delete(key)
+  const billing = enabled('billing'), scan = enabled('affiliate') && size > 0
+  if (!billing && !scan) return
+  if (!maintenance && previous?.features === features && (!scan || previous.referrals)) return
+
+  // 冷实例也先只读。若有缺口，在写入窗口重新判定，以免并发初始化重置用户数据。
+  const [state] = await readOnly(db, repo => repo.rows(sql`SELECT
+    EXISTS(SELECT 1 FROM workspaces) AS populated,
+    ${billing ? sql`NOT EXISTS(SELECT 1 FROM app_config WHERE key=${seedKey})` : sql`FALSE`} AS seed,
+    ${scan ? sql`(EXISTS(SELECT 1 FROM app_config WHERE key=${cursorKey}) OR
+      EXISTS(SELECT 1 ${missingReferrals()}))` : sql`FALSE`} AS backfill`), { workspaces: [] })
+  if (!state.populated) return
+  let referrals = !enabled('affiliate') || scan && !state.backfill
+  if (state.seed || state.backfill) {
+    const batch = await reconcileBatch(db, size, false)
+    if (!batch) return
+    if (scan) referrals = batch.referralsBackfilled < size
+  }
+  // 个人探测与全量扫描可并发完成，后到的个人探测不能抹掉已完成的扫描。
+  const latest = reconciled.get(key)
+  if (!scan && latest?.features === features && latest.referrals) return
+  reconciled.set(key, {features, referrals})
 }
 
 // 按环境管理的管理员与手工授权分开。配置轮换时清理旧所有者的所有入口。
 export async function reconcile(db: RelationalDb, personalRequest = false) {
-  if (reconciled.get(db.atomic) !== moduleSet()) await automaticBatch(db, personalRequest ? 0 : 50)
+  await automaticBatch(db, personalRequest ? 0 : 50)
   if (!db.policy) return
   const email = db.policy.adminEmail ?? ''
   // 常规请求只查询当前配置，发生轮换时在全局事务内重新判定。
@@ -770,7 +797,7 @@ export async function reconcile(db: RelationalDb, personalRequest = false) {
 export async function maintain(db: RelationalDb) {
   const now = Date.now()
   await db.prune(now)
-  if (enabled('affiliate')) await automaticBatch(db, 100)
+  if (enabled('affiliate')) await automaticBatch(db, 100, true)
   const due = await access(db, async repo => {
     for (const [table, key, condition] of [
       ['identity_sessions', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],
@@ -796,7 +823,7 @@ export async function maintain(db: RelationalDb) {
   for (const { user_id } of due) {
     await write(db, q => q.wallet(String(user_id)), s => {
       services.expire!(s.domain, Date.now())
-      for (const task of s.domain.tasks) services.settle!(s.domain, task, Date.now(), false, '等待生成超时')
+      for (const task of s.domain.tasks) services.timeout!(s.domain, task, Date.now())
     }, { workspaces: [] })
   }
 }

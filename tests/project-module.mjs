@@ -1,5 +1,7 @@
-// 发行源回归：项目只修改六个自有入口，验证契约、授权、数据库和升级流程。
+// 发行源回归：项目独立登记模块与嵌套表，验证契约、授权、数据库和升级流程。
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { sql } from 'drizzle-orm'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,7 +25,7 @@ const files = {
 export const projectModules: Record<string, Pick<ModuleSpec,
   'tables' | 'operations' | 'platformActions' | 'routes' | 'deps'> & { version: number }> = {
   reviews: {
-    version: 1, deps: [], routes: [], tables: ['reviews'],
+    version: 2, deps: [], routes: [], tables: ['reviews'],
     operations: ['review.submit', 'review.mine', 'review.list'],
   },
 }
@@ -64,13 +66,11 @@ export const projectStores: ModuleStore[] = [{
   },
 }]
 `,
-  'src/platform/db/project.sqlite.ts': `import { created, id, ownership, table, text } from './columns.sqlite.ts'
-import { users, workspaces } from './core.sqlite.ts'
-
-const { workspace, user } = ownership(users, workspaces)
-export const reviews = table('reviews', {
-  id: id(), workspaceId: workspace(), userId: user(), body: text('body').notNull(), createdAt: created(),
-})
+  'src/platform/db/project.sqlite.ts': `export * from './reviews/feedback.sqlite.ts'\n`,
+  'src/platform/db/project.migrations.ts': `import type { ProjectMigration } from './migrations.ts'
+export const projectMigrations: readonly ProjectMigration[] = [
+  {module:'reviews', to:2, add:{reviews:['summary','pinned']}},
+]
 `,
   'src/ui/project.ts': `import { createElement } from 'react'
 import { Star } from 'lucide-react'
@@ -83,6 +83,16 @@ export const projectUi: InstalledUi[] = [{
 }]
 `,
 }
+const nested = 'src/platform/db/reviews/feedback.sqlite.ts'
+const schema = `import { created, id, integer, ownership, table, text } from '../columns.sqlite.ts'
+import { users, workspaces } from '../core.sqlite.ts'
+
+const { workspace, user } = ownership(users, workspaces)
+export const reviews = table('reviews', {
+  id: id(), workspaceId: workspace(), userId: user(), body: text('body').notNull(), createdAt: created(),
+  summary: text('summary'), pinned: integer('pinned').notNull().default(0),
+})
+`
 const pg = 'src/platform/db/project.pg.ts'
 const starters = [...Object.keys(files), pg]
 
@@ -130,7 +140,11 @@ async function exercise() {
     assert.equal(state.reviews.length, 1)
     assert.equal(state.reviews[0].user_id, member.user.id)
     assert.equal(state.reviews[0].workspace_id, state.workspaces.find(w => w.owner_user_id === member.user.id).id)
-    assert(state.schema_migrations.some(m => m.id === 'reviews.v1'))
+    assert(state.schema_migrations.some(m => m.id === 'reviews.v2'))
+    const { Selection } = await load('src/platform/db/select.ts')
+    const { readOnly } = await load('src/platform/db/repo.ts')
+    const selected = await readOnly(db, repo => new Selection(repo, db).owned('reviews', sql`WHERE id=${id}`, sql`body`))
+    assert.deepEqual(selected, [{body:input.body}])
     const audit = state.audit_logs.filter(row => row.operation === 'review.submit' && row.status === 'succeeded')
     assert.equal(audit.length, 1)
     assert.equal(audit[0].agent_id, agentId)
@@ -154,6 +168,56 @@ async function exercise() {
   }
 }
 
+// 用真实的 v1 库测试逐列升级、重复打开、回滚、降级和 D1 的部署前置条件。
+async function upgrades() {
+  const { bootstrapSQLite } = await load('src/platform/db/bootstrap.node.ts')
+  const { d1Schema, d1Upgrade } = await load('src/platform/db/bootstrap.ts')
+  const { inspectMigrations } = await load('src/platform/db/migrations.ts')
+  const { sqliteQuery } = await load('src/platform/db/runtime.ts')
+  for (const worker of [false,true]) {
+    const db = new DatabaseSync(':memory:')
+    const boot = () => worker ? db.exec(d1Schema('sandbox')) : bootstrapSQLite(db, 'sandbox')
+    const run = statement => {
+      const query = sqliteQuery(statement)
+      return db.prepare(query.sql).all(...query.params)
+    }
+    try {
+      boot()
+      db.exec(`INSERT INTO users(id,email,name,verified,created_at) VALUES('u','u@example.test','Tester',1,1);
+        INSERT INTO workspaces(id,name,kind,owner_user_id,created_at) VALUES('w','Tester','personal','u',1);
+        INSERT INTO reviews(id,user_id,workspace_id,body,created_at) VALUES('r','u','w','first',1);
+        ALTER TABLE reviews DROP COLUMN summary;
+        ALTER TABLE reviews DROP COLUMN pinned;
+        UPDATE schema_migrations SET id='reviews.v1' WHERE id='reviews.v2';`)
+      const status = await inspectMigrations(run, false)
+      assert.deepEqual(status.pending.map(m => m.upgrades),
+        [[{module:'reviews',to:2,add:{reviews:['summary','pinned']}}]])
+      if (worker) {
+        assert.throws(boot)
+        assert.throws(() => db.exec(d1Upgrade('production','reviews',2)))
+        const migration = d1Upgrade('sandbox','reviews',2)
+        db.exec(migration)
+        assert.throws(() => db.exec(migration))
+      } else {
+        // 故意让最后一步字段探测失败，之前的 ALTER TABLE 必须随事务回滚。
+        db.exec('ALTER TABLE users DROP COLUMN avatar_digest')
+        assert.throws(boot, /avatar_digest/)
+        assert.equal(db.prepare("SELECT 1 FROM pragma_table_info('reviews') WHERE name='pinned'").get(),undefined)
+        assert.equal(db.prepare("SELECT 1 FROM schema_migrations WHERE id='reviews.v2'").get(),undefined)
+        db.exec('ALTER TABLE users ADD COLUMN avatar_digest TEXT')
+      }
+      boot()
+      boot()
+      assert.deepEqual({...db.prepare('SELECT body,summary,pinned FROM reviews').get()}, {body:'first',summary:null,pinned:0})
+      assert.deepEqual((await inspectMigrations(run, false)).pending, [])
+      db.exec("INSERT INTO schema_migrations VALUES ('reviews.v3','future',0)")
+      assert.throws(boot)
+      db.exec("DELETE FROM schema_migrations WHERE id='reviews.v3'; ALTER TABLE reviews DROP COLUMN summary")
+      assert.throws(boot)
+    } finally { db.close() }
+  }
+}
+
 try {
   const created = cli('create', root, '--preset', 'studio')
   assert(created.ok)
@@ -163,14 +227,19 @@ try {
     assert(!Object.hasOwn(manifest.files, file), '项目入口不应由发行源接管 ' + file)
   }
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
+  mkdirSync(dirname(path(nested)))
+  writeFileSync(path(nested), schema)
   node(root, 'scripts/generate-schema.mjs')
-  assert.match(read(pg), /from '\.\/columns\.pg\.ts'/)
-  assert.match(read(pg), /table\('reviews'/)
+  assert.match(read(pg), /from '\.\/reviews\/feedback\.pg\.ts'/)
+  const generated = read(nested.replace('.sqlite.ts', '.pg.ts'))
+  assert.match(generated, /from '\.\.\/columns\.pg\.ts'/)
+  assert.match(generated, /table\('reviews'/)
   node(root, 'scripts/check-arch.mjs')
   node(root, 'scripts/generate-routes.mjs')
   node(root, join(source, 'node_modules/typescript/bin/tsc'), '--noEmit')
   node(root, '--test', '--test-name-pattern=两种方言', 'src/platform/db/schema.test.ts')
   await exercise()
+  await upgrades()
   const before = starters.map(read)
   const upgrade = (...args) => cli('upgrade', ...args, '--dir', root)
   const plan = upgrade('check').plan
@@ -179,7 +248,7 @@ try {
   assert(upgrade('apply').ok)
   assert(upgrade('verify').ok)
   assert.deepEqual(starters.map(read), before)
-  console.log('项目模块验证通过，已核对自有表、双向权限、审计、幂等、OpenAPI、MCP、备份恢复和升级。')
+  console.log('项目模块验证通过，已核对嵌套表、项目增量和降级保护、双向权限、审计、幂等、OpenAPI、MCP、备份恢复和升级。')
 } finally {
   const target = realpathSync(root)
   assert.equal(dirname(target), parent)

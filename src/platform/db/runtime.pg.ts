@@ -2,8 +2,8 @@ import type { Pool } from 'pg'
 import { extensions } from './extensions.ts'
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
-import { createDDL, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
-import { migrations, probes, migrationValues, recordMigrationPG } from './migrations.ts'
+import { compileUpgrades, createDDL, historyStatement, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
+import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationPG } from './migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
@@ -20,6 +20,12 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     await client.query(meta)
     await client.query(pgSeed, [mode, version, Date.now()])
     ensureEnvMode(mode, (await client.query(read)).rows[0])
+    if (projects.length) {
+      await client.query(historyStatement(ddl))
+      const existing = await client.query(projectInventory(true))
+      const upgrades = projectPlan(existing.rows).flatMap(upgradePostgres)
+      if (upgrades.length) await client.query(upgrades.join(';\n'))
+    }
     await client.query([...ddl, ...probes].join(';\n'))
     for (const step of migrations) await client.query(recordMigrationPG, [...migrationValues(step)])
     await client.query('COMMIT')
@@ -31,16 +37,22 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
   }
 }
 
-const postgresDDL = createDDL(Object.values(pg).map(getTableConfig), new PgDialect())
+const postgresTables = Object.values(pg).map(getTableConfig)
+const upgradePostgres = compileUpgrades(postgresTables)
+const postgresDDL = createDDL(postgresTables, new PgDialect())
 postgresDDL.push(...extensions.flatMap(ext => ext.postgres ?? []))
 
 export async function openPostgres(pool: Pool, mode: EnvMode, initialized = false) {
   if (initialized) {
     // Edge uses the Node migration command, never runs DDL under a request identity.
-    const status = await pool.query('SELECT env_mode, schema_version, ARRAY(SELECT id FROM schema_migrations) AS applied FROM tenon_meta WHERE id=1')
+    const projectFields = projects.length
+      ? `, (SELECT json_agg(inventory) FROM (${projectInventory(true)}) AS inventory) AS project_fields` : ''
+    const status = await pool.query(`SELECT env_mode, schema_version, ARRAY(SELECT id FROM schema_migrations) AS applied
+      ${projectFields} FROM tenon_meta WHERE id=1`)
     ensureEnvMode(mode, status.rows[0])
     const ids: unknown = status.rows[0].applied
     if (!Array.isArray(ids) || !migrations.every(m => ids.includes(m.id))) throw new Error('数据库尚未完成迁移')
+    if (projects.length) projectPlan(status.rows[0].project_fields ?? [])
   } else await bootstrapPostgres(pool, mode, postgresDDL)
   const orm = postgres(pool, { schema: pg })
   return {

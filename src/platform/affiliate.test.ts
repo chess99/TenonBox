@@ -5,7 +5,7 @@ import { sqliteStore } from './local.ts'
 import { record } from './model.ts'
 import { pay, refund } from '../domain/commerce.ts'
 import { sql } from 'drizzle-orm'
-import { ensureReferral, maintain, reconcileModules, write } from './db/select.ts'
+import { ensureReferral, maintain, reconcile, reconcileModules, write } from './db/select.ts'
 import { backup, restore, snapshot, verify } from './backup.ts'
 import { openPostgres } from './db/runtime.node.ts'
 import { openD1 } from './db/runtime.ts'
@@ -152,6 +152,46 @@ test('预演只读，登录用户按需补码，指定批次和连续补齐均�
   assert.equal(new Set(final.referrals.map(r => r.code)).size, 5)
   assert.equal(final.referrals.find(r => r.user_id === user.id)?.code, state.data.referralCode)
   assert.equal((await preview()).remainingReferrals, 0)
+})
+
+test('个人访问只需一次目录探测，后续完整扫描仍会补齐空缺，切换功能后重新核对', {
+  skip: !enabled('affiliate') || !enabled('billing'),
+}, async t => {
+  const { db, register } = await fixture()
+  const features = product.features
+  t.after(async () => { product.features = features; await db.close() })
+  product.features = []
+  await register()
+  product.features = features
+  const key = {}
+  let writes = 0, reads = 0
+  const connect = () => ({
+    ...db, reconciliationKey: key, atomic: db.atomic.bind(db),
+    unit<T>(fn: (unit: import('./db/runtime.ts').Unit) => Promise<T>) { writes++; return db.unit(fn) },
+    read<T>(fn: (reader: import('./db/runtime.ts').Reader) => Promise<T>) { reads++; return db.read(fn) },
+  })
+  await reconcile(connect(), true)
+  assert.deepEqual([reads, writes], [1, 1])
+  assert.equal((await snapshot(db)).referrals.length, 0)
+  await reconcile(connect(), true)
+  assert.deepEqual([reads, writes], [1, 1])
+  await reconcile(connect())
+  assert.deepEqual([reads, writes], [2, 2])
+  assert.equal((await snapshot(db)).referrals.length, 1)
+  await reconcile(connect(), true)
+  await reconcile(connect())
+  assert.deepEqual([reads, writes], [2, 2])
+  // 新实例完全没有进度提示，也不能给已初始化的数据库开写事务。
+  await reconcile({ ...connect(), reconciliationKey:{} }, true)
+  await reconcile({ ...connect(), reconciliationKey:{} })
+  assert.deepEqual([reads, writes], [4, 2])
+  product.features = []
+  await reconcile(connect())
+  await register(other)
+  product.features = features
+  await reconcile(connect())
+  assert.equal((await snapshot(db)).referrals.length, 2)
+  assert.equal(writes, 3)
 })
 
 test('自动补齐按创建时间和编号排序，请求最多 50 人、维护最多 100 人', {

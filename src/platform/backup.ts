@@ -14,8 +14,8 @@ import * as schema from './db/schema.sqlite.ts'
 import { validOrigin } from './acquisition.ts'
 import { previewModules, reconcileModules } from './db/select.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
-import { inspectMigrations } from './db/migrations.ts'
-import { d1Schema, createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
+import { inspectMigrations, MigrationError } from './db/migrations.ts'
+import { d1Schema, d1Upgrade, createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
 import { readOnly as inspectStore, columns, names, primaryKey, Repo, type Table } from './db/repo.ts'
 import { sqliteQuery, type Reader, type RelationalDb, type Row } from './db/runtime.ts'
 
@@ -509,10 +509,17 @@ async function exportD1(staged: ReturnType<typeof stage>, path: string) {
 }
 
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- d1-schema <文件.sql> | d1-backup <导出库.sqlite> <快照> | d1-restore <快照> <新文件.sql> | status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained] | audit-archive <文件.jsonl> --before YYYY-MM-DD'
+  const usage = '用法 npm run db -- d1-schema <文件.sql> | d1-upgrade <模块> <目标版本> <文件.sql> | d1-backup <导出库.sqlite> <快照> | d1-restore <快照> <新文件.sql> | status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained] | audit-archive <文件.jsonl> --before YYYY-MM-DD'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
+    if (command === 'd1-upgrade') {
+      const [target, file] = options
+      ensure(path && options.length === 2 && /^\d+$/.test(target) && file && !file.startsWith('-'), usage)
+      const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
+      await writeFile(file, d1Upgrade(mode, path, Number(target)), { flag:'wx', mode:0o600 })
+      return output({ mode, module:path, version:Number(target), path:file })
+    }
     if (command === 'd1-schema') {
       ensure(path && !path.startsWith('-') && !options.length, usage)
       const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
@@ -620,7 +627,7 @@ async function main([command, path, ...options]: string[]) {
 
 if (import.meta.main) {
   main(process.argv.slice(2)).catch(error => {
-    const reason = error instanceof ArchiveError ? error.message :
+    const reason = error instanceof ArchiveError || error instanceof MigrationError ? error.message :
       error?.code === 'EEXIST' ? '目标文件已存在，未覆盖' : '操作失败，请检查文件路径、权限及数据库连接'
     console.error(JSON.stringify({ ok: false, error: reason }))
     process.exitCode = 1

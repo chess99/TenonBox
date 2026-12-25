@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { dataDirectory, localStore, sqliteStore } from './local.ts'
 import { write } from './db/select.ts'
+import { identityDatabase } from './identity/transaction.ts'
 import { connectLibsql, libsqlConfig, openTurso, tursoStore } from './turso.ts'
 import { backup, restore, verify, snapshot } from './backup.ts'
 
@@ -71,6 +72,35 @@ test('Turso libSQL 真实文件：业务注册、原子回滚、自建表与备�
       { query: sql`DELETE FROM project_notes WHERE id='absent'`, expected: 1 },
     ]), /记录数量/)
     assert.equal((await db.orm.select().from(custom)).length, 1)
+    const auth = identityDatabase(db)
+    const adapter = auth.database as typeof db.orm
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    let entered!: () => void
+    const first = new Promise<void>(resolve => { entered = resolve })
+    const events: string[] = []
+    const busy = db.unit(async tx => {
+      await tx.rows(sql`SELECT 1`)
+      events.push('业务')
+      entered()
+      await wait
+      events.push('提交')
+    })
+    await first
+    const sign = adapter.transaction(async () => {
+      events.push('身份')
+      const current = auth.current()
+      assert(current.kind === 'turso')
+      await current.read(rows => rows(sql`SELECT 1`))
+    })
+    const extension = db.withSchema({projectNotes:custom}).transaction(async tx => {
+      events.push('扩展')
+      return tx.all(sql`SELECT 1`)
+    })
+    const pending = Promise.all([busy, sign, extension])
+    release()
+    await pending
+    assert.deepEqual(events, ['业务','提交','身份','扩展'])
     const values = await Promise.all(Array.from({length:6}, () => db.count('test', 100)))
     assert.deepEqual(values,[1,2,3,4,5,6])
     await db.orm.delete(custom).where(eq(custom.id,'one'))

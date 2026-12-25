@@ -140,7 +140,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
               r.writes.push({query:sql`DELETE FROM users WHERE ${orphan}`,expected:1})
           },{global:true})
         }
-        if (error instanceof HttpError) throw new APIError('FORBIDDEN',{message:error.message})
+        if (error instanceof HttpError) throw new APIError(error.status === 409 ? 'CONFLICT' : 'FORBIDDEN',{message:error.message})
         throw error
       }
     },

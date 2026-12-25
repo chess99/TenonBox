@@ -12,6 +12,8 @@ import * as schema from './schema.sqlite.ts'
 
 // Worker 只导入本模块。Node 驱动由独立入口加载，调用方管理连接生命周期。
 type TransactionalDb = {
+  // 嵌入外层事务时，内层执行器不能重放 SQL。回滚权只属于最外层。
+  enlisted?: true
   mode: EnvMode
   read<T>(work: (rows: Reader) => Promise<T>): Promise<T>
   unit<T>(work: (unit: Unit) => Promise<T>): Promise<T>
@@ -31,6 +33,8 @@ type SqlStore = TransactionalDb & (
   { kind: 'turso'; orm: LibSQLDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): LibSQLDatabase<typeof schema & E> }
 )
 export type RelationalDb = (SqlStore | Awaited<ReturnType<typeof openD1>>) & {
+  // 可跨请求复用的只有同一数据库的初始化进度，不能在这里保留连接。
+  reconciliationKey?: object
   policy?: { language?: 'en'|'zh'; adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
   close?(): Promise<void>
 }

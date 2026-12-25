@@ -15,6 +15,8 @@ import { generateSchema } from '../../../scripts/generate-schema.mjs'
 import { version as schemaVersion, d1Schema } from './bootstrap.ts'
 import { scopedHyperdrive, deferInScope, withHyperdrive } from './hyperdrive.ts'
 import { HttpError } from '../storage.ts'
+import { Selection } from './select.ts'
+import { identityDatabase } from '../identity/transaction.ts'
 import { access, readOnly, table } from './repo.ts'
 import { inspectMigrations, migrations } from './migrations.ts'
 import { connectD1, openD1, sqliteQuery, type RelationalDb } from './runtime.ts'
@@ -309,6 +311,16 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
     assert.equal(attempts, 2)
     assert.equal((await db.rows(sql`SELECT updated_at FROM app_config WHERE key='first'`))[0].updated_at, 2)
   })
+  await t.test('任意已登记个人表支持局部投影且绑定原工作区，拒绝错误归属', async () => {
+    await readOnly(db, async repo => {
+      const q = new Selection(repo, db)
+      const [row] = await q.owned('inboxMessages', sql`WHERE id='t'`, sql`body`)
+      assert.deepEqual(row, {body:'正文'})
+      await assert.rejects(q.owned('appConfig', sql``), /个人表必须包含/)
+    }, {workspaces:[]})
+    await db.atomic([{ query:sql`INSERT INTO inbox_messages VALUES ('misbound','a','z','通知','正文',0,1)`, expected:1 }])
+    await assert.rejects(readOnly(db, repo => new Selection(repo, db).owned('inboxMessages', sql`WHERE id='misbound'`), {workspaces:[]}), status(409))
+  })
   await t.test('D1 关系行保留大段中文及代理对，条件竞争、批内异常均回滚', async () => {
     const parts = ['树'.repeat(349999) + '🍀', '海'.repeat(400000)]
     const add = parts.map((part, i) => ({
@@ -344,6 +356,25 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, schema)
       const [db] = await Promise.all([openPostgres(pool, 'sandbox'), openPostgres(pool, 'sandbox')])
       await migrationHistory(db)
+      const auth = identityDatabase(db)
+      const adapter = auth.database as typeof db.orm
+      for (const code of ['40001','40P01','23505']) {
+        let calls = 0
+        await assert.rejects(adapter.transaction(async () => {
+          await access(auth.current(), async repo => {
+            calls++
+            await repo.rows(sql.raw(`DO $$ BEGIN RAISE EXCEPTION 'test' USING ERRCODE = '${code}'; END; $$`))
+          })
+        }), status(409))
+        assert.equal(calls, 1, '已中止的身份事务不能重跑回调')
+        assert.equal(auth.current(), db)
+      }
+      let outer = 0
+      await access(db, async repo => {
+        if (++outer === 1) await repo.rows(sql`DO $$ BEGIN RAISE EXCEPTION 'retry' USING ERRCODE = '40001'; END; $$`)
+        await repo.rows(sql`SELECT 1`)
+      })
+      assert.equal(outer, 2, '外层事务在回滚后应允许重试')
       await pool.query("DELETE FROM schema_migrations WHERE id='core.v2'")
       const report = await readOnly(db, repo => inspectMigrations(repo.rows, true))
       assert.deepEqual(report.pending.map(m => m.id), ['core.v2'])
@@ -390,6 +421,8 @@ test('Hyperdrive pools belong to one invocation, including streams and deferred 
   }
   const [one, two] = await Promise.all([withHyperdrive(readPage), withHyperdrive(readPage)])
   assert.notEqual(one, two); assert.equal(opened, 2); assert.equal(ended, 2)
+  assert.equal(one.reconciliationKey, binding)
+  assert.equal(two.reconciliationKey, binding)
   await assert.rejects(withHyperdrive(async () => { await db(); throw Error('handler') }), /handler/)
   assert.equal(ended, 3)
 

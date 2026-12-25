@@ -4,7 +4,8 @@ import type { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
 import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
 import { extensions } from './extensions.ts'
-import { migrations, probes, migrationValues, recordMigrationSQL, version } from './migrations.ts'
+import { migrations, probes, migrationValues, recordMigrationSQL, version, projects, projectInventory,
+  projectPlan, pendingColumns, requireMigration, type Project, type ProjectMigration } from './migrations.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export type EnvMode = 'sandbox' | 'production'
@@ -21,11 +22,7 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
   const remaining = new Map(tables.map(t => [t.name, t]))
   function create(table: TableConfig) {
     if (!remaining.delete(table.name)) return
-    const columns = table.columns.map(c => {
-      if ((c.default !== undefined && c.default !== 0 && typeof c.default !== 'string') || c.isUnique || c.generated) throw new Error('未支持的列约束：' + c.name)
-      return quote(c.name) + ' ' + c.getSQLType() + (c.notNull ? ' NOT NULL' : '') +
-        (typeof c.default === 'string' ? ' DEFAULT ' + literal(c.default) : c.default === 0 ? ' DEFAULT 0' : '') + (c.primary ? ' PRIMARY KEY' : '')
-    })
+    const columns = table.columns.map(columnDdl)
     if (table.uniqueConstraints.length) throw new Error('请使用唯一索引')
     for (const key of table.primaryKeys) columns.push('PRIMARY KEY ' + names(key.columns))
     for (const key of table.foreignKeys) {
@@ -58,7 +55,47 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
   return statements
 }
 
-export const [metaDDL, ...sqliteDDL] = createDDL(Object.values(sqlite).map(getTableConfig))
+function columnDdl(c: TableConfig['columns'][number]) {
+  if ((c.default !== undefined && c.default !== 0 && typeof c.default !== 'string') || c.isUnique || c.generated)
+    throw new Error('未支持的列约束：' + c.name)
+  return quote(c.name) + ' ' + c.getSQLType() + (c.notNull ? ' NOT NULL' : '') +
+    (typeof c.default === 'string' ? ' DEFAULT ' + literal(c.default) : c.default === 0 ? ' DEFAULT 0' : '') + (c.primary ? ' PRIMARY KEY' : '')
+}
+
+export function historyStatement(ddl: string[]) {
+  const statement = ddl.find(sql => sql.startsWith('CREATE TABLE IF NOT EXISTS "schema_migrations"'))
+  if (!statement) throw Error('缺少版本表定义')
+  return statement
+}
+
+export function compileUpgrades(configs: TableConfig[]) {
+  const compiled = new Map<ProjectMigration, string[]>()
+  for (const { steps } of projects) for (const step of steps) {
+    const statements: string[] = []
+    for (const [name, fields] of Object.entries(step.add)) {
+      const table = configs.find(t => t.name === name)
+      requireMigration(table, '项目表不存在 ' + name)
+      for (const field of fields) {
+        const column = table.columns.find(c => c.name === field)
+        requireMigration(column && !column.primary && !column.generated && !column.isUnique &&
+          (!column.notNull || column.default !== undefined) &&
+          !table.primaryKeys.some(k => k.columns.some(c => c.name === field)) &&
+          !table.foreignKeys.some(k => k.reference().columns.some(c => c.name === field)) &&
+          !table.checks.length && !table.uniqueConstraints.length &&
+          ['text','integer','bigint','boolean'].includes(column.getSQLType()),
+          '项目增量仅支持普通可空列或带常量默认值的列，含表级检查或关联约束的表需显式重建 ' + name + '.' + field)
+        statements.push('ALTER TABLE ' + quote(name) + ' ADD COLUMN ' + columnDdl(column))
+      }
+    }
+    compiled.set(step, statements)
+  }
+  return (step: ProjectMigration) => compiled.get(step)!
+}
+
+const sqliteTables = Object.values(sqlite).map(getTableConfig)
+export const upgradeSQLite = compileUpgrades(sqliteTables)
+export const [metaDDL, ...sqliteDDL] = createDDL(sqliteTables)
+export const historyDDL = historyStatement(sqliteDDL)
 sqliteDDL.push(...extensions.flatMap(ext => Object.values(ext.sqlite ?? {})))
 export { version }
 // 限流表与用户表可识别已初始化的应用库。环境标识丢失时拒绝重新认领。
@@ -94,7 +131,27 @@ const d1DDL = [...sqliteDDL, ...Object.values(d1Infra)]
 const expectedTables = Object.values(sqlite).map(t => literal(getTableName(t)))
 const expectedIds = migrations.map(m => literal(m.id))
 const infraNames = [...Object.keys(d1Infra), ...extensions.flatMap(ext => Object.keys(ext.sqlite ?? {}))].map(literal)
+// D1 不支持条件 ALTER。单步升级只从声明的前一版本执行，并交由 Wrangler migrations 原子应用。
+function d1ProjectReady(project: Project, target: number) {
+  const prefix = literal(project.module + '.v')
+  const current = literal(project.module + '.v' + target)
+  const history = `EXISTS(SELECT 1 FROM schema_migrations WHERE id=${current}) AND
+    NOT EXISTS(SELECT 1 FROM schema_migrations WHERE substr(id,1,length(${prefix}))=${prefix}
+      AND (CAST(substr(id,length(${prefix})+1) AS INTEGER)>${target}
+      OR CAST(substr(id,length(${prefix})+1) AS INTEGER)<=0
+      OR id<>${prefix} || CAST(substr(id,length(${prefix})+1) AS INTEGER)))`
+  const checks = project.tables.map(({table, columns}) => {
+    const added = pendingColumns(project, table, target)
+    const fields = columns.filter(c => !added.has(c)).map(literal)
+    const source = `pragma_table_info(${literal(table)})`
+    return `(SELECT count(*)=${fields.length} AND count(CASE WHEN name IN (${fields.join(',')}) THEN 1 END)=${fields.length} FROM ${source})`
+  })
+  return [history, ...checks].join(' AND ')
+}
+
+const projectChecks = projects.map(project => d1ProjectReady(project, project.version))
 const checkD1 = `SELECT env_mode, schema_version,
+  CASE WHEN ${projectChecks.join(' AND ') || '1'} THEN 1 ELSE 0 END AS projects_ready,
   (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (${expectedTables.join(',')})) AS installed,
   (SELECT count(*) FROM sqlite_schema WHERE type IN ('view','trigger','index') AND name IN (${infraNames.join(',')})) AS infrastructure,
   (SELECT count(*) FROM schema_migrations WHERE id IN (${expectedIds.join(',')})) AS applied
@@ -110,8 +167,24 @@ export async function verifyD1(db: D1Database, mode: EnvMode) {
     throw error
   })
   ensureEnvMode(mode, row)
-  if (row?.infrastructure !== infraNames.length || row.installed !== expectedTables.length || row?.applied !== expectedIds.length)
+  if (row?.projects_ready !== 1 || row.infrastructure !== infraNames.length || row.installed !== expectedTables.length || row?.applied !== expectedIds.length)
     throw new MissingSchema()
+}
+
+function deploymentGuard(mode: EnvMode, test: string) {
+  return `${insertMeta} SELECT 2, ${literal(mode)}, ${version}, 0 WHERE NOT (${test})`
+}
+
+export function d1Upgrade(mode: EnvMode, module: string, to: number) {
+  const project = projects.find(p => p.module === module)
+  const step = project?.steps.find(s => s.to === to)
+  requireMigration(project && step, '未知项目升级步骤')
+  return [
+    deploymentGuard(mode, `EXISTS(SELECT 1 FROM tenon_meta WHERE id=1 AND env_mode=${literal(mode)} AND schema_version=${version}) AND ${d1ProjectReady(project,to - 1)}`),
+    ...upgradeSQLite(step),
+    `INSERT INTO schema_migrations(id,name,applied_at) VALUES (${literal(module + '.v' + to)},${literal(module)},unixepoch()*1000)`,
+    deploymentGuard(mode, d1ProjectReady(project,to)),
+  ].join(';\n') + ';\n'
 }
 
 // 交由 Wrangler 在部署阶段执行。环境不符时由 CHECK 约束中止，避免接管已有库。
@@ -124,6 +197,13 @@ export function d1Schema(mode: EnvMode) {
       ON CONFLICT(id) DO NOTHING`,
     `${insertMeta} SELECT 2, ${literal(mode)}, ${version}, 0
       WHERE NOT EXISTS (SELECT 1 FROM tenon_meta WHERE id=1 AND env_mode=${literal(mode)} AND schema_version=${version})`,
+    historyDDL,
+    ...projects.map((project, index) => {
+      const prefix = literal(project.module + '.v')
+      const fresh = `NOT EXISTS(SELECT 1 FROM schema_migrations WHERE substr(id,1,length(${prefix}))=${prefix})
+        AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name IN (${project.tables.map(t => literal(t.table)).join(',') || 'NULL'}))`
+      return deploymentGuard(mode, `(${fresh}) OR (${projectChecks[index]})`)
+    }),
     ...d1DDL, ...probes,
     `INSERT INTO schema_migrations(id,name,applied_at) VALUES ${records.join(',')} ON CONFLICT(id) DO NOTHING`,
   ].join(';\n') + ';\n'
@@ -133,7 +213,13 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   // 先原子认领环境，校验成功后才允许创建业务表。中断后可安全重试。
   const result = await db.batch([db.prepare(metaDDL), db.prepare(seed).bind(mode, version, Date.now()), db.prepare(read)])
   ensureEnvMode(mode, result[2]?.results[0])
-  await db.batch(d1DDL.map(statement => db.prepare(statement)))
-  await db.batch([...probes.map(query => db.prepare(query)),
+  const upgrades: string[] = []
+  if (projects.length) {
+    await db.prepare(historyDDL).run()
+    const existing = await db.prepare(projectInventory(false)).all()
+    upgrades.push(...projectPlan(existing.results).flatMap(upgradeSQLite))
+  }
+  // 结构、字段校验和版本记录在同一批内提交，任一语句失败都不留下半完成的变更。
+  await db.batch([...[...upgrades, ...d1DDL, ...probes].map(query => db.prepare(query)),
     ...migrations.map(m => db.prepare(recordMigrationSQL).bind(...migrationValues(m)))])
 }

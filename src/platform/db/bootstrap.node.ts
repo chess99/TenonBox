@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { ensureEnvMode, insertMeta, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './bootstrap.ts'
-import { migrations, probes, migrationValues, recordMigrationSQL } from './migrations.ts'
+import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './bootstrap.ts'
+import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './migrations.ts'
 
 export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;')
@@ -9,6 +9,11 @@ export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
     db.exec(metaDDL)
     db.prepare(seed).run(mode, version, Date.now())
     ensureEnvMode(mode, db.prepare(read).get())
+    if (projects.length) {
+      db.exec(historyDDL)
+      const updates = projectPlan(db.prepare(projectInventory(false)).all()).flatMap(upgradeSQLite)
+      for (const statement of updates) db.exec(statement)
+    }
     for (const statement of sqliteDDL) db.exec(statement)
     for (const probe of probes) db.prepare(probe)
     const record = db.prepare(recordMigrationSQL)

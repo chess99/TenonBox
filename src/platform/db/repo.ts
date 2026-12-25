@@ -41,14 +41,13 @@ export function decode(row: Row) {
 
 function encode(key: Table, data: Row) {
   const row: Row = {}
-  for (const { name } of columns(key)) {
+  for (const { name, default: fallback } of columns(key)) {
     // 新工作区使用数据库默认值，后续仅由批首的版本校验递增。
     if (key === 'workspaces' && name === 'version') continue
-    if (key === 'users' && name === 'updated_at' && data.updatedAt === undefined) continue
     const field = name.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
     const json = field.endsWith('Json')
     const value = data[json ? field.slice(0, -4) : field]
-    if (field === 'workspaceId' && value === undefined) continue
+    if (value === undefined && (field === 'workspaceId' || fallback !== undefined)) continue
     row[name] = value === undefined ? null : json ? JSON.stringify(value) : value
   }
   return row
@@ -323,12 +322,13 @@ async function retry<T>(db: RelationalDb, work: (repo: Repo) => Promise<T>, scop
         await new Promise(resolve => setTimeout(resolve, Math.random() * Math.min(32, 2 ** (attempt + 1))))
         continue
       }
-      if (attempt < 12 && (code === '40001' || code === '40P01' ||
-          (db.kind === 'postgres' && unique && attempt < 2))) {
+      const transient = code === '40001' || code === '40P01'
+      // 只有能重新 BEGIN 的最外层才可以重试。已中止的 PG 事务必须先回滚。
+      if (db.kind === 'postgres' && !db.enlisted && attempt < 12 && (transient || (unique && attempt < 2))) {
         await new Promise(resolve => setTimeout(resolve, Math.random() * (attempt + 1) * 10))
         continue
       }
-      if (unique || error instanceof Conflict || code === '40001') throw new HttpError(409, '记录已变化，请重试')
+      if (unique || error instanceof Conflict || transient) throw new HttpError(409, '记录已变化，请重试')
       throw error
     }
   }

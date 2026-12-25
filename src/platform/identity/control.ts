@@ -2,7 +2,7 @@ import { installed } from '../../modules.gen.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { sql } from 'drizzle-orm'
 import { readOnly, type Repo } from '../db/repo.ts'
-import { read, write } from '../db/select.ts'
+import { Selection, read, write } from '../db/select.ts'
 import { sessionDigest, sessionUser, verifyPassword, newPassword } from '../auth.ts'
 import { check, cookie, cookieValue, day, record, sandbox, secret, sha, throttle, type Input, type Settings } from '../model.ts'
 import { HttpError, type RelationalDb } from '../storage.ts'
@@ -71,18 +71,24 @@ export async function adminInvitations(store: RelationalDb, req: Request, action
   if (action === 'state' || action === 'revoke')
     check(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id), '邀请码编号无效')
   if (action === 'state') check(typeof enabled === 'boolean','请选择启用或暂停')
-  let list: { items: unknown[]; total: number } | undefined
-  const expiresAt = Date.now() + Number(days ?? 1) * day
-  return write(store, async q => {
+  async function authorize(q: Selection) {
     await q.identity({ session })
     const user = sessionUser(q.s, session)
     check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
-    if (action === 'list') {
-      const rows = await q.repo.list('identityInvitations',sql`ORDER BY created_at DESC,id LIMIT 100`,
-        sql`id,created_at,expires_at,used_at,revoked_at,disabled_at,max_uses,used_count`)
-      const [total] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM identity_invitations`)
-      list = { items: rows, total: Number(total?.n ?? 0) }
-    } else if (action === 'issue') {
+    return user
+  }
+  if (action === 'list') {
+    return readOnly(store, async repo => {
+      await authorize(new Selection(repo, store))
+      const rows = await repo.list<Record<string, unknown>>('identityInvitations', sql`ORDER BY created_at DESC,id LIMIT 100`,
+        sql`id,created_at,expires_at,used_at,revoked_at,disabled_at,max_uses,used_count,COUNT(*) OVER () AS total`)
+      return { items: rows.map(({total, ...item}) => item), total: Number(rows[0]?.total ?? 0) }
+    }, { global:true })
+  }
+  const expiresAt = Date.now() + Number(days ?? 1) * day
+  return write(store, async q => {
+    const user = await authorize(q)
+    if (action === 'issue') {
       for (const {id,digest} of batch) q.repo.writes.push({
         query:sql`INSERT INTO identity_invitations (id,digest,created_by,created_at,expires_at,max_uses)
           VALUES (${id},${digest},${user.id},${q.now},${expiresAt},${maxUses})`,expected:1,
@@ -103,7 +109,6 @@ export async function adminInvitations(store: RelationalDb, req: Request, action
     }
   }, s => {
     const user = sessionUser(s, session)!
-    if (action === 'list') return list!
     record(s, user.id, 'auth.invitation.' + action, undefined, action === 'issue' ?
       { invitationIds:batch.map(i=>i.id), maxUses } : { invitationId:id, ...(action==='state' && {enabled}) })
     if (action !== 'issue') return { ok:true }
