@@ -143,7 +143,7 @@
 
 ```json
 {
-  "lifetime": { "id": "pro-lifetime", "name": "PRO", "price": 1500 },
+  "lifetime": { "id": "pro-lifetime", "name": "PRO", "price": 1500, "cnyPrice": 6900 },
   "paymentChannels": ["creem"],
   "emailOtp": true,
   "selfServiceDeletion": true,
@@ -156,8 +156,10 @@
 }
 ```
 
-- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。人民币价格取自 `CNY_PRICES`，修改商品名或美元价格会保留该报价来源。永久权益以此商品的已付订单为准。赠送、会员码和试用使用独立的到期日，不生成积分。买断站不要启用依赖积分消费的 AI 功能。
-- `paymentChannels` 限制新订单的收款渠道。保留旧渠道凭据以核验迟到的回调、查询与退款。独立前台用 `GET /api/access` 获取本人订单、限时会员、在售商品、公告和登录能力。`checkouts` 列出商品可用的渠道，`checkout` 为首选入口。停卖时 `salesPaused` 为真，`checkouts` 为空且 `checkout` 为 null，已有订单和会员记录仍可查询。先调用 `billing.checkout` 提交报价，再用订单号请求渠道会话。权益仅按服务端验签回执发放。
-- `POST /api/payments/cancel` 接收 `{orderId}`。只允许本人取消未绑定的待付款订单或经查证仍待付的 Creem 买断订单。已发出的收银台无法远程作废，购买者应丢弃旧链接。签名验证通过的迟到付款仍入账。
-- `externalApp` 路径按中文、英文排列，定价可额外指定日文。站点外层负责提供这些同源路径。平台后台仍使用 `/zh/admin` 和 `/admin`。
+- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。人民币价格可在 `lifetime.cnyPrice` 设置，单位为分。部署环境提供 `CNY_PRICES` 时以该映射为准，空对象关闭人民币报价。`regular`、`cnyRegular` 分别表示美元和人民币原价，供页面划线展示。永久权益以此商品的已付订单为准。赠送、会员码和试用使用独立的到期日，不生成积分。买断站不要启用依赖积分消费的 AI 功能。
+- `paymentChannels` 限制新订单的收款渠道。保留旧渠道凭据以核验迟到的回调、查询与退款。独立前台用 `GET /api/access` 获取本人权益、订单、公开报价、公告和登录能力。可通过 `import type` 引用 [AccessSnapshot](../src/modules/billing/contracts/access.ts)。`entitlement` 分为 `free`、`trial`、`member` 和 `lifetime`。临时权益到期时重新获取快照。停卖时 `salesPaused` 为真，新单渠道 `checkouts` 为空，已有订单和会员记录仍可查询。
+- 新购用服务端展示的 `plan` 向 `POST /api/actions/billing.checkout` 提交 `planId`、`expectedPrice`、`expectedCredits` 和 `expectedCnyPrice`（无报价时传 0）。携带 `Idempotency-Key`，同一次重试沿用原键。价格冲突时刷新报价并重新确认。已绑定的待付单沿用原单号、金额、渠道和模式。`paymentExpiresAt` 只表示当前渠道链接的有效期，不能据此判定付款结果。
+- 取得订单号后按[渠道说明](providers.md)发起支付。回跳时先核对本人订单号，再用 `POST /api/payments/status` 查单并刷新快照。沙盒只调用 `billing.pay`。付费权限必须依据服务端权益，不能从回跳 URL 或本地存储取得。
+- `POST /api/payments/cancel` 接收 `{orderId}`。仅本人可取消买断订单。未创建收银台时可本地取消。已绑定的 Stripe 会话先申请关单，其他渠道以查单结果为准。无法确认失效时继续保留绑定。
+- `externalApp` 路径按中文、英文和可选的日文排列。站点外层负责提供同源页面。第三方登录使用 `/api/auth/oauth/google` 或 `/api/auth/oauth/github`，传入 `lang=zh|en|ja` 以及 `callbackUrl=/` 或 `callbackUrl=/pricing`，分别回到对应语言的首页或定价页。登录未完成时返回 `authError=1`。平台后台仍使用 `/zh/admin` 和 `/admin`。
 - `npm test` 使用项目配置。买断站验收在独立产品目录加载合成商品与渠道，覆盖登录、购买、送会员、退款及权益回退。改动默认套餐或渠道时，同步调整依赖这些报价的样本。

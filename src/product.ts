@@ -7,7 +7,7 @@ import config from './product.json' with { type: 'json' }
 // 仅放入前后端都允许公开的配置。
 export type ProductConfig = { brand: string; brandZh: string; supportEmail?: string
   /** 可选的单商品买断站。价格只用于首次初始化目录，后续以后台报价为准。 */
-  lifetime?: { id: string; name: string; price: number; regular?: number }
+  lifetime?: { id: string; name: string; price: number; regular?: number; cnyPrice?: number; cnyRegular?: number }
   paymentChannels?: string[]
   emailOtp?: boolean
   selfServiceDeletion?: boolean
@@ -22,6 +22,12 @@ export function visible(path: string) {
   const section = path.startsWith('/blog/') ? '/blog' : path
   const owner = Object.keys(catalog).find(key => catalog[key].routes.includes(section))
   return !owner || enabled(owner)
+}
+
+export function publicPath(path: unknown): path is string {
+  return typeof path === 'string' && path.length <= 1024 && /^\/[a-zA-Z0-9_/-]*$/.test(path) &&
+    !path.includes('//') && !/^\/(?:zh\/)?(?:api|assets|_|sign-in|sign-up|forgot-password|reset-password|verify-email|admin|settings)(?:\/|$)/i.test(path) &&
+    !/^\/(?:zh\/)?_/.test(path)
 }
 
 export function validateProduct(config: ProductConfig) {
@@ -40,7 +46,9 @@ export function validateProduct(config: ProductConfig) {
     const item = config.lifetime
     if (!config.features.includes('billing') || !item || !validPlanId(item.id) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 60 ||
         !Number.isSafeInteger(item.price) || item.price < 1 || item.price > 100_000_000 ||
-        item.regular !== undefined && (!Number.isSafeInteger(item.regular) || item.regular < item.price))
+        item.regular !== undefined && (!Number.isSafeInteger(item.regular) || item.regular < item.price) ||
+        item.cnyPrice !== undefined && (!Number.isSafeInteger(item.cnyPrice) || item.cnyPrice < 1 || item.cnyPrice > 100_000_000) ||
+        item.cnyRegular !== undefined && (!item.cnyPrice || !Number.isSafeInteger(item.cnyRegular) || item.cnyRegular < item.cnyPrice))
       throw Error('请检查买断商品编号、名称与价格，并启用 billing')
   } else if (config.features.includes('billing')) validateInitialCatalog(plans,defaults)
   const channels = config.paymentChannels
@@ -49,8 +57,7 @@ export function validateProduct(config: ProductConfig) {
   if (config.externalApp !== undefined) {
     for (const key of ['home','pricing','terms','privacy'] as const) {
       const paths = config.externalApp?.[key]
-      if (!Array.isArray(paths) || paths.length < 2 || paths.some(path =>
-        typeof path !== 'string' || !/^\/(?!\/)[a-zA-Z0-9_/-]*$/.test(path))) throw Error('外部前台须配置同站的中文和英文路径')
+      if (!Array.isArray(paths) || paths.length < 2 || paths.length > 3 || !paths.every(publicPath)) throw Error('外部前台须配置同站的中文和英文路径')
     }
   }
 }

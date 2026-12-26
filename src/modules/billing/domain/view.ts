@@ -23,12 +23,12 @@ export function publicOrder(row: Order) {
   }
 }
 
-function activeMembership(s: DomainState, id: string, now: number) {
+export function activeMembership(s: DomainState, id: string, now: number) {
   const current = membership(s, id, now)
   const trial = s.trials?.find(v => v.userId === id && v.status === 'active' && v.expiresAt! > now)
   if (!trial || current?.status === 'active' || s.subscriptions.some(v => v.userId === id && v.expiresAt > now)) return current
   return { id:trial.id, planId:trial.planId, name:trial.name, credits:trial.credits, expiresAt:trial.expiresAt!,
-    createdAt:trial.acceptedAt!, source:'trial', status:'active' }
+    createdAt:trial.acceptedAt!, source:'trial', status:'active' } as const
 }
 
 export function billingView(s: DomainState, ctx: Context, page: FirstPage, held: number) {

@@ -89,6 +89,10 @@ test('产品配置校验功能依赖、品牌、收款与站内路径', () => {
   assert.throws(() => validateProduct({ ...product, lifetime:{id:'BAD_ID',name:'A',price:100} }), /买断/)
   assert.throws(() => validateProduct({ ...product, paymentChannels:['unknown'] }), /收款/)
   assert.throws(() => validateProduct({ ...product, lifetime:{id:'submission',name:'A',price:100} }), /买断/)
+  for (const fields of [{cnyPrice:0},{cnyPrice:1.5},{cnyPrice:2,cnyRegular:1},{cnyRegular:2}])
+    assert.throws(() => validateProduct({...product,features:['billing'],lifetime:{id:'pro',name:'PRO',price:100,...fields}}), /买断/)
+  for (const path of ['/api/auth/login','/zh/admin','/_serverFn/test','/ja//pricing','https://elsewhere.invalid','/new?key=1'])
+    assert.throws(() => validateProduct({ ...product, externalApp:{home:['/',path],pricing:['/p','/p'],terms:['/t','/t'],privacy:['/q','/q']} }), /路径/)
   assert.throws(() => validateProduct({ ...product, externalApp:{home:['//outside','/'],pricing:[],terms:[],privacy:[]} }), /路径/)
 })
 

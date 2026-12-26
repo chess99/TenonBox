@@ -1,5 +1,5 @@
 import { identityDatabase } from './transaction.ts'
-import { authReturn, loginFailure } from '../../auth-return.ts'
+import { appReturn, authReturn, loginFailure } from '../../auth-return.ts'
 import { localized, isChinese } from '../../locale.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { requestLanguage } from '../request-locale.ts'
@@ -233,15 +233,19 @@ export async function social(store:RelationalDb, env:Settings, req:Request, prov
     const target = local && authReturn(local.pathname + local.search)
     const success = !!target && !local?.searchParams.has('error') &&
       h.getSetCookie().some(value => /better-auth\.session_token=[^;]/.test(value))
-    const zh = cookieValue(req, 'tenon_oauth_lang') === 'zh'
-    h.set('location', success ? localized(target!, isChinese(local!.pathname)) :
-      loginFailure(zh, authReturn(local?.searchParams.get('callbackUrl'))))
+    const lang = cookieValue(req, 'tenon_oauth_lang') ?? 'en'
+    const retry = authReturn(local?.searchParams.get('callbackUrl'))
+    const external = appReturn(success ? target : retry, lang)
+    h.set('location', external ? external + (success ? '' : '?authError=1') : success
+      ? localized(target!, isChinese(local!.pathname))
+      : loginFailure(lang === 'zh', retry))
     h.append('set-cookie',cookie(req,'tenon_oauth_lang','',0))
     if(success) { clearInvite(req,h);clearIntake(req,h) }
     return new Response(null,{status:302,headers:h})
   }
   const params = new URL(req.url).searchParams
-  const zh = params.get('lang') === 'zh'
+  const lang = params.get('lang')
+  const zh = lang === 'zh'
   const target = authReturn(params.get('callbackUrl'))
   const out = await a.handler(nativeRequest(env,req,'sign-in/social',{
     provider, callbackURL: localized(target ?? '/', zh), errorCallbackURL: loginFailure(zh, target), disableRedirect:true,
@@ -249,6 +253,6 @@ export async function social(store:RelationalDb, env:Settings, req:Request, prov
   check(out.ok,'此登录方式不可用',404)
   const payload=await out.json() as {url?:string}
   check(payload.url,'未能启动第三方登录',503)
-  const h=onlyCookies(out);h.set('location',payload.url);h.append('set-cookie',cookie(req,'tenon_oauth_lang',zh?'zh':'en',600))
+  const h=onlyCookies(out);h.set('location',payload.url);h.append('set-cookie',cookie(req,'tenon_oauth_lang',zh?'zh':lang==='ja'?'ja':'en',600))
   return new Response(null,{status:302,headers:h})
 }

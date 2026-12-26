@@ -36,6 +36,9 @@ export function paymentConfig(env: ProviderEnv, allowed: readonly string[] | und
   if (env.CREEM_API_KEY && env.CREEM_WEBHOOK_SECRET &&
     (env.PAYMENT_TEST_MODE==='true' || !env.CREEM_API_KEY.startsWith('creem_test_'))) payments.push("creem")
   const cnyPrices = prices(env.CNY_PRICES)
+  // 显式部署值优先，空映射可以关闭公开配置中的人民币报价。
+  if (env.CNY_PRICES === undefined && product.lifetime?.cnyPrice)
+    cnyPrices[product.lifetime.id] = product.lifetime.cnyPrice
   if (env.PAYMENT_TEST_MODE !== "true" && env.APP_URL?.startsWith("https://")) {
     if (env.ALIPAY_APP_ID && env.ALIPAY_SELLER_ID && env.ALIPAY_PRIVATE_KEY && env.ALIPAY_PUBLIC_KEY)
       payments.push("alipay")

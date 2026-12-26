@@ -400,17 +400,38 @@ test('Creem 本币结账核对原单与交易，拒绝跨环境及缺少金额�
   assert.equal(state().balance,30)
 })
 
-test('回跳保留完整定价地址的查询参数与片段，订单号只能来自服务端', () => {
+test('买断回跳只使用配置中的本站路径和当前订单号，日文未配置时回退英文', () => {
   const config = {
     lifetime: { id: 'lifetime', name: 'Product', price: 100 },
-    externalApp: { pricing: ['/zh/pro?src=mail#pay', 'https://buyer.invalid/pro?checkout=old&x=1#plan', 'javascript:invalid'], home:[], terms:[], privacy:[] },
+    externalApp: { pricing: ['/pricing/', '/en/pricing/'], home:[], terms:[], privacy:[] },
   }
   const order = { id: 'A&B', planId: 'lifetime' }
   const base = 'https://store.invalid'
-  assert.equal(checkoutReturn(base, order, 'zh', config), base + '/zh/pro?src=mail&checkout=A%26B#pay')
-  assert.equal(checkoutReturn(base, order, 'en', config), 'https://buyer.invalid/pro?checkout=A%26B&x=1#plan')
-  assert.throws(() => checkoutReturn(base, order, 'ja', config))
+  assert.equal(checkoutReturn(base, order, 'zh', config), base + '/pricing/?checkout=A%26B')
+  assert.equal(checkoutReturn(base, order, 'ja', config), base + '/en/pricing/?checkout=A%26B')
+  for (const path of ['https://buyer.invalid/pro', '//buyer.invalid', '/api/other', 'javascript:invalid']) {
+    config.externalApp.pricing[2] = path
+    assert.throws(() => checkoutReturn(base, order, 'ja', config))
+  }
   assert.equal(checkoutReturn(base, {...order,planId:'other'}, 'en', config), base + '/settings/payments?checkout=A%26B')
+})
+
+test('日文 Stripe 会话和取消返回保留原语言，不依赖客户端回传的完成标记', {skip:!enabled('billing')}, async t => {
+  const prev = {...product}
+  t.after(()=>{product.lifetime=prev.lifetime;product.externalApp=prev.externalApp})
+  const { send, orderId, state } = setup(t, (_url, opts) => {
+    const form = opts.body as URLSearchParams
+    const back = env.APP_URL + '/ja/pricing/?checkout=' + orderId
+    assert.equal(form.get('locale'),'ja')
+    assert.equal(form.get('success_url'),back)
+    assert.equal(form.get('cancel_url'),back + '&cancel=1')
+    return {id:'cs_ja',url:'https://checkout.stripe.com/session'}
+  })
+  product.lifetime = {id:'spark',name:'PRO',price:900}
+  product.externalApp = {pricing:['/pricing/','/en/pricing/','/ja/pricing/'],home:[],terms:[],privacy:[]}
+  const response = await send('payments/stripe/session',{orderId,locale:'ja'})
+  assert.equal(response.status,200)
+  assert.equal(state().orders![0].status,'pending')
 })
 
 test('收银台关闭渠道与移除 Creem 商品映射均保留历史订单的核对能力', () => {

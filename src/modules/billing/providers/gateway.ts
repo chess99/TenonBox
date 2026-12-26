@@ -1,4 +1,4 @@
-import { product } from '../../../product.ts'
+import { product, publicPath } from '../../../product.ts'
 import { HttpError } from '../../../platform/storage.ts'
 import { https, object, postResponse } from '../../../providers/http.ts'
 
@@ -10,7 +10,9 @@ export function checkoutReturn(site: string, order: { id: string; planId: string
                                config: Pick<typeof product, 'lifetime' | 'externalApp'> = product) {
   const fallback = locale === 'zh' ? '/zh/settings/payments' : '/settings/payments'
   const pricing = config.lifetime?.id === order.planId ? config.externalApp?.pricing : undefined
-  const path = pricing?.[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] || fallback
+  const page = pricing?.[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] ?? pricing?.[1]
+  if (page !== undefined && !publicPath(page)) throw new HttpError(500, '请检查认证与应用的站点地址')
+  const path = page ?? fallback
   const url = https(new URL(path, site).href)
   url.searchParams.set('checkout', order.id)
   return url.href

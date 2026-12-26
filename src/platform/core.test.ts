@@ -2,8 +2,8 @@ import { authReturn } from '../auth-return.ts'
 import { siteCookieName } from '../contracts/site-origin.ts'
 import { googleFixture } from '../../tests/google-identity.ts'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { enabled } from '../product.ts'
+import { test, type TestContext } from 'node:test'
+import { enabled, product } from '../product.ts'
 import { sql } from 'drizzle-orm'
 import { syncOwner } from './identity/owner.ts'
 import { reconcileModules } from './db/reconcile.ts'
@@ -83,11 +83,11 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
   assert.equal((await (await execute('auth/login', other)).json()).user.role, 'user')
 })
 
-test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
+async function googleLogin(t: TestContext) {
   const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', BETTER_AUTH_URL: origin })
   t.after(()=>db.close())
-  const begin=async (target='') => {
-    const r=await execute('auth/oauth/google?lang=zh'+(target?'&callbackUrl='+encodeURIComponent(target):''))
+  const begin=async (target='', lang='zh') => {
+    const r=await execute('auth/oauth/google?lang='+lang+(target?'&callbackUrl='+encodeURIComponent(target):''))
     assert.equal(r.status,302,await r.clone().text())
     const go=new URL(r.headers.get('location')!)
     assert.equal(go.origin,'https://accounts.google.com')
@@ -103,6 +103,30 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
     if(req.url==='https://www.googleapis.com/oauth2/v3/certs')return Response.json({keys:[provider.key]})
     throw new Error('unexpected external request')
   })
+  return { db, execute, begin, outbound, enable: () => { accept = true } }
+}
+
+test('OAuth 登录回到独立前台配置的中英日页面，拒绝站外地址和敏感参数', async t => {
+  const { execute, begin, enable } = await googleLogin(t)
+  enable()
+  const prior = product.externalApp
+  t.after(()=>{product.externalApp=prior})
+  product.externalApp = {home:['/','/en/','/ja/'],pricing:['/pricing/','/en/pricing/','/ja/pricing/'],
+    privacy:['/privacy/','/en/privacy/'],terms:['/terms/','/en/terms/']}
+  for (const [lang,path,dest] of [['zh','/','/'],['en','/','/en/'],['ja','/pricing','/ja/pricing/'],
+    ['zh','/pricing/?token=discard','/pricing/'],['ja','/ja/pricing/','/ja/pricing/'],
+    ['en','//outside.invalid','/en/'],['zh','/zh/settings','/zh/settings']]) {
+    const next = await begin(path,lang)
+    const response = await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:next.state}),undefined,{cookie:next.cookie})
+    assert.equal(response.headers.get('location'),dest,path)
+  }
+  const denied = await begin('/pricing','ja')
+  const back = await execute('identity/callback/google?'+new URLSearchParams({state:denied.state,error:'access_denied'}),undefined,{cookie:denied.cookie})
+  assert.equal(back.headers.get('location'),'/ja/pricing/?authError=1')
+})
+
+test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
+  const { db, execute, begin, outbound, enable } = await googleLogin(t)
   const fail=async (source:{state:string;cookie:string},query:URLSearchParams) => {
     const r=await execute('identity/callback/google?'+query,undefined,{cookie:source.cookie})
     assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/zh/sign-in?error=oauth')
@@ -118,7 +142,7 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   const c=await begin();await fail(c,new URLSearchParams({code:'local-code',state:c.state}))
   assert.ok(outbound.includes('https://oauth2.googleapis.com/token'))
   assert.equal((await snapshot(db)).users.length,0)
-  accept=true
+  enable()
   const d=await begin()
   const response=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:d.state}),undefined,{cookie:d.cookie})
   assert.equal(response.headers.get('location'),'/zh/')

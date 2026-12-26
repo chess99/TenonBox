@@ -39,7 +39,7 @@ export function membershipPlan(s: DomainState, id: string) {
 
 export function membership(s: DomainState, userId: string, now: number) {
   const active = s.memberships?.filter(m => m.userId === userId && (m.startsAt === undefined || m.expiresAt > m.startsAt)).sort((a, b) => b.expiresAt - a.expiresAt || b.createdAt - a.createdAt)[0]
-  return active ? { ...active, status: active.expiresAt > now ? "active" : "expired" } : null
+  return active ? { ...active, status: active.expiresAt > now ? "active" as const : "expired" as const } : null
 }
 
 export function giveMembership(s: DomainState, userId: string, now: number, planId: string, name: string, credits: number,

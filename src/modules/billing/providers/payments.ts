@@ -20,8 +20,10 @@ export type Receipt =
   | null
 
 async function stripe(env: ProviderEnv, row: Order, back: string) {
+  const cancel = new URL(back)
+  cancel.searchParams.set('cancel', '1')
   const body = new URLSearchParams({
-    mode: "payment", client_reference_id: row.id, success_url: back, cancel_url: back,
+    mode: "payment", client_reference_id: row.id, success_url: back, cancel_url: cancel.href,
     "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(row.amount),
     "line_items[0][price_data][product_data][name]": site.brand + " " + row.planId,
@@ -89,7 +91,7 @@ export async function checkout(provider: string, env: ProviderEnv, mutate: Mutat
       row.interval !== "once" && !row.subscriptionId && !row.promotion
     // 固定首次请求参数，重试时沿用相同的 Stripe 幂等键、回跳语言和已验证邮箱。
     row.checkout ??= { provider, startedAt: ctx.now, automatic, key: crypto.randomUUID(), ...(provider === "creem" && {creemProduct:product ?? creemOneTime(env)[row.planId]}),
-      ...(provider === "stripe" && { stripeLocale: locale === "zh" ? "zh" : "en",
+      ...(provider === "stripe" && { stripeLocale: locale === "zh" || locale === "ja" ? locale : "en",
         ...(ctx.user?.verified && { stripeEmail: ctx.user.email }) }) }
     if (!row.checkout.url) row.checkout.startedAt = ctx.now
     return { ...row, customerEmail: ctx.user?.verified ? ctx.user.email : undefined }

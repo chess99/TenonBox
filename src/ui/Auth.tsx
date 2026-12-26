@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
-import { authSearch } from '../auth-return'
+import { appReturn, authSearch } from '../auth-return'
 import { enabled, product } from '../product'
 import { buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -45,8 +45,9 @@ export function Auth() {
   function signedIn(r: Result) {
     setPreviewUrl(r.previewUrl || '')
     const [to, query] = (after.callbackUrl ?? '/').split('?')
-    if (product.externalApp && (to === '/' || to === '/pricing')) {
-      location.assign(product.externalApp[to === '/' ? 'home' : 'pricing'][en ? 1 : 0])
+    const external = appReturn(to, en ? 'en' : 'zh')
+    if (external) {
+      location.assign(external)
       return
     }
     void navigate({ to, search: Object.fromEntries(new URLSearchParams(query)) })
