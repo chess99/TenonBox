@@ -2,7 +2,7 @@ import {siteCookieName} from '../src/contracts/site-origin.ts'
 import {expect,request as playwrightRequest,type APIRequestContext,type BrowserContext,type FullConfig,type Page} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 
-export const adminPassword=process.env.TENON_E2E_ADMIN_PASS ??= 'Tenon-E2E-Operator-Pass-2026!'
+export const adminPassword=process.env.TENON_E2E_ADMIN_PASS ??= randomUUID()
 
 export default async function prepareOperator(config:FullConfig) {
   const baseURL=config.projects[0]?.use.baseURL

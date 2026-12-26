@@ -1,19 +1,30 @@
 # 配置检查与站点状态
 
-在项目根目录运行 `npm run doctor`，检查 Node 版本、依赖和产品配置。生产环境检查可以使用 `npm run doctor -- --production`。自动化脚本可直接执行 `node scripts/doctor.mjs --production --json` 获取单行 JSON。退出码 0 表示检查通过，2 表示有未满足的条件，1 表示参数或配置错误。
+开发时运行 `npm run doctor` 检查 Node、依赖和产品配置。默认检查 Node。Worker 目标另读根目录的 `wrangler.jsonc`，只检查当前项目部署脚本使用的顶层配置。
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm run doctor` | 本机开发，不需要商户、邮件或生产数据库 |
+| `npm run doctor -- --target worker` | 本地 Worker 绑定、Node 兼容模式和定时任务，可用占位 D1 编号 |
+| `npm run doctor -- --target node --production` | 检查 Node 的正式配置，数据库只能来自 Node 环境变量 |
+| `npm run doctor -- --target worker --production` | 检查 Worker 的正式配置，须有有效的 DB 或 HYPERDRIVE 绑定，拒绝占位编号 |
+| `node scripts/doctor.mjs --target node --production --json` | 供 CI 解析单行 JSON，包含检查目标、数据库类型和各项结果 |
+
+退出码 0 表示所选检查通过，2 表示有未满足的条件，1 表示参数或配置文件无法解析。诊断不自动加载环境文件。使用平台注入的变量或按[部署指南](deployment.md)显式加载本地私有文件。
 
 ## 上线自查范围
 
-诊断命令只读取本地项目文件与当前进程的变量。它不自动加载 .env，不登录数据库，不查询托管平台上的 Secrets，也不会向第三方发送测试请求。输出的 `checks` 只有检查名称、是否满足和可选的说明，不会输出变量值。生产环境须提供不少于 32 个字符的专用高熵 `BETTER_AUTH_SECRET`。诊断仅检查长度。
+诊断只读取本地配置，输出不会包含密钥值。它不会登录数据库、读取托管平台的 Secrets 或向第三方发送请求。Worker 校验时，顶层 `vars` 覆盖本地同名环境变量，机密值应保存在 Workers Secrets。只在远端设置了密钥时，本机缺少相关变量会报告未满足，请在有权限的私密环境中核验。
 
-- 持久化检查识别 DATABASE_URL、TURSO_DATABASE_URL、持久化目录和已填写编号的 D1 绑定。Node 运行时可选择 PostgreSQL、Turso 或本机 SQLite 目录。检查通过不代表数据库可连接、目录可写、证书受信或表结构可用。
+- 生产环境须提供独立、高熵的 `BETTER_AUTH_SECRET`，诊断只检查长度。配置第三方登录时，Google、GitHub 的客户端 ID 和密钥应分别成对提供。邮件检查支持 Resend、Cloudflare Email REST 和 Worker 的 EMAIL 绑定。实际投递和收件人范围需要实测。
+- Node 识别 PostgreSQL、Turso 连接串或明确指定的持久化目录。Worker 根据绑定选择 D1 或 Hyperdrive。为内容和私密工单配置 R2 时需分桶。地址检查无法证明数据库可连接、目录可写、证书受信、桶的访问权限或迁移状态正确。
 - 计费模块需要至少一组可用的服务变量。可选 Stripe、Creem、PayPal，也可单独选择支付宝或微信支付。人民币价格可在后台套餐或 `CNY_PRICES` 设置，诊断不核对具体报价。测试支付模式不通过上线检查。
 - 模型模块需要至少一个已配置的模型服务。OpenAI、Gemini 可以只启用文本。Replicate 需指定至少一个媒体版本并配置结果存储。fal 和 Kie 也要求结果存储。检查不会验证模型权限、费用、商户审核、媒体地址或对象存储读写。
 - 启用 [后台凭据管理](settings.md) 后会检查开关值与主密钥格式，无法验证口令是否匹配已有密文。仅保存在数据库中的凭据会标为未验证，相关检查返回失败及退出码 2。请再通过已部署服务的配置状态与受控联调完成核验。
 
 ## 查一个已部署站点
 
-先在目标站点创建只含 `site.health` 的短期 Agent 令牌，令牌持有人须是管理员或已获该项授权的运营员。以别名 `studio` 为例，在本机分别设置 `TENON_SITE_STUDIO_URL`（完整 HTTPS 源地址，本机可用 HTTP）和 `TENON_SITE_STUDIO_TOKEN`。不要将令牌放进命令行、仓库或公开日志。
+在目标站点启用 `agents`，创建只含 `site.health` 的短期 Agent 令牌，令牌持有人须是管理员或已获该项授权的运营员。以别名 `studio` 为例，在本机分别设置 `TENON_SITE_STUDIO_URL`（完整 HTTPS 源地址，本机可用 HTTP）和 `TENON_SITE_STUDIO_TOKEN`。不要将令牌放进命令行、仓库或公开日志。
 
 ```sh
 npm run site:status -- studio --json

@@ -1,3 +1,4 @@
+import { hostEnvironment } from '../../tests/host-environment.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync, rmSync } from 'node:fs'
@@ -26,8 +27,7 @@ function checkArch(cwd: string) {
 }
 
 function projectCommand(cwd: string, ...args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, TEST_POSTGRES_URL: '' }
-  delete env.NODE_TEST_CONTEXT
+  const env: NodeJS.ProcessEnv = hostEnvironment()
   const result = spawnSync(process.execPath, args, { cwd, env, encoding: 'utf8', windowsHide: true })
   assert.equal(result.status, 0, result.stdout + result.stderr)
   return result.stdout
@@ -37,7 +37,7 @@ test('生产诊断检查身份签名密钥且永不回显', () => {
   const signing = crypto.randomUUID() + crypto.randomUUID()
   for (const [value, ok] of [['',false],['short',false],[signing,true]] as const) {
     const result = spawnSync(process.execPath, ['scripts/doctor.mjs','--production','--json'],
-      {encoding:'utf8',windowsHide:true,env:{...process.env,BETTER_AUTH_SECRET:value}})
+      {encoding:'utf8',windowsHide:true,env:{...hostEnvironment(),BETTER_AUTH_SECRET:value}})
     const checked = JSON.parse(result.stdout)
     assert.equal(checked.checks.find((item:{name:string}) => item.name.includes('BETTER_AUTH_SECRET'))?.ok,ok)
     assert(!result.stdout.includes(signing)); assert(!result.stderr.includes(signing))
@@ -251,7 +251,7 @@ test('模块内新增源码同样检查契约与服务端边界', t => {
 test('数据库状态与迁移预演不写入，按模块登记，重复执行不改变记录', async t => {
   const root = temporaryRoot(t)
   const file = join(root, 'tenon.sqlite')
-  const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_DATA_DIR: root }
+  const env = { ...hostEnvironment(), DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_DATA_DIR: root }
   function db(...args: string[]) {
     const proc = spawnSync(process.execPath, ['src/platform/backup.ts', ...args], { env, encoding: 'utf8', windowsHide: true })
     assert.equal(proc.status, 0, proc.stderr)
@@ -278,7 +278,7 @@ test('数据库状态与迁移预演不写入，按模块登记，重复执行�
 
 test('启用推广后可分批补齐旧账户，停用后备份恢复仍包含全部数据', t => {
   const root = application(t, [])
-  const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_BACKUP_PASSWORD: crypto.randomUUID(),
+  const env = { ...hostEnvironment(), DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_BACKUP_PASSWORD: crypto.randomUUID(),
     TENON_DATA_DIR: join(root, '.data', 'source') }
   function db(...args: string[]) {
     const result = spawnSync(process.execPath, ['src/platform/backup.ts', ...args], {

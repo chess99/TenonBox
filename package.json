@@ -16,6 +16,7 @@
     "test": "node --import tsx --test --test-concurrency=6 \"src/**/*.test.ts\"",
     "build": "vite build && tsc --noEmit && node scripts/check-bundle.mjs Start .output/public",
     "start": "node .output/server/index.mjs",
+    "worker:dry-run": "npm run doctor -- --target worker && npm run build:worker && wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker",
     "worker:dev": "npm run build:worker && wrangler dev --local --config .output-worker/server/wrangler.json --var TENON_SANDBOX:true",
     "worker:deploy": "npm run build:worker && wrangler deploy --config .output-worker/server/wrangler.json",
     "test:domain": "node --import tsx --test \"src/domain/**/*.test.ts\" \"src/modules/*/domain/**/*.test.ts\"",

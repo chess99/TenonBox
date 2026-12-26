@@ -1,5 +1,4 @@
 import {defineConfig} from '@playwright/test'
-import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 
 const port = Number(process.env.TENON_E2E_PORT ?? 4186)
@@ -13,9 +12,7 @@ export default defineConfig({
     channel:process.env.PLAYWRIGHT_CHANNEL || undefined,
     screenshot:'only-on-failure', trace:'retain-on-failure' },
   webServer:{
-    command:'node .output/server/index.mjs', url:baseURL+'/api/state',
-    env:{PORT:String(port), HOST:'127.0.0.1', TENON_DATA_DIR:'.data/test-'+randomUUID(),
-      DATABASE_URL:'', TENON_SANDBOX:'true', APP_URL:baseURL},
+    command:'node tests/browser-server.mjs', url:baseURL+'/api/state',
     reuseExistingServer:false,
   }
 })

@@ -19,16 +19,19 @@
 
 ## 隔离运行环境
 
+Playwright 服务器、数据库 CLI 写入测试和黑箱矩阵从[系统环境白名单](../tests/host-environment.mjs)开始组装环境。测试服务使用回环地址和独立数据目录，避免继承本机的 Turso 地址、OAuth 账号或生产路径。PostgreSQL 验收仍须使用专用测试库。
+
 D1 单测通过 [localD1](../tests/local-d1.ts) 给每个场景创建独立的 Miniflare 实例。它只在回环地址运行，使用临时存储，无需 Wrangler 账号，也不会读取开发机上的绑定或远程数据库。构建后的 Worker 另用真实 HTTP 入口验收。
 
 ## 本地开发自测
 
-首次运行执行 `npm ci` 和 `npx playwright install chromium`。随后依次执行 `npm run check:arch`、`npm test`、`npm run build` 和 `npm run test:e2e`。只验证核心流程可执行 `npm run test:e2e -- tests/core.spec.ts`。测试服务每次使用新的本机沙盒目录。各浏览器文件可单独运行，共用测试管理员，可用 `TENON_E2E_ADMIN_PASS` 设置本次运行的沙盒口令。
+首次运行执行 `npm ci` 和 `npx playwright install chromium`。随后依次执行 `npm run check:arch`、`npm test`、`npm run build` 和 `npm run test:e2e`。只验证核心流程可执行 `npm run test:e2e -- tests/core.spec.ts`。测试服务每次使用新的本机沙盒目录。各浏览器文件可单独运行，共用测试管理员，默认每次运行生成随机口令。可用 `TENON_E2E_ADMIN_PASS` 设置本次运行的沙盒口令。
 
 | 功能 | 单测与集成测试 | 浏览器场景 |
 | --- | --- | --- |
 | 核心 | 领域权限、账户、会话、角色、通知投递、设置、存储、数据库与备份 | `core.spec.ts` 注册登录、公共页面、收件箱、账户设置、后台授权、语言和主题 |
-| billing | 订单、履约、支付渠道、并发记账和兑换 | `billing.spec.ts` 套餐与订单，`rights.spec.ts` 试用与兑换，`stripe-refund.spec.ts` 退款，`business-insights.spec.ts` 台账与报表 |
+| billing | 订单、履约、支付渠道、并发记账和试用 | `billing.spec.ts` 套餐与订单，`rights.spec.ts` 试用，`stripe-refund.spec.ts` 退款，`business-insights.spec.ts` 台账与报表 |
+| redeem | 限额、活动、并发领取、权益凭据和撤销 | `billing.spec.ts` 单码管理，`rights.spec.ts` 批次预览与签发 |
 | ai | 任务与对话、模型协议、对象存储 | `ai.spec.ts` 访客创作、历史会话、失败恢复和下载 |
 | content | 发布、检索、元数据与访问控制 | `content.spec.ts` 搜索、翻页、编辑、关联阅读和站点地图 |
 | support | 工单隔离与权限 | `support.spec.ts` 提交、后台筛选和长工单 |
@@ -47,7 +50,8 @@ npm run doctor
 npm run check:arch
 npm run typecheck
 npm run build
-npm run build:worker
+node tests/production-start.mjs
+npm run worker:dry-run
 npm test
 node tests/worker-payments.mjs
 node tests/matrix.mjs sqlite d1
@@ -55,12 +59,12 @@ npm run test:e2e
 node tests/project-module.mjs
 node tests/start-gate.mjs node .output/server/index.mjs
 node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
-# 跨页面邀请、无脚本隐私表单、邮箱和模拟 OAuth 注册，全部在本机临时沙盒
-node tests/start-gate.mjs node .output/server/index.mjs --acquisition
-node tests/start-gate.mjs d1 .output-worker/server/wrangler.json --acquisition
-npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
+node tests/start-gate.mjs node .output/server/index.mjs --identity
+node tests/start-gate.mjs d1 .output-worker/server/wrangler.json --identity
 git diff --check
 ```
+
+推广、跨页邀请与来源归因需要启用 `affiliate`。维护模板时用 `npm run verify:all` 在开启相应模块的副本运行 `--acquisition` 和其他专项。
 
 ## 架构检查
 
@@ -70,7 +74,7 @@ git diff --check
 
 ## 构建与首屏脚本
 
-`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行 Nitro Node 构建、类型和脚本预算检查，并核对启动文件。实际镜像构建由 CI 的 Docker 任务执行。
+`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行 Nitro Node 构建、类型和脚本预算检查，并核对启动文件。[生产启动测试](../tests/production-start.mjs) 用临时生产环境验证迁移预演、空库初始化、重复执行、真实 HTTP 读取与重启。CI 的 Docker 任务分别构建迁移镜像与服务镜像，在无外网连接的容器中用同一份临时卷做启动检查。
 
 `scripts/check-bundle.mjs` 从客户端入口递归解析静态导入和再导出，按文件去重，累计原始字节和逐文件 gzip 字节。动态导入只在页面实际预加载对应脚本时计入该页预算。
 

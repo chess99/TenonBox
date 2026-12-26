@@ -1,5 +1,9 @@
 # 部署指南
 
+## 先确定数据放在哪里
+
+本机首跑直接用 `npm run dev`。要上线时，常驻 Node 进程推荐连接 PostgreSQL，Worker 推荐绑定 D1。单机 SQLite、Turso 和 Hyperdrive 的使用条件见[数据库指南](databases.md)。预发布与生产分开配置域名、凭据和数据库。
+
 ## Node 与容器
 
 1. 安装 Node.js 22.22+（22 LTS）或 24.12+，执行 `npm ci`、`npm test` 和 `npm run build`。Nitro 产物位于 `.output/`，保留完整目录。
@@ -7,7 +11,35 @@
 3. 执行 `npm run doctor -- --production` 检查配置。用相同目标库运行 `npm run db -- migrate --dry-run`，确认后执行 `npm run db -- migrate` 和 `npm run db -- status`，确保没有待处理迁移。使用应用账号启动 `npm start`，使用 `NITRO_HOST=127.0.0.1`、`NITRO_PORT=3000` 可明确限制为本机访问。反向代理必须固定公开域名，转发正确的 Host 和 Origin，并在入口做按客户端来源的限流。
 4. 通过 HTTPS 注册并验证站点所有者，检查管理员入口和普通用户边界。先在第三方测试模式完成结账、退款和通知复核，再启用正式凭据。
 
-容器使用仓库的多阶段 Dockerfile。镜像构建前确认上下文无个人数据，运行时将具备写权限的持久卷挂载到 /data。SQLite 使用单机本地磁盘，多个实例应共用 PostgreSQL。生产容器启动时不建表。用完整源码在迁移环境连接同一个卷或数据库执行迁移，PostgreSQL 的建表权限只交给迁移账号。
+### 从本机文件检查配置
+
+项目根目录的 [.env.example](../.env.example) 列出 Node 生产配置，可复制为 Git 忽略的 `.env.production.local`。把示例域名和管理员邮箱替换为自己的值，并填写数据库、邮件与支付配置。可用密码管理器生成身份密钥。凭据不加 `VITE_` 前缀，避免被前端打包。
+
+如果平台未直接注入变量，使用 Node 的 `--env-file` 显式载入。进程中已有的同名变量优先，操作前请确认实际目标。以下命令在项目根目录执行。
+
+```sh
+node --env-file=.env.production.local scripts/doctor.mjs --target node --production
+node --env-file=.env.production.local src/platform/backup.ts migrate --dry-run
+node --env-file=.env.production.local src/platform/backup.ts migrate
+node --env-file=.env.production.local src/platform/backup.ts status
+node --env-file=.env.production.local .output/server/index.mjs
+```
+
+### Docker
+
+同一提交构建迁移镜像和运行镜像。运行镜像只含服务产物，生产进程不会自动建表。下面以单机 SQLite 为例，在私有环境文件中将 `TENON_DATA_DIR` 设为 `/data` 并留空连接串。命名卷同时保存数据库和本机文件，首次使用空卷时 Docker 从镜像复制目录权限。使用已有卷时保证容器内 `node` 用户有读写权限。
+
+```sh
+docker build --target migrate -t tenon-migrate .
+docker build -t tenon-app .
+docker volume create tenon-data
+docker run --rm --env-file .env.production.local -v tenon-data:/data tenon-migrate migrate --dry-run
+docker run --rm --env-file .env.production.local -v tenon-data:/data tenon-migrate migrate
+docker run --rm --env-file .env.production.local -v tenon-data:/data tenon-migrate status
+docker run --rm --env-file .env.production.local -v tenon-data:/data -p 127.0.0.1:3000:3000 tenon-app
+```
+
+多个实例使用 PostgreSQL 和共享对象存储。数据库的建表权限只交给迁移账号，应用使用权限更小的账号。Docker 的环境文件使用简单的 `KEY=value` 行，避免依赖 shell 展开或引号转义。
 
 ## 管理员变更
 
@@ -33,7 +65,14 @@ Workers 默认禁止共享 HTML 缓存。Cloudflare 和其他 CDN 不能仅依�
 ]
 ```
 
-生产密钥使用相应环境的 Workers Secrets，公开变量可从部署环境注入。勿将本机预览配置带入生产。检查绑定后执行 `npm run build:worker` 和 `npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json`，发布命令 `npm run worker:deploy` 会修改远程站点。不要在本机验证或 CI 验收中执行发布命令。
+生产密钥使用相应环境的 Workers Secrets，公开变量可在根配置的 `vars` 中声明。不要把沙盒配置带入生产。
+
+```sh
+npm run worker:dry-run
+npm run doctor -- --target worker --production
+```
+
+第一条命令检查顶层绑定、构建 Worker 并调用本地 Wrangler 打包，产物在 `.data/worker`。第二条命令在有相应环境变量的机器上检查生产必需配置，无法确认远端 Secrets、D1 数据结构和配额。发布命令 `npm run worker:deploy` 会修改远程站点。不要在本机验证或 CI 验收中执行发布命令。
 
 请实测账号注册与登录的 CPU 时间、D1 事务、媒体传输内存和模型调用的最长耗时。开发模拟器无法验证线上资源配额，第三方 API 也可能限制边缘节点出口。
 

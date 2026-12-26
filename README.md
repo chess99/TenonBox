@@ -61,7 +61,15 @@ npm run test:e2e
 
 用 `npm run test:domain` 快速验证纯业务逻辑，维护模板时用 `npm run verify:all` 在隔离副本覆盖全部内置功能。
 
-Node/Docker 使用 Nitro，生产环境先执行 `npm run db -- migrate`，确认目标库就绪后执行 `npm start`。Cloudflare Workers 可用 `npm run worker:dev` 在本机预览。上线前按[部署指南](docs/deployment.md)和[配置检查](docs/operations.md)准备独立的生产数据库、关闭沙盒，并核验所用的外部服务。外部服务依照各自条款计费。
+### 选择上线方式
+
+| 场景 | 推荐组合 | 上线前在本机做什么 |
+| --- | --- | --- |
+| 单机试用 | Node + SQLite | 直接运行开发服务，无需环境文件 |
+| 独立收费产品、多个实例 | Node 或 Docker + PostgreSQL | 按 [.env.example](.env.example) 配置生产环境，执行 `npm run doctor -- --production`，先迁移再启动 |
+| 边缘工具站 | Workers + D1 | 用 `npm run worker:dev` 本机体验，运行 `npm run worker:dry-run` 构建并检查本地发布包。正式环境单独设置绑定、Secrets 和数据库 |
+
+Node 还支持单机持久化 SQLite 与 Turso。已有 PostgreSQL 的站点可通过 Hyperdrive 连接 Worker。选定一种组合后，按[部署指南](docs/deployment.md)和[配置检查](docs/operations.md)完成迁移、备份和联调。生产使用独立数据库并关闭沙盒。外部服务依照各自条款计费。
 
 ## 接收上游修复
 

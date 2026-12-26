@@ -7,6 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {createServer} from 'node:net'
 import {existsSync} from 'node:fs'
 import {Pool} from 'pg'
+import {hostEnvironment} from './host-environment.mjs'
 
 async function port() {
   const server=createServer()
@@ -31,9 +32,8 @@ async function run(target) {
   }
   const PORT=await port()
   const APP_URL='http://127.0.0.1:'+PORT
-  const env={...process.env,HOST:'127.0.0.1',PORT,APP_URL,TENON_DATA_DIR:dir,DATABASE_URL:url,
+  const env={...hostEnvironment(),HOST:'127.0.0.1',PORT,APP_URL,TENON_DATA_DIR:dir,DATABASE_URL:url,
     TENON_SANDBOX:'true',WRANGLER_SEND_METRICS:'false',CI:'true'}
-  for(const key of ['RESEND_API_KEY','EMAIL_FROM','ADMIN_EMAIL','TEST_POSTGRES_URL','STRIPE_SECRET_KEY','OPENAI_API_KEY','TURSO_DATABASE_URL','TURSO_AUTH_TOKEN']) delete env[key]
   const cmd=worker?['node_modules/wrangler/bin/wrangler.js','dev','--local','--config','.output-worker/server/wrangler.json','--ip','127.0.0.1','--port',PORT,
     '--inspector-port',await port(),'--persist-to',dir,'--var','TENON_SANDBOX:true',
     '--var','APP_URL:'+APP_URL,'--show-interactive-dev-session=false']:['.output/server/index.mjs']

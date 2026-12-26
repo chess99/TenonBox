@@ -17,8 +17,11 @@ coverage/
 .nitro/
 .tanstack/
 src/routeTree.gen.ts
-
-# Local artifacts from the retired adapters, not shipped.
-/adapters/next/.next/
-/adapters/next/next-env.d.ts
-/adapters/start/src/routeTree.gen.ts
+*.tenon
+*.pem
+*.key
+*.db-wal
+*.db-shm
+*.db-journal
+playwright-report/
+test-results/

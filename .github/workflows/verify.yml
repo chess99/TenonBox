@@ -13,7 +13,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: docker build .
+      - run: docker build --target migrate -t tenon-migrate .
+      - run: docker build -t tenon-app .
+      - name: Verify migration and service startup on a disposable volume
+        run: |
+          set -eu
+          docker volume create tenon-test-data
+          docker run --rm --network none -v tenon-test-data:/data tenon-migrate migrate
+          docker run --rm --network none -v tenon-test-data:/data tenon-migrate status
+          docker run --rm --network none -v tenon-test-data:/data --entrypoint node tenon-app --input-type=module -e '
+            import { randomUUID } from "node:crypto"
+            process.env.BETTER_AUTH_SECRET = randomUUID() + randomUUID()
+            process.env.APP_URL = "https://app.example.org"
+            process.env.ADMIN_EMAIL = "admin@example.org"
+            await import("./.output/server/index.mjs")
+            const url = "http://127.0.0.1:3000/api/state"
+            for (let attempt = 0; attempt < 50; attempt++) {
+              const state = await fetch(url).then(r => r.ok ? r.json() : null).catch(() => null)
+              if (state?.sandbox === false && state.user === null) process.exit(0)
+              await new Promise(resolve => setTimeout(resolve, 200))
+            }
+            process.exit(1)'
 
   acceptance:
     runs-on: ubuntu-latest
@@ -44,7 +64,8 @@ jobs:
       - run: npm run check:arch
       - run: npm run typecheck
       - run: npm run build
-      - run: npm run build:worker
+      - run: node tests/production-start.mjs
+      - run: npm run worker:dry-run
       - run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
@@ -65,7 +86,6 @@ jobs:
       - run: npm run test:e2e
       - run: node tests/start-gate.mjs node .output/server/index.mjs
       - run: node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
-      - run: npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
 
   optional-features:
     runs-on: ubuntu-latest

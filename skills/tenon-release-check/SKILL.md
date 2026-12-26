@@ -7,7 +7,7 @@ description: 为 TenonBox 做发布前本地验收，区分 Node 和 workerd 的
 
 查看 `src/product.json`，记录本次代码版本、启用模块和实际部署目标。新终端只放测试配置；不使用生产数据库 URL、商户密钥和通知地址。以下是验收，不执行部署或发送真实通知。
 
-**共同基线。** 根目录依次运行 `npm ci`、`npm run check:arch`、`npm test`、`npm run build`、`npm run build:worker`。构建会做类型检查和首屏预算检查。装好 Playwright Chromium 后运行 `npm run test:e2e -- tests/core.spec.ts`，再加本次改动涉及的已启用模块用例。浏览器用例走 Node 沙盒；单独构建 Worker 没有执行 D1 写入。
+**共同基线。** 根目录依次运行 `npm ci`、`npm run check:arch`、`npm test`、`npm run build`、`npm run build:worker`。构建会做类型检查和首屏预算检查。Worker 本地预演可用 `npm run worker:dry-run` 替代单独构建。配置检查选择 `npm run doctor -- --target node --production` 或 `npm run doctor -- --target worker --production`。装好 Playwright Chromium 后运行 `npm run test:e2e -- tests/core.spec.ts`，再加本次改动涉及的已启用模块用例。浏览器用例走 Node 沙盒；单独构建 Worker 没有执行 D1 写入。
 
 **分别验证实际入口。** 可在本机运行 `npm run worker:dev`，确认使用本地 D1，访问终端报告的本机地址；用新合成账户完成与改动有关的动作，再刷新读取结果。若涉及外部渠道，使用隔离测试配置，不以“已配置”或浏览器回跳作为成功证据。运行下列专项验收前先构建两个目标。
 

@@ -1,3 +1,4 @@
+import { hostEnvironment } from '../../tests/host-environment.mjs'
 import { enabled } from '../product.ts'
 import * as schema from './db/schema.sqlite.ts'
 import { eq, getTableName, sql } from 'drizzle-orm'
@@ -288,7 +289,7 @@ test('原生 Node 备份命令只创建新文件，离线校验不连接数据�
     rmSync(root, { recursive: true, force: true })
   })
   const filename = join(root, 'snapshot.tenon')
-  const env = { ...process.env, DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_BACKUP_PASSWORD: crypto.randomUUID(),
+  const env = { ...hostEnvironment(), DATABASE_URL: '', TENON_SANDBOX: 'true', TENON_BACKUP_PASSWORD: crypto.randomUUID(),
     TENON_DATA_DIR: join(root, 'source') }
   const source = await sqliteStore(env.TENON_DATA_DIR)
   await seed(source)

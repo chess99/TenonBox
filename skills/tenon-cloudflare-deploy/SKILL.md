@@ -21,18 +21,17 @@ description: 准备 TenonBox Workers 部署或 D1/Hyperdrive/R2 联调；用于�
 ## 构建、预演与本地 workerd 验证
 
 ```sh
-# 1. 在根目录用 Node 22 LTS 构建 Worker 包
+# 本地检查绑定、构建和打包，不上传
 npm ci
-npm run build:worker
+npm run worker:dry-run
 
-# 2. 预演打包与绑定检查（不触发线上部署）
-npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
-
-# 3. 本地 workerd 门禁（按需选择）
-node tests/start-gate.mjs
-node tests/worker-hyperdrive.mjs
+# 使用本地 D1 验证真实入口
+node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
+node tests/start-gate.mjs d1 .output-worker/server/wrangler.json --identity
 node tests/worker-payments.mjs
 ```
+
+使用 Hyperdrive 时提供独立的本机 `TEST_HYPERDRIVE_URL`，执行 `node --import tsx tests/worker-hyperdrive.mjs`。在能安全注入生产变量的私密环境中，运行 `npm run doctor -- --target worker --production`。它不会读取远端密钥。
 
 也可执行 `npm run worker:dev` 启动本地沙盒 Worker，实际验证：
 1. 关 JS 访问 `/` 与 `/zh/` 均返回各自语言的完整 SSR HTML。
@@ -42,6 +41,6 @@ node tests/worker-payments.mjs
 ## 生产发布前确认
 
 仅在明确获得部署授权后执行 `npm run worker:deploy`，发布前核对：
-- `TENON_SANDBOX` 为空或 `false`，`APP_URL` / `BETTER_AUTH_URL` 为正式 HTTPS 域名且不冲突。
+- `TENON_SANDBOX` 未设置或为 `false`，`APP_URL` / `BETTER_AUTH_URL` 为正式 HTTPS 域名且不冲突。
 - 绑定 ID、`TENON_SETTINGS_KEY`、邮件/支付/模型凭据、定时触发器与 R2 桶策略已核对。
 - 已完成一次目标库加密备份并确认可回滚版本；发布后仅用只读健康检查（`site.health` / `/api/state`）验收，禁止用真实退款或对外发通知做生产探针。
