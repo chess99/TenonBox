@@ -1,4 +1,5 @@
-import type { Settings } from '../platform/model.ts'
+import type { Selection } from '../platform/db/select.ts'
+import type { Settings, SelectedRecords } from '../platform/model.ts'
 import type { RelationalDb } from '../platform/storage.ts'
 import type { Repo } from '../platform/db/repo.ts'
 import type { Context, DomainState } from "../domain/index.ts"
@@ -41,9 +42,13 @@ export type ProviderCapabilities = {
   imageProviders: string[]
   replicate: string[]
 }
+// 只有明确登记的签名回调允许没有浏览器会话。默认禁止沙盒调用外部服务。
+export type ProviderPolicy = { auth: 'browser' | 'admin' | 'webhook'; local?: boolean }
+export type ProviderAudit = (s: SelectedRecords, actor: string) => void
 export interface ProviderModule {
   describe(env: ProviderEnv): Partial<ProviderCapabilities>
-  matches(path: string): boolean
+  route(path: string): ProviderPolicy | undefined
+  prepare(q: Selection, userId: string | undefined, target: Target): Promise<void | ProviderAudit>
   handle(path: string, request: Request, raw: string, env: ProviderEnv, mutate: Mutate, ip: string): Promise<Response>
   onError?(path: string, error: unknown): void
   resume?(db: RelationalDb, deployment: Settings): Promise<void>

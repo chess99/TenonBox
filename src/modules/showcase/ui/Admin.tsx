@@ -7,8 +7,11 @@ import { ListingCover } from './ListingCover'
 import { useLocalOrder } from '../../billing/ui/Records'
 import { PaymentRefund } from '../../billing/ui/StripeRefund'
 import { AdminList } from '../../../ui/AdminList'
-import { useUi, values, Send, Status, stamp, type Submission } from '../../../ui/common'
+import type { Submission as RecordData } from '../domain/model'
+import { useUi, values, Send, Status, stamp } from '../../../ui/common'
 import type { PanelProps } from '../../../ui/module'
+
+type Submission = RecordData & {email?: string}
 
 function SubmissionOrder({
   orderId,

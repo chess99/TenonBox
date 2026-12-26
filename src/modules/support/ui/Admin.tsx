@@ -3,7 +3,8 @@ import { Input, Textarea } from '../../../components/ui/input'
 import { adminStyle as ui, AdminButton } from '../../../components/blocks/admin-controls'
 import { AdminList } from '../../../ui/AdminList'
 import { Tickets } from './Support'
-import { Send, useUi, values, type Ticket } from '../../../ui/common'
+import type { Ticket } from '../domain/model'
+import { Send, useUi, values } from '../../../ui/common'
 import type { PanelProps } from '../../../ui/module'
 
 function TeamTickets() {

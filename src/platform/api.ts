@@ -1,15 +1,12 @@
-import { projectPages } from '../contracts/capabilities.ts'
+import { discovery } from './discovery.ts'
 import { DomainError } from '../contracts/messages.ts'
 import { moduleStores } from './modules.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
-import { readOnly } from './db/repo.ts'
 import { checkOwner } from './identity/owner.ts'
 import { read, write } from './db/select.ts'
-import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
-import { loadPayment } from '../modules/billing/platform/db/settlement.ts'
-import { loadWallet } from '../modules/billing/platform/db/wallet.ts'
-import { provider } from '../providers/index.ts'
+import { provider, providerRoute } from '../providers/index.ts'
+import type { ProviderAudit } from '../providers/types.ts'
 import { action, identify, permitted } from './actions.ts'
 import { finishCredentialUsage } from './actions.ts'
 import { services as serviceStatus } from './admin.ts'
@@ -18,7 +15,7 @@ import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, object, record, sandbox, throttle, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, changeSetting, probeSettingDraft } from './settings.ts'
 import { cloudflareAdmin } from './cloudflare-admin.ts'
-import { publicPresentation, readPresentation, siteEditor } from './site-presentation.ts'
+import { readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
 import { otpLimitId, OtpRetry } from './identity/otp.ts'
 import { InviteDenied } from './identity/control.ts'
@@ -90,35 +87,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const {adsenseId}=await readPresentation(store)
       return new Response(adsenseId?'google.com, '+adsenseId.slice(3)+', DIRECT, f08c47fec0942fa0\n':'', {status:adsenseId?200:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}})
     }
-    if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
-      const site = publicPresentation(await readPresentation(store))
-      const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help', ...projectPages.keys()]
-      if (enabled('ai')) paths.push('/create')
-      if (enabled('billing')) paths.push('/pricing')
-      if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase')
-      if (enabled('content') && site.journalVisible) {
-        paths.push('/blog', '/cases')
-        for (const post of await readOnly(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
-      }
-      const pages = ['/', ...paths]
-      const locales = (path:string) => [origin + path, origin + '/zh' + path]
-      if (path === '/robots.txt') {
-        const privatePages = ['/admin','/settings','/settings/profile','/settings/billing','/settings/api-keys','/settings/affiliates','/studio','/settings/inbox','/verify-email','/reset-password','/settings/tickets','/sign-in','/sign-up','/forgot-password']
-        return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
-      }
-      if (path === '/llms.txt') {
-        let guide = ''
-        if (enabled('agents')) guide = '\n## Agents\n\n- [Agent guide]('+origin+'/api/agents/SKILL.md)\n'
-        return new Response('# '+site.brand+'\n\n## Public pages / 公开页面\n\n'+pages.flatMap(p => locales(p).map((url,i) => '- ['+p+' ('+(i ? 'zh-CN':'en')+')]('+url+')')).join('\n')+'\n'+guide,{headers:{'content-type':'text/plain; charset=utf-8'}})
-      }
-      const xml = (s:string) => s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')
-      const entries = pages.flatMap(route => {
-        const [en,zh] = locales(route).map(xml)
-        const alternates = [['en',en],['zh-CN',zh],['x-default',site.discoveryLocale === 'zh-CN' ? zh : en]].map(([lang,url])=>'<xhtml:link rel="alternate" hreflang="'+lang+'" href="'+url+'"/>').join('')
-        return [en,zh].map(url=>'<url><loc>'+url+'</loc>'+alternates+'</url>')
-      }).join('')
-      return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
-    }
+    if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) return discovery(store, path, origin)
     if (path === '/api/openapi.json') return openapi(new URL(origin))
     if (path === '/api/operations') {
       const actor = await identify(req)
@@ -155,7 +124,8 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     return Response.json(await browserState(store, deployment, req, route, Number(url.searchParams.get('offset'))))
   }
   check(req.method === 'POST', '不支持的请求方式', 405)
-  const webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path)
+  const route = providerRoute(path)
+  const webhook = route?.auth === 'webhook'
   const agent = req.headers.has('authorization')
   if (!webhook) {
     const source = req.headers.get('origin')
@@ -180,34 +150,29 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     }
   }
   store=destinations(store,env)
-  const modelRequest = path === '/api/ai/run'
-  if (path.startsWith('/api/payments/') || modelRequest) {
-    check(enabled(modelRequest ? 'ai' : 'billing'), '该模块未启用', 403)
+  if (route) {
+    check(enabled(route.name), '该模块未启用', 403)
     check(!agent || webhook, '需要浏览器会话', 403)
-    check(!sandbox(env) || path === '/api/payments/cancel', '沙盒不允许调用外部服务', 403)
+    check(!sandbox(env) || route.local, '沙盒不允许调用外部服务', 403)
     const session = await sessionDigest(req)
     if (!webhook) check(sessionUser(await read(store, q => q.identity({ session }), { workspaces: [] }), session), '请先登录', 401)
-    return provider(req, env, (fn, target) => write(store, async q => {
-      if (!webhook) await q.identity({ session })
-      const user = webhook ? null : sessionUser(q.s, session)
-      check(webhook || user, '请重新登录', 401)
-      if (/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/refund$/.test(path)) check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
-      if ('taskId' in target) {
-        check(modelRequest && user && typeof target.taskId === 'string', '请求字段无效')
-        await loadWallet(q, user.id, {task:target.taskId.trim()})
-      } else await loadPayment(q, user?.id, target)
-    }, s => {
-      const user = webhook ? null : sessionUser(s, session)
-      check(webhook || user, '请重新登录', 401)
-      const result = fn(s.domain, context(s, env, user))
-      if (target.refundAudit) {
-        const o = s.domain.orders.find(o => 'orderId' in target ? o.id === target.orderId : 'reference' in target && o.reference === target.reference)
-        const p = o?.reference?.split(':', 1)[0] ?? 'unknown', proof = o?.stripeRefund ?? o?.checkout?.refund
-        record(s, user?.id ?? 'system', p + '.refund.' + target.refundAudit, undefined,
-          { orderId: o?.id, local: o?.status, channel: proof?.state, requested: !!proof?.request })
-      } else if (!/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/refund$/.test(path)) record(s, user?.id ?? 'system', path)
-      return result
-    }, { workspaces: [] }), address)
+    return provider(req, env, (fn, target) => {
+      let audit: ProviderAudit | void
+      return write(store, async q => {
+        if (!webhook) await q.identity({ session })
+        const user = webhook ? null : sessionUser(q.s, session)
+        check(webhook || user, '请重新登录', 401)
+        if (route.auth === 'admin') check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
+        audit = await route.handler.prepare(q, user?.id, target)
+      }, s => {
+        const user = webhook ? null : sessionUser(s, session)
+        check(webhook || user, '请重新登录', 401)
+        const result = fn(s.domain, context(s, env, user))
+        if (audit) audit(s, user?.id ?? 'system')
+        else if (route.auth !== 'admin') record(s, user?.id ?? 'system', path)
+        return result
+      }, { workspaces: [] })
+    }, address, route)
   }
   const body = await req.text()
   check(body.length <= 256 * 1024, '请求体过大', 413)

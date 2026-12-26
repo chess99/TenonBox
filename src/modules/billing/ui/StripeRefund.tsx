@@ -4,7 +4,8 @@ import { useConfirmation } from '../../../components/ui/confirmation'
 import { Alert } from '../../../components/ui/feedback'
 import { Button } from '../../../components/ui/button'
 import { useEffect, useState } from 'react'
-import { money, stamp, useUi, type Order } from '../../../ui/common'
+import type { OrderSummary } from './orders'
+import { money, stamp, useUi } from '../../../ui/common'
 
 type Receipt = {
   orderId: string
@@ -51,7 +52,7 @@ async function request(provider: string, orderId: string, action: string, period
   if (!res.ok || body.orderId !== orderId || !Object.hasOwn(labels(provider), body.state)) throw Error(body.error || provider)
   return body as Receipt
 }
-export function PaymentRefund({ order, refresh }: { order: Order; refresh: () => void }) {
+export function PaymentRefund({ order, refresh }: { order: OrderSummary; refresh: () => void }) {
   const ask = useConfirmation()
   const { t } = useUi()
   const provider = order.paymentProvider ?? 'stripe'

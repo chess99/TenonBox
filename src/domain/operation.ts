@@ -47,12 +47,20 @@ function normalize(key: string, field: Field, raw: unknown) {
   return raw
 }
 
+// 仅供执行器使用。公开的操作清单不携带处理器或事务策略。
+type Rules = {
+  checkApproval?(state: DomainState, quote: Record<string, unknown> | undefined): void
+  auditSuffix?(result: unknown): string | undefined
+  hidePreviewResult?: boolean
+  workspaceRead?: boolean
+}
+
 // 同一份字段定义同时约束运行时输入、处理器类型、OpenAPI 和 MCP。
 export function operation<R extends Role, P extends Shape, O extends Shape = Record<never, never>>(
   role: R, name: string, description: string, required: P, optional: O,
   handle: (s: DomainState, ctx: R extends "system" ? Context : Context & { user: User },
            args: Values<P> & Partial<Values<O>>) => unknown,
-  options: { approval?: boolean; read?: boolean; browserOnly?: boolean; outputSchema?: Record<string, unknown> } = {},
+  options: Rules & { approval?: boolean; read?: boolean; browserOnly?: boolean; outputSchema?: Record<string, unknown> } = {},
 ) {
   const properties = { ...required, ...optional }
   const meta: Operation = {
@@ -62,7 +70,7 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
     schema: { type: "object", properties, required: Object.keys(required), additionalProperties: false },
   }
   return {
-    meta,
+    meta, rules: options,
     run(s: DomainState, ctx: Context, input: Record<string, unknown>) {
       if (meta.browserOnly) check(!ctx.machine, failure('error.auth.browserRequired'), 403)
       if (role !== "system") {

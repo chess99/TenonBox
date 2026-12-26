@@ -2,7 +2,8 @@ import { projectPages } from '../contracts/capabilities.ts'
 import { surfaceVisible } from '../contracts/site-presentation.ts'
 import { isChinese, localized, unprefixed } from '../locale.ts'
 import { readOnly } from './db/repo.ts'
-import { enabled } from '../product.ts'
+import { publicTitles } from './discovery.ts'
+import { enabled, visible } from '../product.ts'
 import { home } from '../site/content.ts'
 import { search } from './db/search.ts'
 import { article as findPost } from '../modules/content/search.ts'
@@ -11,24 +12,11 @@ import { publicPresentation, readPresentation } from './site-presentation.ts'
 import type { PublicSite } from '../contracts/site-presentation.ts'
 import { read } from './db/select.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
-import type { Article as ArticleRecord } from '../modules/content/domain/model.ts'
-import type { DomainState } from '../domain/index.ts'
+import type { ArticleData as Article, PostsPage } from '../modules/content/domain/model.ts'
+import type { ShowcasePage } from '../modules/showcase/domain/model.ts'
 import { browserView } from './browser-view.ts'
 import { check, requestOrigin, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
-
-const titles = new Map([
-  ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
-  ['/help', '帮助中心'], ['/cases', '使用案例'],
-  ['/create', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
-  ['/docs', '使用文档'],
-])
-
-type Post = Omit<ArticleRecord, 'userId'>
-type Summary = Omit<Post, 'body'> & { excerpt: string; cover?: string }
-type PostsPage = { total: number; items: Summary[]; categories: string[] }
-type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
-type Article = Post & { related: Summary[] }
 
 export async function pageInfo(url: URL, store: RelationalDb, env: Settings, current?: PublicSite) {
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
@@ -47,11 +35,9 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
     return undefined
   }
   const article = await findArticle()
-  const english = new Map([['/create', 'AI Studio'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', 'Documentation']])
   const page = projectPages.get(route)
-  const title = page?.title[zh ? 0 : 1] || article?.title || (route === '/' ? home.title[zh ? 0 : 1] : (zh ? titles : english).get(route))
-  const publicPage = available && !!title && (route !== '/create' || enabled('ai')) && (route !== '/pricing' || enabled('billing')) &&
-    (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
+  const title = page?.title[zh ? 0 : 1] || article?.title || (route === '/' ? home.title[zh ? 0 : 1] : publicTitles.get(route)?.[zh ? 0 : 1])
+  const publicPage = available && !!title && visible(route)
   const brand = [site.brand, zh ? site.brandZh : ''].filter(Boolean).join(' ')
   const accountPages: Record<string, [string,string]> = {
     '/settings':['账户概览','Account overview'], '/settings/profile':['个人资料','Profile'],
@@ -105,7 +91,7 @@ export async function publicCollections(info: Awaited<ReturnType<typeof pageInfo
   if (info.available && enabled('content') && info.route === '/blog') {
     posts = await readOnly(store, repo => search(repo, 'post.list', { limit: 10, offset: 0 }), { global: true }) as PostsPage
   }
-  let showcase: { total: number; items: ShowcaseItem[] } | undefined
+  let showcase: ShowcasePage | undefined
   if (info.available && enabled('showcase') && info.route === '/showcase') {
     showcase = await readOnly(store, repo => searchShowcase(repo, { limit: 12, offset: 0 }), { global: true })
   }

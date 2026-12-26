@@ -1,5 +1,5 @@
 import { enabled } from '../product.ts'
-import { catalog } from '../contracts/modules.ts'
+export { visible } from '../product.ts'
 import { projectUi } from './project.ts'
 import type { InstalledUi } from './module.ts'
 import ai from '../modules/ai/ui.tsx'
@@ -18,12 +18,6 @@ const installedUi: readonly InstalledUi[] = [
 ]
 
 export const uiModules = installedUi.filter((module) => enabled(module.feature))
-
-export function visible(path: string) {
-  const section = path.startsWith('/blog/') ? '/blog' : path
-  const owner = Object.keys(catalog).find(key => catalog[key].routes.includes(section))
-  return !owner || enabled(owner)
-}
 
 export function navigation(t: (zh: string, en: string) => string) {
   return uiModules

@@ -1,7 +1,8 @@
 import { useConfirmation } from '../../../components/ui/confirmation'
 import { adminStyle as ui, AdminButton } from '../../../components/blocks/admin-controls'
 import { AdminList } from '../../../ui/AdminList'
-import { useUi, Status, stamp, type Agent, type Approval } from '../../../ui/common'
+import type { Agent, Approval } from './types'
+import { useUi, Status, stamp } from '../../../ui/common'
 import type { PanelProps } from '../../../ui/module'
 
 export default function Agents({ section, initial }: PanelProps) {

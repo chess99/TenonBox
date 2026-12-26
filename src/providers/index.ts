@@ -18,10 +18,18 @@ export function providers(env: ProviderEnv): ProviderCapabilities {
   return result
 }
 
-export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, ip = 'unknown'): Promise<Response> {
+export function providerRoute(path: string) {
+  for (const [name, handler] of providerModules) {
+    const policy = handler.route(path)
+    if (policy) return { name, handler, ...policy }
+  }
+}
+
+export async function provider(req: Request, env: ProviderEnv, mutate: Mutate, ip = 'unknown',
+                               route = providerRoute(new URL(req.url).pathname)): Promise<Response> {
   const path = new URL(req.url).pathname
-  const handler = activeProviders().find(module => module.matches(path))
-  if (!handler) throw new HttpError(404, '接口不存在')
+  if (!route || !product.features.includes(route.name)) throw new HttpError(404, '接口不存在')
+  const { handler } = route
   try {
     const raw = await req.text()
     if (raw.length > 256 * 1024) throw new HttpError(413, '请求体过大')

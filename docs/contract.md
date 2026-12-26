@@ -37,7 +37,7 @@
 - `security` 按操作声明，可使用同源浏览器会话或被授权的 Bearer 令牌。仅支持浏览器的操作只包含会话方案。停用 `agents` 时整个文档不提供令牌方案。Cookie 名根据公开源、HTTPS 和本机端口确定。
 - `x-write` 标记写操作。提交变更时提供 `Idempotency-Key`，同一写入重试复用原键。使用 `X-Preview: true` 预演不保存改动，HTTP 预演可省略幂等键。MCP 的写工具仍要求 `idempotencyKey`。
 - 成功响应的 `anyOf` 依次列出常规结果、预览和适用时的待审批单。预览返回 `{preview:true,approval,result,quote?}`。若令牌操作需审批，提交后返回 `{approvalId,status:"pending"}`，此时不得当作购买或履约成功。失败响应包含可读的 `error`。
-- 订单详情、建单、手动续订、个人订单列表与导出预设有字段级声明。分页查询声明 `items` 和 `total`。其余尚未声明明细的结果按对象描述。自有操作可在 `operation` 选项传入 `outputSchema`，按实际 HTTP 投影声明公开字段。标准分页操作使用 `readPage`。这些声明供文档和客户端使用，服务器仍需按主体和权限筛选返回字段。
+- 订单详情、建单、手动续订、个人订单列表与导出预设有字段级声明。分页查询声明 `items` 和 `total`。其余尚未声明明细的结果按对象描述。自有操作可在 `operation` 选项传入 `outputSchema`，按实际 HTTP 投影声明公开字段。标准分页操作使用 `readPage`。MCP 的 `tools/list` 对已声明结果的工具提供 `outputSchema`，包含普通结果、预览和适用的待审批响应。未声明结果的工具省略这个字段。服务器仍需按主体和权限筛选返回字段。
 - 运行 `node --import tsx --test src/platform/protocol.test.ts` 对照业务响应和字段白名单。启用 `agents` 时还会测试令牌、申请和审批标记。
 
 ## 文章检索

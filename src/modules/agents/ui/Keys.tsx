@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription } from '../../../components/ui
 import { Alert, Badge } from '../../../components/ui/feedback'
 import { Input } from '../../../components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
-import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Send, stamp, useUi, values } from '../../../ui/common'
+import type { Agent } from './types'
+import { Busy, Pager, Retry, useRemote, Copy, Empty, Send, stamp, useUi, values } from '../../../ui/common'
 
 const heading = 'text-lg leading-snug font-bold tracking-tight'
 const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'

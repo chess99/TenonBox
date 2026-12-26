@@ -1,10 +1,9 @@
 import { useConfirmation } from '../../../components/ui/confirmation'
 import { useState } from 'react'
 import { ArrowUpRight, Plus } from 'lucide-react'
-import {
-  Busy, Empty, Modal, Pager, Retry, Send, Status, paymentOptions,
-  useHistoryPage, useRemote, useUi, values, type Submission, type ShowcasePage,
-} from '../../../ui/common'
+import { paymentOptions } from '../../billing/ui/orders'
+import type { Submission, ShowcasePage } from '../domain/model'
+import { Busy, Empty, Modal, Pager, Retry, Send, Status, useHistoryPage, useRemote, useUi, values } from '../../../ui/common'
 
 import { DocumentPage, paperStyle } from '../../../components/blocks/document-page'
 import { SearchField, ChoiceField, fieldLabel } from '../../../components/blocks/editorial-fields'

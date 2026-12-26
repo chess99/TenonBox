@@ -6,7 +6,9 @@ import { ClientControls } from '../../../components/blocks/client-controls'
 import { Button } from '../../../components/ui/button'
 import { Alert } from '../../../components/ui/feedback'
 import { paperStyle } from '../../../components/blocks/document-page'
-import { Empty, money, paymentOptions, useUi, type Plan } from '../../../ui/common'
+import { paymentOptions } from './orders'
+import type { Plan } from '../domain/model'
+import { Empty, money, useUi } from '../../../ui/common'
 
 export function expected(plan: Plan) {
   return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }

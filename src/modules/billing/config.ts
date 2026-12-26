@@ -58,7 +58,14 @@ function implementation() {
 
 export default {
   describe: paymentConfig,
-  matches: path => path.startsWith('/api/payments/'),
+  route(path) {
+    if (path === '/api/payments/cancel') return {auth:'browser', local:true}
+    if (path === '/api/payments/status' || /^\/api\/payments\/(stripe|creem)\/cancel$/.test(path)) return {auth:'browser'}
+    const match = /^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/(session|refund|webhook)$/.exec(path)
+    if (!match) return
+    return {auth:match[2] === 'webhook' ? 'webhook' : match[2] === 'refund' ? 'admin' : 'browser'}
+  },
+  async prepare(...args) { return (await implementation()).prepare(...args) },
   async handle(...args) { return (await implementation()).handle(...args) },
   onError(path, error) {
     const route = /^\/api\/payments\/(?:(stripe|creem|paypal|alipay|wechat)\/)?(status|refund|cancel|session|webhook)$/.exec(path)

@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm'
+import type { ShowcaseItem } from './domain/model.ts'
 import type { Filter } from '../../domain/query.ts'
 import type { Repo } from '../../platform/db/repo.ts'
-import { likePattern, list, type SearchModule, type ShowcaseItem } from '../../platform/db/search-types.ts'
+import { likePattern, list, type SearchModule } from '../../platform/db/search-types.ts'
 
 export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Filter) {
   const where = sql`WHERE status='approved'`

@@ -25,7 +25,8 @@ import { Alert } from '../../../components/ui/feedback'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
 import { image, ratios, styles } from '../../../domain/art'
 import { posterSamples as names, posterSamplePath } from '../domain/samples'
-import { useHistoryPage, Busy, Copy, Empty, Modal, Status, stamp, useUi, type Task, type State } from '../../../ui/common'
+import type { Task } from './types'
+import { useHistoryPage, Busy, Copy, Empty, Modal, Status, stamp, useUi, type State } from '../../../ui/common'
 
 const media = [
   [Picture, '海报', 'Poster', 'image'],

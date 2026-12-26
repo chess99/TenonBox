@@ -26,6 +26,11 @@ export function effectivePrices(s: DomainState, prices: Record<string, number>) 
   return result
 }
 
+// 只在审批新授权时复核在售状态。已付款订单的履约和退款不依赖当前货架。
+export function checkPlanApproval(s: DomainState, quote: Record<string, unknown> | undefined) {
+  if (quote?.planId) check(s.catalog?.some(plan => plan.id === quote.planId && plan.enabled), failure('error.quote.changed'), 409)
+}
+
 export function membershipPlan(s: DomainState, id: string) {
   const chosen = requireItem(catalog(s).find(p => p.enabled && p.id === id))
   check(chosen.interval !== "once" || chosen.id === product.lifetime?.id, failure('error.membership.recurringRequired'))
@@ -103,7 +108,7 @@ export const catalogActions = [
     const user = requireItem(users.find(u => u.id === a.userId))
     const plan = membershipPlan(s, a.planId)
     return giveMembership(s, user.id, now, plan.id, plan.name, plan.credits, a.memberDays, "gift")
-  }),
+  }, { checkApproval: checkPlanApproval }),
 ]
 
 // 只提取审批人核价所需的字段。不得带入兑换码、支付凭证或随机生成的内部 ID。

@@ -92,6 +92,40 @@ test('Agent 报价预览、审批变价回滚与重提', { skip: !enabled('agent
   assert.equal((await read(store)).domain.orders[0].amount, 1234)
 })
 
+test('预演不泄露兑换码，商品下架时拒绝待批的邀请、赠送、订单和会员码', {
+  skip: !enabled('agents') || !enabled('billing') || !enabled('redeem'),
+}, async t => {
+  const { db, execute, register } = await fixture()
+  t.after(() => db.close())
+  const owner = await register(), target = await register(other)
+  const planId = 'studio-month', invitation = { userId:target.user.id, planId, memberDays:1 }
+  const actions = {
+    'trial.invite': invitation, 'billing.gift': invitation, 'billing.checkout': {planId},
+    'redeem.create': {planId, memberDays:1, limit:1, days:2, count:2},
+  }
+  const { token } = await (await execute('actions/agent.create', {name:'审批', scopes:Object.keys(actions)}, owner.headers)).json()
+  const agent = {authorization:'Bearer ' + token}
+  const preview = await (await execute('actions/redeem.create', actions['redeem.create'], {...agent, 'x-preview':'true'})).json()
+  assert.deepEqual(preview.result, {})
+  assert.equal(preview.quote.gross.claims, 2)
+  const ids = []
+  for (const [name, args] of Object.entries(actions)) {
+    const { approvalId } = await (await execute('actions/' + name, args, agent)).json()
+    assert.ok(approvalId, name)
+    ids.push(approvalId)
+  }
+  const plan = {id:planId, name:'Studio', interval:'month', credits:100, price:2000, enabled:false}
+  assert.equal((await execute('actions/billing.plan', plan, owner.headers)).status, 200)
+  for (const id of ids) {
+    assert.equal((await execute('actions/approval.decide', {id,approve:true}, owner.headers)).status, 409)
+    assert.equal((await execute('actions/approval.decide', {id,approve:false}, owner.headers)).status, 200)
+  }
+  const [row] = await db.read(rows => rows(sql`SELECT
+    (SELECT count(*) FROM redeem_codes) AS codes, (SELECT count(*) FROM orders) AS orders,
+    (SELECT count(*) FROM memberships) AS memberships, (SELECT count(*) FROM trial_invitations) AS trials`))
+  assert.deepEqual(Object.values(row).map(Number), [0,0,0,0])
+})
+
 test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enabled('agents') || !enabled('billing') }, async () => {
   const { execute, register } = await fixture()
   const owner = await register()
@@ -108,6 +142,9 @@ test('MCP 单项查询授权只读且不继承全站管理权限', { skip: !enab
   assert.equal(tools.length, 1)
   assert.equal(tools[0].name, 'billing.orders')
   assert.equal(tools[0].annotations.readOnlyHint, true)
+  const spec = await (await execute('openapi.json')).json()
+  const contract = spec.paths['/api/actions/billing.orders'].post.responses[200].content['application/json'].schema.anyOf
+  assert.deepEqual(tools[0].outputSchema,{type:'object',anyOf:[contract[0],spec.components.schemas.Preview]})
   const checkout = await execute('actions/billing.checkout', { planId: 'spark' }, member.headers)
   const { orderId } = await checkout.json()
   await execute('actions/billing.pay', { orderId }, member.headers)

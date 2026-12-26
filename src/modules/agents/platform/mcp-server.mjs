@@ -1,6 +1,7 @@
 import pkg from '../../../../package.json' with { type: 'json' }
 import { Server } from '@modelcontextprotocol/server'
 
+import { approval, preview } from '../../../contracts/action-results.ts'
 import { skill, skillUri } from './mcp-guide.mjs'
 
 /** Both transports use the official SDK for negotiation and request validation. The app's
@@ -14,7 +15,11 @@ function toolDefinition(v) {
     ...v.schema, properties: { ...v.schema.properties, ...controls },
     required: [...v.schema.required, 'idempotencyKey'],
   } : v.schema
-  return { name: v.name, description: v.description, inputSchema, annotations: {
+  // MCP 的成功载荷可能是预览、待审批申请或直接结果。仅发布已定义的业务契约。
+  const outputSchema = v.outputSchema && {
+    type: 'object', anyOf: [v.outputSchema, preview, ...(v.approval ? [approval] : [])],
+  }
+  return { name: v.name, description: v.description, inputSchema, ...(outputSchema && { outputSchema }), annotations: {
     readOnlyHint: !v.write, destructiveHint: !!v.approval || (v.role === 'admin' && v.write),
     idempotentHint: true, openWorldHint: v.write,
   } }

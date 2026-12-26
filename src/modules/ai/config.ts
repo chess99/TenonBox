@@ -45,7 +45,8 @@ function implementation() {
 
 export default {
   describe: modelConfig,
-  matches: path => path === '/api/ai/run',
+  route: path => path === '/api/ai/run' ? {auth:'browser'} : undefined,
+  async prepare(...args) { return (await implementation()).prepare(...args) },
   async handle(...args) { return (await implementation()).handle(...args) },
   async resume(...args) { return (await implementation()).resume(...args) },
   async health(...args) { return (await implementation()).health(...args) },

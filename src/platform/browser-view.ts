@@ -13,7 +13,7 @@ export function browserView(s: SelectedRecords, env: Settings, user: User | null
     ...other,
     ...(admin && (route === undefined || route === '/admin' || route.startsWith('/admin/')) && {admin}),
     ...(tasks && { tasks: tasks.map(({userId, finishedAt, style, ...item}) =>
-      item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item) }),
+      ({ ...item, ...((item.kind === 'image' || style !== 'alpine:3:4') && {style}) })) }),
     ...(ledger && { ledger: ledger.map(({ userId, sourceId, ...item }) => item) }),
     ...(submissions && { submissions: submissions.map(({ body, ...item }) => item) }),
     notifications: (route === undefined || route === '/settings/inbox' ? notifications : [])

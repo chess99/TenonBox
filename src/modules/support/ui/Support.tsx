@@ -4,7 +4,8 @@ import { ChevronDown } from 'lucide-react'
 import { paperStyle } from '../../../components/blocks/document-page'
 import { Button } from '../../../components/ui/button'
 import { Input, Textarea } from '../../../components/ui/input'
-import { useHistoryPage, useRemote, Empty, Send, Status, stamp, useUi, values, type Ticket } from '../../../ui/common'
+import type { Ticket } from '../domain/model'
+import { useHistoryPage, useRemote, Empty, Send, Status, stamp, useUi, values } from '../../../ui/common'
 
 import { TicketFiles } from './TicketFiles'
 
@@ -34,7 +35,7 @@ export function Tickets({
   delegated = false,
   focused,
 }: {
-  tickets: Ticket[]
+  tickets: (Ticket & {email?: string})[]
   onOpen?: () => void
   admin?: boolean
   delegated?: boolean

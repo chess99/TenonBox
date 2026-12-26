@@ -1,4 +1,5 @@
 import pkg from '../../package.json' with { type: 'json' }
+import { approval, preview } from '../contracts/action-results.ts'
 import { siteCookieName } from '../contracts/site-origin.ts'
 import { enabled, product } from '../product.ts'
 import { available } from './features.ts'
@@ -6,14 +7,6 @@ import { operations } from '../domain/index.ts'
 
 const json = (schema: object) => ({'application/json': {schema}})
 const errorResponse = { $ref:'#/components/responses/ActionError' }
-const approval = {
-  type:'object', required:['approvalId','status'], additionalProperties:false,
-  properties:{approvalId:{type:'string'},status:{const:'pending'}},
-}
-const preview = {
-  type:'object', required:['preview','approval','result'],
-  properties:{preview:{const:true},approval:{type:'boolean'},result:{},quote:{type:'object'}},
-}
 const error = {
   type:'object', required:['error'],
   properties:{error:{type:'string'}, errorCode:{type:'string'}, retryAfter:{type:'integer'}},

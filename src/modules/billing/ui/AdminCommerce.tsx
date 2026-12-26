@@ -6,7 +6,8 @@ import { Input } from '../../../components/ui/input'
 import { useState } from 'react'
 import { Plus, Pencil } from 'lucide-react'
 import { product } from '../../../product'
-import { Modal, Send, money, useUi, values, type Plan } from '../../../ui/common'
+import type { Plan } from '../domain/model'
+import { Modal, Send, money, useUi, values } from '../../../ui/common'
 import { AdminList, Table } from '../../../ui/AdminList'
 
 const cents = (text: string) => Math.round(Number(text) * 100)

@@ -1,3 +1,5 @@
+import { loadPayment } from './platform/db/settlement.ts'
+import { check, record } from '../../platform/model.ts'
 import { domestic } from "./providers/domestic.ts"
 import { cancelCreem } from "./providers/creem-subscriptions.ts"
 import { merchantRefund } from "./providers/merchant-refund.ts"
@@ -8,6 +10,19 @@ import { cancelPurchase, reconcileCheckout } from "./providers/checkout-status.t
 import { checkout, webhook } from "./providers/payments.ts"
 import { paymentConfig } from './config.ts'
 import type { ProviderModule } from '../../providers/types.ts'
+
+export const prepare: ProviderModule['prepare'] = async (q, userId, target) => {
+  check(!('taskId' in target), '请求字段无效')
+  await loadPayment(q, userId, target)
+  if (target.refundAudit) return (s, actor) => {
+    const order = s.domain.orders.find(o => 'orderId' in target ? o.id === target.orderId :
+      'reference' in target && o.reference === target.reference)
+    const channel = order?.reference?.split(':', 1)[0] ?? 'unknown'
+    const proof = order?.stripeRefund ?? order?.checkout?.refund
+    record(s, actor, channel + '.refund.' + target.refundAudit, undefined,
+      { orderId:order?.id, local:order?.status, channel:proof?.state, requested:!!proof?.request })
+  }
+}
 
 export const handle: ProviderModule['handle'] = async (path, req, raw, env, mutate, ip) => {
   if (path === '/api/payments/cancel') {

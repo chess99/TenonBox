@@ -4,7 +4,8 @@ import { Input } from '../../../components/ui/input'
 import { adminStyle as ui } from '../../../components/blocks/admin-controls'
 import { PartnerReview, MarkPayout, PayoutExport, CommissionLines } from './PartnerOps'
 import { AdminList } from '../../../ui/AdminList'
-import { useUi, money, Status, stamp, values, Send, type Withdrawal } from '../../../ui/common'
+import type { Withdrawal } from './PartnerOps'
+import { useUi, money, Status, stamp, values, Send } from '../../../ui/common'
 import type { PanelProps } from '../../../ui/module'
 
 const cents = (text: string) => Math.round(Number(text) * 100)

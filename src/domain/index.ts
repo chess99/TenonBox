@@ -15,7 +15,7 @@ const actions = [
   ...queries,
   ...community,
   ...domainModules.flatMap(module => module.actions),
-  operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true }),
+  operation("user", "workspace.read", "读取个人工作区", {}, {}, workspace, { read: true, workspaceRead: true }),
   operation("admin", "site.health", "读取本站队列数量和异常概况（不含用户记录）", {}, {}, () => ({}), { read: true }),
   operation("admin", "admin.read", "读取商品目录和运营概要", {}, {}, adminView, { read: true }),
 ]
@@ -25,6 +25,7 @@ if (byName.size !== actions.length) throw new Error('重复注册领域操作')
 for (const name of projectLists) {
   if (!queries.some(query => query.meta.name === name && !query.meta.write)) throw Error('项目列表未绑定只读查询 ' + name)
 }
+export const rulesFor = (name: string) => byName.get(name)?.rules
 export const operations = actions.map(action => action.meta)
 
 export function execute(s: DomainState, ctx: Context, name: string, input: Record<string, unknown>): unknown {

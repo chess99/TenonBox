@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Input } from '../../../components/ui/input'
 import { Button } from '../../../components/ui/button'
-import { paymentOptions, request, useUi, type Plan } from '../../../ui/common'
+import { paymentOptions } from './orders'
+import type { Plan } from '../domain/model'
+import { request, useUi } from '../../../ui/common'
 
 type Quote={code:string; basisPoints:number; listPrice:number; listCnyPrice?:number; amount:number; cnyPrice?:number}
 export function PromoBuyer({plan}:{plan:Plan}) {

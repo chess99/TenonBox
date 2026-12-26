@@ -1,5 +1,4 @@
 import type { SQL } from 'drizzle-orm'
-import type { DomainState } from '../../domain/model.ts'
 import type { Filter, HistoryKey } from '../../domain/query.ts'
 import type { Repo } from './repo.ts'
 import type { Row } from './runtime.ts'
@@ -36,7 +35,6 @@ type History = {
   hydrate?: Hydrate
   project?: (row: Row) => unknown
 }
-export type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
 export type SearchModule = {
   lists?: Record<string, (context: SearchContext) => List>
   reports?: Record<string, (context: SearchContext) => Promise<Page>>

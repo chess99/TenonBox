@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import type { Order, User } from './common.tsx'
+import type { Order } from '../modules/billing/ui/orders'
+import type { User } from './common.tsx'
 
 type Link = [order: number, path: string, zh: string, en: string]
 type Group = 'workspace' | 'commerce' | 'content' | 'system'

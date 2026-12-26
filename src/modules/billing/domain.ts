@@ -1,7 +1,7 @@
 import { failure, message } from '../../contracts/messages.ts'
 import { credits, expire, grant, deduct } from './domain/credits.ts'
 import { subscription as renew } from './domain/subscription.ts'
-import { approvalQuote, catalogActions, expected, requireSales, settings } from './domain/catalog.ts'
+import { checkPlanApproval, approvalQuote, catalogActions, expected, requireSales, settings } from './domain/catalog.ts'
 import { promotionActions, promotionInput } from "./domain/promotions.ts"
 import { trialActions } from "./domain/trial.ts"
 import { checkout, pay, refund, subscription } from "./domain/commerce.ts"
@@ -28,9 +28,9 @@ const actions = [
     (s, ctx, a) => {
       requireSales(ctx)
       return orderResult(checkout(s, ctx.user.id, ctx.now, a.planId, false, ctx.providers?.cnyPrices, a))
-    }, { ...sensitive, outputSchema:checkoutOutput }),
+    }, { ...sensitive, checkApproval:checkPlanApproval, outputSchema:checkoutOutput }),
   operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
-    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true, outputSchema:orderOutput }),
+    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true, workspaceRead: true, outputSchema:orderOutput }),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
@@ -57,7 +57,7 @@ const actions = [
     const sub = subscription(s, user.id, now)
     check(sub, failure('error.subscription.notFound'), 409)
     return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))
-  }, { ...sensitive, outputSchema:checkoutOutput }),
+  }, { ...sensitive, checkApproval:checkPlanApproval, outputSchema:checkoutOutput }),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     return refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), ctx.now)

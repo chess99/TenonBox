@@ -6,7 +6,8 @@ import { useState } from 'react'
 import { Plus, ShieldCheck, Users } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { History } from './AdminPeople'
-import { Copy, Send, Status, date, useUi, values, type Ticket, type User, type Timeline } from './common'
+import type { Ticket } from '../modules/support/domain/model'
+import { Copy, Send, Status, date, useUi, values, type User, type Timeline } from './common'
 
 export type Role = {
   id: string

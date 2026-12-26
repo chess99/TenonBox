@@ -10,7 +10,7 @@ import { changeRole, permissions, roleScopes } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, featureFor } from './features.ts'
-import { operations, type User } from '../domain/index.ts'
+import { operations, rulesFor, type User } from '../domain/index.ts'
 import { domainModules } from '../domain/modules.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
@@ -86,17 +86,13 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     const agent = s.agents.find(a => a.id === item.agentId && !a.revokedAt && a.expiresAt > Date.now() && !s.disabled[a.userId])
     const owner = s.users.find(u => u.id === agent?.userId)
     check(agent && owner && permitted(s, owner, agent).some(v => v.name === item.operation), '授权已失效', 403)
-    if (item.quote?.planId && ['trial.invite', 'billing.checkout', 'billing.renew', 'billing.gift', 'redeem.create'].includes(item.operation)) {
-      check(s.domain.catalog?.some(plan => plan.id === item.quote!.planId && plan.enabled),
-        '商品已下架或变更，请重新提交', 409)
-    }
+    rulesFor(item.operation)?.checkApproval?.(s.domain, item.quote)
     const started=Date.now()
     const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
     const quote = approvalQuote(s.domain, item.operation, item.input, result)
     // 在执行事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
-    let event = item.operation
-    event = campaignAudit(event, result)
+    const event = auditName(item.operation, result)
     record(s, owner.id, event, agent.serviceAccountId || agent.id, undefined,{status:'approved',
       targetId:opaqueTarget(item.input,result && typeof result==='object'?result as Input:{}) ?? item.id,
       durationMs:Math.max(0,Date.now()-started)})
@@ -106,13 +102,9 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
   return { status: item.status }
 }
 
-function campaignAudit(name: string, result: unknown) {
-  if (result && typeof result === 'object' && 'trialId' in result) return name + '.' + result.trialId
-  if (result && typeof result === 'object' && 'campaignId' in result) {
-    const status = 'status' in result ? '.' + result.status : ''
-    return name + '.' + result.campaignId + status
-  }
-  return name
+function auditName(name: string, result: unknown) {
+  const suffix = rulesFor(name)?.auditSuffix?.(result)
+  return suffix ? name + '.' + suffix : name
 }
 
 function canonical(value: unknown): string {
@@ -182,12 +174,10 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
     } else if (queries.some(v => v.meta.name === name)) {
       result = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
     }
-    return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
+    return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: rulesFor(name)?.hidePreviewResult ? {} : result,
       quote: approvalQuote(q.s.domain, name, input, result),
     } : result
-  }, name.startsWith('my.') ||
-    name === 'billing.order' ||
-    name === 'workspace.read'
+  }, name.startsWith('my.') || rulesFor(name)?.workspaceRead
     ? { workspaces: [] } : undefined)
   const state = await read(store, q => q.identity(identifyActor, name === 'account.password'), { workspaces: [] })
   const actor = identifyActor(state)
@@ -288,7 +278,7 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
       cache = outcome.cache
     }
 
-    event = campaignAudit(event, result)
+    event = auditName(event, result)
     const r = result && typeof result==='object' ? result as Input : {}
     // Only opaque system IDs: never persist passwords, raw tokens, addresses, email or request bodies.
     const targetId=opaqueTarget(input,r)

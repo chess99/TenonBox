@@ -1,3 +1,4 @@
+import type { PublicSite } from '../contracts/site-presentation.ts'
 import type { History } from './db/search.ts'
 import type { SearchModule } from './db/search-types.ts'
 import type { HistoryKey } from '../domain/query.ts'
@@ -57,6 +58,7 @@ export interface ModuleStore {
   queries?: Record<string, ModuleQuery>
   /** 文件端点按路径段匹配，POST 先做同源和限流校验，模块再校验身份、归属和正文。 */
   mediaPaths?: readonly string[]
+  publicPaths?(store: RelationalDb, site: PublicSite): Promise<string[]>
   route?(ctx: HttpContext): Promise<Response | undefined>
   post?(ctx: HttpContext, input: Input): Promise<Response | undefined>
   hasStorage?(env: Settings): boolean

@@ -3,20 +3,11 @@ import { Button } from '../../../components/ui/button'
 import { Input, Textarea } from '../../../components/ui/input'
 import { useState } from 'react'
 import { AdminList, Table } from '../../../ui/AdminList'
-import {
-  Copy,
-  Modal,
-  Send,
-  Status,
-  money,
-  request,
-  stamp,
-  useRemote,
-  useUi,
-  values,
-  type Withdrawal,
-} from '../../../ui/common'
+import { Copy, Modal, Send, Status, money, request, stamp, useRemote, useUi, values } from '../../../ui/common'
+import type { AffiliateState } from '../domain/model'
 import { usePeriod } from '../../billing/ui/PeriodReport'
+
+export type Withdrawal = AffiliateState['withdrawals'][number] & { email?: string; transferReference?: string }
 
 type Application = {
   id: string

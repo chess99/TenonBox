@@ -1,5 +1,8 @@
 import { createContext, useContext, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { ConversationSummary } from '../modules/ai/domain/model.ts'
+import type { Order } from '../modules/billing/ui/orders'
+import type { PostsPage } from '../modules/content/domain/model'
+import type { ShowcasePage } from '../modules/showcase/domain/model'
+import type { HistoryKey } from '../domain/query'
 import { historySize } from '../contracts/pagination'
 import { Check, Clipboard, LoaderCircle } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -17,66 +20,13 @@ export type User = {
   verified: boolean
   createdAt: number
 }
-export type Task = {
-  id: string
-  chatModel?: string
-  kind: 'image' | 'text' | 'music' | 'video'
-  provider?: string
-  prompt: string
-  style?: string
-  status: string
-  progress?: string
-  output?: string
-  error?: string
-  createdAt: number
-  cost: number
-}
-export type Plan = {
-  enabled: boolean
-  cnyPrice?: number
-  id: string
-  name: string
-  price: number
-  credits: number
-  interval: string
-}
 export type Entry = { email?: string; userName?: string; id: string; userId: string; status: string; createdAt: number }
-export type Order = Entry & {
-  amount: number
-  paidAt?: number
-  refundedAt?: number
-  planName?: string
-  credits: number
-  interval: string
-  currency?: 'USD' | 'CNY'
-  paymentProvider?: string
-  paymentProcessing?: boolean
-  paymentMode?: "pc" | "h5"
-  cnyPrice?: number
-  planId: string
-  manualRenewal?: boolean
-}
-export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: { userId: string; createdAt: number; body: string }[] }
-export type Agent = Entry & {serviceAccountId?:string; keyPrefix?:string; lastUsedAt?:number; credentialVersion?: number; name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
-export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion: number }
-export type Withdrawal = Entry & { account: string; amount: number; transferReference?: string }
 export type Timeline = import('../domain/model').DomainState['timeline'][number] & { userName?: string }
-export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
-export type Summary = Post & { excerpt: string; cover?: string }
-export type PostsPage = { items: Summary[]; categories: string[]; total: number }
-export type ShowcaseItem = { cover?: string; id: string; title: string; url: string; body: string; createdAt: number }
-export type ShowcasePage = { total: number; items: ShowcaseItem[] }
-export type ArticleData = Post & { cover?: string; body: string; related: Summary[] }
-type Lists = {
-  conversations: ConversationSummary[]
-  ledger: { id: string; createdAt: number; amount: number; reason: string; type: string }[]
-  tasks: Task[]
-  notifications: { id: string; createdAt: number; title: string; body?: string; read: boolean }[]
-  orders: Order[]
-  tickets: Ticket[]
-  submissions: Omit<Submission, 'body'>[]
-  withdrawals: Withdrawal[]
+// 首屏只含通知和动态摘要，分页接口还会提供正文和事件上下文。
+type Data = State['data']
+type Lists = Required<Pick<Data, Exclude<HistoryKey, 'notifications' | 'timeline'> | 'conversations'>> & {
   timeline: Omit<Timeline, 'userId'>[]
+  notifications: (Data['notifications'][number] & {body?: string})[]
 }
 export type Delivery = {
   id: string
@@ -88,7 +38,6 @@ export type Delivery = {
   nextAt: number
   lastError?: string
 }
-export type Approval = Entry & { agentId: string; agentName: string; operation: string; input: unknown; quote?: object }
 export type Audit = Entry & { targetId?:string;status?:string;durationMs?:number; operation: string; agentId?: string }
 export type State = import('../ssr').SessionState
 export type Result = {
@@ -142,33 +91,6 @@ export function useUi(...operations: string[]) {
 }
 export const money = (n: number, currency?: 'USD' | 'CNY') =>
   (currency === 'CNY' ? '¥' : '$') + (n / 100).toFixed(n % 100 === 0 ? 0 : 2)
-export const domestic = (key: string) => key === 'wechat' || key === 'alipay'
-
-// 按商品选择可用渠道。已开始结账的订单沿用原渠道，不能用新商品映射替换它。
-export function paymentOptions(
-  providers: State['providers'],
-  sandbox: boolean,
-  item: Pick<Plan, 'id' | 'interval' | 'price' | 'cnyPrice'> | Order,
-  prepaid = false,
-) {
-  const order = 'planId' in item ? item : undefined
-  if (!order && providers.salesPaused) return { channels: [], price: '' }
-  const planId = order?.planId ?? item.id
-  const usdPrice = 'price' in item ? item.price : item.amount
-  if (sandbox) return { channels: [], price: money(usdPrice) }
-  const channels = (providers.payments ?? []).filter(key => {
-    if (order?.paymentProvider && order.paymentProvider !== key) return false
-    if (domestic(key)) return !!item.cnyPrice
-    if (key !== 'creem' || order?.paymentProvider === key) return true
-    return providers.creemOneTimePlans?.includes(planId) ||
-      (item.interval !== 'once' && !prepaid && !order?.manualRenewal && providers.creemAutoPlans?.includes(planId))
-  })
-  const prices = []
-  if (channels.some(key => !domestic(key))) prices.push(money(usdPrice))
-  if (item.cnyPrice && channels.some(domestic)) prices.push(money(item.cnyPrice, 'CNY'))
-  return { channels, price: prices.join(' / ') }
-}
-
 function LocalTime({ time, dateOnly = false }: { time: number; dateOnly?: boolean }) {
   const { en } = useUi()
   const [local, showLocal] = useState(false)

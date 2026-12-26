@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import queries, { article } from './search.ts'
 import { check } from '../../platform/model.ts'
 import { readOnly } from '../../platform/db/repo.ts'
@@ -12,6 +13,11 @@ export default {
   name: 'content',
   search: queries,
   prepare, persist,
+  async publicPaths(store, site) {
+    if (!site.journalVisible) return []
+    const posts = await readOnly(store, repo => repo.list<{ slug: string }>('posts', sql`ORDER BY slug`, sql`slug`))
+    return posts.map(post => '/blog/' + encodeURIComponent(post.slug))
+  },
   mediaPaths: ['/api/editorial','/api/blog-images'],
   async route({ path, store, req, files, url }) {
     if (req.method === 'GET' && path === '/api/posts') {

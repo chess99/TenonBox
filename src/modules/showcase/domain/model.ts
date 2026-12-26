@@ -15,6 +15,10 @@ export type ShowcaseState = {
   ownSubmissions?: ShowcaseState["submissions"]
 }
 
+export type Submission = ShowcaseState['submissions'][number]
+export type ShowcaseItem = Pick<Submission, 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
+export type ShowcasePage = { total: number; items: ShowcaseItem[] }
+
 export function submissionFee(s: ShowcaseState) {
   return s.showcaseSettings?.submissionPrice ?? 500
 }

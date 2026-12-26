@@ -82,6 +82,13 @@ test('真实业务响应与订单白名单、分页、预演、审批和错误�
   if (enabled('agents')) {
     const {token} = await json('agent.create',{name:'order check',scopes:['billing.checkout','billing.order']})
     const agent = {authorization:'Bearer '+token}
+    const listing = await (await execute('mcp',{jsonrpc:'2.0',id:1,method:'tools/list',params:{}},agent)).json()
+    const tools = listing.result.tools
+    const contract = (name:string) => tools.find((tool:{name:string}) => tool.name === name).outputSchema
+    assert.deepEqual(contract('billing.order').anyOf, [order, spec.components.schemas.Preview])
+    assert.deepEqual(contract('billing.checkout').anyOf, [
+      output('billing.checkout'), spec.components.schemas.Preview, spec.components.schemas.Approval,
+    ])
     const approval = await json('billing.checkout',{planId:'spark'},agent)
     assert.deepEqual(Object.keys(approval).sort(),spec.components.schemas.Approval.required)
     assert.equal(approval.status,'pending')

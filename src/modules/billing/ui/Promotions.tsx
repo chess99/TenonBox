@@ -1,7 +1,8 @@
 import { ChoiceField } from '../../../components/blocks/editorial-fields'
 import { Input } from '../../../components/ui/input'
 import { Button } from '../../../components/ui/button'
-import { stamp, useUi, values, type Plan } from '../../../ui/common'
+import type { Plan } from '../domain/model'
+import { stamp, useUi, values } from '../../../ui/common'
 import { AdminList, Table } from '../../../ui/AdminList'
 
 type Row={id:string;planId:string;startsAt:number;expiresAt:number;basisPoints:number;status:'active'|'paused'}

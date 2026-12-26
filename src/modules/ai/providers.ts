@@ -52,6 +52,11 @@ export async function health(repo: Repo, now: number, queues: Record<string, num
   if (queues.aiFailed24h) alerts.push('review_recent_ai_failures')
 }
 
+export const prepare: ProviderModule['prepare'] = async (q, userId, target) => {
+  check(userId && 'taskId' in target && typeof target.taskId === 'string', '请求字段无效')
+  await loadWallet(q, userId, {task:target.taskId.trim()})
+}
+
 export const handle: ProviderModule['handle'] = async (_path, request, raw, env, mutate) => {
   const result = await runModel(env, mutate, object(JSON.parse(raw)))
   if (result.error) result.error = errorText(result.error, requestLanguage(request))

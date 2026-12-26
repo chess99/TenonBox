@@ -3,7 +3,8 @@ import { useConfirmation } from '../../../components/ui/confirmation'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../../../components/blocks/admin-controls'
 import { PaymentRefund } from './StripeRefund'
 import { AdminRecords, RecordIdentity } from '../../../components/blocks/admin-records'
-import { siteFetch, stamp, money, useUi, type Order } from '../../../ui/common'
+import type { OrderSummary } from './orders'
+import { siteFetch, stamp, money, useUi } from '../../../ui/common'
 
 type Activity = 'billing.orders' | 'billing.payments' | 'billing.refunds'
 
@@ -15,7 +16,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
       ? ['paid', 'refunded']
       : undefined
   return (
-    <AdminRecords<Order>
+    <AdminRecords<OrderSummary>
       operation={operation}
       userId={userId}
       labels={labels}
@@ -37,7 +38,7 @@ export function Records({ operation, userId }: { operation: Activity; userId?: s
 
 export function useLocalOrder(id: string, userId: string | undefined, refreshable = true) {
   const [attempt, retry] = useState(0)
-  const [result, set] = useState<{ order: Order; at: number } | 'unavailable' | 'error'>()
+  const [result, set] = useState<{ order: OrderSummary; at: number } | 'unavailable' | 'error'>()
   useEffect(() => {
     if (!refreshable) return
     const controller = new AbortController()
@@ -54,7 +55,7 @@ export function useLocalOrder(id: string, userId: string | undefined, refreshabl
           return
         }
         if (!response.ok) throw Error()
-        const { items }: { items: Order[] } = await response.json()
+        const { items }: { items: OrderSummary[] } = await response.json()
         const order = items[0]
         if (!controller.signal.aborted) {
           set(
@@ -86,7 +87,7 @@ function RecordDetail({
   userId,
   close,
 }: {
-  initial: Order
+  initial: OrderSummary
   refreshable: boolean
   userId?: string
   close: () => void
@@ -138,7 +139,7 @@ function RecordDetail({
             {detail.planId}
             <b>{money(detail.amount, detail.currency)}</b>
           </div>
-          {admin && (
+          {admin && detail.credits !== undefined && (
             <div className={ui.row}>
               {detail.planName ?? detail.planId}
               <span>

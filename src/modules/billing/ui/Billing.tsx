@@ -8,23 +8,8 @@ import { Link } from '../../../ui/navigation'
 import { useLocation } from '@tanstack/react-router'
 import { Rights } from './Rights'
 import { Coins } from 'lucide-react'
-import {
-  request,
-  Busy,
-  Retry,
-  useHistoryPage,
-  useRemote,
-  type Order,
-  Empty,
-  Modal,
-  Status,
-  date,
-  money,
-  domestic,
-  paymentOptions,
-  stamp,
-  useUi,
-} from '../../../ui/common'
+import { type Order, domestic, paymentOptions } from './orders'
+import { request, Busy, Retry, useHistoryPage, useRemote, Empty, Modal, Status, date, money, stamp, useUi } from '../../../ui/common'
 
 export function Checkout({ id, initial }: { id: string; initial?: Order }) {
   const {

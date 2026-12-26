@@ -9,6 +9,8 @@ export type SupportState = {
   })[]
 }
 
+export type Ticket = SupportState['tickets'][number]
+
 export function initialSupport(): SupportState {
   return { tickets: [] }
 }

@@ -3,7 +3,7 @@ import { check, day, log, owned, requireItem } from '../../../domain/model.ts'
 import { bool, int, operation, str } from '../../../domain/operation.ts'
 import type { TenonModule } from '../../../domain/module.ts'
 import { product } from '../../../product.ts'
-import { giveMembership, membershipPlan } from '../../billing/domain/catalog.ts'
+import { checkPlanApproval, giveMembership, membershipPlan } from '../../billing/domain/catalog.ts'
 import { grant } from '../../billing/domain/credits.ts'
 
 function redemptionExposure(count: number, uses: number, amount: number, memberDays = 0) {
@@ -18,6 +18,12 @@ export const approvalQuote: NonNullable<TenonModule['approvalQuote']> = (s, name
       credits: plan?.credits ?? Number(input.amount), policy: input.campaignPolicy ?? 'once',
       gross: redemptionExposure(Number(input.count ?? 1), Number(input.limit), plan?.credits ?? Number(input.amount), Number(input.memberDays ?? 0)) }
   }
+}
+
+// 记录系统生成的活动 ID 和枚举状态，兑换码本身不能进入审计或预览。
+function auditSuffix(result: unknown) {
+  if (!result || typeof result !== 'object' || !('campaignId' in result) || typeof result.campaignId !== 'string') return
+  return result.campaignId + ('status' in result && (result.status === 'active' || result.status === 'paused') ? '.' + result.status : '')
 }
 
 export const actions = [
@@ -45,13 +51,13 @@ export const actions = [
       }))
       s.codes.unshift(...rows)
       return { code: codes[0], ...(a.count && { codes }), ...(campaignId && { campaignId }) }
-    }),
+    }, { checkApproval:checkPlanApproval, auditSuffix, hidePreviewResult:true }),
   operation("admin", "redeem.campaignState", "设置兑换活动状态",
     { id: str(), status: str(6, ['active', 'paused']) }, {}, (s, _ctx, a) => {
       const campaign = requireItem(s.redeemCampaigns?.find(c => c.id === a.id))
       campaign.status = a.status
       return { campaignId: campaign.id, status: campaign.status }
-    }),
+    }, { auditSuffix }),
   operation("admin", "redeem.codeState", "单独停用或恢复一枚兑换码；不影响已领取的权益",
     { code: str(), active: bool }, {}, (s, { user, now }, a) => {
       const row = requireItem(s.codes.find(c => c.code === a.code.toUpperCase()))

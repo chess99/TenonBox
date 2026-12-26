@@ -1,4 +1,4 @@
-import { allModules, validateModules } from './contracts/modules.ts'
+import { allModules, catalog, validateModules } from './contracts/modules.ts'
 import { projectModules, validateProjectDependencies } from './contracts/project.ts'
 import { validPlanId, validateInitialCatalog } from './modules/billing/contracts/catalog.ts'
 import { defaults, plans } from './site/catalog.ts'
@@ -17,6 +17,12 @@ export type ProductConfig = { brand: string; brandZh: string; supportEmail?: str
 export const product: ProductConfig = config
 export type Feature = 'ai' | 'billing' | 'redeem' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
 export const enabled = (feature: string) => Object.hasOwn(projectModules, feature) || product.features.includes(feature)
+
+export function visible(path: string) {
+  const section = path.startsWith('/blog/') ? '/blog' : path
+  const owner = Object.keys(catalog).find(key => catalog[key].routes.includes(section))
+  return !owner || enabled(owner)
+}
 
 export function validateProduct(config: ProductConfig) {
   validateModules(config.features)
