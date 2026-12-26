@@ -25,7 +25,12 @@ async function siteStatus(args) {
   for (const k of ['notificationPending','notificationFailed','aiPending','aiLateChecks','aiStorageUnconfirmed','aiFailed24h'])
     if (Number.isSafeInteger(data.queues[k]) && data.queues[k] >= 0) queues[k] = data.queues[k]
   if (!('notificationFailed' in queues) || !('notificationPending' in queues)) fail('站点响应缺少通知统计')
-  return { ok: true, site: alias, origin: base.origin, mode: data.mode, status: data.status,
+  const sales = {}
+  if (data.sales) for (const field of ['pendingOrders','activeSubscriptions','refundsToReview','pendingTasks','pendingApprovals']) {
+    if (!Number.isSafeInteger(data.sales[field]) || data.sales[field] < 0) fail('站点响应缺少待处理业务统计')
+    sales[field] = data.sales[field]
+  }
+  return { ok: true, ...(data.sales && {sales}), site: alias, origin: base.origin, mode: data.mode, status: data.status,
     checkedAt: new Date(data.checkedAt).toISOString(), queues, alerts: data.alerts.filter(a => [
       'review_failed_notifications', 'check_ai_timer_and_configuration', 'review_storage_without_resubmitting',
       'review_recent_ai_failures'].includes(a)) }

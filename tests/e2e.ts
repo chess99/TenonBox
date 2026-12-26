@@ -69,17 +69,18 @@ export async function openFixture(page: Page, destination = page.url()) {
   await expect(page.getByRole('heading', { name: 'Reset password', exact: true })).toHaveCount(0)
 }
 
-export async function historySandbox(page:Page,baseURL:string|undefined,verifyEmail=false) {
+export async function historySandbox(page:Page,baseURL:string|undefined,verifyEmail=false, browserSettings: {TENON_SALES_PAUSED?:string} = {}) {
   // 大批量建历史数据使用独立沙盒，避免与其他浏览器场景共享同一地址的限流窗口。
   const {sqliteStore}=await import('../src/platform/local.ts')
   const {createApi}=await import('../src/platform/api.ts')
   const db=await sqliteStore(':memory:')
   const api=createApi(db,{TENON_SANDBOX:'true'})
+  const browserApi=createApi(db,{...browserSettings,TENON_SANDBOX:'true'})
   page.once('close',()=>db.close())
   await page.route('**/api/**',async route=>{
     const req=route.request()
     const body=req.postDataBuffer()
-    const response=await api(new Request(req.url(),{
+    const response=await browserApi(new Request(req.url(),{
       method:req.method(),headers:await req.allHeaders(),body:body && Uint8Array.from(body),
     }))
     await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})

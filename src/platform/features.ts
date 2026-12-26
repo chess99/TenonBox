@@ -16,6 +16,7 @@ export function publicProviders(domain: DomainState, env: Settings) {
   const services = providers(env)
   return {
     ...(enabled('billing') && {
+      salesPaused: env.TENON_SALES_PAUSED === 'true',
       cnyPrices: sandbox(env) ? {} : effectivePrices(domain,services.cnyPrices),
       creemOneTimePlans: services.payments.includes('creem') ? services.oneTimePlans : [],
       creemAutoPlans: services.payments.includes('creem') ? services.recurringPlans : [],

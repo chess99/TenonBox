@@ -9,7 +9,7 @@ import { Link } from '../ui/navigation'
 import { profilePrice, type ImageProfile, type Output } from './profiles'
 
 export function ProfileList({value, apply}: {value: Output; apply: (settings: Output) => void}) {
-  const {state:{data,user}, t, run, notify, busy} = useUi('imageProfile.save','imageProfile.remove')
+  const {state:{data,user,providers}, t, run, notify, busy} = useUi('imageProfile.save','imageProfile.remove')
   const result = useRemote<{items: ImageProfile[]}>(user ? 'actions/imageProfile.list' : '', {}, user?.id)
   const [name, rename] = useState('')
   const [adding, expand] = useState(false)
@@ -42,7 +42,9 @@ export function ProfileList({value, apply}: {value: Output; apply: (settings: Ou
             <Trash2 aria-hidden/>
           </Button>
         </div>)}
-      {locked ? <Link to="/pricing" className="text-sm font-medium text-accent-foreground hover:underline">
+      {locked && providers.salesPaused ? <p className="text-sm text-muted-foreground">
+        {t('暂时无法购买新方案。你仍可使用已保存的预设。','New purchases are paused. You can still use saved profiles.')}
+      </p> : locked ? <Link to="/pricing" className="text-sm font-medium text-accent-foreground hover:underline">
         {price ? t('余额不足，查看积分方案','Get credits to save a profile') : t('开通会员后保存','View membership options')}
       </Link> : adding ? <form className="grid gap-3" onSubmit={e=>{
         e.preventDefault()

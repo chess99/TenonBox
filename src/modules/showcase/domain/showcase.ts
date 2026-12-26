@@ -1,7 +1,7 @@
 import { failure } from '../../../contracts/messages.ts'
 import type { Fulfillment } from "../../billing/domain/fulfillment.ts"
 import { bool, int, operation, str, webUrl } from "../../../domain/operation.ts"
-import { checkQuote, expected } from '../../billing/domain/catalog.ts'
+import { checkQuote, expected, requireSales } from '../../billing/domain/catalog.ts'
 import { submissionFee } from './model.ts'
 import type { DomainState } from '../../../domain/model.ts'
 import type { Order } from '../../billing/domain/model.ts'
@@ -55,7 +55,9 @@ export const publishing = [
     }),
   operation("user", "submission.create", "创建付费展示订单", fields, {
     cover, expectedPrice: expected.expectedPrice, expectedCnyPrice: expected.expectedCnyPrice,
-  }, (s, { user, now, providers }, {expectedPrice, expectedCnyPrice, ...a}) => {
+  }, (s, ctx, {expectedPrice, expectedCnyPrice, ...a}) => {
+      requireSales(ctx)
+      const {user, now, providers} = ctx
       const order: Order = { ...owned(user.id, now), amount: submissionFee(s), currency: "USD",
         cnyPrice: providers?.cnyPrices?.submission, planId: "submission", credits: 0, interval: "once", status: "pending" }
       checkQuote(order, {expectedPrice, expectedCnyPrice})

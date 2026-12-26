@@ -70,11 +70,11 @@ const outputModules = [config.main, ...readdirSync(server,{recursive:true}).filt
   ({type:'ESModule',path:join(server,file),contents:readFileSync(join(server,file),'utf8')}))
 mkdirSync(data, { recursive: true })
 const dir = mkdtempSync(join(data, 'worker-refund-'))
-async function openWorker() {
+async function openWorker(paused = false) {
   mf = new Miniflare(convertV4MiniflareOptions({
     modulesRoot:server, modules:outputModules, compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
     cf: false, host: '127.0.0.1', d1Databases: { DB: 'worker-refund' }, resourcePersistencePath: dir,
-    outboundService: merchant, bindings: { BETTER_AUTH_SECRET:hookSecret+hookSecret, APP_URL: site, PAYMENT_TEST_MODE: 'true',
+    outboundService: merchant, bindings: { TENON_SALES_PAUSED: String(paused), BETTER_AUTH_SECRET:hookSecret+hookSecret, APP_URL: site, PAYMENT_TEST_MODE: 'true',
       STRIPE_SECRET_KEY: 'synthetic-test-key', STRIPE_WEBHOOK_SECRET: hookSecret, ADMIN_EMAIL: operatorEmail },
   }))
   await mf.ready
@@ -118,10 +118,19 @@ try {
   const order = await ok(buyer('actions/billing.checkout', { planId: 'spark' }))
   orderId = order.orderId
   await ok(buyer('payments/stripe/session', { orderId }))
+  // 在渠道结账已发起后暂停新订单，原商户仍可送达回执。
+  await mf.dispose()
+  mf = undefined
+  await openWorker(true)
+  assert.equal((await buyer('actions/billing.checkout', { planId:'spark' })).status, 409)
+  const pending = (await ok(admin('actions/site.health',{}))).sales.pendingOrders
+  assert(pending > 0)
   const raw = { id: 'evt_fixture', type: 'checkout.session.completed', livemode: false, data: { object: session() } }
   const t = Math.floor(Date.now() / 1000)
   const sig = createHmac('sha256', hookSecret).update(t + '.' + JSON.stringify(raw)).digest('hex')
   await ok(guest('payments/stripe/webhook', raw, { 'stripe-signature': 't=' + t + ',v1=' + sig }))
+  await ok(guest('payments/stripe/webhook', raw, { 'stripe-signature': 't=' + t + ',v1=' + sig }))
+  assert.equal((await ok(admin('actions/site.health',{}))).sales.pendingOrders, pending-1)
   const paid = (await ok(buyer('state'))).data
   assert.equal(paid.balance, original + 100)
   assert.equal(paid.orders.find(o => o.id === orderId).status, 'paid')
@@ -142,13 +151,15 @@ try {
   // 在不保留内存缓存和租约对象的全新 workerd 实例中打开原 D1。
   await mf.dispose()
   mf = undefined
-  await openWorker()
+  await openWorker(true)
+  assert.equal((await ok(admin('actions/site.health',{}))).sales.refundsToReview,1)
   assert.equal((await ok(admin('state'))).user.id, operator.user.id, '重启后仍是原绑定和会话')
   await refund(admin, 'submit')
   assert.equal(requests.filter(v => v === 'POST /v1/refunds').length, 1)
   allowRead = true
   const verified = await ok(refund(admin, 'check'))
   assert.equal(verified.state, 'succeeded'); assert.equal(verified.refundId, refundId)
+  assert.equal((await ok(admin('actions/site.health',{}))).sales.refundsToReview,0)
   const corrected = (await ok(buyer('state'))).data
   assert.equal(corrected.orders.find(o => o.id === orderId).status, 'refunded')
   assert.equal(corrected.balance, original)
@@ -157,7 +168,7 @@ try {
   assert.deepEqual((await ok(buyer('state'))).data.ledger, corrected.ledger)
   assert.equal(requests.filter(v => v === 'POST /v1/refunds').length, 1)
   assert.deepEqual(unexpected, [], '未声明的出网路径始终拒绝')
-  console.log('workerd + 持久 D1：合成支付、权限拒绝、退款回包丢失、停机重启、查回与账本幂等已通过。渠道退款 POST 共 1 次。')
+  console.log('workerd + 持久 D1：停卖后迟到与重复回执、权限拒绝、退款回包丢失、停机重启、查回与账本幂等已通过。渠道退款 POST 共 1 次。')
 } finally {
   try { await mf?.dispose() } finally {
     assert.equal(dirname(dir), data)

@@ -18,7 +18,7 @@ export type User = {
   verified: boolean
   createdAt: number
 }
-export type Context = { user: User | null; now: number; sandbox: boolean; users: User[]; permissions?: string[]; machine?: boolean; providers?: { models: string[]; chatModels?: string[]; images: boolean; imageProviders?: string[]; replicate?: string[]; cnyPrices?: Record<string, number> } }
+export type Context = { user: User | null; now: number; sandbox: boolean; salesPaused?: boolean; users: User[]; permissions?: string[]; machine?: boolean; providers?: { models: string[]; chatModels?: string[]; images: boolean; imageProviders?: string[]; replicate?: string[]; cnyPrices?: Record<string, number> } }
 export { historySize } from '../contracts/pagination.ts'
 export const day = 86_400_000
 export type Owned = { id: string; userId: string; createdAt: number }

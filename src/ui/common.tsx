@@ -151,6 +151,7 @@ export function paymentOptions(
   prepaid = false,
 ) {
   const order = 'planId' in item ? item : undefined
+  if (!order && providers.salesPaused) return { channels: [], price: '' }
   const planId = order?.planId ?? item.id
   const usdPrice = 'price' in item ? item.price : item.amount
   if (sandbox) return { channels: [], price: money(usdPrice) }

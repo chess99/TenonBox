@@ -9,7 +9,7 @@ import { HttpError, type RelationalDb } from './storage.ts'
 
 export type Input = Record<string, unknown>
 export type Settings = import('./media-s3.ts').MediaS3Config & ProviderEnv & {
-  TENON_SHARED_HTML?: string
+  TENON_SHARED_HTML?: string; TENON_SALES_PAUSED?: string
   BETTER_AUTH_SECRET?: string; BETTER_AUTH_URL?: string; TENON_REGISTRATION?: string; TENON_BOOTSTRAP_INVITE?: string; GOOGLE_ONE_TAP?: string
   TENON_RECONCILE?: string; ADMIN_EMAIL?: string; TENON_SANDBOX?: string; APP_URL?: string
   GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string
@@ -88,7 +88,7 @@ export function oauthNames(env: Settings) {
   return names
 }
 export function context(s: SelectedRecords, env: Settings, user: User | null): Context {
-  return { user, users: s.users, now: Date.now(), sandbox: sandbox(env), providers: providers(env) }
+  return { user, users: s.users, now: Date.now(), sandbox: sandbox(env), salesPaused: env.TENON_SALES_PAUSED === 'true', providers: providers(env) }
 }
 
 export function record(s: SelectedRecords, userId: string, operation: string, agentId?: string, roleChange?: Input,

@@ -1,7 +1,7 @@
 import { failure, message } from '../../contracts/messages.ts'
 import { credits, expire, grant, deduct } from './domain/credits.ts'
 import { subscription as renew } from './domain/subscription.ts'
-import { approvalQuote, catalogActions, expected, settings } from './domain/catalog.ts'
+import { approvalQuote, catalogActions, expected, requireSales, settings } from './domain/catalog.ts'
 import { promotionActions, promotionInput } from "./domain/promotions.ts"
 import { trialActions } from "./domain/trial.ts"
 import { checkout, pay, refund, subscription } from "./domain/commerce.ts"
@@ -24,7 +24,10 @@ const actions = [
   ...promotionActions,
   ...catalogActions,
   operation("user", "billing.checkout", "创建订单", { planId: str(32) }, { ...expected, ...promotionInput },
-    (s, { user, now, providers }, a) => orderResult(checkout(s, user.id, now, a.planId, false, providers?.cnyPrices, a)), sensitive),
+    (s, ctx, a) => {
+      requireSales(ctx)
+      return orderResult(checkout(s, ctx.user.id, ctx.now, a.planId, false, ctx.providers?.cnyPrices, a))
+    }, sensitive),
   operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
     publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
@@ -47,7 +50,9 @@ const actions = [
     sub.canceledAt = now
     log(s, user.id, now, { kind: 'subscription.renewalStopped', resourceId: sub.id }, undefined, 'title.canceled')
   }, sensitive),
-  operation("user", "billing.renew", "创建续费订单", {}, expected, (s, { user, now, providers }, a) => {
+  operation("user", "billing.renew", "创建续费订单", {}, expected, (s, ctx, a) => {
+    requireSales(ctx)
+    const { user, now, providers } = ctx
     const sub = subscription(s, user.id, now)
     check(sub, failure('error.subscription.notFound'), 409)
     return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))

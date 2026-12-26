@@ -226,7 +226,7 @@ export function Billing() {
       title={product.lifetime ? t('会员与账单','Membership & billing') : t('会员与账单', 'Billing')}
       action={
         product.externalApp ? <a className={buttonVariants()} href={product.externalApp.home[en?1:0]}>{t('返回应用','Back to app')}</a> :
-        product.lifetime && lifetimeOrder?.status === 'paid' ? null :
+        providers.salesPaused || (product.lifetime && lifetimeOrder?.status === 'paid') ? null :
         <Link to="/pricing" className={buttonVariants()}>{product.lifetime ? t('购买永久版','Get lifetime access') : t('充值', 'Get credits')}</Link>
       }
     >
@@ -267,7 +267,7 @@ export function Billing() {
                   {t('有效期至', 'Valid until')} {date(s.expiresAt)}
                 </span>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  {(!s.automatic || (s.status === 'expired' && s.cancelRequested)) && (
+                  {!providers.salesPaused && (!s.automatic || (s.status === 'expired' && s.cancelRequested)) && (
                     <Button
                       variant="outline"
                       disabled={!renewing || !paymentOptions(providers, sandbox, renewing, s.status !== 'expired').price}
@@ -313,6 +313,8 @@ export function Billing() {
                   )}
                 </div>
               </>
+            ) : providers.salesPaused ? (
+              <p>{t('订阅暂未开放。','New subscriptions are paused.')}</p>
             ) : (
               <Link
                 className="w-fit font-semibold text-accent-foreground underline-offset-4 hover:underline"

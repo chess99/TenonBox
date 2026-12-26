@@ -30,4 +30,6 @@
 npm run site:status -- studio --json
 ```
 
+在 [暂停接收新订单](commerce.md#暂停接收新订单) 期间，额外列出 `sales` 下的 `pendingOrders`、`activeSubscriptions`、`refundsToReview`、`pendingTasks` 和 `pendingApprovals`。CLI 只接收非负整数。
+
 输出包含选中的站点、环境、检查时间、当前通知待发/失败数，以及启用 AI 时的等待数、延迟检查数、保存待核实数和过去 24 小时失败数。`attention` 表示有待排查项，不代表站点宕机。延迟检查（超过 3 分钟）先检查进程或 Cron 和服务配置。存储待核实请查原任务和对象存储，不要重新提交生成。该命令不检测外部服务是否在线，不修改配置、不重试投递，也不接收任意操作名、地址或 Token 参数。每个别名使用独立令牌。

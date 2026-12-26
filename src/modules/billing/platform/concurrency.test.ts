@@ -98,6 +98,15 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
 
   const buyer = await register(enabled('affiliate') ? (await admin.state()).referralCode : undefined)
   const order = { orderId: (await buyer.ok('billing.checkout', { planId: 'spark' })).orderId }
+  await t.test('停卖实例只读全站待办，拒绝新增订单', async () => {
+    const paused = createApi(db,{TENON_SANDBOX:'true', TENON_SALES_PAUSED:'true'})
+    const report = await admin.send('site.health',{},paused)
+    assert.equal(report.status,200)
+    const { sales } = await report.json()
+    assert.equal(sales.pendingOrders,1)
+    assert.equal(sales.refundsToReview,0)
+    assert.equal((await buyer.send('billing.checkout',{planId:'spark'},paused)).status,409)
+  })
   await t.test('20 个独立幂等键确认同一订单，只入账和返佣一次', async () => {
     const before = await versions(), meta = await stamp()
     await outcomes(await parallel(20, () => buyer.send('billing.pay', order)), 1, '订单已结算')

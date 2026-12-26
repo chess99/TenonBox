@@ -6,7 +6,7 @@ import { Link } from '../ui/navigation'
 import { profilePrice } from './profiles'
 
 export function Pricing() {
-  const {t,state:{data,sandbox,user}} = useUi()
+  const {t,state:{data,sandbox,user,providers}} = useUi()
   const price = profilePrice()
   const imageCost = data.costs?.image
   return (
@@ -31,7 +31,7 @@ export function Pricing() {
           'Or '+Math.floor(p.credits/imageCost)+' posters'
         )}</li>}
       </>}/>
-      {sandbox && <p className="text-center text-sm text-muted-foreground">
+      {sandbox && !providers.salesPaused && <p className="text-center text-sm text-muted-foreground">
         {t('沙盒环境，付款仅作模拟，不会扣款。','Payments are simulated in this sandbox.')}
       </p>}
       <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border pt-7">

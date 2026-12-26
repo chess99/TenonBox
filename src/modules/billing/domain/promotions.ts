@@ -1,5 +1,5 @@
 import { failure } from '../../../contracts/messages.ts'
-import { catalog } from './catalog.ts'
+import { catalog, requireSales } from './catalog.ts'
 import { check, requireItem, type DomainState } from '../../../domain/model.ts'
 import type { Order, Promotion } from './model.ts'
 import { int, operation, str } from '../../../domain/operation.ts'
@@ -49,6 +49,9 @@ export const promotionActions=[
       p.status=a.status==='paused'?'paused':'active';return {id:p.id,status:p.status}
     }),
   operation('user','billing.promoQuote','确认商品本次订单折后价，不创建订单',{planId:str(32),code:str(32)},{},
-    (s,{now,providers},a)=>quote(s,requireItem(catalog(s,providers?.cnyPrices).find(p=>p.id===a.planId && p.enabled)),a.code,now),
+    (s,ctx,a)=>{
+      requireSales(ctx)
+      return quote(s,requireItem(catalog(s,ctx.providers?.cnyPrices).find(p=>p.id===a.planId && p.enabled)),a.code,ctx.now)
+    },
     {read:true}),
 ]

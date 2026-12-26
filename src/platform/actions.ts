@@ -174,7 +174,7 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
     const query = moduleStores.find(m => m.name === featureFor(name))?.queries?.[name]
     const history = historyKeys.find(key => name === 'my.' + key)
     if (name === 'site.health') {
-      result = await siteHealth(repo, store.mode, q.now)
+      result = await siteHealth(repo, store.mode, q.now, enabled('billing') && ctx.salesPaused)
     } else if (history) {
       result = await historyPage(repo, history, await q.space(user.id), q.now, raw as Filter)
     } else if (query) {

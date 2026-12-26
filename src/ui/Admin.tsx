@@ -28,15 +28,35 @@ type Choose = (id: string, status?: string) => void
 
 function HealthBanner({onAttention}:{onAttention?:()=>void}) {
   const { t,state }=useUi()
-  const health=useRemote<{status:'attention'|'ok'; checkedAt:number}>('actions/site.health',{},state)
+  const health=useRemote<{
+    status:'attention'|'ok'; checkedAt:number
+    sales?: {pendingOrders:number; activeSubscriptions:number; refundsToReview:number; pendingTasks:number; pendingApprovals:number}
+  }>('actions/site.health',{},state)
   if(health.error) return <p role="status">{t('暂时无法读取站点健康状态。','Site health is currently unavailable.')}</p>
   if(!health.value) return null
-  return <div role="status" className={'flex flex-wrap items-center justify-between gap-2 rounded-card border px-4 py-3 '+
-    (health.value.status==='ok' ? 'border-border bg-card' : 'border-mark bg-muted')}>
-    <strong>{health.value.status==='ok' ? t('站点运行正常','Site healthy') : t('有后台队列需要检查','A background queue needs attention')}</strong>
-    {onAttention && health.value.status==='attention' && <AdminButton variant="ghost" onClick={onAttention}>{t('查看服务','Open services')}</AdminButton>}
-    <span className="text-sm text-muted-foreground">{stamp(health.value.checkedAt)}</span>
-  </div>
+  const { sales } = health.value
+  return <>
+    {sales && <section className="grid gap-3 rounded-card border border-mark bg-card p-5">
+      <h2 className="text-lg font-semibold">{t('新订单已暂停','New orders paused')}</h2>
+      <p className="text-sm text-muted-foreground">{t('已有订单仍可支付。暂停新订单不会停止渠道自动续费。','Existing orders can still be paid. Automatic renewals continue at the payment provider.')}</p>
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+        {[
+          [t('待付款','Awaiting payment'),sales.pendingOrders],
+          [t('有效订阅','Active subscriptions'),sales.activeSubscriptions],
+          [t('退款待核对','Refunds to review'),sales.refundsToReview],
+          [t('进行中任务','Pending tasks'),sales.pendingTasks],
+          [t('待审批','Pending approvals'),sales.pendingApprovals],
+        ].map(([name,count]) => <div key={name}><dt className="text-sm text-muted-foreground">{name}</dt>
+          <dd className="mt-1 text-2xl font-semibold tabular-nums">{count}</dd></div>)}
+      </dl>
+    </section>}
+    <div role="status" className={'flex flex-wrap items-center justify-between gap-2 rounded-card border px-4 py-3 '+
+      (health.value.status==='ok' ? 'border-border bg-card' : 'border-mark bg-muted')}>
+      <strong>{health.value.status==='ok' ? t('站点运行正常','Site healthy') : t('有后台队列需要检查','A background queue needs attention')}</strong>
+      {onAttention && health.value.status==='attention' && <AdminButton variant="ghost" onClick={onAttention}>{t('查看服务','Open services')}</AdminButton>}
+      <span className="text-sm text-muted-foreground">{stamp(health.value.checkedAt)}</span>
+    </div>
+  </>
 }
 
 function Overview({ choose }: { choose: Choose }) {

@@ -149,6 +149,7 @@ const errors = {
   "error.membership.recurringRequired": ["会员权益需要月付或年付方案","Membership requires a monthly or annual plan."],
   "error.membership.active": ["其他会员方案尚未到期","Another membership plan is still active."],
   "error.membership.expiryRange": ["会员到期时间超出范围","The membership expiry date is out of range."],
+  "error.sales.paused": ["暂不接受新订单。已有订单可在账单中查看。", "New orders are paused. You can still manage existing orders in Billing."],
   "error.quote.changed": ["商品报价已变化，请刷新页面或从账单查看待支付订单","The quote changed. Refresh the page or check Billing for a pending order."],
   "error.plan.invalidId": ["商品编号不符合要求","Invalid product ID."],
   "error.plan.lifetimeRestricted": ["买断站只能修改原商品的名称、美元价格及上架状态","Only the name, USD price and availability of the lifetime plan can be changed."],

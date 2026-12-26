@@ -96,6 +96,7 @@ function doctor(target, production) {
     serviceCheck('邮件发送配置', accountMail(env).mode === 'configured', '配置 EMAIL_FROM 和 Resend 或 Cloudflare Email')
     const services = providers(env)
     if (enabled('billing')) {
+      check('新订单开关 TENON_SALES_PAUSED', [undefined,'true','false'].includes(env.TENON_SALES_PAUSED))
       check('关闭支付测试模式', env.PAYMENT_TEST_MODE !== 'true' && !/^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY ?? ''))
       serviceCheck('收款与回调凭据', services.payments.length > 0, '至少配置一组可用的收款与回调凭据')
     }

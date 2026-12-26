@@ -1,7 +1,7 @@
 import { failure, message } from '../../../contracts/messages.ts'
 import { enabled, product } from '../../../product.ts'
 import { check, day, log, owned, requireItem } from "../../../domain/model.ts"
-import type { DomainState } from '../../../domain/model.ts'
+import type { Context, DomainState } from '../../../domain/model.ts'
 import type { Plan } from './model.ts'
 import { bool, int, operation, str } from "../../../domain/operation.ts"
 import { grant } from "./credits.ts"
@@ -49,6 +49,11 @@ export function giveMembership(s: DomainState, userId: string, now: number, plan
   if (credits) grant(s, userId, now, credits, message(source === 'gift' ? 'ledger.gift' : 'ledger.membership'), creditDays ? now + creditDays * day : expiresAt, undefined, batchId)
   log(s, userId, now, { kind: source === 'gift' ? 'membership.granted' : 'membership.redeemed', resourceId: row.id }, { name, days, amount: credits }, 'title.membership')
   return { id: row.id, expiresAt }
+}
+
+// 只在新建订单和手动续订时调用。已创建订单、渠道自动续费回执与退款仍可结算。
+export function requireSales(ctx: Context) {
+  check(!ctx.salesPaused, failure('error.sales.paused'), 409)
 }
 
 export const expected = { expectedPrice: int(100_000_000), expectedCredits: int(1_000_000, 0),
