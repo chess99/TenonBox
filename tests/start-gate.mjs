@@ -1,4 +1,4 @@
-import { enabled, product } from '../src/product.ts'
+import { enabled } from '../src/product.ts'
 import {siteCookieName} from '../src/contracts/site-origin.ts'
 // 构建完后分别运行：node tests/start-gate.mjs node <Nitro Node 入口>
 //                   node tests/start-gate.mjs d1 <Nitro Worker 的 wrangler.json>
@@ -113,7 +113,7 @@ async function api(path, input, cookie='', status=200) {
   return data
 }
 const zhTag = /^zh(?:-cn|-hans(?:-cn)?)?$/i
-const secondPage = product.home === '/docs' ? '/terms' : '/docs'
+const secondPage = '/docs'
 const enTag = /^en(?:-us)?$/i
 const han = /\p{Script=Han}/u
 async function publicPages() {

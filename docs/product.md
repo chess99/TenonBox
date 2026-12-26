@@ -4,37 +4,36 @@
 
 ## 创建品牌首页
 
-以下配置适合提供付费会员和客服的产品。可以直接将它写入 `src/product.json`，然后运行 `npm run doctor`。
+项目根目录就是应用。修改 [产品配置](../src/product.json) 和 [首页组件](../src/site/Home.tsx)，替换 [标题与摘要](../src/site/content.ts)、[站点图标和分享图](ui.md#品牌素材)。首页直接由 [根路由](../src/routes/{-$locale}.index.tsx) 渲染，中英文共享同一份代码。站点设置中已保存的名称优先于源码默认值。
 
 ```json
 {
   "brand": "Field Notes",
   "brandZh": "野外手记",
-  "home": "/welcome",
-  "features": ["billing", "support"],
-  "launchCopy": {
-    "title": ["记下每一次野外观察", "Keep a record of every field trip"],
-    "summary": ["在一个地方整理观察记录、照片和路线。", "Organize your observations, photos and routes in one place."]
-  },
-  "blocks": ["workflow", "faq"]
+  "features": ["billing", "support"]
 }
 ```
 
-`home` 指定访问 `/` 或 `/zh/` 时渲染的页面。默认品牌页 `/welcome` 的组件是 [Launch.tsx](../src/ui/Launch.tsx)。`launchCopy` 按中文、英文顺序提供标题和摘要，页面和分享元数据共用。`blocks` 按顺序显示 `story`、`workflow` 和 `faq` 中选中的区块，空数组可隐藏三者。支持投稿的站点可设置 `launchDirectory: true`。仅在获得公开引用授权后填写 `launchTestimonial` 的 `author` 与双语 `quote`。站点设置中的名称覆盖网页上的默认品牌。支付渠道的商品标题和运营通知使用配置文件的 `brand`。替换图标和分享图见[品牌素材](ui.md#品牌素材)。
+## 示例业务
 
-| 首页路径 | 页面 | 需要开启 |
+图片工具覆盖一次从匿名试用到付费保存的完整流程。可从下列位置逐层替换。
+
+| 用户动作 | 代码入口 | 约束 |
 | --- | --- | --- |
-| `/welcome` | 品牌与注册入口 | 无 |
-| `/docs` | 使用文档 | 无 |
-| `/pricing` | 套餐与定价 | `billing` |
-| `/blog` | 博客与文章 | `content` |
-| `/create` | AI 创作台 | `ai`、`billing` |
+| 查看首页 | [Home.tsx](../src/site/Home.tsx)、[Comparison.tsx](../src/site/Comparison.tsx) | 两张示例图片在 `public/sample`，大小按实际字节计算，更换时同步 [content.ts](../src/site/content.ts) |
+| 处理图片 | [Compressor.tsx](../src/site/Compressor.tsx)、[optimizer.ts](../src/site/optimizer.ts) | 仅在浏览器内解码和导出，原图、处理结果和文件名不提交给业务接口 |
+| 保存参数 | [ProfileList.tsx](../src/site/ProfileList.tsx)、[profiles.ts](../src/site/profiles.ts) | 客户端发送格式、画质、最长边、预设名称和预期费用，服务器重新核价 |
+| 扣费和入库 | [领域操作](../src/domain/project.ts)、[持久化](../src/platform/project.ts)、[数据表](../src/platform/db/project.sqlite.ts) | 在同一事务校验主体、读取其全部预设、更新积分并写回。重复请求不得重复扣款 |
+| 购买和消耗 | [初始套餐](../src/site/catalog.ts)、[定价页](../src/site/Pricing.tsx) | 价格以分计。新站首次开户播种，已有站点通过管理后台修改。关闭计费时保存免费，买断站按会员权益校验 |
+| 验收 | [单测](../src/platform/project.test.ts)、[浏览器流程](../tests/launch.spec.ts) | 覆盖访客下载、数据隔离、幂等、并发、恢复和删除 |
+
+要换成自己的工具，先改首页、导航和对应路由。将图片业务的三项操作及表登记替换为自己的 [project.json](../src/contracts/project.json)，同步调整 `projectDomain`、`ProjectState`、`projectStores`、表定义和测试。若只做静态页，可把项目清单设为 `{}`，项目状态设为 `Record<never, never>`，两个注册数组设为空数组，项目表文件保留 `export {}`。运行 `node scripts/generate-schema.mjs` 和 `npm run check:arch`。新库按当前结构初始化，已有业务数据须先导出并安排显式迁移。
 
 ## 功能开关
 
 `features` 控制内置业务的导航、路由、操作和服务接入。`[]` 保留身份、账户、权限、通知与基础页面。`content` 提供文章，`support` 提供工单，`agents` 提供访问令牌和 MCP。`ai` 创作、`showcase` 付费投稿和 `affiliate` 推广均依赖 `billing`。移除 `billing` 时需一并停用这三项。
 
-开关只改变可用功能。停用后保留依赖、源码、表和历史数据，首页指向已停用或隐藏的页面时回到品牌页。已有授权不会自动撤销。生产切换前请先处理在途订单、订阅和任务，按需撤销令牌。需要继续接收支付回调时保持 `billing` 和原渠道凭据可用。详见[交易规则](commerce.md)。
+开关只改变可用功能。停用后保留依赖、源码、表和历史数据。已有授权不会自动撤销。生产切换前请先处理在途订单、订阅和任务，按需撤销令牌。需要继续接收支付回调时保持 `billing` 和原渠道凭据可用。详见[交易规则](commerce.md)。
 
 ## 模块边界
 
@@ -71,7 +70,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/domain/project.ts` | 在 `projectDomain` 加入 `TenonModule`，用 `operation` 明确角色、输入、可否授权给令牌及是否须审批 |
+| `src/domain/project.ts` | 在 `ProjectState` 声明本业务需要的记录，在 `projectDomain` 加入 `TenonModule`，用 `operation` 明确角色、输入、可否授权给令牌及是否须审批 |
 | `src/platform/project.ts` | 在 `projectStores` 注册同名 `ModuleStore`。`prepare` 按授权主体选取所需记录，`bind` 声明保存规则，`persist` 可提交显式 SQL |
 | `src/ui/project.ts` | 有页面时加入 `projectUi`，在 `src/routes` 增加对应的双语文件路由 |
 | `src/platform/db/project.sqlite.ts` | 使用 `columns.sqlite.ts` 定义 Drizzle 表和约束 |

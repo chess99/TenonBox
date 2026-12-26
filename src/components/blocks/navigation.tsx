@@ -40,6 +40,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
     }
   }, [])
   const links = [
+    ...(!product.externalApp ? [['/compress', t('图片压缩', 'Compress')]] : []),
     ...navigation(t),
     ['/docs', t('文档', 'Docs')],
   ]
@@ -52,10 +53,10 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
       </Link>
     ))
   return (
-    <header data-slot="site-header" className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-[clamp(15px,3vw,60px)] max-[600px]:gap-2 max-[355px]:px-2">
+    <header data-slot="site-header" className="relative z-20 flex h-(--head) items-center gap-[clamp(16px,3vw,70px)] border-b border-border bg-card px-5 sm:px-9 xl:px-[max(3rem,calc((100vw-1184px)/2))] max-[600px]:gap-2 max-[355px]:px-2">
       {product.externalApp ? <a className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight text-xl" href={product.externalApp.home[en?1:0]}>
         <img src="/tenon.svg" alt="" width="32" height="32"/><b className="truncate">{site.brand}</b>
-      </a> : <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[22px] max-[600px]:text-[19px]" to="/">
+      </a> : <Link className="flex min-w-0 items-center gap-2 font-extrabold tracking-tight whitespace-nowrap text-[21px] max-[600px]:text-[18px]" to="/">
         <img src="/tenon.svg" alt="" width="40" height="42" className="h-auto w-[33px] shrink-0 max-[600px]:w-7" />
         <b className="truncate font-extrabold">{site.brand}</b>
         {!en && site.brandZh && <span className="text-base max-[600px]:hidden">{site.brandZh}</span>}
@@ -88,7 +89,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
             <Link to="/sign-in" search={after} className="whitespace-nowrap hover:text-accent-foreground">
               {t('登录', 'Log in')}
             </Link>
-            <Link to="/sign-up" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'max-[600px]:hidden'})}>
+            <Link to="/sign-up" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'min-h-10 px-4 max-[600px]:hidden'})}>
               {t('免费注册', 'Sign up')}
             </Link>
           </>

@@ -10,7 +10,6 @@ export type UserToolProps = { target: User; tab: string; select: (key: string) =
 export type ModuleUi = {
   navigation?: Link[]
   account?: (readonly [...Link, icon: LucideIcon])[]
-  home?: { path: string; component: ComponentType & { preload?: () => Promise<unknown> | undefined } }
   menu: Menu[]
   Panel: ComponentType<PanelProps>
   Overview?: ComponentType

@@ -447,7 +447,7 @@ test('商品逐一匹配渠道，促销仅显示可预付币种，处理中订�
   await expect(dialog.getByRole('button',{name:/creem/})).toBeEnabled()
   await expect(dialog.getByRole('button',{name:/支付宝/})).toHaveCount(0)
   await dialog.getByRole('button',{name:'稍后支付'}).click()
-  await openFixture(page, '/welcome')
+  await openFixture(page, '/')
   const preview=page.locator('[data-block="pricing"]')
   await expect(preview).toContainText('¥99')
   await expect(preview).not.toContainText('Unmapped')

@@ -19,6 +19,10 @@ const conversation: ModuleQuery = async ({ q, userId, raw }) =>
 
 export default {
   name: 'ai',
+  async closeAccount(q, _id, space) {
+    check(!(await q.repo.rows(sql`SELECT 1 FROM tasks WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
+      '还有进行中的任务，请完成后再删除账户',409)
+  },
   creditHolds,
   queries: { 'my.conversations': conversation, 'my.conversation': conversation },
   async workspace(q, { id, workspace, needs, first }) {

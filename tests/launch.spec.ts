@@ -1,70 +1,122 @@
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { product, enabled } from '../src/product'
-import { ensureAdmin, fit } from './e2e'
+import { enabled, product } from '../src/product'
+import { profilePrice } from '../src/site/profiles'
+import { sample } from '../src/site/content'
+import { fit } from './e2e'
 
-test('品牌首页：区块、双语明暗主题、手机注册并继续原旅程', async ({ page, request, baseURL }) => {
-  test.skip(product.home !== '/welcome', '首页使用品牌页时验证')
-  test.setTimeout(90000)
-  await ensureAdmin(request, baseURL)
-  const directory = product.launchDirectory && enabled('showcase')
+test('首页比较真实文件，语言、主题、FAQ、未登录定价回跳和沙盒付款', async ({page})=>{
   await page.goto('/zh/')
-  await expect(page.locator('main h1')).toBeVisible()
-  await expect(page.locator('main [data-slot=kicker]').first()).toContainText(product.brand)
-  const blocks = product.blocks ?? ['story', 'workflow', 'faq']
-  const classes = await page.locator('main > section').evaluateAll(nodes => nodes.map(e => e.getAttribute('data-block')))
-  expect(classes).toEqual(['hero','features','proof', ...(enabled('billing')?['pricing']:[]), ...blocks,'cta'])
-  await fit(page)
-  await page.getByRole('link', { name: 'EN', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.locator('main h1')).toContainText('图片压缩')
+  await expect(page.locator('header')).toContainText(product.brand)
+  await expect(page.getByRole('slider')).toHaveValue('48')
+  await page.getByRole('slider').press('ArrowRight')
+  await expect(page.getByRole('slider')).toHaveValue('49')
+  await page.getByTitle('English').click()
+  await expect(page.locator('html')).toHaveAttribute('lang','en')
   await page.getByTitle('Toggle theme').click()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+  await page.setViewportSize({width:375,height:812})
   await fit(page)
-  if (blocks.includes('faq')) {
-    await page.locator('main summary').first().click()
-    await expect(page.locator('main details').first()).toHaveAttribute('open', '')
-  }
-  if (directory || enabled('billing')) {
-    await page.getByRole('link', { name: directory ? 'Browse the directory' : 'See pricing' }).click()
-    await expect(page.locator('h1').first()).toHaveText(directory ? 'Explore' : 'Pricing')
-    await fit(page)
-    await page.goto('/')
-  }
-  await page.getByRole('button', { name: directory ? 'Submit my project' : 'Create a free account' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Atlas reader')
-  await page.getByLabel('Email', { exact: true }).fill('journey-' + randomUUID() + '@example.org')
-  await page.getByLabel('Password', { exact: true }).fill(randomUUID())
-  await page.getByRole('button', { name: 'Create account', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp((directory ? '/showcase' : enabled('billing') ? '/pricing' : '/settings/profile') + '$'))
-  if (directory) {
-    await page.getByRole('button', { name: 'Submit a project' }).click()
-    await expect(page.getByRole('dialog')).toContainText('Submit and pay')
-  } else if (enabled('billing')) {
-    await page.getByRole('button', { name: 'Buy credits' }).first().click()
-    await expect(page.getByRole('dialog')).toContainText('Sandbox payment')
-  }
+  const answer=page.locator('main details').first()
+  await answer.locator('summary').press('Enter')
+  await expect(answer).toHaveAttribute('open','')
+  if (!enabled('billing') || product.lifetime) return
+  await page.getByRole('link',{name:'See pricing'}).click()
+  await page.getByRole('button',{name:'Buy credits'}).first().click()
+  await expect(page).toHaveURL('/sign-up?callbackUrl=%2Fpricing')
+  await page.getByLabel('Name',{exact:true}).fill('Atlas reader')
+  await page.getByLabel('Email',{exact:true}).fill(randomUUID()+'@example.org')
+  await page.getByLabel('Password',{exact:true}).fill(randomUUID())
+  await page.getByRole('button',{name:'Create account',exact:true}).click()
+  await expect(page).toHaveURL('/pricing')
+  await page.getByRole('button',{name:'Buy credits'}).first().click()
+  await expect(page.getByRole('dialog')).toContainText('Sandbox payment')
   await fit(page)
 })
 
-test('marketing page includes navigable proof, pricing and localized answers without fabricated endorsements', async ({page})=>{
-  for(const [route,language] of [['/welcome','en'],['/zh/welcome','zh-CN']]){
-    await page.goto(route)
-    await expect(page.locator('html')).toHaveAttribute('lang',language)
-    await expect(page.locator('[data-block=proof] a')).toHaveCount(2)
-    await expect(page.locator('[data-block=pricing]')).toHaveCount(enabled('billing')?1:0)
-    if(enabled('billing')){
-      const html=await (await page.request.get(route)).text()
-      // Anonymous SSR, before the client refreshes its wallet/catalog.
-      expect(html.split('data-block="pricing"')[1].split('</section>')[0]).toContain('<article')
+test('无脚本首页显示可核对的示例、当前报价和公开发现入口',async({browser,baseURL})=>{
+  const context = await browser.newContext({baseURL,javaScriptEnabled:false,viewport:{width:375,height:800}})
+  try {
+    const page = await context.newPage()
+    for (const [route,lang] of [['/','en'],['/zh/','zh-CN']]) {
+      await page.goto(route)
+      await expect(page.locator('html')).toHaveAttribute('lang',lang)
+      await expect(page.locator('main h1')).toBeVisible()
+      await expect(page.locator('[data-block=features] h2')).toHaveCount(3)
+      await expect(page.locator('[data-block=faq] details')).toHaveCount(3)
+      await expect(page.locator('[data-block=pricing]')).toHaveCount(enabled('billing')?1:0)
+      if(enabled('billing')) await expect(page.locator('[data-block=pricing] article').first()).toBeVisible()
+      await expect(page.getByRole('contentinfo')).toBeVisible()
+      await fit(page)
     }
-    await expect(page.getByRole('contentinfo')).toBeVisible()
-    await expect(page.locator('[data-block=cta] a')).toBeVisible()
-    if((product.blocks??['faq']).includes('faq')){
-      const answers=page.locator('[data-block=faq] details');expect(await answers.count()).toBeGreaterThan(1)
-      await answers.last().locator('summary').press('Enter')
-      await expect(answers.last()).toHaveAttribute('open','')
+    for(const [url,size] of [[sample.original,sample.originalBytes],[sample.optimized,sample.optimizedBytes]] as const){
+      const asset=await page.request.get(url)
+      expect(asset.ok()).toBe(true)
+      expect((await asset.body()).length).toBe(size)
     }
-    await fit(page)
-  }
+    for (const url of ['/sitemap.xml','/llms.txt']) {
+      const body=await (await page.request.get(url)).text()
+      expect(body).toContain('/compress')
+      expect(body).toContain('/zh/compress')
+    }
+  } finally {await context.close()}
+})
+
+test('本机压缩不传文件，缩放和格式可控，下载是真实的 JPEG', async ({page})=>{
+  const sent:string[]=[]
+  page.on('request', request=>{
+    if (request.method() === 'POST') sent.push(request.url())
+  })
+  await page.goto('/')
+  await page.getByRole('link',{name:'Try the sample'}).click()
+  const download=page.getByRole('link',{name:'Download image'})
+  await expect(download).toHaveAttribute('download','coast-optimized.webp')
+  const preview=page.getByRole('img',{name:'Image comparison'})
+  await expect(preview).toBeVisible()
+  expect((await preview.boundingBox())!.height).toBeGreaterThan(150)
+  await expect(page.getByRole('slider',{name:'Drag to compare before and after'})).toBeVisible()
+  await page.getByRole('radio',{name:'JPEG'}).check()
+  await page.getByRole('spinbutton').fill('600')
+  await expect(page.getByRole('status')).toContainText('600 × 400')
+  const output=page.waitForEvent('download')
+  await download.click()
+  const saved=await output
+  expect(saved.suggestedFilename()).toBe('coast-optimized.jpg')
+  const contents=readFileSync(await saved.path())
+  expect([...contents.subarray(0,3)]).toEqual([255,216,255])
+  expect(contents.length).toBeLessThan(sample.originalBytes)
+  await page.getByRole('button',{name:'Remove image'}).click()
+  const input=page.locator('input[type=file]')
+  await input.setInputFiles({name:'wrong.jpg',mimeType:'image/jpeg',buffer:Buffer.from('not an image')})
+  await expect(page.getByRole('alert')).toBeVisible()
+  await input.setInputFiles({name:'my-private.jpg',mimeType:'image/jpeg',buffer:readFileSync('public'+sample.original)})
+  await expect(download).toHaveAttribute('download','my-private-optimized.jpg')
+  expect(sent.filter(url=>!url.endsWith('/api/events'))).toEqual([])
+  await page.setViewportSize({width:320,height:760})
+  await fit(page)
+})
+
+test('保存和应用导出预设，跨语言重读，删除后不重复扣费', async ({page,baseURL})=>{
+  test.skip(!!product.lifetime,'永久版需先核验权益')
+  const signup = await page.request.post('/api/auth/register',{headers:{Origin:baseURL!},
+    data:{name:'Thumbnail',email:randomUUID()+'@example.invalid',password:randomUUID()}})
+  expect(signup.ok()).toBe(true)
+  const balance=async()=> (await (await page.request.get('/api/state')).json()).data.balance
+  const before=await balance()
+  await page.goto('/compress')
+  await page.getByRole('spinbutton').fill('960')
+  await page.getByRole('button',{name:'New',exact:true}).click()
+  await page.getByLabel('Profile name').fill('Cover')
+  await page.getByRole('button',{name:/^Save (for|profile)/}).click()
+  const profile=page.getByRole('button',{name:/^Cover/})
+  await expect(profile).toBeVisible()
+  await page.goto('/zh/compress')
+  await profile.click()
+  await expect(page.getByRole('spinbutton')).toHaveValue('960')
+  await page.getByRole('button',{name:'删除预设 Cover'}).click()
+  await page.getByRole('alertdialog').getByRole('button').last().click()
+  await expect(profile).toHaveCount(0)
+  expect(await balance()).toBe(before - profilePrice())
 })

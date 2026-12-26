@@ -2,7 +2,8 @@ import { projectPages } from '../contracts/capabilities.ts'
 import { surfaceVisible } from '../contracts/site-presentation.ts'
 import { isChinese, localized, unprefixed } from '../locale.ts'
 import { readOnly } from './db/repo.ts'
-import { enabled, homePath, landingCopy } from '../product.ts'
+import { enabled } from '../product.ts'
+import { home } from '../site/content.ts'
 import { article as findPost, search } from './db/search.ts'
 import { showcase as searchShowcase } from './db/search.ts'
 import { publicPresentation, readPresentation } from './site-presentation.ts'
@@ -19,7 +20,7 @@ import { check, context, requestOrigin, oauthNames, sandbox, type Settings } fro
 import type { RelationalDb } from './storage.ts'
 
 const titles = new Map([
-  ['/welcome', '首页'], ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
+  ['/changelog', '更新日志'], ['/privacy', '隐私政策'], ['/terms', '服务条款'],
   ['/help', '帮助中心'], ['/cases', '使用案例'],
   ['/create', 'AI 创作台'], ['/pricing', '定价'], ['/showcase', '发现'], ['/blog', '博客'],
   ['/docs', '使用文档'],
@@ -36,8 +37,7 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   const site = current ?? publicPresentation(await readPresentation(store))
   const zh = isChinese(url.pathname)
   const path = unprefixed(url.pathname)
-  const home = homePath(site)
-  const route = path === '/' ? home : path.replace(/\/$/, '')
+  const route = path.replace(/\/$/, '') || '/'
   const available=surfaceVisible(route,site)
   async function findArticle(): Promise<Article | undefined> {
     if (available && enabled('content') && route.startsWith('/blog/')) {
@@ -49,9 +49,9 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
     return undefined
   }
   const article = await findArticle()
-  const english = new Map([['/create', 'AI Studio'], ['/welcome', 'Home'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', 'Documentation']])
+  const english = new Map([['/create', 'AI Studio'], ['/changelog', 'Changelog'], ['/privacy', 'Privacy'], ['/terms', 'Terms of service'], ['/help', 'Help center'], ['/cases', 'Use cases'], ['/pricing', 'Pricing'], ['/showcase', 'Explore'], ['/blog', 'Blog'], ['/docs', 'Documentation']])
   const page = projectPages.get(route)
-  const title = page?.title[zh ? 0 : 1] || article?.title || (route === '/welcome' ? landingCopy(site.showcaseVisible).title[zh ? 0 : 1] : (zh ? titles : english).get(route))
+  const title = page?.title[zh ? 0 : 1] || article?.title || (route === '/' ? home.title[zh ? 0 : 1] : (zh ? titles : english).get(route))
   const publicPage = available && !!title && (route !== '/create' || enabled('ai')) && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [site.brand, zh ? site.brandZh : ''].filter(Boolean).join(' ')
@@ -67,10 +67,10 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   }
   const label = publicPage ? title : accountPages[route]?.[zh ? 0 : 1]
   const heading = label ? label + ' · ' + brand : brand
-  const description = !available ? brand : page?.description[zh ? 0 : 1] || article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy(site.showcaseVisible).summary[zh ? 0 : 1] : route === '/create' && enabled('ai')
+  const description = !available ? brand : page?.description[zh ? 0 : 1] || article?.body.slice(0, 150) || (route === '/' ? home.description[zh ? 0 : 1] : route === '/create' && enabled('ai')
     ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
   const origin = requestOrigin(env, url)
-  const canonicalPath = route === home ? '/' : route
+  const canonicalPath = route
   const canonical = origin + localized(canonicalPath, zh)
   const alternates = publicPage ? [{lang:'en', href:origin + canonicalPath}, {lang:'zh-CN', href:origin + localized(canonicalPath, true)}, {lang:'x-default', href:origin + localized(canonicalPath, site.discoveryLocale === 'zh-CN')}] : []
   return { route, available, article, origin, heading, description, canonical, publicPage, alternates, zh }

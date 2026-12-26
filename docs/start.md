@@ -19,7 +19,7 @@ npm run dev
 
 | 分区 | 主要地址 | 开发入口 |
 | --- | --- | --- |
-| 公开页面 | `/`、`/pricing`、`/blog`、`/docs`、`/help` | 站点导航和对应的文件路由 |
+| 公开页面 | `/`、`/compress`、`/pricing`、`/blog`、`/docs`、`/help` | 站点导航和对应的文件路由 |
 | 认证 | `/sign-in`、`/sign-up`、`/forgot-password`、`/reset-password`、`/verify-email` | [认证页面](../src/ui/Auth.tsx) |
 | 用户中心 | `/settings` 下有 `profile`、`security`、`inbox`、`billing`、`payments`、`credits`、`redeem`、`tickets`、`affiliates`、`api-keys`，部分入口受功能开关控制 | [账户布局](../src/ui/SettingsLayout.tsx) 和各模块的 `ui.tsx` |
 | 管理后台 | `/admin` 显示概览，`/admin/users`、`/admin/orders`、`/admin/roles` 等分区可独立访问 | [后台导航和权限](../src/ui/admin-navigation.ts) |
@@ -37,6 +37,6 @@ npm run dev
 
 ## 模块入口
 
-可选模块在各自的 `src/modules/<模块名>/ui.tsx` 按 `ModuleUi` 契约提供导航、账户入口、首页和后台菜单。组件实现在同模块的 `ui/` 目录。`src/ui/routes.ts` 直接导入这些入口，管理面板与用户工具按需加载。受开关控制的页面在 `src/contracts/modules.ts` 声明对应的路由路径。新增路由或调整模块后执行 `npm run typecheck`。
+可选模块在各自的 `src/modules/<模块名>/ui.tsx` 按 `ModuleUi` 契约提供导航、账户入口和后台菜单。组件实现在同模块的 `ui/` 目录。`src/ui/routes.ts` 直接导入这些入口，管理面板与用户工具按需加载。受开关控制的页面在 `src/contracts/modules.ts` 声明对应的路由路径。新增路由或调整模块后执行 `npm run typecheck`。
 
 界面主题、组件分层与控件约定见[界面开发](ui.md)。验证范围见[验证手册](testing.md)。

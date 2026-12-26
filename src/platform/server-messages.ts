@@ -1,5 +1,13 @@
 // 平台静态提示。业务事件、积分和参数化错误由 contracts/messages.ts 管理。
 export const english: Record<string, string> = {
+  "还有进行中的任务，请完成后再删除账户": "Wait for pending tasks before deleting your account.",
+  "未读取导出预设": "Export profiles are unavailable.",
+  "请填写有效的预设名称": "Enter a valid profile name.",
+  "预设名称已存在": "That profile name is already in use.",
+  "预设已满，请先删除一项": "Delete a profile to make room for a new one.",
+  "保存费用已变化，请刷新页面": "The price changed. Refresh before saving.",
+  "请先开通会员": "Membership is required.",
+  "找不到导出预设": "Export profile not found.",
   "新文章不能指定旧版本": "Omit the revision number when creating an article.",
   "个人表必须包含 id 主键、user_id 和非空 workspace_id": "A personal table requires an id primary key, user_id, and non-null workspace_id.",
   "验证码请求过于频繁，请稍后再试": "Too many code requests. Try again later.",

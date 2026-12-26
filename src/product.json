@@ -1,6 +1,5 @@
 {
   "brand": "TenonBox",
   "brandZh": "榫盒",
-  "home": "/welcome",
-  "features": ["ai", "billing", "content", "showcase", "affiliate", "support", "agents"]
+  "features": ["billing"]
 }

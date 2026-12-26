@@ -3,6 +3,9 @@
 ## Account and usage
 This site processes email, name, password verification data, sessions and activity to authenticate you and provide account services. Your browser stores theme and language choices and session drafts. An uploaded profile image is visible only to the account that uploaded it.
 
+## Images and export profiles
+The compressor runs in your browser. It does not upload images, filenames or exported files. When you save a profile, we store its name, format, quality and size limit with your account. You can delete a profile in the compressor. Existing payment and usage records are retained.
+
 ## Transactions
 <!-- module: billing -->
 Purchases create orders, payment records and credit activity. Online payment providers process the required transaction information.

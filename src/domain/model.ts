@@ -1,3 +1,4 @@
+import type { ProjectState } from './project.ts'
 import { DomainError, failure, message, type Failure, type MessageParams, type NotificationTitle } from '../contracts/messages.ts'
 import type { TimelineContext } from '../contracts/timeline.ts'
 export type User = {
@@ -124,7 +125,7 @@ export type RedemptionClaim = {
   rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
 }
 export type Article = Owned & { cover?: string; version?: number; title: string; body: string; slug: string; category?: string; updatedAt: number }
-export type DomainState = {
+export type DomainState = ProjectState & {
   conversationSummaries?: { userId: string; items: ConversationSummary[] }
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。
   events: DomainEvent[]

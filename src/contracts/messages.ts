@@ -104,6 +104,7 @@ const labels = {
   'ledger.refund': ['订单退款，收回积分', 'Order refunded. Credits reclaimed.'],
   'ledger.refundRemaining': ['全额退款，收回本单剩余积分', 'Full refund; remaining credits from this order reclaimed.'],
   'ledger.consume': ({ amount }) => [`生成完成，已扣除预占的 ${amount} 点`, `Generation completed. ${amount} reserved credits consumed.`],
+  'ledger.usage': ({ amount }) => [`使用 ${amount} 点积分`, `Spent ${amount} credits`],
   'ledger.note': ({ name = '' }) => [name, name],
   'input.invalid': ({ name }) => [`参数 ${name} 格式不正确`, `Invalid value for ${name}.`],
 } satisfies Record<string, Copy>

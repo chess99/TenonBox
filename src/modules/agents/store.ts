@@ -59,6 +59,10 @@ export default {
     },
   },
   name: 'agents',
+  async closeAccount(q, id) {
+    q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    q.s.approvals = await q.repo.list('approvals', sql`WHERE user_id=${id} AND status='pending'`)
+  },
   queries: {
     async 'my.agents'({ q, raw, userId }) {
       return search(q.repo, 'agent.list', { limit: historySize, ...raw as Filter, userId }, false, await q.space(userId))

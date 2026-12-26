@@ -1,6 +1,5 @@
 import { lazy } from 'react'
 import { product } from '../../product'
-import { lazyRouteComponent } from '@tanstack/react-router'
 import { Boxes, CircleDollarSign, ClipboardList, Gift, LayoutDashboard, Receipt, Wallet } from 'lucide-react'
 import type { ModuleUi } from '../../ui/module'
 
@@ -12,7 +11,6 @@ export default {
     ...(!product.lifetime ? [[22, '/settings/credits', '积分明细', 'Credits', CircleDollarSign] as const] : []),
     [23, '/settings/redeem', '兑换码', 'Redeem', Gift],
   ],
-  home: { path: '/pricing', component: lazyRouteComponent(() => import('./ui/Pricing'), 'Pricing') },
   Checkout: lazy(() => import('./ui/Billing').then((m) => ({ default: m.Checkout }))),
   Overview: lazy(() => import('./ui/PeriodReport').then((m) => ({ default: m.PeriodReport }))),
   UserActions: lazy(() => import('./ui/Benefits').then((m) => ({ default: m.UserActions }))),

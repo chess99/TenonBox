@@ -74,24 +74,24 @@ function application(t: TestContext, features?: string[]): string {
   return root
 }
 
-function configure(root: string, features: string[], home = '/welcome') {
-  writeFileSync(join(root,'src/product.json'), JSON.stringify({brand:'Field Notes',brandZh:'野外手记',home,features}))
+function configure(root: string, features: string[]) {
+  writeFileSync(join(root,'src/product.json'), JSON.stringify({brand:'Field Notes',brandZh:'野外手记',features}))
 }
 
-test('产品配置校验功能依赖、首页与品牌', () => {
+test('产品配置校验功能依赖、品牌、收款与站内路径', () => {
   assert.doesNotThrow(() => validateProduct({ ...product, features: ['billing', 'ai'] }))
   assert.throws(() => validateProduct({ ...product, features: ['ai'] }), /ai 依赖 billing/)
   assert.throws(() => validateProduct({ ...product, features: ['billing', 'billing'] }), /不重复/)
   assert.throws(() => validateProduct({ ...product, features: ['unknown'] }), /有效/)
-  assert.throws(() => validateProduct({ ...product, home: '/missing' }), /首页/)
   assert.throws(() => validateProduct({ ...product, brand: ' ' }), /品牌/)
-  assert.throws(() => validateProduct({ ...product, launchCopy: { title: ['x'], summary: [] } }), /首页/)
-  assert.throws(() => validateProduct({ ...product, blocks: ['faq', 'faq'] }), /区块/)
+  assert.throws(() => validateProduct({ ...product, paymentChannels:['unknown'] }), /收款/)
+  assert.throws(() => validateProduct({ ...product, lifetime:{id:'submission',name:'A',price:100} }), /买断/)
+  assert.throws(() => validateProduct({ ...product, externalApp:{home:['//outside','/'],pricing:[],terms:[],privacy:[]} }), /路径/)
 })
 
 test('关闭全部业务后首页仍可用，接口、默认价格和索引随功能开关变化', async t => {
   const root = application(t)
-  configure(root, [], '/create')
+  configure(root, [])
   const result = checkArch(root)
   assert.equal(result.status, 0, result.stderr)
   projectCommand(root, '--input-type=module', '-e', `
@@ -104,7 +104,7 @@ test('关闭全部业务后首页仍可用，接口、默认价格和索引随�
     const { db, execute, register } = await fixture()
     const env = {TENON_SANDBOX:'true'}
     const home = await pageInfo(new URL('/zh/',origin), db, env)
-    assert.equal(home.route, '/welcome')
+    assert.equal(home.route, '/')
     assert(home.heading.includes('野外手记'))
     const api = createApi(db, env)
     const sitemap = await (await api(new Request(origin+'/sitemap.xml'))).text()

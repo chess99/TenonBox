@@ -18,6 +18,11 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 
 export default {
   name: 'billing',
+  async closeAccount(q, _id, space) {
+    const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
+      UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
+    check(!open, '请先处理待付款订单或有效订阅', 409)
+  },
   async firstAccount(q) {
     if (!q.s.domain.catalog && await prepareCatalog(q.repo, q.now)) q.s.domain.catalog = catalog(q.s.domain)
   },
@@ -33,18 +38,18 @@ export default {
   async page(q, { route, publicOnly, admin, summaryOnly }) {
     if (publicOnly) {
       if (route === '/pricing') await catalogPreview(q)
-      if (route === '/welcome') {
+      if (route === '/') {
         const items = await q.repo.list<Plan>('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
           sql`id,name,price,cny_price,credits,"interval",enabled`)
         await catalogPage(q, items, true)
       }
-      if (route && (['/pricing','/help','/sign-up','/create','/welcome'].includes(route) ||
+      if (route && (['/pricing','/help','/sign-up','/create','/'].includes(route) ||
           route === '/showcase' && enabled('showcase'))) await q.config('settings')
       return
     }
-    if (admin || route === undefined || ['/settings/billing','/pricing','/welcome'].includes(route)) await catalogPreview(q)
+    if (admin || route === undefined || ['/settings/billing','/pricing','/'].includes(route)) await catalogPreview(q)
     if (!summaryOnly && (admin || route === undefined ||
-        ['/create','/studio','/welcome','/pricing','/sign-up','/help','/showcase','/settings/billing'].includes(route)))
+        ['/create','/studio','/','/pricing','/sign-up','/help','/showcase','/settings/billing'].includes(route)))
       await q.config('settings')
   },
   queries: {

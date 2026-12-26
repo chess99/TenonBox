@@ -111,13 +111,14 @@ for (const file of files) {
     if (contract(file) && (!path || !contract(path)))
       fail(file, line, '契约层只能依赖其他契约 ' + name)
   }
-  const ui = /^src\/(ui|components|lib)\//.test(file) || moduleUi(file)
+  const ui = /^src\/(ui|components|lib|site)\//.test(file) || moduleUi(file)
   if (!ui && !/^src\/(?:modules\/[^/]+\/)?domain[./]/.test(file)) continue
-  const domainTest = !ui && /\.test\.ts$/.test(file)
+  const test = /\.test\.ts$/.test(file)
   for (const { line, name, path } of imports(file)) {
     if (!name) fail(file, line, '无法静态确定导入目标')
     else if (moduleServer(path) || matches(path, ['src/platform', 'src/providers']) || matches(name, ['drizzle-orm', ...drivers]) ||
-      (nodeOnly(name) && !(domainTest && ['node:assert/strict', 'node:test'].includes(name))) ||
+      (nodeOnly(name) && !(test && ['node:assert/strict', 'node:test'].includes(name))) ||
+      (!test && /\.test\.ts$/.test(path)) ||
       (!ui && (moduleUi(path) || matches(path, ['src/ui', 'src/components', 'src/lib']) || matches(name, domain))))
       fail(file, line, (ui ? '前端层' : '领域层') + '禁止依赖 ' + name)
   }
@@ -227,7 +228,7 @@ async function checkModules() {
 
   const routes = [...owners.routes.keys()]
   for (const path of routes) {
-    if (!/^\/[\w-]+(?:\/[\w-]+)*$/.test(path) || /^\/(?:api|_serverFn|zh|admin|sign-in|sign-up|reset-password|verify-email|forgot-password|settings(?:$|\/(?:profile|security|inbox))|welcome|docs|privacy|terms|changelog|help)(?:\/|$)/.test(path))
+    if (!/^\/[\w-]+(?:\/[\w-]+)*$/.test(path) || /^\/(?:api|_serverFn|zh|admin|sign-in|sign-up|reset-password|verify-email|forgot-password|settings(?:$|\/(?:profile|security|inbox))|docs|privacy|terms|changelog|help)(?:\/|$)/.test(path))
       issue(path, '无效或占用系统入口的模块路由')
     if (!files.has(routePath(path))) issue(path, '缺少所属模块的页面文件')
   }

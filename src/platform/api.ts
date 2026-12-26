@@ -8,7 +8,7 @@ import { readOnly } from './db/repo.ts'
 import { checkOwner } from './identity/owner.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
-import { enabled, homePath } from '../product.ts'
+import { enabled } from '../product.ts'
 import { provider } from '../providers/index.ts'
 import { action, identify, permitted } from './actions.ts'
 import { finishCredentialUsage } from './actions.ts'
@@ -96,8 +96,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
         paths.push('/blog', '/cases')
         for (const post of await readOnly(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
-      const home = homePath(site)
-      const pages = ['/', ...paths.filter(path => path !== home)]
+      const pages = ['/', ...paths]
       const locales = (path:string) => [origin + path, origin + '/zh' + path]
       if (path === '/robots.txt') {
         const privatePages = ['/admin','/settings','/settings/profile','/settings/billing','/settings/api-keys','/settings/affiliates','/studio','/settings/inbox','/verify-email','/reset-password','/settings/tickets','/sign-in','/sign-up','/forgot-password']

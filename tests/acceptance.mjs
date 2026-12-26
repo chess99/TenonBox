@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { enabled } from '../src/product.ts'
+import { profilePrice } from '../src/site/profiles.ts'
 import { operationOwners } from '../src/contracts/modules.ts'
 
 const requires = (...features) => ({ skip: !features.every(enabled) })
@@ -164,6 +165,21 @@ test('TenonBox • 本机独立验收', async t => {
     await buyer.do('billing.cancel')
     assert.equal((await read()).subscription?.status,'canceled')
     assert.equal((await read()).balance,before+300)
+  })
+  await t.test('站点自有导出预设使用相同的账户、交易和幂等约束',requires('image-profiles'),async () => {
+    const before=(await read()).balance
+    const input={name:'Article banner',maxEdge:1200,quality:72,format:'webp'}
+    const key=randomUUID(), payload={...input,expectedCost:profilePrice()}
+    await visitor.do('imageProfile.save',payload,reject)
+    const receipt=await buyer.do('imageProfile.save',payload,{key})
+    assert.deepEqual(await buyer.do('imageProfile.save',payload,{key}),receipt)
+    const id=receipt.id
+    await admin.do('imageProfile.remove',{id},reject)
+    assert.deepEqual(await admin.do('imageProfile.list'),{items:[]})
+    assert.deepEqual(await buyer.do('imageProfile.list'),{items:[{...input,id}]})
+    await buyer.do('imageProfile.remove',{id})
+    assert.deepEqual(await buyer.do('imageProfile.list'),{items:[]})
+    assert.equal((await read()).balance,before-profilePrice())
   })
   let ticketId
   await t.test('工单双向沟通', requires('support'), async () => {

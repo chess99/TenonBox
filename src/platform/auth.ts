@@ -1,3 +1,4 @@
+import { moduleStores } from './modules.ts'
 import { discardObject, type FileStores } from './media-files.ts'
 import { aliveAt, sessionId } from './identity/session.ts'
 import { sign } from './identity/bridge.ts'
@@ -175,12 +176,7 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
     const [fresh] = await q.repo.rows(sql`SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${id}
       AND created_at>=${aliveAt(q.repo.pg,q.now-15*60000)}`)
     check(fresh, '请重新登录后再删除账户', 401)
-    const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
-      UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
-    check(!open, '请先处理待付款订单或有效订阅', 409)
-    check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
-      '请先处理待结算的提现',409)
-    q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    for (const module of moduleStores) await module.closeAccount?.(q, id, space)
     q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
     // 部分部署的外键未声明级联删除。子记录按实际行数核对并与身份一并提交。
     for (const table of ['identity_sessions','identity_accounts']) {
@@ -202,6 +198,10 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
     s.disabled[user.id] = Date.now()
     s.codes = []
     for (const token of s.agents) token.revokedAt = Date.now()
+    for (const approval of s.approvals) {
+      approval.status = 'rejected'
+      approval.decidedAt = Date.now()
+    }
     record(s,user.id,'auth.deleted')
     return prior
   },{workspaces:[]})

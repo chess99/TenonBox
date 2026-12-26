@@ -35,8 +35,9 @@ import { bool, operation, str } from './operation.ts'
 import { page } from './query.ts'
 
 type Review = { id: string; userId: string; body: string; createdAt: number }
+export type ProjectState = { reviews?: Review[] }
 export function reviews(state: DomainState) {
-  return (state as DomainState & { reviews?: Review[] }).reviews ??= []
+  return state.reviews ??= []
 }
 
 export const projectDomain: TenonModule[] = [{
@@ -270,7 +271,7 @@ try {
   copyApp(root)
   for (const file of starters) assert(existsSync(path(file)), '缺少项目扩展入口 ' + file)
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
-  const product = {brand:'Review',brandZh:'评价',home:'/welcome',features:['agents','support']}
+  const product = {brand:'Review',brandZh:'评价',features:['agents','support']}
   writeFileSync(path('src/product.json'), JSON.stringify({...product,features:['agents']}))
   const missing = spawnSync(process.execPath, ['scripts/check-arch.mjs'], {cwd:root,encoding:'utf8',windowsHide:true})
   assert.equal(missing.status,1)
@@ -280,7 +281,7 @@ try {
   mkdirSync(path(moduleDir), { recursive:true })
   const implementation = files['src/domain/project.ts'].replaceAll("from './", "from '../../domain/")
   writeFileSync(path(moduleDir + '/domain.ts'), implementation)
-  writeFileSync(path('src/domain/project.ts'), "export { projectDomain, reviews } from '../modules/reviews/domain.ts'\n")
+  writeFileSync(path('src/domain/project.ts'), "export { projectDomain, reviews, type ProjectState } from '../modules/reviews/domain.ts'\n")
   mkdirSync(dirname(path(nested)))
   writeFileSync(path(nested), schema)
   writeFileSync(path('src/routes/{-$locale}.reviews.tsx'), `import { createFileRoute } from '@tanstack/react-router'

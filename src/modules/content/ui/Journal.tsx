@@ -3,7 +3,7 @@ import { surfaceVisible } from '../../../contracts/site-presentation'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from '../../../ui/navigation'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
-import { enabled, product } from '../../../product'
+import { enabled } from '../../../product'
 import { DocumentPage, paperStyle } from '../../../components/blocks/document-page'
 import { ChoiceField, SearchField } from '../../../components/blocks/editorial-fields'
 import { Button, buttonVariants } from '../../../components/ui/button'
@@ -119,7 +119,7 @@ export function Journal() {
   const hero = site.marketing, lang = Number(en)
   return <DocumentPage title={t('博客', 'Blog')} action={enabled('showcase') && appearance.showcaseVisible &&
     <Link className={buttonVariants({variant:'outline'})} to="/showcase">{t('发现项目', 'Explore projects')}<ArrowRight/></Link>}>
-    {product.home === '/blog' && hero.enabled && !query && !category &&
+    {hero.enabled && !query && !category &&
       <section className="relative isolate grid min-h-52 grid-cols-[minmax(0,1fr)_24%] items-center gap-4 overflow-hidden rounded-card border border-border bg-accent p-5 sm:min-h-64 sm:px-10">
         <div className="grid min-w-0 gap-4">
           <h2 className="text-2xl leading-tight font-bold tracking-tight sm:text-4xl">{hero.title[lang]}</h2>

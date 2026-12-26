@@ -2,3 +2,11 @@ TenonBox
 Copyright 2026 TenonBox contributors
 
 This product includes software developed by TenonBox contributors.
+
+The Latin font subset in public/fonts/manrope-latin.woff2 is Manrope,
+Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope).
+Distributed under the SIL Open Font License 1.1. See public/fonts/Manrope-OFL.txt.
+Source: @fontsource-variable/manrope 5.3.2.
+
+The sample coastal photograph was generated for TenonBox with OpenAI image
+generation. Both sample encodings are included as replaceable demo assets.

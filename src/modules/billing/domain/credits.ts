@@ -70,17 +70,29 @@ export function grant(s: DomainState, userId: string, now: number, amount: numbe
   offset(s, userId, now)
 }
 
-export function deduct(s: DomainState, userId: string, now: number, amount: number, reason: string) {
+function debit(s: DomainState, userId: string, now: number, amount: number, spent: boolean) {
+  check(Number.isSafeInteger(amount) && amount > 0, failure('error.credits.unavailable'))
   expire(s, now)
   check(wallet(s, userId, now).balance >= amount, failure('error.credits.unavailable'), 409)
   let remaining = amount
   for (const lot of available(s, userId)) {
     const take = Math.min(remaining, lot.remaining)
     lot.remaining -= take
+    if (spent) lot.spent += take
     remaining -= take
     if (!remaining) break
   }
   check(remaining === 0, failure('error.credits.unavailable'), 409)
+}
+
+// 已在当前事务中交付的业务可以直接消费积分。外部异步任务仍应使用预占和结算。
+export function consume(s: DomainState, userId: string, now: number, amount: number, sourceId: string) {
+  debit(s, userId, now, amount, true)
+  record(s, userId, now, 'consume', -amount, message('ledger.usage', {amount}), sourceId)
+}
+
+export function deduct(s: DomainState, userId: string, now: number, amount: number, reason: string) {
+  debit(s, userId, now, amount, false)
   const id = crypto.randomUUID()
   record(s, userId, now, 'deduct', -amount, message('ledger.note', { name: reason }), id)
   return id

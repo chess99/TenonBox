@@ -1,1 +1,30 @@
-{}
+{
+  "image-profiles": {
+    "version": 1,
+    "deps": [],
+    "routes": [
+      "/compress"
+    ],
+    "tables": [
+      "image_profiles"
+    ],
+    "operations": [
+      "imageProfile.list",
+      "imageProfile.save",
+      "imageProfile.remove"
+    ],
+    "publicPages": [
+      {
+        "path": "/compress",
+        "title": [
+          "图片压缩",
+          "Image compressor"
+        ],
+        "description": [
+          "在浏览器中压缩 JPG、PNG 和 WebP，调整画质并导出。",
+          "Resize and compress JPG, PNG, and WebP files locally in your browser."
+        ]
+      }
+    ]
+  }
+}

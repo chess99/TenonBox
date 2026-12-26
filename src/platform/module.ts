@@ -34,6 +34,8 @@ export type ModuleQuery = (request: {
 
 export interface ModuleStore {
   firstAccount?(q: Selection): Promise<void>
+  // 即使入口已关闭，也要处理已有账户的未结业务和用户数据。
+  closeAccount?(q: Selection, userId: string, workspace: string): Promise<void>
   page?(q: Selection, request: { route?: string; publicOnly: boolean; admin: boolean; summaryOnly: boolean }): Promise<void>
   workspace?(q: Selection, view: WorkspaceView): Promise<void>
   creditHolds?: {

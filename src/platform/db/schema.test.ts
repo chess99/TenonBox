@@ -19,7 +19,7 @@ import { HttpError } from '../storage.ts'
 import { Selection } from './select.ts'
 import { identityDatabase } from '../identity/transaction.ts'
 import { access, readOnly, table } from './repo.ts'
-import { inspectMigrations, migrations } from './migrations.ts'
+import { inspectMigrations, migrations, projects } from './migrations.ts'
 import { connectD1, openD1, sqliteQuery, type RelationalDb } from './runtime.ts'
 import { openPostgres, openSQLite } from './runtime.node.ts'
 import * as pg from './schema.pg.ts'
@@ -435,7 +435,11 @@ test('Hyperdrive pools belong to one invocation, including streams and deferred 
   const pools = new Set<Pool>()
   t.mock.method(Pool.prototype, 'query', async function(this: Pool) {
     assert(!pools.has(this)); pools.add(this); opened++
-    return { rows: [{ env_mode:'sandbox', schema_version:schemaVersion, indexes_ready:true, applied:migrations.map(m => m.id) }] }
+    return { rows: [{ env_mode:'sandbox', schema_version:schemaVersion, indexes_ready:true, applied:migrations.map(m => m.id),
+      project_fields: [
+        ...migrations.map(m=>({table_name:null, column_name:m.id})),
+        ...projects.flatMap(p=>p.tables.flatMap(t=>t.columns.map(column_name=>({table_name:t.table,column_name})))),
+      ] }] }
   })
   t.mock.method(Pool.prototype, 'end', async function(this: Pool) { pools.delete(this); ended++ })
   assert.throws(db, /scope/)

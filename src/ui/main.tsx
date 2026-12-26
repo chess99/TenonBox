@@ -7,7 +7,7 @@ import { Header } from '../components/blocks/navigation'
 import '../styles/globals.css'
 import { unprefixed } from '../locale'
 import { surfaceVisible } from '../contracts/site-presentation'
-import { enabled, homePath } from '../product'
+import { enabled } from '../product'
 import { uiModules } from './routes'
 import { Busy, Context, request, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { ConfirmationProvider } from '../components/ui/confirmation'
@@ -33,14 +33,14 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
   useEffect(() => {
     if(lastMetric.current===reportPath || (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl === true) return
     lastMetric.current=reportPath
-    const event = ({ '/':'public_home','/welcome':'public_home','/pricing':'public_pricing',
+    const event = ({ '/':'public_home','/pricing':'public_pricing',
       '/docs':'public_docs','/blog':'public_blog','/showcase':'public_showcase' } as Record<string,string>)[reportPath]
     if(!event) return
     void fetch('/api/events',{method:'POST',credentials:'same-origin',keepalive:true,
       headers:{'content-type':'application/json'},body:JSON.stringify({event})}).catch(()=>{})
   },[reportPath])
 
-  const path = reportPath.replace(/\/$/, '') || homePath(state.site)
+  const path = reportPath.replace(/\/$/, '') || '/'
   const en = !initialChinese
   const [theme, color] = useState('light')
   const [toast, notify] = useState('')
@@ -72,7 +72,7 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
     try {
       const result = await request(name.includes('/') ? name : 'actions/' + name, params)
       // Authentication navigates immediately. The destination will read the new cookie.
-      if (!['auth/login', 'auth/register', 'auth/logout', 'auth/one-tap', 'auth/reset', 'auth/verify', 'auth/forgot'].includes(name)) {
+      if (!['auth/login', 'auth/register', 'auth/logout', 'auth/delete', 'auth/one-tap', 'auth/reset', 'auth/verify', 'auth/forgot'].includes(name)) {
         await refresh()
       }
       let notifySuccess = !then && !result.pending

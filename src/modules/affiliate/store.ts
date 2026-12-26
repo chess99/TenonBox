@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { check } from '../../platform/model.ts'
 import type { ModuleQuery, ModuleStore } from '../../platform/module.ts'
 import { commissionTotals, commissions } from './platform/db/commissions.ts'
 import { affiliateLines, payoutExport } from './platform/db/affiliate-lines.ts'
@@ -11,6 +12,10 @@ const lines: ModuleQuery = ({ q, raw }) => affiliateLines(q.repo, raw as Filter,
 
 export default {
   name: 'affiliate',
+  async closeAccount(q, _id, space) {
+    check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
+      '请先处理待结算的提现',409)
+  },
   async workspace(q, { id, workspace, needs, first }) {
     if (!needs('/settings/affiliates')) return
     await commissionTotals(q, id, workspace)

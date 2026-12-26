@@ -3,11 +3,13 @@
 </p>
 <h1 align="center">TenonBox 榫盒</h1>
 
-**一套为独立开发者和 AI 编程设计的开源 SaaS 启动模板，让开发者专注于自己的产品，在一天内完成从想法到上线。**
+**面向独立开发者和 AI 编程的开源 SaaS 启动模板。**
 
-克隆仓库即可在同一份源码上迭代。换掉示例首页，接入自己的核心功能，复用账户、支付、订阅、积分和管理后台。项目基于 TanStack Start、React 和 TypeScript，采用 [Apache-2.0 许可](LICENSE)。
+克隆后即可运行一套双语应用。首页演示图片压缩，访客在浏览器里免费处理图片，登录后可用积分保存跨设备预设。把示例换成自己的业务，继续使用账户、支付、订阅、积分和管理后台。项目基于 TanStack Start、React 和 TypeScript，采用 [Apache-2.0 许可](LICENSE)。
 
 [本机启动](#本机启动) · [定制产品](#定制产品) · [验证与部署](#验证与部署) · [接收上游修复](#接收上游修复) · [设计哲学与上线目标](DESIGN-PHILOSOPHY.md)
+
+![TenonBox 默认示例的中文首页，支持拖动比较压缩前后的图片](docs/images/home.webp)
 
 ## 本机启动
 
@@ -24,24 +26,27 @@ npm run dev
 
 ## 定制产品
 
-先确定访客打开网站后要完成的第一个动作，再决定保留哪些功能。例如，做一个付费图片压缩站，可以把首页换成上传区，在自己的业务代码里处理图片，复用现有的注册、会员和收款流程。
+先从 [src/site](src/site) 改起。这里放可直接替换的首页、定价、示例工具和产品文案。首个业务写入可以对照[云端导出预设](docs/product.md#示例业务)和[配套测试](src/platform/project.test.ts)。
 
 | 想改什么 | 从哪里开始 |
 | --- | --- |
-| 品牌与首页 | [src/product.json](src/product.json) 设置 `brand`、`brandZh`、`home`。默认首页是 [Launch.tsx](src/ui/Launch.tsx)，可直接替换组件 |
+| 品牌与首页 | [src/product.json](src/product.json) 设置 `brand` 和 `brandZh`，修改 [Home.tsx](src/site/Home.tsx) 和 [content.ts](src/site/content.ts) |
 | 图标与分享图 | 替换 [tenon.svg](public/tenon.svg) 和 [social.svg](public/social.svg)，参见[品牌素材](docs/ui.md#品牌素材) |
+| 定价与赠点 | [catalog.ts](src/site/catalog.ts) 提供新站初始报价和注册赠点，[Pricing.tsx](src/site/Pricing.tsx) 负责展示。已有站点在后台调整 |
 | 业务开关 | 编辑 `features`。例如只做付费会员和客服，保留 `["billing", "support"]`。运行 `npm run doctor` 检查依赖 |
 | 页面与内容 | [src/routes](src/routes) 是文件路由，[src/documents](src/documents) 放双语文档，[site.json](src/ui/site.json) 提供示例内容 |
 | 业务与数据 | 在 [src/modules](src/modules) 直接改业务。新增操作、表和权限可参照[评价模块示例](docs/product.md#自有业务模块) |
 | 样式 | 编辑 [globals.css](src/styles/globals.css)，复用 [UI 组件](src/components/ui) |
 
-仓库默认开启全部内置模块，方便体验。修改 `features` 后重启开发服务或重新构建。停用功能会保留源码、依赖和历史数据。`src/product.json` 随前端公开，密钥请放在服务端。详见[产品配置与业务开发](docs/product.md)。
+仓库默认只启用内置计费。选择博客、客服、AI、推广、投稿或机器访问时，按[功能开关](docs/product.md#功能开关)添加对应项。修改 `features` 后重启开发服务或重新构建。停用功能会保留源码、依赖和历史数据。`src/product.json` 随前端公开，密钥请放在服务端。详见[产品配置与业务开发](docs/product.md)。
 
 使用 AI 编程时，可以从[立项和首跑指南](skills/tenon-project-kickoff/SKILL.md)开始，结合[开发约定](AGENTS.md)实现和验证自己的业务。
 
 ## 验证与部署
 
-默认配置下，可以用[创作台](http://127.0.0.1:5173/zh/create)体验一次沙盒交易。新账户有 30 点，生成一张海报后剩 26 点。在[定价页](http://127.0.0.1:5173/zh/pricing)购买 Spark 后，余额变为 126 点。在后台全额退款后，余额应回到 26 点。
+1. 打开[图片压缩](http://127.0.0.1:5173/zh/compress?sample=coast)，调整画质后下载，图片留在浏览器中。
+2. 注册后回到压缩页，新建一个云端预设。按示例配置，新账户的 30 积分会变为 20。
+3. 在[定价页](http://127.0.0.1:5173/zh/pricing)购买一次 Spark，确认模拟付款。核对[订单](http://127.0.0.1:5173/zh/settings/payments)和[积分](http://127.0.0.1:5173/zh/settings/credits)，余额应为 120。后台全额退回这笔未使用的订单后，余额应回到 20。
 
 运行自动化验收前，先用 `npx playwright install chromium` 安装浏览器，或按[验证手册](docs/testing.md#本机验收)指定本机 Chrome。
 
@@ -54,7 +59,9 @@ npm run build:worker
 npm run test:e2e
 ```
 
-Node/Docker 使用 Nitro，构建后执行 `npm start`。Cloudflare Workers 可用 `npm run worker:dev` 在本机预览。上线前按[部署指南](docs/deployment.md)和[配置检查](docs/operations.md)准备独立的生产数据库、关闭沙盒，并核验所用的外部服务。外部服务依照各自条款计费。
+用 `npm run test:domain` 快速验证纯业务逻辑，维护模板时用 `npm run verify:all` 在隔离副本覆盖全部内置功能。
+
+Node/Docker 使用 Nitro，生产环境先执行 `npm run db -- migrate`，确认目标库就绪后执行 `npm start`。Cloudflare Workers 可用 `npm run worker:dev` 在本机预览。上线前按[部署指南](docs/deployment.md)和[配置检查](docs/operations.md)准备独立的生产数据库、关闭沙盒，并核验所用的外部服务。外部服务依照各自条款计费。
 
 ## 接收上游修复
 

@@ -12,8 +12,8 @@ declare global {interface Window {
   clarity?:Command; gtag?:Command; dataLayer?:unknown[]
   __tcfapi?:(cmd:string,ver:2,cb:(value:Tcf,ok:boolean)=>void,id?:number)=>void
 }}
-const marketing=/^\/(?:zh\/)?(?:welcome\/?|$)$/
-const counts=new Set(['/welcome','/blog','/showcase','/cases','/pricing','/help','/docs','/terms','/privacy','/changelog'])
+const marketing=/^\/(?:zh\/?)?$/
+const counts=new Set(['/','/blog','/showcase','/cases','/pricing','/help','/docs','/terms','/privacy','/changelog'])
 function script(src:string) {
   const el=document.createElement('script'); el.async=true; el.src=src; el.referrerPolicy='no-referrer'; if(src.startsWith('https://pagead2.')) el.crossOrigin='anonymous'; document.head.append(el)
   return el
@@ -42,7 +42,7 @@ export function connect(s:Integrations, consent:Choice, path:string, guest:boole
   // Narrow opt-in scope: never attach session replay/ad tags to an interactive,
   // signed-in, parameterized, or private page. No user identifiers are passed.
   const from=document.referrer?new URL(document.referrer):null
-  if(guest && path==='/welcome' && marketing.test(location.pathname) && !location.search && !location.hash &&
+  if(guest && path==='/' && marketing.test(location.pathname) && !location.search && !location.hash &&
     (!from || (from.origin===location.origin && marketing.test(from.pathname) && !from.search && !from.hash))) {
     if(consent.ga4 && s.ga4Id) {
       useGlobal(); window.dataLayer??=[]

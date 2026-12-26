@@ -4,15 +4,9 @@ import { check, day, log, owned, requireItem } from "../../../domain/model.ts"
 import type { DomainState, Plan } from "../../../domain/model.ts"
 import { bool, int, operation, str } from "../../../domain/operation.ts"
 import { grant } from "./credits.ts"
+import { defaults, plans } from '../../../site/catalog.ts'
 
-const plans = [
-  { id: "spark", name: "Spark", price: 900, credits: 100, interval: "once" },
-  { id: "studio-month", name: "Studio", price: 1900, credits: 300, interval: "month" },
-  { id: "studio-year", name: "Studio", price: 19000, credits: 3600, interval: "year" },
-] as const
-const submissionPrice = 500
-
-export const settings = (s: DomainState) => s.settings ?? { signupCredits: product.lifetime ? 0 : 30, signupDays: 30, submissionPrice }
+export const settings = (s: DomainState) => s.settings ?? { ...defaults, signupCredits: product.lifetime ? 0 : defaults.signupCredits }
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
   const single = product.lifetime
   const list: Plan[] = s.catalog ?? (single

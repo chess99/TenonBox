@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { useConfirmation } from '../components/ui/confirmation'
 import { Check } from 'lucide-react'
 import { enabled, product } from '../product'
 import { Button } from '../components/ui/button'
@@ -121,9 +123,35 @@ export function Security() {
           {accountMail === 'unavailable' ? <Alert>{t(unavailableZh, unavailableEn)}</Alert> :
             <Link className={textLink} to="/forgot-password">{t('通过邮箱设置初始密码', 'Set your first password by email')}</Link>}
         </section>}
+        {product.selfServiceDeletion && <DeleteAccount />}
       </div>
     </Layout>
   )
+}
+
+function DeleteAccount() {
+  const {state:{user,permissions}, t, en, run, busy} = useUi('auth/delete')
+  const [email, setEmail] = useState('')
+  const ask = useConfirmation()
+  if (!user || user.role === 'admin' || permissions?.length) return null
+  return <form className={panel} onSubmit={async e=>{
+    e.preventDefault()
+    if (busy || email.trim().toLowerCase()!==user.email) return
+    if (await ask(t('永久删除账户并退出所有会话？此操作无法撤销。','Permanently delete this account and end all sessions? This cannot be undone.')))
+      await run('auth/delete',{email},()=>location.replace(en?'/':'/zh/'))
+  }}>
+    <h2 className={heading}>{t('删除账户','Delete account')}</h2>
+    <p className="text-muted-foreground">{t(
+      '删除后无法恢复账户。历史交易和审计记录会保留。请在登录后 15 分钟内输入当前邮箱确认。',
+      'Your account cannot be restored. Transaction and audit records are retained. Enter your email within 15 minutes of signing in.'
+    )}</p>
+    <label className={field}>{t('确认邮箱','Confirm email')}
+      <Input value={email} onChange={event=>setEmail(event.target.value)} type="email" autoComplete="off" required />
+    </label>
+    <Button type="submit" variant="destructive" disabled={busy || email.trim().toLowerCase()!==user.email}>
+      {t('删除账户','Delete account')}
+    </Button>
+  </form>
 }
 
 export function AccountOverview() {
