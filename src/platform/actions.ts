@@ -1,3 +1,4 @@
+import { DomainError } from '../contracts/messages.ts'
 import { moduleStores } from './modules.ts'
 import { requestLanguage, localizedResults } from './request-locale.ts'
 import { siteHealth } from './site-health.ts'
@@ -139,7 +140,7 @@ export async function action(store: RelationalDb, env: Settings, req: Request, n
       await attempted('read').catch(()=>console.warn('Read audit unavailable'))
     return result
   } catch (error) {
-    await attempted(error instanceof HttpError && error.status<500?'failed':'unknown').catch(()=>console.warn('Attempt audit unavailable'))
+    await attempted((error instanceof HttpError || error instanceof DomainError) && error.status<500?'failed':'unknown').catch(()=>console.warn('Attempt audit unavailable'))
     throw error
   }
 }

@@ -23,6 +23,8 @@ test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退�
   await open("stripe")
   assert.equal(mock.mock.callCount(), 1)
   await assert.rejects(open("creem"))
+  const diagnostics: string[] = []
+  t.mock.method(console, 'error', (line: string) => diagnostics.push(line))
   const event = (type: string, data: object, key = "stripe-hook", age = 0) => {
     const raw = { type, livemode: false, data: { object: { currency: "usd", payment_intent: "pi_1", ...data } } }
     const time = Math.floor(Date.now() / 1000) - age
@@ -34,7 +36,12 @@ test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退�
   const undo = () => event("charge.refunded", { refunded: true, amount_refunded: 900, amount: 900 })
   await assert.rejects(event(name, paid, "forged"))
   await assert.rejects(event(name, paid, undefined, 1000))
-  await assert.rejects(event(name, { ...paid, amount_total: 1 }))
+  await assert.rejects(event(name, { ...paid, amount_total: 1 }), { status:409 })
+  assert.deepEqual(diagnostics.map(line => {
+    const { status, reason } = JSON.parse(line)
+    return [status, reason]
+  }), [[400,'signature'],[400,'request'],[409,'conflict']])
+  assert.ok(diagnostics.every(line => !line.includes(orderId) && !line.includes('stripe-hook')))
   await assert.rejects(event(name, { ...paid, id: "other" }))
   await assert.rejects(undo())
   assert.equal(state().balance, 30)
