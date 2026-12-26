@@ -7,7 +7,13 @@ export function Footer() {
   const { path,t,en,state:{site,user} }=useUi()
   if(path==='/chat' && !site.integrations) return null
   return <footer className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-5 pt-7 pb-9 sm:px-9 lg:px-12 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
-    <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{site.brand}</b>
+    <div className="mr-auto flex min-w-0 flex-col items-start max-[720px]:w-full">
+      <b className="max-w-full text-base font-bold tracking-tight text-foreground [overflow-wrap:anywhere]">{site.brand}</b>
+      {product.showPoweredBy && <a href="https://github.com/chess99/TenonBox" target="_blank" rel="noopener noreferrer nofollow"
+        lang="en" className="inline-flex min-h-6 items-center text-xs hover:text-foreground hover:underline underline-offset-4">
+        Powered by TenonBox
+      </a>}
+    </div>
     {product.externalApp ? <>
       {enabled('support') && <Link to="/settings/tickets">{t('联系客服','Support')}</Link>}
       <a href={product.externalApp.privacy[en?1:0]}>{t('隐私政策','Privacy')}</a>

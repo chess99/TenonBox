@@ -1,5 +1,6 @@
 {
   "brand": "TenonBox",
   "brandZh": "榫盒",
+  "showPoweredBy": true,
   "features": ["billing"]
 }
