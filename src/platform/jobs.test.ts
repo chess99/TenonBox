@@ -85,6 +85,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
       proc.once('exit', () => { clearTimeout(timer); fail(Error(errors)) })
     })
   }
+  await (await sqliteStore(root,'production','migrate')).close()
   await start()
   const post = (path:string, data:object, cookie='') => fetch(origin + '/api/' + path, {
     method:'POST', headers:{ ...jsonHeaders,origin,cookie,'idempotency-key':crypto.randomUUID() }, body:JSON.stringify(data),

@@ -4,7 +4,8 @@ import { sqliteStore } from './local.ts'
 import { sql } from 'drizzle-orm'
 import { modules } from '../contracts/modules.ts'
 import type { Feature } from '../product.ts'
-import { reconcileModules, read as select } from './db/select.ts'
+import { reconcileModules } from './db/reconcile.ts'
+import { read as select } from './db/select.ts'
 import type { RelationalDb } from './storage.ts'
 import { available } from './features.ts'
 
@@ -21,7 +22,7 @@ export const identityTestConfig = { BETTER_AUTH_SECRET: crypto.randomUUID()+cryp
 export const person = { email: 'owner@example.org', name: '橙子', password: 'Unique-Password-For-Tests' }
 export const other = { ...person, email: 'user@example.org' }
 export async function fixture(env: Settings = { TENON_SANDBOX: 'true' }) {
-  const db = await sqliteStore(':memory:', env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')
+  const db = await sqliteStore(':memory:', env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production', 'migrate')
   return fixtureDb(db,env)
 }
 export function fixtureDb<T extends RelationalDb>(db:T, env:Settings) {

@@ -17,7 +17,7 @@ import { origin, person, other } from '../../../platform/fixtures.ts'
 for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) test(backend+'：'+provider+' 支付回跳与全额退款跨重启只发起一次',{ skip:!enabled('billing') },async t=>{
   const dir=mkdtempSync(join(tmpdir(),'tenon-merchant-refund-'))
   const proxy=backend==='local-d1'?await(await import('wrangler')).getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]}):undefined
-  const open=async()=>proxy?openD1(proxy.env.DB,'production'):sqliteStore(dir,'production')
+  const open=async()=>proxy?openD1(proxy.env.DB,'production'):sqliteStore(dir,'production', 'migrate')
   const close=async(db:RelationalDb)=>{if ('close' in db) await(db as Awaited<ReturnType<typeof sqliteStore>>).close()}
   let db=await open()
   t.after(async()=>{await close(db);await proxy?.dispose();rmSync(dir,{recursive:true,force:true})})
@@ -89,7 +89,7 @@ for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) tes
 
 test('Creem 真实 SQLite：按已付账期开单、重开后保留续费绑定并按指定期全退', {skip:!enabled('billing')},async t=>{
   const dir=mkdtempSync(join(tmpdir(),'tenon-creem-cycle-'))
-  let db=await sqliteStore(dir,'production')
+  let db=await sqliteStore(dir,'production', 'migrate')
   t.after(async()=>{await db.close();rmSync(dir,{recursive:true,force:true})})
   const env={BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(),APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'test',CREEM_WEBHOOK_SECRET:'testhook',CREEM_RECURRING_PRODUCTS:'{"studio-month":"p"}'}
   let api=createApi(db,env)
@@ -125,7 +125,7 @@ test('Creem 真实 SQLite：按已付账期开单、重开后保留续费绑定�
   }
   assert.equal((await event('t2',mid,until)).status,409)
   const firstR=await event('t1',begin,mid);assert.equal(firstR.status,200,await firstR.text())
-  await db.close();db=await sqliteStore(dir,'production');api=createApi(db,env)
+  await db.close();db=await sqliteStore(dir,'production', 'migrate');api=createApi(db,env)
   const second=await event('t2',mid,until);assert.equal(second.status,200,await second.text())
   assert.equal((await event('t2',mid,until)).status,200)
   const workspace=async()=>(await(await send('actions/workspace.read',{},b)).json())
@@ -148,7 +148,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
     ALIPAY_PUBLIC_KEY:gateway.publicKey,WECHAT_APP_ID:'wxapp',WECHAT_MCH_ID:'3100',WECHAT_CERT_SERIAL:'ABCDEF',WECHAT_PRIVATE_KEY:merchant.privateKey,
     WECHAT_PUBLIC_KEY_ID:'PUB_KEY_ID_TST',WECHAT_PUBLIC_KEY:gateway.publicKey,WECHAT_API_V3_KEY:v3}
   const dir=mkdtempSync(join(tmpdir(),'tb-domestic-'+channel))
-  let db=await sqliteStore(dir,'production'),api=createApi(db,env)
+  let db=await sqliteStore(dir,'production', 'migrate'),api=createApi(db,env)
   t.after(async()=>{await db.close();rmSync(dir,{recursive:true,force:true})})
   const send=(route:string,obj:object,cookie='')=>api(new Request(origin+'/api/'+route,{method:'POST',headers:{origin,cookie,
     'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify(obj)}))
@@ -226,7 +226,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
   grossOK=false;assert.equal((await refund('submit')).status,409);assert.equal(posts,0);grossOK=true
   const checked=await rec('check');assert.equal(checked.currency,'CNY');assert.equal(checked.amount,6001);assert.equal(checked.state,'none')
   await Promise.all([refund('submit'),refund('submit')]);assert.equal(posts,1)
-  await db.close();db=await sqliteStore(dir,'production');api=createApi(db,env)
+  await db.close();db=await sqliteStore(dir,'production', 'migrate');api=createApi(db,env)
   assert.equal((await rec('record')).state,'unknown')
   assert.equal((await rec('submit')).state,'unknown');phase='processing'
   assert.equal((await rec('submit')).state,channel==='wechat'?'pending':'review')
@@ -236,7 +236,7 @@ for(const channel of ['alipay','wechat'] as const)test('人民币 '+channel+'：
 })
 
 test('Creem 单次订单处理状态跨请求保留，全退先到时不发放积分或佣金', {skip:!enabled('billing')}, async t=>{
-  const db=await sqliteStore(':memory:','production')
+  const db=await sqliteStore(':memory:','production', 'migrate')
   t.after(()=>db.close())
   const env={BETTER_AUTH_SECRET:crypto.randomUUID(),APP_URL:origin,PAYMENT_TEST_MODE:'true',CREEM_API_KEY:'only-fixture',
     CREEM_WEBHOOK_SECRET:'only-fixture-hook',CREEM_PRODUCTS:'{"spark":"prod_once"}'}

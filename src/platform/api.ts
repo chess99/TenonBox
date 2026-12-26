@@ -5,7 +5,8 @@ import { requestLanguage, errorText } from './request-locale.ts'
 import { article, search } from './db/search.ts'
 import { showcase as searchShowcase } from './db/search.ts'
 import { readOnly } from './db/repo.ts'
-import { read, write, reconcile } from './db/select.ts'
+import { checkOwner } from './identity/owner.ts'
+import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { enabled, homePath } from '../product.ts'
 import { provider } from '../providers/index.ts'
@@ -48,8 +49,9 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
   }
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   installLookup(store,env,req)
-  const personalRequest = ((path === '/api/state' || path === '/api/session' || path === '/api/access') && req.headers.has('cookie')) || path.startsWith('/api/actions/affiliate.')
-  if (!(path === '/api/session' && url.searchParams.has('page'))) await reconcile(store, personalRequest)
+  if (req.headers.has('cookie') || req.headers.has('authorization') || path.startsWith('/api/auth/') || path.startsWith('/api/identity/')) {
+    await checkOwner(store)
+  }
   const origin = requestOrigin(env, url)
   if (req.method === 'POST' && /^\/api\/(account\/avatar$|editorial(?:\/|$)|tickets\/)/.test(path)) {
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)

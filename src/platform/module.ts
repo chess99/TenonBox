@@ -33,6 +33,7 @@ export type ModuleQuery = (request: {
 }) => Promise<unknown>
 
 export interface ModuleStore {
+  firstAccount?(q: Selection): Promise<void>
   page?(q: Selection, request: { route?: string; publicOnly: boolean; admin: boolean; summaryOnly: boolean }): Promise<void>
   workspace?(q: Selection, view: WorkspaceView): Promise<void>
   creditHolds?: {

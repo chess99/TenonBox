@@ -335,6 +335,8 @@ export const english: Record<string, string> = {
   "工作区不存在": "Workspace not found.",
   "写事务缺少工作区或全局作用域": "The write transaction lacks a workspace or global scope.",
   "记录已变化，请重试": "The record changed. Try again.",
+  "管理员配置尚未同步": "Administrator settings are awaiting synchronization.",
+  "数据库尚未完成迁移，请核对目标库和迁移记录": "Check the target database and complete its migrations before starting the service.",
   "数据库尚未完成迁移": "Database migration has not completed.",
   "记录数量不符，操作已取消": "Record count mismatch. The action was cancelled.",
   "未返回限流计数": "No rate-limit count was returned.",

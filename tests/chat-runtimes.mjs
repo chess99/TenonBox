@@ -1,5 +1,6 @@
 // Run after building the chosen Nitro target. No external network, account, or real model.
 import assert from 'node:assert/strict'
+import { sqliteStore } from '../src/platform/local.ts'
 import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -51,6 +52,7 @@ async function open(){
   const sock=createServer();actual=await listen(sock);await new Promise(r=>sock.close(r))
   const port=new URL(actual).port,f=Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','tmpdir','userprofile','localappdata','home'].includes(k.toLowerCase()))
   const guard='const old=globalThis.fetch;globalThis.fetch=(url,opts)=>{if(String(url)==='+JSON.stringify(provider)+')return old('+JSON.stringify(local)+',opts);throw Error("Unexpected external address")};'
+  await (await sqliteStore(dir,'production','migrate')).close()
   child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(guard),resolve(entry ?? '.output/server/index.mjs')],{
     env:{...Object.fromEntries(f),...bindings,TENON_DATA_DIR:dir,HOST:'127.0.0.1',NITRO_HOST:'127.0.0.1',PORT:port,NITRO_PORT:port,NODE_ENV:'production'},windowsHide:true,stdio:['ignore','pipe','pipe']})
   closed=once(child,'close')

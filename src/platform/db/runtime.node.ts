@@ -1,7 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import { drizzle as proxy, type RemoteCallback } from 'drizzle-orm/sqlite-proxy'
 import { bootstrapSQLite } from './bootstrap.node.ts'
-import { type EnvMode } from './bootstrap.ts'
+import { onConnect, type EnvMode, type SchemaAction, verifySQLite } from './bootstrap.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as sqlite from './schema.sqlite.ts'
 
@@ -17,8 +17,12 @@ function enqueue<T>(db: DatabaseSync, work: () => Promise<T>) {
   return result
 }
 
-export async function openSQLite(db: DatabaseSync, mode: EnvMode) {
-  await enqueue(db, async () => bootstrapSQLite(db, mode))
+export async function openSQLite(db: DatabaseSync, mode: EnvMode, action: SchemaAction = onConnect(mode)) {
+  await enqueue(db, async () => {
+    if (action === 'migrate') return bootstrapSQLite(db, mode)
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
+    await verifySQLite(async query => db.prepare(query).get(), mode)
+  })
   const execute: RemoteCallback = async (sql, params: SQLInputValue[], method) => {
     const stmt = db.prepare(sql)
     if (method === 'run') return { rows: [], ...stmt.run(...params) }

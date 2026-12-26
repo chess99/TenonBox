@@ -12,7 +12,7 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
   // 真正的浏览器按钮 → 已登录的生产模式 createApi → 临时 SQLite。只有 Stripe 网络边界返回合成数据。
   const origin = 'https://refund.invalid'
   const env = { BETTER_AUTH_SECRET:randomUUID()+randomUUID(), APP_URL: origin, STRIPE_SECRET_KEY:'fixture-only', STRIPE_WEBHOOK_SECRET:'local-hook', PAYMENT_TEST_MODE:'true' }
-  const db = await sqliteStore(':memory:', 'production')
+  const db = await sqliteStore(':memory:', 'production', 'migrate')
   const api = createApi(db,env)
   const post = (path:string,data:object,headers:Record<string,string>={}) => api(new Request(origin+'/api/'+path,
     { method:'POST', headers:{origin,'content-type':'application/json','idempotency-key':randomUUID(),...headers},body:JSON.stringify(data) }))

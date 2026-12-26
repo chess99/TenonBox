@@ -6,9 +6,12 @@ import { HttpError } from '../storage.ts'
 import { extensions } from './extensions.ts'
 import { migrations, probes, migrationValues, recordMigrationSQL, version, projects, projectInventory,
   projectPlan, pendingColumns, requireMigration, type Project, type ProjectMigration } from './migrations.ts'
+import { indexDrift } from './indexes.ts'
 import * as sqlite from './schema.sqlite.ts'
 
 export type EnvMode = 'sandbox' | 'production'
+export type SchemaAction = 'verify' | 'migrate'
+export const onConnect = (mode: EnvMode): SchemaAction => mode === 'sandbox' ? 'migrate' : 'verify'
 type TableConfig = ReturnType<typeof getTableConfig> | ReturnType<typeof pgConfig>
 
 const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'"
@@ -41,13 +44,15 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
     const name = quote(table.name)
     statements.push('CREATE TABLE IF NOT EXISTS ' + name + ' (' + columns.join(', ') + ')')
     for (const { config } of table.indexes) {
-      if (!config.name || config.where) throw new Error('仅支持具名的普通列索引')
+      if (!config.name) throw new Error('索引必须具名')
+      const partial = config.where && dialect.sqlToQuery(config.where)
+      if (partial?.params.length) throw new Error('索引条件必须为静态表达式')
       const fields = config.columns.map(c => {
         if (!('name' in c) || !c.name) throw new Error('索引缺少列名')
         return { name: c.name }
       })
       statements.push('CREATE ' + (config.unique ? 'UNIQUE ' : '') + 'INDEX IF NOT EXISTS ' +
-        quote(config.name) + ' ON ' + name + names(fields))
+        quote(config.name) + ' ON ' + name + names(fields) + (partial ? ' WHERE ' + partial.sql : ''))
     }
   }
   create(remaining.get('tenon_meta')!)
@@ -56,10 +61,10 @@ export function createDDL(tables: TableConfig[], dialect: Pick<SQLiteSyncDialect
 }
 
 function columnDdl(c: TableConfig['columns'][number]) {
-  if ((c.default !== undefined && c.default !== 0 && typeof c.default !== 'string') || c.isUnique || c.generated)
+  if ((c.default !== undefined && c.default !== 0 && typeof c.default !== 'string' && typeof c.default !== 'boolean') || c.isUnique || c.generated)
     throw new Error('未支持的列约束：' + c.name)
   return quote(c.name) + ' ' + c.getSQLType() + (c.notNull ? ' NOT NULL' : '') +
-    (typeof c.default === 'string' ? ' DEFAULT ' + literal(c.default) : c.default === 0 ? ' DEFAULT 0' : '') + (c.primary ? ' PRIMARY KEY' : '')
+    (typeof c.default === 'string' ? ' DEFAULT ' + literal(c.default) : c.default === 0 ? ' DEFAULT 0' : typeof c.default === 'boolean' ? (c.default ? ' DEFAULT TRUE' : ' DEFAULT FALSE') : '') + (c.primary ? ' PRIMARY KEY' : '')
 }
 
 export function historyStatement(ddl: string[]) {
@@ -150,7 +155,9 @@ function d1ProjectReady(project: Project, target: number) {
 }
 
 const projectChecks = projects.map(project => d1ProjectReady(project, project.version))
-const checkD1 = `SELECT env_mode, schema_version,
+export const indexGuard = `NOT EXISTS (${indexDrift(false)})`
+const checkSQLite = `SELECT env_mode, schema_version,
+  ${indexGuard} AS indexes_ready,
   CASE WHEN ${projectChecks.join(' AND ') || '1'} THEN 1 ELSE 0 END AS projects_ready,
   (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN (${expectedTables.join(',')})) AS installed,
   (SELECT count(*) FROM sqlite_schema WHERE type IN ('view','trigger','index') AND name IN (${infraNames.join(',')})) AS infrastructure,
@@ -158,17 +165,24 @@ const checkD1 = `SELECT env_mode, schema_version,
   FROM tenon_meta WHERE id=1`
 
 export class MissingSchema extends HttpError {
-  constructor() { super(503, '数据库尚未完成迁移') }
+  constructor() { super(503, '数据库尚未完成迁移，请核对目标库和迁移记录') }
 }
 
-export async function verifyD1(db: D1Database, mode: EnvMode) {
-  const row = await db.prepare(checkD1).first().catch((error: unknown) => {
+export async function verifySQLite(
+  first: (query: string) => Promise<Record<string, unknown> | null | undefined>, mode: EnvMode, worker = false,
+) {
+  const row = await first(checkSQLite).catch((error: unknown) => {
     if (error instanceof Error && error.message.includes('no such table')) throw new MissingSchema()
     throw error
   })
   ensureEnvMode(mode, row)
-  if (row?.projects_ready !== 1 || row.infrastructure !== infraNames.length || row.installed !== expectedTables.length || row?.applied !== expectedIds.length)
-    throw new MissingSchema()
+  const infrastructure = infraNames.length - (worker ? 0 : Object.keys(d1Infra).length)
+  if (row?.projects_ready !== 1 || row.indexes_ready !== 1 || Number(row.infrastructure) < infrastructure ||
+      row.installed !== expectedTables.length || row.applied !== expectedIds.length) throw new MissingSchema()
+}
+
+export function verifyD1(db: D1Database, mode: EnvMode) {
+  return verifySQLite(query => db.prepare(query).first(), mode, true)
 }
 
 function deploymentGuard(mode: EnvMode, test: string) {
@@ -204,7 +218,7 @@ export function d1Schema(mode: EnvMode) {
         AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name IN (${project.tables.map(t => literal(t.table)).join(',') || 'NULL'}))`
       return deploymentGuard(mode, `(${fresh}) OR (${projectChecks[index]})`)
     }),
-    ...d1DDL, ...probes,
+    ...d1DDL, ...probes, deploymentGuard(mode, indexGuard),
     `INSERT INTO schema_migrations(id,name,applied_at) VALUES ${records.join(',')} ON CONFLICT(id) DO NOTHING`,
   ].join(';\n') + ';\n'
 }
@@ -220,6 +234,6 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
     upgrades.push(...projectPlan(existing.results).flatMap(upgradeSQLite))
   }
   // 结构、字段校验和版本记录在同一批内提交，任一语句失败都不留下半完成的变更。
-  await db.batch([...[...upgrades, ...d1DDL, ...probes].map(query => db.prepare(query)),
+  await db.batch([...[...upgrades, ...d1DDL, ...probes, deploymentGuard(mode, indexGuard)].map(query => db.prepare(query)),
     ...migrations.map(m => db.prepare(recordMigrationSQL).bind(...migrationValues(m)))])
 }

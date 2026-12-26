@@ -1,8 +1,8 @@
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
 import { view } from '../domain/index.ts'
-import { read, reconcile } from './db/select.ts'
-import { ensureReferral } from './db/select.ts'
+import { read } from './db/select.ts'
+import { checkOwner } from './identity/owner.ts'
 import { publicProviders, visible } from './features.ts'
 import { publicAgent } from './actions.ts'
 import { accountMail } from './account-mail.ts'
@@ -32,7 +32,7 @@ export async function pageState(db: RelationalDb, env: Settings, req: Request, r
   if (sandbox(env)) check(['127.0.0.1','localhost','[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   installLookup(store, env, req)
-  await reconcile(store, true)
+  if (req.headers.has('cookie')) await checkOwner(store)
   return browserState(store, env, req, route, section, offset)
 }
 
@@ -58,10 +58,6 @@ export async function browserState(store: RelationalDb, deployment: Settings, re
       Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0, route, section)
   }, { workspaces: [] })
   const user = sessionUser(s, session)
-  if (user && (full || route === '/rewards') && enabled('affiliate') && !s.domain.referrals.length) {
-    const referral = await ensureReferral(store, user.id)
-    if (referral) s.domain.referrals.push(referral)
-  }
   env = await requestSettings(store, deployment, s)
   const agents = enabled('agents') ? s.agents : []
   const data = view(visible(s.domain), context(s, env, user))

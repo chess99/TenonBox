@@ -1,4 +1,5 @@
 import { getTableColumns, getTableName, sql } from 'drizzle-orm'
+import { indexDrift } from './indexes.ts'
 import { projectModules } from '../../contracts/project.ts'
 import { projectMigrations } from './project.migrations.ts'
 import { tableOwners } from '../../contracts/modules.ts'
@@ -141,16 +142,19 @@ export async function inspectMigrations(rows: Reader, pg: boolean) {
     ? await rows(sql`SELECT id,name,applied_at FROM schema_migrations ORDER BY id`) : []
   const applied = history.map(row => ({ id: String(row.id), name: String(row.name), appliedAt: Number(row.applied_at) }))
   for (const project of projects) projectVersion(project, applied.map(step => step.id))
+  const invalid = await rows(sql.raw(indexDrift(pg)))
   const pending = []
   for (const { id, name, tables } of migrations) {
     const missingTables = tables.filter(t => !current.has(t.table)).map(t => t.table)
     const missingColumns = tables.flatMap(({ table, columns }) => current.has(table)
       ? columns.filter(col => !current.get(table)!.has(col)).map(col => table + '.' + col) : [])
-    if (missingTables.length || missingColumns.length || !applied.some(row => row.id === id)) {
+    const invalidIndexes = invalid.filter(row => current.has(String(row.tbl)) && tables.some(t => t.table === row.tbl))
+      .map(row => String(row.idx)).sort()
+    if (missingTables.length || missingColumns.length || invalidIndexes.length || !applied.some(row => row.id === id)) {
       const project = projects.find(p => id === p.module + '.v' + p.version)
       const current = project && projectVersion(project, applied.map(step => step.id))
       const upgrades = current && project ? project.steps.filter(step => step.to > current) : []
-      pending.push({ id, name, missingTables, missingColumns, ...(upgrades.length && { upgrades }) })
+      pending.push({ id, name, missingTables, missingColumns, ...(invalidIndexes.length && { invalidIndexes }), ...(upgrades.length && { upgrades }) })
     }
   }
   return { applied, pending, known: migrations.length }

@@ -128,12 +128,25 @@ export function EmailOtp({
   const [failure, setFailure] = useState('')
   const [invalid, setInvalid] = useState(false)
   const codeInput = useRef<HTMLInputElement>(null)
+  const focusAfterRender = useRef<'code' | 'select' | 'invite' | null>(null)
   const inflight = useRef<AbortController | null>(null)
   const gated = state.registration === 'invite' && (register || needsInvite)
   const locked = busy || !!pending
   const cooling = seconds > 0
   const waiting = sent || cooling
   const sandbox = state.sandbox && state.accountMail === 'sandbox'
+
+  // 发送回执到达时输入框可能未挂载或仍处于禁用状态，提交渲染后再聚焦。
+  useEffect(() => {
+    const target = focusAfterRender.current
+    if (locked || !target) return
+    focusAfterRender.current = null
+    if (target === 'invite') document.getElementById('auth-invite')?.focus()
+    else {
+      codeInput.current?.focus()
+      if (target === 'select') codeInput.current?.select()
+    }
+  })
 
   useEffect(() => {
     if (cooling) setSent(true)
@@ -226,13 +239,10 @@ export function EmailOtp({
         }
         if (res.status === 403 && data.errorCode === 'invitation_required') {
           requireInvite(true)
-          window.requestAnimationFrame(() => document.getElementById('auth-invite')?.focus())
+          focusAfterRender.current = 'invite'
         } else if (action === 'verify' && res.status === 401) {
           setInvalid(true)
-          window.requestAnimationFrame(() => {
-            codeInput.current?.focus()
-            codeInput.current?.select()
-          })
+          focusAfterRender.current = 'select'
         }
         setFailure(data.error || t('登录未完成，请重试。', 'Sign-in didn’t finish. Try again.'))
         return
@@ -246,7 +256,7 @@ export function EmailOtp({
         setSent(true)
         setCode('')
         setPreview(sandbox && /^\d{6}$/.test(data.previewCode) ? data.previewCode : '')
-        window.requestAnimationFrame(() => codeInput.current?.focus())
+        focusAfterRender.current = 'code'
       } else {
         window.clearTimeout(timer)
         if (!controller.signal.aborted) onSignedIn()
@@ -394,7 +404,7 @@ export function EmailOtp({
           disabled={locked || !account}
           onClick={() => {
             setSent(true)
-            window.requestAnimationFrame(() => codeInput.current?.focus())
+            focusAfterRender.current = 'code'
           }}
         >
           {t('我已有验证码', 'I already have a code')}

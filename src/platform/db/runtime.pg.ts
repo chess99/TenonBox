@@ -2,8 +2,9 @@ import type { Pool } from 'pg'
 import { extensions } from './extensions.ts'
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
-import { compileUpgrades, createDDL, historyStatement, ensureEnvMode, insertMeta, read, version, type EnvMode } from './bootstrap.ts'
-import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationPG } from './migrations.ts'
+import { compileUpgrades, createDDL, historyStatement, ensureEnvMode, insertMeta, read, version, onConnect, type EnvMode, type SchemaAction } from './bootstrap.ts'
+import { indexDrift } from './indexes.ts'
+import { MigrationError, migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationPG } from './migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
@@ -27,6 +28,8 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
       if (upgrades.length) await client.query(upgrades.join(';\n'))
     }
     await client.query([...ddl, ...probes].join(';\n'))
+    const [invalid] = (await client.query(indexDrift(true))).rows
+    if (invalid) throw new MigrationError('索引与定义不符 ' + invalid.idx)
     for (const step of migrations) await client.query(recordMigrationPG, [...migrationValues(step)])
     await client.query('COMMIT')
   } catch (error) {
@@ -42,16 +45,16 @@ const upgradePostgres = compileUpgrades(postgresTables)
 const postgresDDL = createDDL(postgresTables, new PgDialect())
 postgresDDL.push(...extensions.flatMap(ext => ext.postgres ?? []))
 
-export async function openPostgres(pool: Pool, mode: EnvMode, initialized = false) {
-  if (initialized) {
-    // Edge uses the Node migration command, never runs DDL under a request identity.
+export async function openPostgres(pool: Pool, mode: EnvMode, action: SchemaAction = onConnect(mode)) {
+  if (action === 'verify') {
+    // Node 和 Hyperdrive 共用只读启动检查，生产进程无需 DDL 权限。
     const projectFields = projects.length
       ? `, (SELECT json_agg(inventory) FROM (${projectInventory(true)}) AS inventory) AS project_fields` : ''
-    const status = await pool.query(`SELECT env_mode, schema_version, ARRAY(SELECT id FROM schema_migrations) AS applied
+    const status = await pool.query(`SELECT env_mode, schema_version, NOT EXISTS (${indexDrift(true)}) AS indexes_ready, ARRAY(SELECT id FROM schema_migrations) AS applied
       ${projectFields} FROM tenon_meta WHERE id=1`)
     ensureEnvMode(mode, status.rows[0])
     const ids: unknown = status.rows[0].applied
-    if (!Array.isArray(ids) || !migrations.every(m => ids.includes(m.id))) throw new Error('数据库尚未完成迁移')
+    if (status.rows[0].indexes_ready !== true || !Array.isArray(ids) || !migrations.every(m => ids.includes(m.id))) throw new Error('数据库尚未完成迁移')
     if (projects.length) projectPlan(status.rows[0].project_fields ?? [])
   } else await bootstrapPostgres(pool, mode, postgresDDL)
   const orm = postgres(pool, { schema: pg })

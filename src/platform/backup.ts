@@ -12,7 +12,8 @@ import { getTableConfig } from 'drizzle-orm/sqlite-core'
 import { tableOwners } from '../contracts/modules.ts'
 import * as schema from './db/schema.sqlite.ts'
 import { validOrigin } from './acquisition.ts'
-import { previewModules, reconcileModules } from './db/select.ts'
+import { previewModules, reconcileModules } from './db/reconcile.ts'
+import { syncOwner } from './identity/owner.ts'
 import { bootstrapSQLite } from './db/bootstrap.node.ts'
 import { inspectMigrations, MigrationError } from './db/migrations.ts'
 import { d1Schema, d1Upgrade, createDDL, ensureEnvMode, type EnvMode } from './db/bootstrap.ts'
@@ -384,7 +385,7 @@ async function importRows(store: RelationalDb, staged: ReturnType<typeof stage>,
   return { skippedRetainedTables }
 }
 
-// 常规连接会自动迁移表结构。预演只打开只读快照，允许新模块尚未建表。
+// 预演只打开只读快照，允许初次部署时尚未建表。
 async function preview(env: NodeJS.ProcessEnv) {
   return readOnly(env, async (rows, pg) => {
     const { names } = await discover(rows, pg)
@@ -509,7 +510,7 @@ async function exportD1(staged: ReturnType<typeof stage>, path: string) {
 }
 
 async function main([command, path, ...options]: string[]) {
-  const usage = '用法 npm run db -- d1-schema <文件.sql> | d1-upgrade <模块> <目标版本> <文件.sql> | d1-backup <导出库.sqlite> <快照> | d1-restore <快照> <新文件.sql> | status | migrate [--dry-run] | inspect | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained] | audit-archive <文件.jsonl> --before YYYY-MM-DD'
+  const usage = '用法 npm run db -- d1-schema <文件.sql> | d1-upgrade <模块> <目标版本> <文件.sql> | d1-backup <导出库.sqlite> <快照> | d1-restore <快照> <新文件.sql> | status | migrate [--dry-run] | inspect | sync-owner | reconcile [--batch-size 1..1000] [--drain] [--dry-run] | backup <文件> [--scope all|installed] | verify <文件> | restore <文件> [--preserve-agents] [--skip-retained] | audit-archive <文件.jsonl> --before YYYY-MM-DD'
   const output = (report: object) => console.log(JSON.stringify({ ok: true, command, ...report }))
   let store: RelationalDb | undefined
   try {
@@ -541,12 +542,19 @@ async function main([command, path, ...options]: string[]) {
       })
       if (command === 'status') return output(before)
       if (path === '--dry-run') return output({ dryRun: true, ...before })
-      store = await localStore(process.env)
+      store = await localStore(process.env, 'migrate')
       const after = await inspectStore(store, repo => inspectMigrations(repo.rows, repo.pg))
       ensure(!after.pending.length, '数据库迁移未完成')
       const appliedNow = before.pendingMigrations.map(m => m.id)
       const alreadyApplied = before.appliedMigrations.map(m => m.id).filter(id => !appliedNow.includes(id))
       return output({ mode, kind: store.kind, appliedNow, alreadyApplied, appliedMigrations: after.applied, pendingMigrations: after.pending })
+    }
+    if (command === 'sync-owner') {
+      ensure(!path && !options.length && process.env.TENON_SANDBOX !== 'true' &&
+        /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(process.env.ADMIN_EMAIL?.trim() ?? ''), '请在正式环境设置有效的 ADMIN_EMAIL')
+      store = await localStore(process.env, 'verify')
+      const changed = await syncOwner(store, process.env.ADMIN_EMAIL!)
+      return output({ changed })
     }
     if (command === 'reconcile') {
       let batchSize: number | undefined, dryRun = false, drain = false
@@ -615,7 +623,7 @@ async function main([command, path, ...options]: string[]) {
         if (command === 'restore') {
           const sandbox = process.env.TENON_SANDBOX === 'true'
           ensure(header.mode === (sandbox ? 'sandbox' : 'production'), '恢复环境与快照不一致')
-          store = await localStore(process.env)
+          store = await localStore(process.env, 'migrate')
           report = await importRows(store, staged, sandbox, options.includes('--preserve-agents'), options.includes('--skip-retained'))
         }
         output({ mode: header.mode, sourceVersion: header.version, createdAt: header.createdAt, scope: header.scope,

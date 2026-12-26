@@ -33,8 +33,6 @@ type SqlStore = TransactionalDb & (
   { kind: 'turso'; orm: LibSQLDatabase<typeof schema>; withSchema<E extends Record<string, unknown>>(extension:E): LibSQLDatabase<typeof schema & E> }
 )
 export type RelationalDb = (SqlStore | Awaited<ReturnType<typeof openD1>>) & {
-  // 可跨请求复用的只有同一数据库的初始化进度，不能在这里保留连接。
-  reconciliationKey?: object
   policy?: { language?: 'en'|'zh'; adminEmail?: string; channels: string[]; afterCommit?(ids: string[]): void }
   close?(): Promise<void>
 }

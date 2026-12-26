@@ -53,7 +53,7 @@ async function fixture(t: TestContext, overrides: Settings = {}, d1?: D1Database
     EMAIL_REPLY_TO: 'help@example.org',
     ...overrides,
   }
-  const db = d1 ? await openD1(d1, 'production') : await sqliteStore(':memory:', 'production')
+  const db = d1 ? await openD1(d1, 'production') : await sqliteStore(':memory:', 'production', 'migrate')
   if (db.kind === 'sqlite') t.after(() => db.close())
   const api = createApi(db, env)
   let session = ''

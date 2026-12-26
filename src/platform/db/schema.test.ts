@@ -129,6 +129,34 @@ test('SQLite 文件重复初始化、外键、环境隔离和实际表结构', a
   assert.equal(db.prepare('SELECT * FROM tenon_meta').get(), undefined)
 })
 
+test('生产 SQLite 只验收结构，空库无写入，索引漂移不会登记为已迁移', async t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  await assert.rejects(openSQLite(db, 'production'), status(503))
+  assert.equal(db.prepare('SELECT count(*) AS n FROM sqlite_schema').get()?.n, 0)
+  const store = await openSQLite(db,'production','migrate')
+  await openSQLite(db,'production')
+  db.exec("DROP INDEX users_created; CREATE INDEX users_created ON users(id,created_at)")
+  const report = await readOnly(store, repo => inspectMigrations(repo.rows, false))
+  assert.deepEqual(report.pending.map(m => m.invalidIndexes), [['users_created']])
+  await assert.rejects(openSQLite(db,'production'), status(503))
+  db.exec("DELETE FROM schema_migrations WHERE id='core.v2'")
+  await assert.rejects(openSQLite(db,'production','migrate'), /users_created/)
+  assert.equal(db.prepare("SELECT 1 FROM schema_migrations WHERE id='core.v2'").get(),undefined)
+})
+
+test('同一用户只能有一个个人空间，其他空间不受此约束', async t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  await openSQLite(db,'sandbox')
+  db.exec("INSERT INTO users(id,email,name,verified,created_at) VALUES('owner','owner@example.org','Owner',1,1)")
+  const add = db.prepare("INSERT INTO workspaces VALUES (?, 'Workspace', ?, 'owner', 1, 0)")
+  add.run('a','personal')
+  add.run('t','team')
+  add.run('another','team')
+  assert.throws(() => add.run('b','personal'), /UNIQUE/)
+})
+
 test('SQLite 缺失字段时拒绝启动，不伪造结构版本', async t => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
@@ -242,6 +270,11 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   assert.equal(await DB.prepare('SELECT count(*) FROM tenon_assert').first('count(*)'), 0)
   await DB.prepare('DROP TRIGGER tenon_assert_rows').run()
   await assert.rejects(connectD1(DB, 'production'), status(503))
+  await openD1(DB, 'production')
+  await DB.prepare('DROP INDEX users_created').run()
+  await DB.prepare('CREATE INDEX users_created ON users(id)').run()
+  await assert.rejects(connectD1(DB, 'production'), status(503))
+  await DB.prepare('DROP INDEX users_created').run()
   await openD1(DB, 'production')
   await DB.prepare('DROP TRIGGER wallet_insert').run()
   await assert.rejects(connectD1(DB, 'production'), status(503))
@@ -370,7 +403,7 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       await pool.query("DELETE FROM schema_migrations WHERE id='core.v2'")
       const report = await readOnly(db, repo => inspectMigrations(repo.rows, true))
       assert.deepEqual(report.pending.map(m => m.id), ['core.v2'])
-      await assert.rejects(openPostgres(pool, 'sandbox', true), /未完成迁移/)
+      await assert.rejects(openPostgres(pool, 'sandbox', 'verify'), /未完成迁移/)
       await migrationHistory(await openPostgres(pool, 'sandbox'))
       await assert.rejects(openPostgres(pool, 'production'), status(503))
       await db.transaction(async tx => {
@@ -402,7 +435,7 @@ test('Hyperdrive pools belong to one invocation, including streams and deferred 
   const pools = new Set<Pool>()
   t.mock.method(Pool.prototype, 'query', async function(this: Pool) {
     assert(!pools.has(this)); pools.add(this); opened++
-    return { rows: [{ env_mode:'sandbox', schema_version:schemaVersion, applied:migrations.map(m => m.id) }] }
+    return { rows: [{ env_mode:'sandbox', schema_version:schemaVersion, indexes_ready:true, applied:migrations.map(m => m.id) }] }
   })
   t.mock.method(Pool.prototype, 'end', async function(this: Pool) { pools.delete(this); ended++ })
   assert.throws(db, /scope/)
@@ -413,8 +446,6 @@ test('Hyperdrive pools belong to one invocation, including streams and deferred 
   }
   const [one, two] = await Promise.all([withHyperdrive(readPage), withHyperdrive(readPage)])
   assert.notEqual(one, two); assert.equal(opened, 2); assert.equal(ended, 2)
-  assert.equal(one.reconciliationKey, binding)
-  assert.equal(two.reconciliationKey, binding)
   await assert.rejects(withHyperdrive(async () => { await db(); throw Error('handler') }), /handler/)
   assert.equal(ended, 3)
 

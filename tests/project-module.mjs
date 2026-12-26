@@ -63,14 +63,14 @@ export const projectStores: ModuleStore[] = [{
   search: {
     accountFields: () => sql\`, (SELECT CAST(COUNT(*) AS INTEGER) FROM reviews WHERE user_id=users.id) AS review_count\`,
     lists: {
-      'review.list': ({filter}) => list('reviews', sql\`id,body\`, ['body'], {
-        where: filter.pinned ? sql\`pinned=1\` : undefined,
+      'review.list': ({filter}) => list('reviews', sql\`id,body,pinned\`, ['body'], {
+        where: filter.pinned ? sql\`pinned=TRUE\` : undefined,
       }),
     },
   },
   queries: {
     async 'review.mine'({q, userId}) {
-      return {items: await q.repo.list('reviews', sql\`WHERE user_id=\${userId} ORDER BY created_at, id LIMIT 20\`, sql\`id,body\`)}
+      return {items: await q.repo.list('reviews', sql\`WHERE user_id=\${userId} ORDER BY created_at, id LIMIT 20\`, sql\`id,body,pinned\`)}
     },
   },
 }]
@@ -97,13 +97,13 @@ export const projectUi: InstalledUi[] = [{
 `,
 }
 const nested = 'src/platform/db/reviews/feedback.sqlite.ts'
-const schema = `import { created, id, integer, ownership, table, text } from '../columns.sqlite.ts'
+const schema = `import { created, id, flag, ownership, table, text } from '../columns.sqlite.ts'
 import { users, workspaces } from '../core.sqlite.ts'
 
 const { workspace, user } = ownership(users, workspaces)
 export const reviews = table('reviews', {
   id: id(), workspaceId: workspace(), userId: user(), body: text('body').notNull(), createdAt: created(),
-  summary: text('summary'), pinned: integer('pinned').notNull().default(0),
+  summary: text('summary'), pinned: flag('pinned').default(false),
 })
 `
 const pg = 'src/platform/db/project.pg.ts'
@@ -145,7 +145,7 @@ async function exercise() {
     const { id } = await submit(replay)
     assert.deepEqual(await submit(replay), { id })
     assert.equal((await execute('actions/review.submit', { body: 'changed' }, replay)).status, 409)
-    const result = { items: [{ id, body: input.body }] }
+    const result = { items: [{ id, body: input.body, pinned: false }] }
     assert.deepEqual(await request('actions/review.mine', {}, admin.headers), { items: [] })
     assert.deepEqual(await request('actions/review.list', {}, admin.headers), {...result,total:1})
     assert.deepEqual(await request('actions/review.list', {pinned:true}, admin.headers), {items:[],total:0})

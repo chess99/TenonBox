@@ -50,7 +50,9 @@ export const workspaces = table('workspaces', {
   id: id(), name: text('name').notNull(), kind: text('kind', { enum: ['personal', 'team'] }).notNull(),
   ownerUserId: text('owner_user_id').notNull().references(() => users.id), createdAt: created(),
   version: integer('version').notNull().default(0),
-}, t => [index('workspaces_owner').on(t.ownerUserId), check('workspace_kind', sql`kind IN ('personal', 'team')`)])
+}, t => [index('workspaces_owner').on(t.ownerUserId),
+  uniqueIndex('workspaces_one_personal').on(t.ownerUserId).where(sql`kind = 'personal'`),
+  check('workspace_kind', sql`kind IN ('personal', 'team')`)])
 
 const workspace = () => text('workspace_id').notNull().references(() => workspaces.id)
 const owned = () => ({ id: id(), workspaceId: workspace(), userId: user() })

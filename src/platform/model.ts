@@ -11,7 +11,7 @@ export type Input = Record<string, unknown>
 export type Settings = import('./media-s3.ts').MediaS3Config & ProviderEnv & {
   TENON_SHARED_HTML?: string
   BETTER_AUTH_SECRET?: string; BETTER_AUTH_URL?: string; TENON_REGISTRATION?: string; TENON_BOOTSTRAP_INVITE?: string; GOOGLE_ONE_TAP?: string
-  ADMIN_EMAIL?: string; TENON_SANDBOX?: string; APP_URL?: string
+  TENON_RECONCILE?: string; ADMIN_EMAIL?: string; TENON_SANDBOX?: string; APP_URL?: string
   GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string
   GITHUB_CLIENT_ID?: string; GITHUB_CLIENT_SECRET?: string
   NOTIFY_LOCALE?: string; FEISHU_LOCALE?: string; WECOM_LOCALE?: string; TELEGRAM_LOCALE?: string

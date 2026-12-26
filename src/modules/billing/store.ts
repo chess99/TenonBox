@@ -4,6 +4,7 @@ import { check } from '../../platform/model.ts'
 import { decode } from '../../platform/db/repo.ts'
 import type { DomainState, Plan } from '../../domain/model.ts'
 import { enabled, product } from '../../product.ts'
+import { prepareCatalog } from './platform/db/catalog.ts'
 import { registerBillingWrites } from './platform/db/writes.ts'
 import { search } from '../../platform/db/search.ts'
 import { catalog } from './domain/catalog.ts'
@@ -17,6 +18,9 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 
 export default {
   name: 'billing',
+  async firstAccount(q) {
+    if (!q.s.domain.catalog && await prepareCatalog(q.repo, q.now)) q.s.domain.catalog = catalog(q.s.domain)
+  },
   async workspace(q, { workspace, needs, first }) {
     const d = q.s.domain
     await accessRights(q, workspace)

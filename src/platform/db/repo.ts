@@ -9,8 +9,11 @@ const layouts = new Map(Object.entries(schema).map(([key, value]) => {
   const { name, columns, primaryKeys } = getTableConfig(value)
   const pk = (primaryKeys[0]?.columns ?? columns.filter(c => c.primary)).map(c => c.name)
   if (!pk.length) throw new Error('表缺少主键 ' + name)
-  return [key, { name, columns, pk }]
+  const types = new Map(columns.map(c => [c.name, c.dataType]))
+  return [key, { name, columns, pk, types }]
 }))
+
+const bySqlName = new Map([...layouts.values()].map(layout => [layout.name, layout]))
 
 function layout(key: Table) {
   const result = layouts.get(key)
@@ -26,14 +29,28 @@ export function insert(key: Table, row: Row) {
   return sql`INSERT INTO ${table(key)} (${names(fields)}) VALUES (${sql.join(fields.map(k => sql`${row[k]}`), sql`, `)})`
 }
 
-// 驱动的原始 bigint、布尔值在数据库边界统一。业务层的可选字段省略 NULL。
-export function decode(row: Row) {
+// 表查询按 Drizzle 元数据解码。聚合和联表中的计算列由查询自行投影。
+export function decodeRow(row: Row, source: string) {
+  const meta = layouts.get(source) ?? bySqlName.get(source)
+  return project(row, meta?.types)
+}
+
+export function decode(row: Row) { return project(row) }
+
+function project(row: Row, types?: ReadonlyMap<string, string>) {
   const result: Row = {}
   for (const [field, value] of Object.entries(row)) {
     if (value == null || field === 'workspace_id') continue
     const key = field.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
-    if (key.endsWith('Json')) result[key.slice(0, -4)] = JSON.parse(String(value))
-    else if (['enabled', 'read', 'verified', 'refunded', 'member'].includes(key)) result[key] = Boolean(value)
+    const type = types?.get(field)
+    if (type === 'boolean') result[key] = Boolean(value)
+    else if (type === 'number' && typeof value === 'string' && /^-?\d+$/.test(value)) {
+      const n = Number(value)
+      if (!Number.isSafeInteger(n)) throw Error('数据库整数超过安全范围 ' + field)
+      result[key] = n
+    }
+    else if (key.endsWith('Json')) result[key.slice(0, -4)] = JSON.parse(String(value))
+    else if (!type && ['enabled', 'read', 'verified', 'refunded', 'member'].includes(key)) result[key] = Boolean(value)
     else result[key] = /(_at|period_start|period_end|invite_until|until_ms)$/.test(field) ? (typeof value === 'string' && !/^-?\d+$/.test(value) ? Date.parse(value) : Number(value)) : value
   }
   return result
@@ -167,7 +184,7 @@ export class Repo {
   }
   async list<T>(key: Table, tail: SQL, fields = sql`*`): Promise<T[]> {
     const rows = await this.rows(sql`SELECT ${fields} FROM ${table(key)} ${tail}`)
-    return rows.map(r => decode(r) as T)
+    return rows.map(r => decodeRow(r, key) as T)
   }
   json(column: string, field: string) {
     // 表达式索引要求路径为常量。动态字段仍按参数绑定。

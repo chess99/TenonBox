@@ -12,7 +12,7 @@ import { moduleStores } from '../modules.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
-import { access, readOnly, UnitOfWork, columns, primaryKey, decode, insert, Repo, table, type Scope, type Table } from './repo.ts'
+import { access, readOnly, UnitOfWork, columns, primaryKey, decodeRow, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 import { eligibleReferral } from '../acquisition.ts'
 
@@ -71,7 +71,7 @@ export class Selection {
     return rows.map(({ __space_id, __space_version, __owner, __space, ...row }) => {
       check(typeof __space_id === 'string' && typeof __space_version === 'number', '工作区归属异常', 409)
       window.observe(__space_id, __space_version)
-      return decode(row) as T
+      return decodeRow(row, key) as T
     })
   }
 
@@ -416,8 +416,12 @@ export async function write<T>(db: RelationalDb, load: Load, change: (records: S
       q.spaces.set(user.id, id)
       spaces.push({ id, name: user.name, kind: 'personal', ownerUserId: user.id, createdAt: user.createdAt })
       members.push({ workspaceId: id, userId: user.id, role: 'owner' })
-      if (!s.ownerId && !s.domain.catalog && enabled('billing') && await prepareCatalog(repo, now))
-        s.domain.catalog = services.catalog!(s.domain)
+      if (!s.ownerId && spaces.length === 1) {
+        if (db.policy && q.provision && !(await repo.rows(sql`SELECT 1 FROM app_config WHERE key='adminEmail'`)).length) {
+          repo.writes.push({query: insert('appConfig', { key:'adminEmail', value_json:JSON.stringify(db.policy.adminEmail ?? ''), updated_at:now }), expected:1})
+        }
+        for (const module of moduleStores) if (enabled(module.name)) await module.firstAccount?.(q)
+      }
     }
     for (const { eventType, userId, aggregateId, occurredAt, facts } of s.domain.events.splice(0)) {
       if (db.policy?.language && (eventType==='auth.register' || eventType==='ticket.open')) {
@@ -452,213 +456,10 @@ export async function write<T>(db: RelationalDb, load: Load, change: (records: S
   return result
 }
 
-// 注册和旧库补齐共用同一标记。已有商品或管理员清空过的目录都保持原样。
-export const seedKey = 'module:billing:seeded'
-async function prepareCatalog(repo: Repo, now: number, dryRun = false, hasPlans = true) {
-  const key = seedKey
-  const populated = hasPlans ? sql`EXISTS(SELECT 1 FROM plans)` : sql`FALSE`
-  const [state] = await repo.rows(sql`SELECT ${populated} AS populated,
-    EXISTS(SELECT 1 FROM app_config WHERE key=${key}) AS marked`)
-  if (state.marked) return false
-  if (!dryRun) repo.writes.push({ query: insert('appConfig', { key, value_json: 'true', updated_at: now }), expected: 1 })
-  return !state.populated
-}
-
-const cursorKey = 'module:affiliate:cursor'
-type Cursor = { id: string; createdAt: number }
-const missingReferrals = (hasTable = true) => sql`FROM users u
-  WHERE EXISTS (SELECT 1 FROM workspaces w WHERE w.owner_user_id=u.id AND w.kind='personal')
-    ${hasTable ? sql`AND NOT EXISTS (SELECT 1 FROM referrals r WHERE r.user_id=u.id)` : sql``}`
-
-async function countMissing(repo: Repo, hasTable = true) {
-  const [row] = await repo.rows(sql`SELECT COUNT(*) AS n ${missingReferrals(hasTable)}`)
-  return Number(row.n)
-}
-
-function newReferral(userId: string, createdAt: number) {
-  const code = crypto.randomUUID().replaceAll('-', '').toUpperCase().slice(0, 16)
-  return { id: crypto.randomUUID(), userId, code, createdAt }
-}
-
-function insertReferrals(repo: Repo, rows: ReturnType<typeof newReferral>[]) {
-  // 每行四个绑定参数。并发抢先补齐时，行数断言回滚整批，由事务层重新选取缺失用户。
-  for (let i = 0; i < rows.length; i += 20) {
-    const values = rows.slice(i, i + 20).map(r => sql`(${r.id}, ${r.userId}, ${r.code}, ${r.createdAt})`)
-    repo.writes.push({
-      query: sql`INSERT INTO referrals (id, user_id, code, created_at) VALUES ${sql.join(values, sql`, `)}
-        ON CONFLICT DO NOTHING`, expected: values.length,
-    })
-  }
-}
-
-export async function ensureReferral(db: RelationalDb, userId: string) {
-  if (!enabled('affiliate')) return
-  return access(db, async repo => {
-    const q = new Selection(repo, db)
-    await q.space(userId)
-    const [existing] = await repo.list<DomainState['referrals'][number]>('referrals', sql`WHERE user_id=${userId}`)
-    if (existing) return existing
-    const row = newReferral(userId, q.now)
-    insertReferrals(repo, [row])
-    return row
-  }, { workspaces: [], queueKey: userId })
-}
-
-// 同一 Hyperdrive 绑定只共享已完成的步骤，不持有连接、用户记录或正在进行的请求。
-const reconciled = new WeakMap<object, { features:string; referrals:boolean }>()
-const readinessKey = (db: RelationalDb) => db.reconciliationKey ?? db.atomic
-const moduleSet = (db: RelationalDb) => [db.mode,enabled('billing'),enabled('affiliate')].join(',')
-type ReconcileOptions = { batchSize?: number; dryRun?: boolean; drain?: boolean }
-
-// CLI 预演直接读取历史库，此时新安装的模块可能尚未建表。
-export async function previewModules(repo: Repo, tables?: string[]) {
-  const result = { billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0, dryRun: true }
-  if (tables && !tables.includes('users')) return result
-  if (!(await repo.rows(sql`SELECT 1 FROM users LIMIT 1`)).length) return result
-  if (enabled('billing')) result.billingSeeded = await prepareCatalog(repo, Date.now(), true, tables?.includes('plans'))
-  if (enabled('affiliate')) result.remainingReferrals = await countMissing(repo, tables?.includes('referrals'))
-  return result
-}
-
-async function reconcileBatch(db: RelationalDb, size: number, count: boolean, pending?: number) {
-  return access(db, async repo => {
-    if (!(await repo.rows(sql`SELECT 1 FROM workspaces LIMIT 1`)).length) return
-    const now = Date.now()
-    let billingSeeded = false
-    if (enabled('billing') && pending === undefined) {
-      billingSeeded = await prepareCatalog(repo, now)
-      if (billingSeeded) {
-        const unit = new UnitOfWork()
-        const plans: object[] = []
-        unit.append('plans', () => plans)
-        services.catalog!(emptyRecords().domain).forEach((plan, sortOrder) => plans.push({ ...plan, sortOrder }))
-        await unit.flush(repo, {space: id => new Selection(repo, db).space(id)})
-      }
-    }
-    let remainingReferrals = 0, referralsBackfilled = 0
-    if (enabled('affiliate') && size > 0) {
-      const [saved] = await repo.rows(sql`SELECT value_json FROM app_config WHERE key=${cursorKey}`)
-      const after: Cursor | undefined = saved && JSON.parse(String(saved.value_json))
-      const next = after ? sql`AND (u.created_at, u.id) > (${after.createdAt}, ${after.id})` : sql``
-      const missing = await repo.rows(sql`SELECT u.id,u.created_at ${missingReferrals()} ${next}
-        ORDER BY u.created_at, u.id LIMIT ${size}`)
-      referralsBackfilled = missing.length
-      // 连续处理时只在首批和到达末尾时核对总数，兼顾并发补码和较早注册的导入账户。
-      if (count) {
-        const total = pending === undefined || missing.length < size || pending <= size ? await countMissing(repo) : pending
-        remainingReferrals = Math.max(0, total - referralsBackfilled)
-      }
-      insertReferrals(repo, missing.map(row => newReferral(String(row.id), now)))
-      const last = missing.at(-1)
-      if (last && missing.length === size && (!count || remainingReferrals > 0)) {
-        const value = JSON.stringify({ id: String(last.id), createdAt: Number(last.created_at) })
-        repo.writes.push({ query: saved
-          ? sql`UPDATE app_config SET value_json=${value}, updated_at=${now}
-              WHERE key=${cursorKey} AND value_json=${saved.value_json}`
-          : insert('appConfig', { key: cursorKey, value_json: value, updated_at: now }), expected: 1 })
-      } else if (saved) {
-        repo.writes.push({ query: sql`DELETE FROM app_config WHERE key=${cursorKey} AND value_json=${saved.value_json}`, expected: 1 })
-      }
-    }
-    return { billingSeeded, referralsBackfilled, remainingReferrals }
-  }, { global: true })
-}
-
-export async function reconcileModules(db: RelationalDb, options: ReconcileOptions = {}) {
-  const { batchSize = 200, dryRun = false, drain = false } = options
-  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000)
-    throw new RangeError('batchSize 必须是 1 到 1000 的整数')
-  if (dryRun) return readOnly(db, repo => previewModules(repo), { global: true })
-  const features = moduleSet(db)
-  const summary = { billingSeeded: false, referralsBackfilled: 0, remainingReferrals: 0 }
-  if (!enabled('billing') && !enabled('affiliate')) return summary
-  reconciled.delete(readinessKey(db))
-  let pending: number | undefined
-  do {
-    const batch = await reconcileBatch(db, batchSize, true, pending)
-    if (!batch) return summary
-    summary.billingSeeded ||= batch.billingSeeded
-    summary.referralsBackfilled += batch.referralsBackfilled
-    summary.remainingReferrals = batch.remainingReferrals
-    pending = batch.remainingReferrals
-  } while (drain && summary.remainingReferrals)
-  if (!summary.remainingReferrals) reconciled.set(readinessKey(db), {features, referrals:true})
-  return summary
-}
-
-// 个人访问只核对商品初始化状态。批量补码与个人请求独立，维护任务可再次发现导入的账户。
-async function automaticBatch(db: RelationalDb, size: number, maintenance = false) {
-  const features = moduleSet(db), key = readinessKey(db)
-  const previous = reconciled.get(key)
-  if (previous && previous.features !== features) reconciled.delete(key)
-  const billing = enabled('billing'), scan = enabled('affiliate') && size > 0
-  if (!billing && !scan) return
-  if (!maintenance && previous?.features === features && (!scan || previous.referrals)) return
-
-  // 冷实例也先只读。若有缺口，在写入窗口重新判定，以免并发初始化重置用户数据。
-  const [state] = await readOnly(db, repo => repo.rows(sql`SELECT
-    EXISTS(SELECT 1 FROM workspaces) AS populated,
-    ${billing ? sql`NOT EXISTS(SELECT 1 FROM app_config WHERE key=${seedKey})` : sql`FALSE`} AS seed,
-    ${scan ? sql`(EXISTS(SELECT 1 FROM app_config WHERE key=${cursorKey}) OR
-      EXISTS(SELECT 1 ${missingReferrals()}))` : sql`FALSE`} AS backfill`), { workspaces: [] })
-  if (!state.populated) return
-  let referrals = !enabled('affiliate') || scan && !state.backfill
-  if (state.seed || state.backfill) {
-    const batch = await reconcileBatch(db, size, false)
-    if (!batch) return
-    if (scan) referrals = batch.referralsBackfilled < size
-  }
-  // 个人探测与全量扫描可并发完成，后到的个人探测不能抹掉已完成的扫描。
-  const latest = reconciled.get(key)
-  if (!scan && latest?.features === features && latest.referrals) return
-  reconciled.set(key, {features, referrals})
-}
-
-// 按环境管理的管理员与手工授权分开。配置轮换时清理旧所有者的所有入口。
-export async function reconcile(db: RelationalDb, personalRequest = false) {
-  await automaticBatch(db, personalRequest ? 0 : 50)
-  if (!db.policy) return
-  const email = db.policy.adminEmail ?? ''
-  // 常规请求只查询当前配置，发生轮换时在全局事务内重新判定。
-  if ((await readOnly(db, r => r.rows(sql`SELECT 1 FROM app_config WHERE key='adminEmail'
-    AND value_json=${JSON.stringify(email)}`), { workspaces: [] })).length) return
-  await access(db, async repo => {
-    const [prior] = await repo.rows(sql`SELECT value_json FROM app_config WHERE key='adminEmail'`)
-    if (prior?.value_json === JSON.stringify(email)) return
-    const old = prior ? JSON.parse(String(prior.value_json)) : ''
-    if (old) {
-      const q = new Selection(repo, db)
-      const [user] = await q.users(sql`WHERE email=${old} AND provisioned_at IS NOT NULL`)
-      if (user) {
-        await q.security(user.id, true)
-        const unit = bind(q)
-        q.s.users[0].role = 'user'
-        q.s.sessions = []
-        q.s.codes = []
-        for (const agent of q.s.agents) agent.revokedAt = q.now
-        for (const group of q.s.roles) {
-          group.memberIds = group.memberIds.filter(id => id !== user.id)
-          group.revision++
-          group.updatedAt = q.now
-        }
-        await unit.flush(repo, {space:id => q.space(id)})
-      }
-    }
-    if (email) {
-      const [owner] = await new Selection(repo, db).users(sql`WHERE email=${email} AND provisioned_at IS NOT NULL`)
-      if (owner?.verified) repo.writes.push({ query: sql`UPDATE users SET role='admin' WHERE id=${owner.id}`, expected: 1 })
-    }
-    const row = { key: 'adminEmail', value_json: JSON.stringify(email), updated_at: Date.now() }
-    repo.writes.push({ query: prior ? sql`UPDATE app_config SET value_json=${row.value_json}, updated_at=${row.updated_at}
-      WHERE key='adminEmail' AND value_json=${prior.value_json}` : insert('appConfig', row), expected: 1 })
-  }, { global: true })
-}
-
 // 定时任务按工作区释放超时预占。发现与处理之间任务可能已完成，事务内重新筛选。
 export async function maintain(db: RelationalDb) {
   const now = Date.now()
   await db.prune(now)
-  if (enabled('affiliate')) await automaticBatch(db, 100, true)
   const due = await access(db, async repo => {
     for (const [table, key, condition] of [
       ['identity_sessions', 'id', sql`expires_at<=${aliveAt(repo.pg, now)}`],

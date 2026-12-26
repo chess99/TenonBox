@@ -1,3 +1,4 @@
+import { sqliteStore } from '../src/platform/local.ts'
 import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 // Run after npm run build and npm run build:worker. All outbound traffic is intercepted.
 import assert from 'node:assert/strict'
@@ -36,6 +37,7 @@ async function nodeTest() {
   }`)
   let child, sqlite
   const start=async()=>{
+    await (await sqliteStore(dir,'production','migrate')).close()
     child=spawn(process.execPath,['--import',pathToFileURL(preload).href,'.output/server/index.mjs'],{
       env:{...cfg, PATH:process.env.PATH, SystemRoot:process.env.SystemRoot, TENON_DATA_DIR:dir, PORT:String(port), HOST:'127.0.0.1'},
       stdio:['ignore','ignore','pipe'], windowsHide:true })

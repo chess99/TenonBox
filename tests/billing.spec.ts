@@ -349,7 +349,7 @@ test('先核价再下单，停用促销不改已确认的折后订单', async({p
 
 test('正式模式回跳显示独立商户核实结果；篡改网址价格或 success 不产生权益',async({page,baseURL})=>{
   const {sqliteStore}=await import('../src/platform/local.ts'),{createApi}=await import('../src/platform/api.ts')
-  const db=await sqliteStore(':memory:','production')
+  const db=await sqliteStore(':memory:','production', 'migrate')
   const env={BETTER_AUTH_SECRET:randomUUID()+randomUUID(),APP_URL:baseURL!.replace('http:','https:'),STRIPE_SECRET_KEY:'test-key',STRIPE_WEBHOOK_SECRET:'fixture',PAYMENT_TEST_MODE:'true'}
   const api=createApi(db,env)
   const post=(path:string,body:object,cookie='')=>api(new Request(env.APP_URL+'/api/'+path,{method:'POST',

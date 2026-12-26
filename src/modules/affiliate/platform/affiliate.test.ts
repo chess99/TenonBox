@@ -5,7 +5,8 @@ import { sqliteStore } from '../../../platform/local.ts'
 import { record } from '../../../platform/model.ts'
 import { pay, refund } from '../../billing/domain/commerce.ts'
 import { sql } from 'drizzle-orm'
-import { ensureReferral, maintain, reconcile, reconcileModules, write } from '../../../platform/db/select.ts'
+import { reconcileModules } from '../../../platform/db/reconcile.ts'
+import { maintain, write } from '../../../platform/db/select.ts'
 import { backup, restore, snapshot, verify } from '../../../platform/backup.ts'
 import { openPostgres } from '../../../platform/db/runtime.node.ts'
 import { openD1 } from '../../../platform/db/runtime.ts'
@@ -119,7 +120,7 @@ for (const kind of ['sqlite','d1','postgres']) test(kind+' 渠道申请、注册
   assert.equal((await snapshot(old)).users.length,0)
 })
 
-test('预演只读，登录用户按需补码，指定批次和连续补齐均可重试', {
+test('预演和个人查询只读，指定批次和连续补齐均可重试', {
   skip: !enabled('affiliate') || !enabled('billing'),
 }, async t => {
   const { db, register, execute } = await fixture()
@@ -138,63 +139,47 @@ test('预演只读，登录用户按需补码，指定批次和连续补齐均�
 
   const { user, headers } = users[0]
   const state = await (await execute('state', undefined, headers)).json()
-  assert.match(state.data.referralCode, /^[A-F0-9]{16}$/)
-  assert.equal((await ensureReferral(db, user.id))?.code, state.data.referralCode)
-  assert.deepEqual((await snapshot(db)).referrals.map(r => r.user_id), [user.id])
-  assert.equal((await preview()).remainingReferrals, 4)
-  assert.deepEqual(await reconcileModules(db, { batchSize: 2 }),
-    { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 2 })
+  assert.equal(state.data.referralCode, '')
+  assert.deepEqual((await snapshot(db)).referrals, [])
+  assert.equal((await preview()).remainingReferrals, 5)
+  assert.deepEqual(await reconcileModules(db, { batchSize: 3 }),
+    { billingSeeded: true, referralsBackfilled: 3, remainingReferrals: 2 })
   assert((await snapshot(db)).app_config.some(c => c.key === 'module:affiliate:cursor'))
   assert.deepEqual(await reconcileModules(db, { batchSize: 1, drain: true }),
     { billingSeeded: false, referralsBackfilled: 2, remainingReferrals: 0 })
   const final = await snapshot(db)
   assert(!final.app_config.some(c => c.key === 'module:affiliate:cursor'))
   assert.equal(new Set(final.referrals.map(r => r.code)).size, 5)
-  assert.equal(final.referrals.find(r => r.user_id === user.id)?.code, state.data.referralCode)
+  const refreshed = await (await execute('state', undefined, headers)).json()
+  assert.match(refreshed.data.referralCode, /^[A-F0-9]{16}$/)
+  assert.equal(final.referrals.find(r => r.user_id === user.id)?.code, refreshed.data.referralCode)
   assert.equal((await preview()).remainingReferrals, 0)
 })
 
-test('个人访问只需一次目录探测，后续完整扫描仍会补齐空缺，切换功能后重新核对', {
+test('开关调整后，接口发现和个人页面都不暗中执行数据迁移', {
   skip: !enabled('affiliate') || !enabled('billing'),
 }, async t => {
-  const { db, register } = await fixture()
+  const { db, register, execute } = await fixture()
   const features = product.features
   t.after(async () => { product.features = features; await db.close() })
   product.features = []
-  await register()
+  const {headers} = await register()
   product.features = features
-  const key = {}
-  let writes = 0, reads = 0
-  const connect = () => ({
-    ...db, reconciliationKey: key, atomic: db.atomic.bind(db),
-    unit<T>(fn: (unit: import('../../../platform/db/runtime.ts').Unit) => Promise<T>) { writes++; return db.unit(fn) },
-    read<T>(fn: (reader: import('../../../platform/db/runtime.ts').Reader) => Promise<T>) { reads++; return db.read(fn) },
-  })
-  await reconcile(connect(), true)
-  assert.deepEqual([reads, writes], [1, 1])
-  assert.equal((await snapshot(db)).referrals.length, 0)
-  await reconcile(connect(), true)
-  assert.deepEqual([reads, writes], [1, 1])
-  await reconcile(connect())
-  assert.deepEqual([reads, writes], [2, 2])
-  assert.equal((await snapshot(db)).referrals.length, 1)
-  await reconcile(connect(), true)
-  await reconcile(connect())
-  assert.deepEqual([reads, writes], [2, 2])
-  // 新实例完全没有进度提示，也不能给已初始化的数据库开写事务。
-  await reconcile({ ...connect(), reconciliationKey:{} }, true)
-  await reconcile({ ...connect(), reconciliationKey:{} })
-  assert.deepEqual([reads, writes], [4, 2])
-  product.features = []
-  await reconcile(connect())
-  await register(other)
-  product.features = features
-  await reconcile(connect())
-  assert.equal((await snapshot(db)).referrals.length, 2)
-  assert.equal(writes, 3)
+  const before = await snapshot(db)
+  for (const path of ['openapi.json','state','session?page=/pricing','operations']) {
+    assert.equal((await execute(path)).status, path === 'operations' ? 401 : 200, path)
+    assert.equal((await execute(path, undefined, headers)).status, 200, path)
+  }
+  assert.deepEqual(await snapshot(db), before)
+  assert.deepEqual(await reconcileModules(db), {billingSeeded:true, referralsBackfilled:1, remainingReferrals:0})
+  const prepared = await snapshot(db)
+  assert.equal(prepared.plans.length, 3)
+  assert.equal(prepared.referrals.length, 1)
+  await execute('openapi.json')
+  assert.deepEqual(await snapshot(db), prepared)
 })
 
-test('自动补齐按创建时间和编号排序，请求最多 50 人、维护最多 100 人', {
+test('显式补齐按创建时间和编号排序，普通维护不改业务进度', {
   skip: !enabled('affiliate') || !enabled('billing'),
 }, async t => {
   const { db, execute } = await fixture()
@@ -210,19 +195,25 @@ test('自动补齐按创建时间和编号排序，请求最多 50 人、维护�
     const row = (await snapshot(db)).app_config.find(c => c.key === 'module:affiliate:cursor')
     return row && JSON.parse(String(row.value_json))
   }
+  assert.equal((await snapshot(db)).referrals.length, 0)
+  await reconcileModules(db, {batchSize:50})
   const first = (await snapshot(db)).referrals.map(r => r.user_id).sort()
   assert.equal(first.length, 50)
   assert.deepEqual(first.slice(-2), ['048', '150'])
   assert.deepEqual(await cursor(), { id: '048', createdAt: 2 })
   await maintain(db)
+  assert.equal((await snapshot(db)).referrals.length, 50)
+  await reconcileModules(db, {batchSize:100})
   assert.equal((await snapshot(db)).referrals.length, 150)
   assert.deepEqual(await cursor(), { id: '148', createdAt: 2 })
   assert.equal((await execute('state')).status, 200)
+  assert.equal((await snapshot(db)).referrals.length, 150)
+  await reconcileModules(db)
   assert.equal((await snapshot(db)).referrals.length, 151)
   assert.equal(await cursor(), undefined)
 })
 
-test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户补齐模块数据', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
+test('沙盒与生产空库的匿名请求保持只读，导入后可显式补齐', { skip: !enabled('affiliate') || !enabled('billing') }, async t => {
   for (const env of [{ TENON_SANDBOX: 'true' }, { TENON_SANDBOX: 'false' }]) {
     const { db, execute } = await fixture(env)
     t.after(() => db.close())
@@ -235,6 +226,8 @@ test('沙盒和生产空库的访客请求不会阻止后续 API 为导入账户
       { query: sql`INSERT INTO workspace_members VALUES ('personal','imported','owner')`, expected: 1 },
     ])
     assert.equal((await execute('state')).status, 200)
+    assert.equal((await snapshot(db)).plans.length, 0)
+    await reconcileModules(db)
     const { plans, referrals } = await snapshot(db)
     assert.equal(plans.length, 3)
     assert.equal(referrals[0].user_id, 'imported')

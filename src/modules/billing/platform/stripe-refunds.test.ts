@@ -19,7 +19,7 @@ for (const backend of ['sqlite','local-d1']) test(backend + '：管理员退款�
   const dir = mkdtempSync(join(tmpdir(), 'tenon-stripe-'))
   const proxy = backend === 'local-d1' ? await (await import('wrangler')).getPlatformProxy<{ DB: D1Database }>(
     { persist: false, remoteBindings: false, envFiles: [] }) : undefined
-  const open = async () => proxy ? openD1(proxy.env.DB, 'production') : sqliteStore(dir, 'production')
+  const open = async () => proxy ? openD1(proxy.env.DB, 'production') : sqliteStore(dir, 'production', 'migrate')
   const close = async (db: RelationalDb) => { if ('close' in db) await (db as Awaited<ReturnType<typeof sqliteStore>>).close() }
   let db = await open()
   t.after(async () => { await close(db); await proxy?.dispose(); rmSync(dir, { recursive: true, force: true }) })

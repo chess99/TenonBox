@@ -5,6 +5,8 @@ import { createApi, isolated, type Settings } from './api.ts'
 
 import { imageMime, uid, type ObjectStore } from './media-files.ts'
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types'
+import { syncOwner } from './identity/owner.ts'
+import { reconcileModules } from './db/reconcile.ts'
 import { maintain } from './db/select.ts'
 import { withHyperdrive, scopedHyperdrive, deferInScope } from './db/hyperdrive.ts'
 import { connectD1 } from './db/runtime.ts'
@@ -49,6 +51,8 @@ export async function scheduled(env: Bindings) {
   const job = async () => {
     const db = isolated(await database(env), env)
     if (db.mode !== (env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production')) throw new Error('数据库环境不匹配')
+    if (db.mode === 'production' && env.ADMIN_EMAIL) await syncOwner(db, env.ADMIN_EMAIL)
+    if (env.TENON_RECONCILE === 'true') await reconcileModules(db, { batchSize: 100 })
     await maintain(db)
     await Promise.allSettled([resumeTasks(db, env), canFlush(env) ? flush(db, env) : Promise.resolve()]).then(results => {
       const failed = results.find(r => r.status === 'rejected')

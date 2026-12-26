@@ -360,6 +360,7 @@ test('邮箱验证码支持粘贴、错误重试、补填邀请，未完成的�
   await invite.fill('private-invite')
   await invite.press('Enter')
   await expect(page).toHaveURL('/docs')
+  await expect(page.locator('main h1')).toHaveText('Documentation')
   expect(checks).toBe(3)
   const storage=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))
   for(const value of ['private-invite',email,'025678']) expect(storage).not.toContain(value)

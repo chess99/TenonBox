@@ -7,7 +7,7 @@ import { article as findPost, search } from './db/search.ts'
 import { showcase as searchShowcase } from './db/search.ts'
 import { publicPresentation, readPresentation } from './site-presentation.ts'
 import type { PublicSite } from '../contracts/site-presentation.ts'
-import { read, reconcile } from './db/select.ts'
+import { read } from './db/select.ts'
 import { policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
 import { enabledEmailOtp } from './identity/otp.ts'
 import { accountMail } from './account-mail.ts'
@@ -79,7 +79,6 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   const site = publicPresentation(await readPresentation(store))
   const info = await pageInfo(url, store, env, site)
-  if ((info.route === '/pricing' || info.route === '/welcome') && enabled('billing')) await reconcile(store, true)
   const records = await read(store, async q => {
     await q.publicView(info.available ? info.route : '/help')
     if (settingsEnabled(env)) await q.credentials()

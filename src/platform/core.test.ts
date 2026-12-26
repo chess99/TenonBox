@@ -5,7 +5,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../product.ts'
 import { sql } from 'drizzle-orm'
-import { reconcileModules, write } from './db/select.ts'
+import { syncOwner } from './identity/owner.ts'
+import { reconcileModules } from './db/reconcile.ts'
+import { write } from './db/select.ts'
 import { backup, snapshot, verify } from './backup.ts'
 import { createApi } from './api.ts'
 import { fixture, read, origin, person, other, restrictedLists, identityTestConfig } from './fixtures.ts'
@@ -32,7 +34,7 @@ test('邮箱验证、重置、旧会话与一次性令牌', async () => {
   assert.equal((await createApi(db, {})(new Request(origin + '/api/state'))).status, 503)
 })
 
-test('生产管理员需验证，环境配置变更即时撤销权限，密钥保持私有', async t => {
+test('生产管理员需验证，配置不符时拒绝访问，显式轮换后撤销旧身份且可重复执行', async t => {
   let url = ''
   const env = { APP_URL: origin, ADMIN_EMAIL: person.email, EMAIL_FROM: 'test@example.org', RESEND_API_KEY: 'private-key' }
   t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
@@ -52,6 +54,12 @@ test('生产管理员需验证，环境配置变更即时撤销权限，密钥�
   assert(!JSON.stringify(state).includes(env.RESEND_API_KEY))
   assert.equal((await execute('actions/service.test', { id: 'email' }, headers)).status, 200)
   const api = createApi(db, { ...identityTestConfig, ...env, ADMIN_EMAIL: other.email })
+  const before = await snapshot(db)
+  assert.equal((await api(new Request(origin + '/api/state', { headers }))).status, 503)
+  assert.deepEqual(await snapshot(db), before)
+  assert.equal(await syncOwner(db, other.email), true)
+  assert.equal(await syncOwner(db, other.email), false)
+  assert.equal((await execute('state', undefined, headers)).status, 503)
   assert.equal((await (await api(new Request(origin + '/api/state', { headers }))).json()).user, null)
   const login = await api(new Request(origin + '/api/auth/login', {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(person),

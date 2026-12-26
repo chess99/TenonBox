@@ -3,7 +3,6 @@ import { requestLanguage, localizedResults } from './request-locale.ts'
 import { siteHealth } from './site-health.ts'
 import { access, readOnly } from './db/repo.ts'
 import { read, write, Selection } from './db/select.ts'
-import { ensureReferral } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { historyKeys, queries, type Filter } from '../domain/queries.ts'
 import { historyPage, search } from './db/search.ts'
@@ -196,7 +195,6 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
     check(!preview, '账户操作不支持预览')
   }
   check(typeof key === 'string' && /^[!-~]{1,128}$/.test(key), '请提供有效的 Idempotency-Key')
-  if (name.startsWith('affiliate.')) await ensureReferral(store, actor.user.id)
   const receiptKey = await sha(canonical([actor.user.id, actor.agent?.id, key]))
   const payload = canonical([name, input])
   // 修改密码请求的指纹同样需要抗离线猜测，不能保存密码的快速摘要。

@@ -30,7 +30,7 @@ function setup() {
 }
 async function fixture() {
   const env = setup()
-  const db = await sqliteStore(':memory:', 'production')
+  const db = await sqliteStore(':memory:', 'production', 'migrate')
   const store = isolated(db, env)
   const users = ['owner', 'operator', 'member']
   const cookies: Record<string,string> = {}

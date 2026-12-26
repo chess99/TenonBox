@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { check, historySize, type DomainState } from '../../domain/model.ts'
 import type { Filter, HistoryKey } from '../../domain/query.ts'
 import { enabled } from '../../product.ts'
-import { decode, type Repo } from './repo.ts'
+import { decode, decodeRow, type Repo } from './repo.ts'
 import { projectStores } from '../project.ts'
 import billing from '../../modules/billing/search.ts'
 import affiliate from '../../modules/affiliate/search.ts'
@@ -140,7 +140,7 @@ export async function search(repo: Repo, name: string, filter: Filter, adminSess
   const order = spec.order ?? sql`${roleId ? sql`member DESC,` : sql``} created_at DESC, id DESC`
   const [count] = await repo.rows(sql`SELECT COUNT(*) AS n ${from}`)
   const rows = await repo.rows(sql`SELECT ${spec.fields} ${accountFields} ${from} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`)
-  const items = rows.map(spec.decode ?? decode)
+  const items = rows.map(spec.decode ?? (row => decodeRow(row, spec.table)))
   await spec.hydrate?.(repo, items)
   return { total: Number(count.n), items, ...(spec.categories && { categories: await spec.categories(repo) }) }
 }

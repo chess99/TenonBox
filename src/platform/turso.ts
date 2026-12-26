@@ -1,8 +1,9 @@
 import { createClient, type Client, type Config, type InStatement, type ResultSet, type Transaction } from '@libsql/client/http'
 import { drizzle } from 'drizzle-orm/libsql/http'
 import type { SQL } from 'drizzle-orm'
-import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './db/bootstrap.ts'
-import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
+import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, onConnect, verifySQLite, type SchemaAction, type EnvMode } from './db/bootstrap.ts'
+import { indexDrift } from './db/indexes.ts'
+import { MigrationError, migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
 
@@ -52,13 +53,16 @@ async function initialize(client: Client, mode: EnvMode) {
       if (upgrades.length) await tx.batch(upgrades)
     }
     await tx.batch(sqliteDDL)
+    const [invalid] = records(await tx.execute(indexDrift(false)))
+    if (invalid) throw new MigrationError('索引与定义不符 ' + invalid.idx)
     await tx.batch([...probes, ...migrations.map(m => ({ sql: recordMigrationSQL, args: [...migrationValues(m)] }))])
     await tx.commit()
   } finally { tx.close() }
 }
 
-export async function openTurso(client: Client, mode: EnvMode) {
-  await initialize(client, mode)
+export async function openTurso(client: Client, mode: EnvMode, action: SchemaAction = onConnect(mode)) {
+  if (action === 'migrate') await initialize(client, mode)
+  else await verifySQLite(async query => records(await client.execute(query))[0], mode)
   // 身份、业务写入和扩展表事务共享同一串行队列。远端并发仍由数据库裁决。
   let tail: Promise<void> = Promise.resolve()
   function enqueue<T>(run: () => Promise<T>) {
@@ -102,8 +106,8 @@ export async function openTurso(client: Client, mode: EnvMode) {
     async atomic(writes: Writes) { return write(tx => apply(tx, writes)) },
   }
 }
-export async function tursoStore(connection: string, token: string | undefined, mode: EnvMode) {
+export async function tursoStore(connection: string, token: string | undefined, mode: EnvMode, action?: SchemaAction) {
   const client = await connectLibsql(connection, token)
-  try { return { ...await openTurso(client, mode), async close() { client.close() } } }
+  try { return { ...await openTurso(client, mode, action), async close() { client.close() } } }
   catch (error) { client.close(); throw error }
 }

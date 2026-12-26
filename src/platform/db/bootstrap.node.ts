@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, type EnvMode } from './bootstrap.ts'
-import { migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './migrations.ts'
+import { indexDrift } from './indexes.ts'
+import { MigrationError, migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './migrations.ts'
 
 export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;')
@@ -16,6 +17,8 @@ export function bootstrapSQLite(db: DatabaseSync, mode: EnvMode) {
     }
     for (const statement of sqliteDDL) db.exec(statement)
     for (const probe of probes) db.prepare(probe)
+    const invalid = db.prepare(indexDrift(false)).get()
+    if (invalid) throw new MigrationError('索引与定义不符 ' + invalid.idx)
     const record = db.prepare(recordMigrationSQL)
     for (const step of migrations) record.run(...migrationValues(step))
     db.exec('COMMIT')
