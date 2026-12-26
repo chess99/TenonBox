@@ -218,7 +218,7 @@ export async function predict(env: ProviderEnv, mutate: Mutate, taskId: unknown,
       return { result: taskResult(task) }
     if (finishOverdue(s, ctx, task)) return { result: taskResult(task) }
     // 失联的存储阶段也受同一租约保护。同一结果有稳定的存储键，旧领取者不能结算新领取。
-    if (task.progress === "legacy_inflight" || (task.dispatchedAt !== undefined && !task.predictionId) ||
+    if ((task.dispatchedAt !== undefined && !task.predictionId) ||
         (task.pollingAt !== undefined && ctx.now - task.pollingAt < pollLease)) return { result: taskResult(task) }
     const enabled = modelConfig(env)
     const configured = provider === "replicate" ? enabled.replicate.includes(task.kind)

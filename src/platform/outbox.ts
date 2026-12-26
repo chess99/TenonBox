@@ -3,7 +3,7 @@ import { botEndpoint } from './service-probes.ts'
 import { accountMail, sendMail, mailTemplate } from './account-mail.ts'
 import { readPresentation } from './site-presentation.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
-import { notificationPayload } from './notification-text.ts'
+import { notificationPayload, validEvent } from './notification-text.ts'
 import { decode, readOnly } from './db/repo.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import { hex, object, sandbox, type Delivery, type Settings } from './model.ts'
@@ -35,7 +35,7 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
   if(job.channel==='ticket-email') {
     // Only committed operator replies; recheck the ticket, workspace and verified owner at delivery.
     const event=job.payload
-    if(job.operation!=='ticket.reply' || event?.eventType!=='ticket.reply' || event?.version!==1 || event.facts?.actorRole!=='support')
+    if(event.eventType!=='ticket.reply' || event.facts?.actorRole!=='support')
       return 'Invalid ticket notification'
     const [user]=await readOnly(store,repo=>repo.rows(sql`SELECT u.email, c.value_json FROM users u JOIN tickets t ON t.user_id=u.id
       LEFT JOIN app_config c ON c.key=('contact-locale:' || u.id)
@@ -48,18 +48,17 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
     const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/settings/tickets':'/settings/tickets',mail.origin))
     return await sendMail(mail,String(user.email),content,job.id) ? undefined : 'Email was not accepted'
   }
-  const { id, operation, createdAt, channel } = job
+  const { channel } = job
   const headers = new Headers({ 'content-type': 'application/json' })
   let endpoint = ''
   let body = ''
   if (channel === 'webhook') {
     endpoint = env.NOTIFY_WEBHOOK_URL!
-    // 旧队列只保存了空对象，重试沿用旧协议。新事件按白名单签名并投递。
     const event = job.payload
-    body = JSON.stringify(event?.version === 1 ? {
+    body = JSON.stringify({
       eventId: event.eventId, eventType: event.eventType, workspaceId: event.workspaceId,
       aggregateId: event.aggregateId, occurredAt: event.occurredAt, version: 1,
-    } : { id, operation, createdAt })
+    })
     const encode = new TextEncoder()
     const key = await crypto.subtle.importKey('raw', encode.encode(env.NOTIFY_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
     const timestamp = String(Math.floor(Date.now() / 1000))
@@ -112,16 +111,21 @@ export async function flush(store: RelationalDb, env: Settings, committed?: stri
         AND channel IN (${sql.join(active.map(v => sql`${v}`), sql`, `)})
       ORDER BY next_at, created_at, id LIMIT 4 ${lock}
     ) RETURNING *`)
-  const jobs = claimed.map(row => decode(row) as Delivery)
-  if (!jobs.length) return
-  const results = await Promise.all(jobs.map(async job => ({
-    job, error: await send(store, job, env).catch(() => '网络异常或响应无效'),
-  })))
-  for (const { job, error } of results) {
-    const status = !error ? 'sent' : job.attempts + 1 >= 5 ? 'failed' : 'pending'
-    const next = status === 'pending' ? Date.now() + 60_000 * 2 ** job.attempts : 0
+  // 单条损坏的数据不应占用整个批次的租约，也不能被当作另一种通知发送。
+  const results = await Promise.all(claimed.map(async row => {
+    const id = String(row.id), attempts = Number(row.attempts)
+    let job: Delivery | undefined
+    try { job = decode(row) as Delivery } catch { /* 损坏的 JSON 按无效事件处理 */ }
+    if (!job || !validEvent(job.payload, job.operation))
+      return { id, attempts, error: '通知事件格式或版本无效', invalid: true }
+    const error = await send(store, job, env).catch(() => '网络异常或响应无效')
+    return { id, attempts, error, invalid: false }
+  }))
+  for (const { id, attempts, error, invalid } of results) {
+    const status = !error ? 'sent' : invalid || attempts + 1 >= 5 ? 'failed' : 'pending'
+    const next = status === 'pending' ? Date.now() + 60_000 * 2 ** attempts : 0
     // 超时后若已被另一实例领取，过期投递的结果必须丢弃。
     await returning(store, sql`UPDATE outbox_deliveries SET lease=NULL, attempts=attempts+1, last_error=${error ?? null},
-      status=${status}, next_at=${next} WHERE id=${job.id} AND lease=${lease} RETURNING id`)
+      status=${status}, next_at=${next} WHERE id=${id} AND lease=${lease} RETURNING id`)
   }
 }

@@ -58,7 +58,7 @@ Workers 本机运行 `npm run worker:dev`，使用本机 D1 及沙盒配置。�
 
 业务变更与通知在同一事务提交。支持注册、创建及回复工单、代理请求待审批、提现申请、展示投稿、支付和退款。预览和事务回滚不产生通知。每个事件有一个稳定的 eventId，每个渠道各有自己的投递记录。
 
-Webhook 正文仍为 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version:1}`。workspaceId 是实体所有者的个人工作区，aggregateId 是实体编号，occurredAt 是事件发生时的 Unix 毫秒。升级前空载荷任务继续使用 `{id,operation,createdAt}`。签名正文不含金额、账号详情或工单内容。
+Webhook 正文为 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version:1}`。workspaceId 是实体所有者的个人工作区，aggregateId 是实体编号，occurredAt 是事件发生时的 Unix 毫秒。空载荷、未知版本、事件类型不匹配和无效编号会在本地标记失败，不发送、不自动重试，其他有效事件继续投递。签名正文不含金额、账号详情或工单内容。
 
 群机器人按事件显示订单金额、币种、后台编号、支付渠道或回复人角色等可用信息；不会转发姓名、邮箱、聊天正文、提现账户、审批输入或凭据。只有配置了有效 HTTPS APP_URL 才显示固定的本站后台入口，打开后仍需相应权限。语言默认英文，用 NOTIFY_LOCALE 设置默认语言，或用 LARK_LOCALE、FEISHU_LOCALE、WECOM_LOCALE、TELEGRAM_LOCALE 分别覆盖。支持 en/en-US、zh/zh-CN；无效覆盖值回退到默认语言。已有投递不会补采历史金额或个人信息。
 

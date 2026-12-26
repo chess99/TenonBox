@@ -184,22 +184,50 @@ test('事务通知跨实例互斥、重试与签名，仅投递最小字段', as
   assert.equal((await read(store)).deliveries[0].status, 'sent')
 })
 
-test('升级前的空载荷投递仍使用原编号和签名正文', async t => {
+test('空载荷、未知版本和无法解析的通知就地失败，不影响同批有效事件', async t => {
   const { flush } = await import('./outbox.ts')
   const env = { NOTIFY_WEBHOOK_URL: 'https://example.invalid/events', NOTIFY_SECRET: 'test' }
   const { db, store } = await fixture(env)
   t.after(() => db.close())
-  const legacy = { id: crypto.randomUUID(), operation: 'ticket.open', createdAt: Date.now() }
-  await write(store, async () => {}, s => s.deliveries.push({
-    ...legacy, channel: 'webhook', attempts: 0, status: 'pending', nextAt: 0,
-  }))
-  const mock = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
-    assert.deepEqual(JSON.parse(String(options.body)), legacy)
+  const event = { eventId: crypto.randomUUID(), eventType:'ticket.open', occurredAt:Date.now(),
+    workspaceId:crypto.randomUUID(), aggregateId:crypto.randomUUID(), version:1 }
+  for (const payload of ['{}', JSON.stringify({...event, version:2}), '{', JSON.stringify(event)]) {
+    await store.atomic([{query: sql`INSERT INTO outbox_deliveries (id,operation,created_at,channel,attempts,status,next_at,payload_json)
+      VALUES (${crypto.randomUUID()}, 'ticket.open', 1, 'webhook', 0, 'pending', 0, ${payload})`, expected:1}])
+  }
+  const sent: unknown[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    sent.push(JSON.parse(String(options.body)))
     return new Response(null, { status: 204 })
   })
   await flush(store, env)
-  assert.equal(mock.mock.callCount(), 1)
-  assert.equal((await read(store)).deliveries[0].status, 'sent')
+  await flush(store, env)
+  assert.deepEqual(sent, [event])
+  const rows = await db.read(query => query(sql`SELECT status, attempts, last_error, lease FROM outbox_deliveries`))
+  assert.equal(rows.filter(r => r.status === 'sent').length, 1)
+  assert.equal(rows.filter(r => r.status === 'failed' && r.last_error === '通知事件格式或版本无效').length, 3)
+  assert(rows.every(r => r.lease === null && r.attempts === 1))
+})
+
+test('手动重试要求事件版本、操作和标识匹配，不能重新唤醒损坏的任务', async t => {
+  const { db, register, execute } = await fixture()
+  t.after(() => db.close())
+  const owner = await register()
+  const event = { eventId: crypto.randomUUID(), eventType:'auth.register', occurredAt:Date.now(),
+    workspaceId:crypto.randomUUID(), aggregateId:owner.user.id, version:1 }
+  const retry = async (payload:string, status:number) => {
+    const id = crypto.randomUUID()
+    await db.atomic([{query:sql`INSERT INTO outbox_deliveries (id,operation,created_at,channel,attempts,status,next_at,payload_json)
+      VALUES (${id}, 'auth.register', 1, 'webhook', 1, 'failed', 0, ${payload})`,expected:1}])
+    const result = await execute('actions/delivery.retry', {id}, owner.headers)
+    assert.equal(result.status, status, await result.text())
+    const [row] = await db.read(query => query(sql`SELECT status FROM outbox_deliveries WHERE id=${id}`))
+    assert.equal(row.status, status === 200 ? 'pending' : 'failed')
+  }
+  await retry('{',409)
+  await retry(JSON.stringify({...event,eventType:'ticket.open'}),409)
+  await retry(JSON.stringify({...event,aggregateId:owner.user.email}),409)
+  await retry(JSON.stringify(event),200)
 })
 
 test('关系存储仅保留改密慢哈希，幂等重试不重复执行', async t => {
@@ -259,6 +287,8 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
   await write(db, async () => {}, s => {
     for (const status of ['pending', 'failed', 'sent'] as const) s.deliveries.push({
       id: crypto.randomUUID(), operation: 'auth.register', channel: 'local', attempts: 1, nextAt: 0, status,
+      payload: {version:1, occurredAt:Date.now(), eventId:crypto.randomUUID(), eventType:'auth.register',
+        workspaceId:crypto.randomUUID(), aggregateId:owner.user.id},
       lease: 'private', createdAt: Date.now(),
     })
   })

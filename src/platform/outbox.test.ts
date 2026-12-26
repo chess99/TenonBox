@@ -21,7 +21,7 @@ const env = { APP_URL: site, NOTIFY_LOCALE: 'zh-CN', FEISHU_LOCALE: 'en',
   FEISHU_WEBHOOK_URL: 'https://open.feishu.cn/open-apis/bot/v2/hook/fixture',
   TELEGRAM_BOT_TOKEN: 'fixture', TELEGRAM_CHAT_ID: 'fixture' }
 
-test('localized chat templates use only safe typed facts and fixed admin panels; legacy rows do not invent amounts', () => {
+test('localized chat templates use only safe typed facts and fixed admin panels; missing optional facts do not invent amounts', () => {
   const event = { eventType: 'order.refunded', eventId: uuid(), aggregateId: uuid(), occurredAt: 12345, workspaceId: uuid(), version: 1 as const,
     facts: { amount: 12001, currency: 'CNY' as const, provider: 'wechat', actorId: uuid(), actorRole: 'customer' as const } }
   const job: Delivery = { id: uuid(), operation: event.eventType, payload: event, channel: 'feishu', createdAt: 12345, status: 'pending', attempts: 0, nextAt: 0 }
@@ -34,8 +34,8 @@ test('localized chat templates use only safe typed facts and fixed admin panels;
     assert.ok(zh.includes('订单已确认全额退款')); assert.ok(zh.includes(site + '/zh/admin/refunds'))
     assert.ok(!zh.includes('sensitive'))
   }
-  const legacy = notificationText({ ...job, payload:undefined }, { APP_URL:'https://name:password@outside.invalid' })
-  assert.ok(!legacy.includes('https:')); assert.ok(!legacy.includes('Amount')); assert.ok(legacy.includes(job.id))
+  const minimal = notificationText({ ...job, payload:{...event,facts:undefined} }, { APP_URL:'https://name:password@outside.invalid' })
+  assert.ok(!minimal.includes('https:')); assert.ok(!minimal.includes('Amount')); assert.ok(minimal.includes(event.eventId))
   assert.deepEqual(safeFacts({ ...event.facts, actorId: 'some@email.invalid', orderId: 'https://remote.invalid', provider: 'secret text',
     actorRole: 'alien', amount: -1 } as unknown as typeof event.facts), {})
 })

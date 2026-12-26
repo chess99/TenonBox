@@ -21,7 +21,7 @@ type Reason = 'timeout' | 'refund'
 export function settle(s:DomainState, task:Task, now:number, success:boolean, error?:string, reason?:Reason) {
   check(task.status === 'pending', failure('error.task.ended'), 409)
   if (success) task.progress = 'delivered'
-  else if (task.progress === 'storing' || task.progress === 'legacy_inflight') task.progress = 'storage_unconfirmed'
+  else if (task.progress === 'storing') task.progress = 'storage_unconfirmed'
   else if (reason === 'timeout') task.progress = task.progress === 'dispatching' ? 'dispatch_unconfirmed' : 'timed_out'
   else if (reason === 'refund') task.progress = 'cancelled'
   delete task.nextPollAt

@@ -45,7 +45,7 @@ export type EventPayload = {
   eventId: string; eventType: string; workspaceId: string; aggregateId: string; occurredAt: number; version: 1
 }
 export type Delivery = {
-  payload?: EventPayload
+  payload: EventPayload
   id: string; operation: string; createdAt: number; channel: string
   status: 'pending' | 'failed' | 'sent'; attempts: number; nextAt: number; lastError?: string; lease?: string
 }

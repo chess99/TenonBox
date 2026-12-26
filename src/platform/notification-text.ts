@@ -1,11 +1,11 @@
 import { product } from '../product.ts'
-import type { EventFacts } from '../domain/model.ts'
-import type { Delivery, Settings } from './model.ts'
+import type { DomainEvent, EventFacts } from '../domain/model.ts'
+import type { Delivery, EventPayload, Settings } from './model.ts'
 
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)
 const providers: Record<string, string> = { stripe: 'Stripe', paypal: 'PayPal', creem: 'Creem', alipay: 'Alipay', wechat: 'WeChat Pay' }
 
-// Allowlist at capture and again at render (including old rows); never spread an order, ticket, user or approval.
+// Allowlist at capture and again at render; never spread an order, ticket, user or approval.
 export function safeFacts(input?: EventFacts): EventFacts {
   const facts: EventFacts = {}
   if (!input) return facts
@@ -29,7 +29,16 @@ const templates = {
   'ticket.open': ['New support ticket', '收到新工单', 'Ticket', '工单', 'tickets'],
   'ticket.reply': ['New ticket reply', '工单有新回复', 'Ticket', '工单', 'tickets'],
   'approval.pending': ['Agent request awaiting approval', '代理请求待审批', 'Approval', '审批单', 'approvals'],
-} as const
+} as const satisfies Record<DomainEvent['eventType'], readonly [string, string, string, string, string]>
+
+// 新事件类型须同时提供模板。无法识别的载荷只在本站标记失败，不发送到外部。
+export function validEvent(input: unknown, operation: string): input is EventPayload {
+  if (!input || typeof input !== 'object' || !Object.hasOwn(templates, operation)) return false
+  const event = input as Partial<EventPayload>
+  return event.version === 1 && event.eventType === operation && uuid(event.eventId) &&
+    uuid(event.workspaceId) && uuid(event.aggregateId) && Number.isSafeInteger(event.occurredAt) &&
+    event.occurredAt! >= 0 && event.occurredAt! <= 8.64e15
+}
 
 function language(value?: string) {
   if (/^zh(?:-CN)?$/i.test(value ?? '')) return 'zh'
@@ -45,25 +54,25 @@ function panel(origin: string | undefined, zh: boolean, section: string) {
 export function notificationMessage(job: Delivery, env: Settings) {
   const dest = job.channel === 'wecom' ? env.WECOM_LOCALE : job.channel === 'lark' ? env.LARK_LOCALE : job.channel === 'feishu' ? env.FEISHU_LOCALE : env.TELEGRAM_LOCALE
   const zh = (language(dest) ?? language(env.NOTIFY_LOCALE) ?? 'en') === 'zh'
-  const event = job.payload?.version === 1 ? job.payload : undefined
+  const event = job.payload
   const template = Object.hasOwn(templates, job.operation) ? templates[job.operation as keyof typeof templates] :
     ['Site notification', '站点通知', 'Record', '记录', 'deliveries']
   const title = product.brand + ' · ' + template[zh ? 1 : 0]
   const lines: string[] = []
   const label = (en: string, cn: string, value: string) => lines.push((zh ? cn + '：' : en + ': ') + value)
-  const f = safeFacts(event?.facts)
+  const f = safeFacts(event.facts)
   if (f.amount !== undefined && f.currency) label('Amount', '金额', f.currency + ' ' + (f.amount / 100).toFixed(2))
-  if (uuid(event?.aggregateId)) label(template[2], template[3], event.aggregateId)
-  if (f.orderId && f.orderId !== event?.aggregateId) label('Order', '订单', f.orderId)
+  if (uuid(event.aggregateId)) label(template[2], template[3], event.aggregateId)
+  if (f.orderId && f.orderId !== event.aggregateId) label('Order', '订单', f.orderId)
   if (f.actorId) {
     const who = f.actorRole === 'agent' ? ['Agent', '代理'] : f.actorRole === 'support' ? ['Support agent', '客服'] :
       f.actorRole === 'customer' ? ['Customer', '客户'] : ['Account', '账户']
     label(who[0], who[1], f.actorId)
   } else if (f.actorRole === 'agent') label('Reply by', '回复来源', zh ? '代理' : 'Agent')
   if (f.provider) label('Payment channel', '支付渠道', providers[f.provider])
-  const at = new Date(event?.occurredAt ?? job.createdAt)
+  const at = new Date(event.occurredAt)
   if (Number.isFinite(at.getTime())) label('Time', '时间', at.toISOString())
-  const id = event?.eventId ?? job.id
+  const id = event.eventId
   if (uuid(id)) label('Event', '事件', id)
   const url = panel(env.APP_URL, zh, template[4])
   return { title, lines, locale: zh ? 'zh_cn' : 'en_us', link: url ? { text: zh ? '前往管理后台' : 'Open in admin', url } : undefined }

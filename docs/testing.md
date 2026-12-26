@@ -105,7 +105,7 @@ CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.tes
 ## 履约、通知和派发恢复回归
 
 - `src/modules/billing/domain/billing.test.ts` 注册随订阅发放兑换码的处理器。在发码和撤码时分别注入异常，核对订单、订阅、积分和兑换码一起回滚。重放成功回执只产生一次履约。
-- `src/modules/affiliate/platform/affiliate.test.ts` 使用内存数据库和两个通知渠道，逐项核对六类事件。预演、单独写审计、重复幂等键、重复回执及结算失败都不得增加投递记录。`src/platform/core.test.ts` 另用模拟网络验证结构化字段、实体归属、签名、重投编号和旧版空载荷兼容性。
+- `src/modules/affiliate/platform/affiliate.test.ts` 使用内存数据库和两个通知渠道，逐项核对六类事件。预演、单独写审计、重复幂等键、重复回执及结算失败都不得增加投递记录。`src/platform/core.test.ts` 另用模拟网络验证结构化字段、实体归属、签名、重投编号和异常载荷隔离。
 - `src/modules/ai/providers/models.test.ts` 在内存数据库启用正式模式，以模拟网络完成派发，在第二次写事务前中断。推进时钟至 300 秒和 3600 秒，再分别多走 1 毫秒，核对派发次数、轮询方法、失败状态、释放流水与积分批次。重复维护不得再次退回积分。
 
 ## 订单、文章和个人历史回归

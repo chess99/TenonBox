@@ -51,7 +51,7 @@ export const partnerOperations = [
     }),
 ]
 
-// 每笔提现仅分配一次；早期打款未记录订单归属，不回填虚假的历史明细。
+// 每笔提现按可用佣金顺序分摊，打款记录和对应订单分配一起提交。
 export function allocatePayment(s: DomainState, payout: DomainState['withdrawals'][number], operatorId: string, now: number, reference?: string) {
   const payments = s.affiliatePayments ??= []
   const lines = s.allocations ??= []

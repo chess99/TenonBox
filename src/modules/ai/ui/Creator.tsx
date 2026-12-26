@@ -134,7 +134,6 @@ const progressText: Record<string, [string,string]> = {
   download_timeout: ['作品下载超时，将自动重试下载', 'File download timed out. Will retry the download.'],
   download_throttled: ['作品下载受限，将稍后重试下载', 'File download rate-limited. Will retry the download.'],
   download_unavailable: ['文件服务暂不可用，将自动重试下载', 'File host unavailable. Will retry the download.'],
-  legacy_inflight: ['升级前处理中，交付结果待核实', 'Work started before upgrade. Delivery needs verification.'],
   storing: ['正在等待文件保存确认', 'Waiting for file storage confirmation'],
   configuration_missing: ['等待站点恢复生成或存储配置', 'Waiting for the site to restore provider or storage settings'],
   storage_unconfirmed: ['未确认文件保存成功，预占已释放', 'File storage was not confirmed. The credit hold was released.'],

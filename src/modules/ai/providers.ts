@@ -20,7 +20,7 @@ export async function resume(db: RelationalDb, deployment: Settings) {
     JOIN workspaces w ON w.id=t.workspace_id AND w.kind='personal' AND w.owner_user_id=t.user_id
     JOIN users u ON u.id=t.user_id AND u.disabled_at IS NULL
     WHERE t.status='pending' AND t.provider IN ('replicate','fal','kie') AND t.prediction_id IS NOT NULL
-      AND COALESCE(t.progress,'') <> 'legacy_inflight' AND COALESCE(t.next_poll_at,0)<=${now}
+      AND COALESCE(t.next_poll_at,0)<=${now}
       AND (t.polling_at IS NULL OR t.polling_at<=${now - pollLease})
     ORDER BY COALESCE(t.next_poll_at,t.created_at),t.id LIMIT 4`), {workspaces: []})
   if (!due.length) return
@@ -41,10 +41,9 @@ export async function resume(db: RelationalDb, deployment: Settings) {
 export async function health(repo: Repo, now: number, queues: Record<string, number>, alerts: string[]) {
   const [tasks] = await repo.rows(sql`SELECT
     COUNT(CASE WHEN status='pending' THEN 1 END) AS pending,
-    COUNT(CASE WHEN status='pending' AND prediction_id IS NOT NULL AND COALESCE(progress,'') <> 'legacy_inflight'
+    COUNT(CASE WHEN status='pending' AND prediction_id IS NOT NULL
       AND COALESCE(next_poll_at,created_at)<${now - 180_000} AND COALESCE(polling_at,0)<${now - 180_000} THEN 1 END) AS late,
-    COUNT(CASE WHEN progress='storage_unconfirmed' AND finished_at>=${now - 86_400_000}
-      OR status='pending' AND progress='legacy_inflight' AND polling_at<${now - 90_000} THEN 1 END) AS uncertain,
+    COUNT(CASE WHEN progress='storage_unconfirmed' AND finished_at>=${now - 86_400_000} THEN 1 END) AS uncertain,
     COUNT(CASE WHEN status='failed' AND finished_at>=${now - 86_400_000} THEN 1 END) AS failed FROM tasks`)
   Object.assign(queues, { aiPending: Number(tasks.pending), aiLateChecks: Number(tasks.late),
     aiStorageUnconfirmed: Number(tasks.uncertain), aiFailed24h: Number(tasks.failed) })

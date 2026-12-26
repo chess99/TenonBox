@@ -1,6 +1,6 @@
 import { loadWallet } from '../../modules/billing/platform/db/wallet.ts'
 import { aliveAt } from '../identity/session.ts'
-import { safeFacts } from '../notification-text.ts'
+import { safeFacts, validEvent } from '../notification-text.ts'
 import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
 import { historySize, type User } from '../../domain/model.ts'
@@ -8,6 +8,7 @@ import type { HistoryKey } from '../../domain/queries.ts'
 import { expire } from '../../modules/billing/domain/credits.ts'
 import { operationOwners } from '../../contracts/modules.ts'
 import { holdStores, moduleStores } from '../modules.ts'
+import { HttpError } from '../storage.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
@@ -201,7 +202,17 @@ export class Selection {
         await this.users(sql`WHERE id=${item}`)
         await this.owner()
         return this.security(item, true)
-      case 'delivery.retry': s.deliveries = await repo.list('outboxDeliveries', sql`WHERE id=${item}`); break
+      case 'delivery.retry': {
+        try {
+          s.deliveries = await repo.list('outboxDeliveries', sql`WHERE id=${item}`)
+        } catch (error) {
+          if (error instanceof SyntaxError) throw new HttpError(409, '通知事件格式或版本无效')
+          throw error
+        }
+        const [job] = s.deliveries
+        if (job) check(validEvent(job.payload, job.operation), '通知事件格式或版本无效', 409)
+        break
+      }
       case 'notification.read':
         d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read"`)
         break
@@ -292,7 +303,7 @@ function bind(q: Selection, spaces: object[] = [], members: object[] = []) {
   unit.save('inboxMessages', () => s.domain.outbox)
   unit.append('signupOrigins', () => s.signupOrigin ? [s.signupOrigin] : [])
   unit.append('auditLogs', () => s.audit)
-  unit.save('outboxDeliveries', () => s.deliveries.map(item => ({payload:{}, ...item})))
+  unit.save('outboxDeliveries', () => s.deliveries)
   return unit
 }
 

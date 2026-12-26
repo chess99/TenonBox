@@ -405,6 +405,7 @@ export const english: Record<string, string> = {
   "企微地址无效": "Invalid WeCom webhook URL.",
   "未知渠道": "Unknown notification channel.",
   "请配置 HTTPS 地址": "Configure an HTTPS endpoint.",
+  "通知事件格式或版本无效": "Invalid or unsupported notification event.",
   "通知渠道拒绝请求": "Notification channel rejected the request.",
   "网络异常或响应无效": "Network error or invalid response.",
   "Creem 原订单金额或环境不符": "The Creem order amount or environment does not match.",
