@@ -271,7 +271,7 @@ test('OAuth 邮件接入核对 PKCE 和发件域，自动刷新后验证码可�
   assert.ok(!flow.url.href.includes(env.CLOUDFLARE_OAUTH_CLIENT_SECRET!))
   assert.match(flow.url.searchParams.get('scope')!, /offline_access/)
   const result = await flow.complete()
-  assert.equal(result.pathname, '/admin')
+  assert.equal(result.pathname, '/admin/settings')
   assert.equal(result.searchParams.get('outcome'), 'select')
   assert.equal((await flow.complete()).searchParams.get('outcome'), 'expired')
   assert.equal(tokens.length, 1)

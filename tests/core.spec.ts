@@ -9,20 +9,20 @@ test('普通用户注册、重新登录、公共页面和移动端偏好设置',
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
   const email='account@example.org',password=randomUUID()
-  for(const path of ['/register','/login']){
+  for(const path of ['/sign-up','/sign-in']){
     await page.goto('/zh'+path)
-    if(path==='/register')await page.locator('input[name="name"]').fill('普通用户')
+    if(path==='/sign-up')await page.locator('input[name="name"]').fill('普通用户')
     await page.locator('input[type="email"]').fill(email)
     await page.locator('input[type="password"]').first().fill(password)
     await page.locator('form button[type="submit"]').click()
     await expect(page).toHaveURL('/zh/')
     await expect(page.locator('a.inbox')).toBeVisible()
-    if(path==='/register'){
+    if(path==='/sign-up'){
       expect((await page.request.post('/api/auth/logout',{headers:{Origin:baseURL!},data:{}})).ok()).toBeTruthy()
     }
   }
   await page.setViewportSize({width:375,height:810})
-  for(const path of ['/docs','/help','/terms','/privacy','/changelog','/inbox','/settings']){
+  for(const path of ['/docs','/help','/terms','/privacy','/changelog','/settings/inbox','/settings/profile']){
     await page.goto('/zh'+path)
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
@@ -34,7 +34,7 @@ test('普通用户注册、重新登录、公共页面和移动端偏好设置',
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang','en')
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
-  await expect(page.getByRole('heading',{name:'Account',exact:true})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Profile',exact:true})).toBeVisible()
   await fit(page)
   await page.getByTitle('简体中文').click()
   await page.getByTitle('切换主题').click()
@@ -58,14 +58,14 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
     data:{email:'operator@example.org',password:adminPassword}})).ok()).toBeTruthy()
   const scopes=enabled('support')?['ticket.list']:['admin.users']
   expect((await post('role.save',{name:'审阅组',scopes})).ok()).toBeTruthy()
-  await page.goto('/zh/admin?section=users')
+  await page.goto('/zh/admin/users')
   await page.getByRole('searchbox').fill(email)
   await page.getByRole('button',{name:'分页成员'}).click()
   const modal=page.getByRole('dialog')
   await expect(modal).toContainText(email)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button',{name:'分页成员'})).toBeFocused()
-  await page.goto('/zh/admin?section=roles')
+  await page.goto('/zh/admin/roles')
   await page.getByRole('button',{name:'新建权限组'}).click()
   const roleScopes=(await (await page.request.get('/api/state')).json()).permissions
   expect((await modal.locator('input[name=scope]').evaluateAll(nodes=>nodes.map(n=>(n as HTMLInputElement).value))).sort())
@@ -82,7 +82,7 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   await page.keyboard.press('Escape')
   await page.setViewportSize({width:360,height:780})
   for(const tab of ['users','roles']){
-    await page.goto('/zh/admin?section='+tab)
+    await page.goto('/zh/admin/'+tab)
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
   }
@@ -102,7 +102,7 @@ test('管理员服务状态按需加载，不进入普通首屏，支持中英�
     ['/zh', 'zh', '搜索服务', '账户邮件不可用或仅本地预览'],
   ]){
     const response=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/admin/services')
-    await page.goto(prefix+'/admin?section=services')
+    await page.goto(prefix+'/admin/services')
     expect((await response).ok(), language).toBeTruthy()
     await page.getByRole('searchbox',{name:find}).fill('Resend')
     await expect(page.getByText(mail,{exact:true})).toBeVisible()
@@ -112,14 +112,14 @@ test('管理员服务状态按需加载，不进入普通首屏，支持中英�
 
 test('account mail guidance follows capability in Chinese and English', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 375, height: 810 })
-  await page.goto('/zh/forgot')
+  await page.goto('/zh/forgot-password')
   await expect(page.getByText('沙盒仅提供本地链接，不会发送邮件。')).toBeVisible()
   const headers = { Origin: baseURL! }
   const result = await page.request.post('/api/auth/register', {
     headers, data: { email: 'mail-guidance@example.org', name: 'Mail guidance', password: randomUUID() },
   })
   expect(result.ok()).toBeTruthy()
-  await page.goto('/zh/settings')
+  await page.goto('/zh/settings/profile')
   await expect(page.getByRole('button', { name: '生成本地验证链接' })).toBeVisible()
   await page.route('**/api/session?*', async route => {
     const response = await route.fetch()
@@ -132,10 +132,10 @@ test('account mail guidance follows capability in Chinese and English', async ({
   await expect(page.getByText(/Account email is unavailable/)).toBeVisible()
   await fit(page)
   expect((await page.request.post('/api/auth/logout', { headers, data: {} })).ok()).toBeTruthy()
-  await openFixture(page, '/login')
+  await openFixture(page, '/sign-in')
   await expect(page.getByText(/Account email is unavailable/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Forgot password?' })).toHaveCount(0)
-  await openFixture(page, '/forgot')
+  await openFixture(page, '/forgot-password')
   await expect(page.getByText(/Existing valid links still work/)).toBeVisible()
   await expect(page.locator('form')).toHaveCount(0)
   await page.getByTitle('简体中文').click()
@@ -150,7 +150,7 @@ test('OAuth failure on the login page is generic, localized, and keeps sign-in a
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...await response.json(), oauth: ['google'] } })
   })
-  await openFixture(page, '/zh/login?error=oauth&error_description=provider-private-details&next=https://example.invalid')
+  await openFixture(page, '/zh/sign-in?error=oauth&error_description=provider-private-details&next=https://example.invalid')
   const alert = page.getByRole('main').getByRole('alert')
   await expect(alert).toHaveText('第三方登录未完成。请重试，或用邮箱和密码登录。')
   await expect(page.locator('body')).not.toContainText('provider-private-details')
@@ -162,16 +162,16 @@ test('OAuth failure on the login page is generic, localized, and keeps sign-in a
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute('href', '/api/auth/oauth/google')
   await fit(page)
-  await openFixture(page, '/login?error=provider-private-details')
+  await openFixture(page, '/sign-in?error=provider-private-details')
   await expect(alert).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText('provider-private-details')
-  await openFixture(page, '/register?error=oauth')
+  await openFixture(page, '/sign-up?error=oauth')
   await expect(alert).toHaveCount(0)
 })
 
 test('login errors follow the current site language without relying on Referer or browser locale',async({page})=>{
   await page.setExtraHTTPHeaders({'Accept-Language':'zh-CN'})
-  for(const [path,language,message] of [['/login','en','Incorrect email or password.'],['/zh/login','zh','账号或密码错误']]) {
+  for(const [path,language,message] of [['/sign-in','en','Incorrect email or password.'],['/zh/sign-in','zh','账号或密码错误']]) {
     await page.goto(path)
     await page.locator('input[type="email"]').fill('nonexistent-'+randomUUID()+'@example.invalid')
     await page.locator('input[type="password"]').fill('Test-password-12345')
@@ -216,31 +216,31 @@ test('公开页复用 SSR 数据，私有页直接渲染有效会话并隔离缓
   await page.getByRole('searchbox', { name: '搜索本页' }).fill('文档')
   await expect(page.getByRole('searchbox', { name: '搜索本页' })).toHaveValue('文档')
   expect(views).toEqual([])
-  const redirect = await page.request.get('/zh/admin?section=users&token=hidden', {maxRedirects:0})
+  const redirect = await page.request.get('/zh/admin/users?token=hidden', {maxRedirects:0})
   expect(redirect.status()).toBe(307)
-  expect(redirect.headers().location).toBe('/zh/login?callbackUrl=%2Fadmin%3Fsection%3Dusers')
+  expect(redirect.headers().location).toBe('/zh/sign-in?callbackUrl=%2Fadmin%2Fusers')
   expect(redirect.headers()['cache-control']).toContain('no-store')
   expect((await page.request.get('/fr/docs')).status()).toBe(404)
   await ensureAdmin(page.request, baseURL, page.context())
-  const account = await page.goto('/zh/account')
+  const account = await page.goto('/zh/settings')
   expect(account?.headers()['cache-control']).toContain('no-store')
   const html = await account!.text()
   expect(html).toContain('账户概览')
   expect(html).toContain('operator@example.org')
   expect(html).not.toContain('id="auth-title"')
   expect(views).toEqual([])
-  await page.goto('/zh/settings?panel=general#profile')
+  await page.goto('/zh/settings/profile?panel=general#profile')
   await page.getByTitle('English').click()
-  await expect(page).toHaveURL('/settings?panel=general#profile')
+  await expect(page).toHaveURL('/settings/profile?panel=general#profile')
   await expect(page.locator('html')).toHaveAttribute('lang','en')
-  expect(views.map(url => new URL(url).searchParams.get('page'))).toEqual(['/settings'])
+  expect(views.map(url => new URL(url).searchParams.get('page'))).toEqual(['/settings/profile'])
 })
 
-test('同一页面的资料与密码表单独立提交，重复点击不会发出第二份请求', async ({page, baseURL}) => {
+test('跨页的资料与密码表单独立提交，重复点击不会发出第二份请求', async ({page, baseURL}) => {
   const user = {email:randomUUID()+'@example.invalid', name:'Form test', password:randomUUID()}
   const signup = await page.request.post('/api/auth/register',{headers:{Origin:baseURL!},data:user})
   expect(signup.ok()).toBe(true)
-  await page.goto('/settings')
+  await page.goto('/settings/profile')
   let release!: () => void
   const hold = new Promise<void>(resolve => { release = resolve })
   let saves = 0
@@ -256,12 +256,15 @@ test('同一页面的资料与密码表单独立提交，重复点击不会发�
   try {
     await expect(profile).toBeDisabled()
     await profile.evaluate((button: HTMLButtonElement) => button.form!.requestSubmit())
+    await page.getByRole('link',{name:'Security',exact:true}).click()
+    await expect(page).toHaveURL('/settings/security')
     await expect(password).toBeEnabled()
     await page.getByLabel('Current password', {exact:true}).fill(user.password)
     await page.getByLabel('New password', {exact:true}).fill(randomUUID())
     const saved = page.waitForResponse(response => response.url().endsWith('/api/actions/account.password'))
     await password.click()
     expect((await saved).ok()).toBe(true)
+    await page.getByRole('link',{name:'Profile',exact:true}).click()
     await expect(profile).toBeDisabled()
   } finally { release() }
   await expect(profile).toBeEnabled()

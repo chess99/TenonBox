@@ -28,10 +28,10 @@ test('localized chat templates use only safe typed facts and fixed admin panels;
   const en = notificationText(job, env)
   assert.ok(en.startsWith(product.brand + ' · '))
   for (const part of ['Full refund confirmed', 'Amount: CNY 120.01', 'Order: ' + event.aggregateId, 'Customer: ' + event.facts.actorId,
-    'Payment channel: WeChat Pay', site + '/admin?section=refunds', 'Event: ' + event.eventId]) assert.ok(en.includes(part), part)
+    'Payment channel: WeChat Pay', site + '/admin/refunds', 'Event: ' + event.eventId]) assert.ok(en.includes(part), part)
   for (const chan of ['telegram','wecom']) {
     const zh = notificationText({ ...job, channel: chan }, { ...env, TELEGRAM_LOCALE:'fr', APP_URL: site + '/ignored?token=sensitive' })
-    assert.ok(zh.includes('订单已确认全额退款')); assert.ok(zh.includes(site + '/zh/admin?section=refunds'))
+    assert.ok(zh.includes('订单已确认全额退款')); assert.ok(zh.includes(site + '/zh/admin/refunds'))
     assert.ok(!zh.includes('sensitive'))
   }
   const legacy = notificationText({ ...job, payload:undefined }, { APP_URL:'https://name:password@outside.invalid' })
@@ -70,7 +70,7 @@ test('committed approvals and replies only; two destination languages, no raw ti
   await post('ticket.reply', {id, body:secret}, h)
   const approvals = enabled('agents') && enabled('billing')
   const hidden = [secret, actor.user.email, person.password]
-  const expected = ['新回复', 'New ticket reply', 'section=tickets', id]
+  const expected = ['新回复', 'New ticket reply', '/admin/tickets', id]
   if (approvals) {
     const agent = await post('agent.create', {name:secret, scopes:['billing.checkout']})
     const ah = {authorization:'Bearer '+agent.token, 'idempotency-key':uuid()}
@@ -78,7 +78,7 @@ test('committed approvals and replies only; two destination languages, no raw ti
     await post('billing.checkout', {planId:'spark'}, ah)
     await post('billing.checkout', {planId:'spark'}, ah)
     hidden.push(agent.token)
-    expected.push('待审批','awaiting approval','section=approvals',agent.id)
+    expected.push('待审批','awaiting approval','/admin/approvals',agent.id)
   }
   const rows = (await read(store)).deliveries
   assert.equal(rows.length, approvals ? 12 : 9)
@@ -92,15 +92,15 @@ test('committed approvals and replies only; two destination languages, no raw ti
       assert.equal(body.msg_type, 'post')
       assert.ok(body.content.post.en_us.title.startsWith(product.brand + ' · '))
       assert.ok(body.content.post.en_us.content.flat().some((node: {tag:string; href?:string}) =>
-        node.tag === 'a' && node.href?.startsWith('https://site.example.invalid/admin?section=')))
+        node.tag === 'a' && node.href?.startsWith('https://site.example.invalid/admin/')))
     } else if (new URL(url).hostname === 'qyapi.weixin.qq.com') {
       assert.equal(body.msgtype, 'markdown')
       assert.match(body.markdown.content, /^\*\*.+ · .+\*\*/m)
-      assert.match(body.markdown.content, /\[前往管理后台\]\(https:\/\/site\.example\.invalid\/zh\/admin\?section=/)
+      assert.match(body.markdown.content, /\[前往管理后台\]\(https:\/\/site\.example\.invalid\/zh\/admin\//)
     } else {
       assert.equal(body.parse_mode, 'HTML')
       assert.equal(body.link_preview_options.is_disabled, true)
-      assert.match(body.text, /<a href="https:\/\/site\.example\.invalid\/zh\/admin\?section=/)
+      assert.match(body.text, /<a href="https:\/\/site\.example\.invalid\/zh\/admin\//)
     }
   }
   const texts = sent.map(s => s.value).join(' ')

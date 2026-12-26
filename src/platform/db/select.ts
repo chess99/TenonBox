@@ -354,7 +354,7 @@ export class Selection {
     for (const module of moduleStores) {
       if (enabled(module.name)) await module.workspace?.(this, {id, workspace, needs, platform, first})
     }
-    if (needs('/inbox')) {
+    if (needs('/settings/inbox')) {
       d.outbox = await first('notifications')
       d.timeline = await first('timeline')
     } else d.outbox = await repo.list('inboxMessages', sql`WHERE user_id=${id} AND NOT "read" LIMIT 1`, sql`id, user_id, "read", created_at`)

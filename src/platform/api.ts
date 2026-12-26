@@ -100,7 +100,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const pages = ['/', ...paths.filter(path => path !== home)]
       const locales = (path:string) => [origin + path, origin + '/zh' + path]
       if (path === '/robots.txt') {
-        const privatePages = ['/admin','/account','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']
+        const privatePages = ['/admin','/settings','/settings/profile','/settings/billing','/settings/api-keys','/settings/affiliates','/studio','/settings/inbox','/verify-email','/reset-password','/settings/tickets','/sign-in','/sign-up','/forgot-password']
         return new Response(['User-agent: *','Disallow: /api/','Disallow: /_serverFn/', ...privatePages.flatMap(p => [p, '/zh'+p]).map(p => 'Disallow: '+p), 'Sitemap: '+origin+'/sitemap.xml',''].join('\n'),{headers:{'content-type':'text/plain; charset=utf-8'}})
       }
       if (path === '/llms.txt') {
@@ -176,12 +176,11 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if (path === '/api/session' && url.searchParams.has('page')) {
       const page = url.searchParams.get('page')!
       check(page.startsWith('/') && page.length <= 4096, '无效页面路径')
-      return Response.json(await loadPage(store, env, req, page, url.searchParams.get('section') ?? '',
+      return Response.json(await loadPage(store, env, req, page,
         Number(url.searchParams.get('offset'))), { headers: { 'cache-control': 'private, no-store' } })
     }
     const route = path === '/api/state' ? undefined : url.searchParams.get('route') ?? ''
-    return Response.json(await browserState(store, deployment, req, route,
-      url.searchParams.get('section') ?? '', Number(url.searchParams.get('offset'))))
+    return Response.json(await browserState(store, deployment, req, route, Number(url.searchParams.get('offset'))))
   }
   check(req.method === 'POST', '不支持的请求方式', 405)
   const webhook = /^\/api\/payments\/[a-z]+\/webhook$/.test(path)

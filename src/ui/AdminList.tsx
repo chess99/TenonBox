@@ -67,7 +67,7 @@ export function AdminList<T>(props: Table<T>) {
   const operation = 'operation' in props ? props.operation : undefined
   const location = useLocation({ select:l=>({path:l.pathname,query:l.searchStr}) })
   const navigate = useNavigate()
-  const admin = location.path.replace(/^\/zh(?=\/)/,'').replace(/\/$/,'')==='/admin' && !!operation
+  const admin = /^\/(?:zh\/)?admin(?:\/|$)/.test(location.path) && !!operation
   const url = new URLSearchParams(location.query)
   const field = (part:string)=>operation+'.'+part
   const [localQuery, search] = useState(''),

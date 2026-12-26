@@ -55,7 +55,18 @@ export async function pageInfo(url: URL, store: RelationalDb, env: Settings, cur
   const publicPage = available && !!title && (route !== '/create' || enabled('ai')) && (route !== '/pricing' || enabled('billing')) &&
     (!['/blog', '/cases'].includes(route) || enabled('content')) && (route !== '/showcase' || enabled('showcase'))
   const brand = [site.brand, zh ? site.brandZh : ''].filter(Boolean).join(' ')
-  const heading = publicPage ? title + ' · ' + brand : brand
+  const accountPages: Record<string, [string,string]> = {
+    '/settings':['账户概览','Account overview'], '/settings/profile':['个人资料','Profile'],
+    '/settings/security':['登录与安全','Security'], '/settings/inbox':['通知','Inbox'],
+    '/settings/payments':['订单记录','Payments'], '/settings/billing':['会员与账单','Billing'],
+    '/settings/credits':['积分明细','Credit history'], '/settings/redeem':['兑换码','Redeem a code'],
+    '/settings/api-keys':['访问令牌','API keys'], '/settings/tickets':['支持工单','Support'],
+    '/settings/affiliates':['邀请奖励','Referrals'], '/sign-in':['登录','Log in'], '/sign-up':['创建账户','Create account'],
+    '/forgot-password':['找回密码','Forgot password'], '/reset-password':['设置新密码','Reset password'],
+    '/verify-email':['验证邮箱','Verify email'],
+  }
+  const label = publicPage ? title : accountPages[route]?.[zh ? 0 : 1]
+  const heading = label ? label + ' · ' + brand : brand
   const description = !available ? brand : page?.description[zh ? 0 : 1] || article?.body.slice(0, 150) || (route === '/welcome' ? landingCopy(site.showcaseVisible).summary[zh ? 0 : 1] : route === '/create' && enabled('ai')
     ? zh ? '在线制作海报、文案、音乐和视频，管理并下载创意作品。' : 'Make posters, write copy, and create music and videos.' : brand + (title ? ' ' + title : ''))
   const origin = requestOrigin(env, url)

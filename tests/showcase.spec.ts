@@ -28,7 +28,7 @@ test('手机作者付费、修订、重新送审，桌面编辑发布，作者�
   const editor = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } })
   try {
     await ensureAdmin(editor.request, baseURL, editor.context())
-    await editor.goto('/zh/admin?section=submissions')
+    await editor.goto('/zh/admin/submissions')
     const row = editor.locator('.list .row').filter({ hasText: title })
     await row.getByRole('button', { name: '退回修改' }).click()
     await editor.getByLabel('给作者的说明').fill('请补上图例')

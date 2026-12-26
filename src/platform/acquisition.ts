@@ -137,7 +137,7 @@ export function clearIntake(req:Request,headers:Headers) {
 // Only actual HTML document requests participate. No API call, static asset, reset token or auth callback ever does.
 export async function landing(req:Request, db:()=>Promise<RelationalDb>, now=Date.now()) {
   const url=new URL(req.url), route=unprefixed(url.pathname)
-  if (req.method!=='GET' || url.pathname.startsWith('//') || route.startsWith('//') || /^(?:\/api(?:\/|$)|\/_|\/reset(?:\/|$)|\/verify(?:\/|$))/.test(route)) return
+  if (req.method!=='GET' || url.pathname.startsWith('//') || route.startsWith('//') || /^(?:\/api(?:\/|$)|\/_|\/(?:reset-password|verify-email|forgot-password|settings|admin)(?:\/|$))/.test(route)) return
   const destination=req.headers.get('sec-fetch-dest')
   if ((destination && destination!=='document') || /prefetch|prerender/i.test([req.headers.get('purpose'),req.headers.get('sec-purpose')].join(' '))) return
   const tagged=[...url.searchParams.keys()].some(k=>k==='ref' || k.startsWith('utm_'))

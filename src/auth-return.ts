@@ -2,9 +2,8 @@ import { localized, unprefixed } from './locale.ts'
 
 // 返回路径不含语言前缀。只保留目标页面会读取的定位参数，不转发令牌、邀请或任意 URL。
 const anchors: Record<string, string[]> = {
-  '/billing': ['checkout', 'order'],
-  '/support': ['ticket'],
-  '/admin': ['section'],
+  '/settings/tickets': ['ticket'],
+  '/settings/payments': ['checkout', 'order'],
 }
 
 export function authReturn(raw: string | null | undefined): string | undefined {
@@ -12,7 +11,7 @@ export function authReturn(raw: string | null | undefined): string | undefined {
   const path = unprefixed(raw.split(/[?#]/, 1)[0]).replace(/\/$/, '') || '/'
   if (raw.startsWith('//') || raw.startsWith('/zh//') || path.includes('//') ||
       !/^\/[a-zA-Z0-9_/-]*$/.test(path) ||
-      /^\/(?:zh|api|assets|_|login|register|forgot|reset|verify)(?:\/|$)/i.test(path) || path.startsWith('/_')) return
+      /^\/(?:zh|api|assets|_|sign-in|sign-up|forgot-password|reset-password|verify-email)(?:\/|$)/i.test(path) || path.startsWith('/_')) return
   const params = new URL(raw, 'https://local.invalid').searchParams
   const kept = new URLSearchParams()
   for (const key of anchors[path] ?? []) {
@@ -24,7 +23,7 @@ export function authReturn(raw: string | null | undefined): string | undefined {
 
 export function authSearch(path: string, search = '') {
   const params = new URLSearchParams(search)
-  const target = ['/login', '/register'].includes(path)
+  const target = ['/sign-in', '/sign-up'].includes(path)
     ? authReturn(params.get('callbackUrl') ?? params.get('redirect'))
     : authReturn(path + search)
   return target && target !== '/' ? { callbackUrl: target } : {}
@@ -33,5 +32,5 @@ export function authSearch(path: string, search = '') {
 export function loginFailure(zh: boolean, target?: string) {
   const params = new URLSearchParams({ error: 'oauth' })
   if (target && target !== '/') params.set('callbackUrl', target)
-  return localized('/login', zh) + '?' + params
+  return localized('/sign-in', zh) + '?' + params
 }

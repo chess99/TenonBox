@@ -50,7 +50,7 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
   const pay = (id: string, order?: Order) => setCheckout(id ? { id, order } : undefined)
   const go = (to: string) => void navigate({ to })
   const login = (redirect = path) => {
-    void navigate({ to: '/register', search: authSearch(redirect, redirect === path ? search : '') })
+    void navigate({ to: '/sign-up', search: authSearch(redirect, redirect === path ? search : '') })
   }
   const refresh = async () => { await router.invalidate({ sync: true }) }
   const active = useRef(new Map<string, string>())
@@ -170,9 +170,9 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
       <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children}</Suspense></div>
       <Footer />
-      {enabled('support') && surfaceVisible('/support',state.site) && state.user && path!=='/support' && <Link
+      {enabled('support') && surfaceVisible('/settings/tickets',state.site) && state.user && !path.startsWith('/settings') && !path.startsWith('/admin') && path !== '/chat' && <Link
         className="fixed bottom-4 right-4 z-20 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-accent-foreground shadow-md focus-visible:outline-2 focus-visible:outline-mark"
-        to="/support" hash="new-ticket">{t('提交工单','Open support ticket')}</Link>}
+        to="/settings/tickets" hash="new-ticket">{t('提交工单','Open support ticket')}</Link>}
       {Checkout && checkout && state.user && (
         <Suspense fallback={<Busy />}><Checkout key={checkout.id} id={checkout.id} initial={checkout.order} /></Suspense>
       )}

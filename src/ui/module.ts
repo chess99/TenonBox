@@ -9,7 +9,7 @@ export type PanelProps = { section: string; initial?: string }
 export type UserToolProps = { target: User; tab: string; select: (key: string) => void }
 export type ModuleUi = {
   navigation?: Link[]
-  account?: Link[]
+  account?: (readonly [...Link, icon: LucideIcon])[]
   home?: { path: string; component: ComponentType & { preload?: () => Promise<unknown> | undefined } }
   menu: Menu[]
   Panel: ComponentType<PanelProps>

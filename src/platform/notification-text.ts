@@ -39,7 +39,7 @@ function panel(origin: string | undefined, zh: boolean, section: string) {
   if (!origin || !URL.canParse(origin)) return
   const url = new URL(origin)
   if (url.protocol !== 'https:' || url.username || url.password) return
-  return url.origin + (zh ? '/zh' : '') + '/admin?section=' + section
+  return url.origin + (zh ? '/zh' : '') + '/admin/' + section
 }
 
 export function notificationMessage(job: Delivery, env: Settings) {

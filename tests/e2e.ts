@@ -57,7 +57,7 @@ export async function fit(page:Page) {
 // Browser-side mocks can only intercept browser requests. Enter through a real public
 // document, then navigate with the router so the selected API fixture supplies this view.
 export async function openFixture(page: Page, destination = page.url()) {
-  await page.goto('/reset')
+  await page.goto('/reset-password')
   await expect(page.locator('main form button[type="submit"]')).toBeEnabled()
   const path = new URL(destination, page.url())
   const loaded = page.waitForResponse(response => {

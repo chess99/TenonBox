@@ -10,7 +10,6 @@ export async function loadPage(
   env: Settings,
   request: Request,
   pathname: string,
-  section = '',
   offset = 0,
 ) {
   check(
@@ -36,7 +35,6 @@ export async function loadPage(
       env,
       session,
       info.available ? info.route : '/help',
-      info.route === '/admin' ? section.slice(0, 100) : '',
       Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset : 0,
     )
     return { info, state, ...(await publicCollections(info, store)) }

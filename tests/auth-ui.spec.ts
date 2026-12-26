@@ -51,7 +51,7 @@ test('邀请先通过服务端检查，再加载可取消的一键登录；旧�
     expect(route.request().postDataJSON()).toEqual({ idToken: 'local-id-token' })
     await route.fulfill({ json: { ok: true } })
   })
-  await openFixture(page, '/zh/register')
+  await openFixture(page, '/zh/sign-up')
   const invite = page.getByLabel('邀请码', { exact: false })
   const tap = page.getByRole('button', { name: 'Google 一键登录' })
   await expect(invite).toBeVisible()
@@ -73,7 +73,7 @@ test('邀请先通过服务端检查，再加载可取消的一键登录；旧�
   await page.waitForURL('**/zh/')
   expect(routeOrder).toEqual(['invalid', 'valid', 'challenge', 'sdk', 'valid', 'challenge', 'token'])
   expect(page.url()).not.toContain(wanted)
-  await openFixture(page, '/login')
+  await openFixture(page, '/sign-in')
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
     'href',
     '/api/auth/oauth/google',
@@ -129,7 +129,7 @@ test('邀请台只在签发时显示明文，改密先核对重复值并传管�
     await r.fulfill({ json: { ok: true } })
   })
   await page.setViewportSize({ width: 390, height: 850 })
-  await openFixture(page, '/zh/admin?section=invitations')
+  await openFixture(page, '/zh/admin/invitations')
   await page.getByLabel('每个码的名额').fill('3')
   await page.getByRole('button', { name: '签发邀请码' }).click()
   await expect(page.getByText('fake-ui-code', { exact: true })).toBeVisible()
@@ -145,7 +145,7 @@ test('邀请台只在签发时显示明文，改密先核对重复值并传管�
   await page.getByRole('button', { name: '撤销邀请码' }).click()
   await page.getByRole('button', { name: '确认撤销' }).click()
   await expect(page.getByText('已撤销', { exact: true })).toBeVisible()
-  await openFixture(page, '/admin?section=users')
+  await openFixture(page, '/admin/users')
   await page.getByRole('searchbox').fill(email)
   await page.getByRole('button', { name: 'Reset sample' }).click()
   const dialog = page.getByRole('dialog')
@@ -207,7 +207,7 @@ test('管理员可显式开启 Google 一键登录，不回显身份服务设置
     updated = true
     await route.fulfill({ json: { ok: true } })
   })
-  await openFixture(page, '/admin?section=settings')
+  await openFixture(page, '/admin/settings')
   await expect(page.getByText('/api/identity/callback/google', { exact: true })).toBeVisible()
   await expect(page.getByText('Read only', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Set', exact: true }).click()
@@ -225,17 +225,17 @@ test('管理员可显式开启 Google 一键登录，不回显身份服务设置
 
 test('账户概览可进入设置；OAuth-only 不显示当前密码，初始密码转到邮箱找回',async({page,baseURL})=>{
   await ensureAdmin(page.request,baseURL,page.context())
-  await page.goto('/account')
+  await page.goto('/settings')
   await expect(page.getByRole('heading',{name:'Account overview',exact:true})).toBeVisible()
-  await page.getByRole('link',{name:'Manage profile and sign-in methods'}).click()
+  await page.getByRole('link',{name:'Manage sign-in methods and password'}).click()
   await expect(page.getByLabel('Current password')).toBeVisible()
   await stateAs(page,s=>({...s,account:{hasPassword:false,providers:['google']}}))
-  await openFixture(page, '/zh/settings')
+  await openFixture(page, '/zh/settings/security')
   await expect(page.getByRole('heading',{name:'已绑定的登录方式'})).toBeVisible()
   await expect(page.getByRole('listitem').filter({hasText:'Google'})).toHaveCount(1)
   await expect(page.getByLabel('当前密码')).toHaveCount(0)
   await page.getByRole('link',{name:'通过邮箱设置初始密码'}).click()
-  await expect(page).toHaveURL(/\/zh\/forgot$/)
+  await expect(page).toHaveURL(/\/zh\/forgot-password$/)
   await expect(page.getByRole('heading',{name:'找回密码'})).toBeVisible()
   await fit(page)
 })
@@ -244,7 +244,7 @@ test('认证表单在脚本加载前使用 POST 且不能提交，登录目标�
   const noJS=await browser.newContext({baseURL,javaScriptEnabled:false})
   try {
     const p=await noJS.newPage()
-    for(const path of ['/login','/zh/register','/reset?token=fixture','/zh/forgot']) {
+    for(const path of ['/sign-in','/zh/sign-up','/reset-password?token=fixture','/zh/forgot-password']) {
       await p.goto(path)
       const form=p.locator('main form')
       await expect(form).toHaveAttribute('method','post')
@@ -261,7 +261,7 @@ test('密码、One Tap、OAuth 共享本地返回位置，切换语言和注册�
   }))
   await page.route('**/api/auth/one-tap/challenge',route=>route.fulfill({json:{nonce:'dummy'}}))
   await page.route('**/api/auth/one-tap',route=>route.fulfill({json:{ok:true}}))
-  await openFixture(page, '/zh/login?callbackUrl='+encodeURIComponent('/zh/docs?token=secret'))
+  await openFixture(page, '/zh/sign-in?callbackUrl='+encodeURIComponent('/zh/docs?token=secret'))
   await expect(page.getByRole('link',{name:'用 Google 登录'})).toHaveAttribute('href','/api/auth/oauth/google?lang=zh&callbackUrl=%2Fdocs')
   await page.getByRole('link',{name:'没有账户？免费注册'}).click()
   await expect(page.getByRole('link',{name:'用 GitHub 注册'})).toHaveAttribute('href','/api/auth/oauth/github?lang=zh&callbackUrl=%2Fdocs')
@@ -269,7 +269,7 @@ test('密码、One Tap、OAuth 共享本地返回位置，切换语言和注册�
   await expect(page.getByRole('link',{name:'Continue with Google'})).toHaveAttribute('href','/api/auth/oauth/google?callbackUrl=%2Fdocs')
   await page.getByRole('button',{name:'Google One Tap'}).click()
   await expect(page).toHaveURL(/\/docs$/)
-  await openFixture(page, '/zh/login?callbackUrl='+encodeURIComponent('//outside.invalid'))
+  await openFixture(page, '/zh/sign-in?callbackUrl='+encodeURIComponent('//outside.invalid'))
   await expect(page.getByRole('link',{name:'用 Google 登录'})).toHaveAttribute('href','/api/auth/oauth/google?lang=zh')
 })
 
@@ -277,7 +277,7 @@ test('邮箱验证码在沙盒真实建号、返回原页、验证邮箱后可�
   const email='sample-'+randomUUID()+'@example.org'
   await page.setViewportSize({width:360,height:800})
   await page.addInitScript(()=>localStorage.setItem('theme','dark'))
-  await page.goto('/zh/register?callbackUrl='+encodeURIComponent('/zh/settings?token=discard'))
+  await page.goto('/zh/sign-up?callbackUrl='+encodeURIComponent('/zh/settings/profile?token=discard'))
   await page.locator('input[type="email"]').fill(email)
   await page.getByRole('radio',{name:'邮箱验证码'}).check()
   await expect(page.getByLabel('邮箱',{exact:true})).toHaveValue(email)
@@ -298,11 +298,13 @@ test('邮箱验证码在沙盒真实建号、返回原页、验证邮箱后可�
   await fit(page)
   await input.fill(previewCode)
   await input.press('Enter')
-  await expect(page).toHaveURL('/zh/settings')
+  await expect(page).toHaveURL('/zh/settings/profile')
   await expect(page.getByText('邮箱已验证',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('昵称')).toHaveValue('柠檬')
+  await page.getByRole('link',{name:'管理登录方式和密码'}).click()
+  await expect(page).toHaveURL('/zh/settings/security')
   await expect(page.getByRole('listitem').filter({hasText:'邮箱验证码'})).toHaveCount(1)
   await expect(page.getByRole('link',{name:'通过邮箱设置初始密码'})).toBeVisible()
-  await expect(page.getByLabel('昵称')).toHaveValue('柠檬')
   await fit(page)
 })
 
@@ -327,7 +329,7 @@ test('邮箱验证码支持粘贴、错误重试、补填邀请，未完成的�
     expect(invite).toBe('private-invite')
     return r.fulfill({json:{ok:true}})
   })
-  await openFixture(page, '/login?callbackUrl=%2Fdocs')
+  await openFixture(page, '/sign-in?callbackUrl=%2Fdocs')
   const method=page.getByRole('radio',{name:'Email code'})
   await page.getByRole('radio',{name:'Use password'}).press('ArrowRight')
   await expect(method).toBeChecked()
@@ -377,7 +379,7 @@ test('验证码冷却按邮箱跨页恢复，异常重发保留原码，修改�
     if(requests===2) return r.fulfill({status:503,json:{error:'邮件服务不可用。'}})
     await r.fulfill({json:{ok:true,expiresIn:300,retryAfter:60}})
   })
-  await openFixture(page, '/zh/register')
+  await openFixture(page, '/zh/sign-up')
   const method=page.getByRole('radio',{name:'邮箱验证码'})
   const address=page.getByRole('textbox',{name:'邮箱',exact:true})
   const submit=page.getByRole('button',{name:'发送验证码'})
@@ -416,7 +418,7 @@ test('站点关闭验证码或无法发送邮件时不展示验证码登录',asy
   for(const flags of [{emailOtpEnabled:false,accountMail:'configured'}, {emailOtpEnabled:true,accountMail:'unavailable'}]){
     await stateAs(page,s=>({...s,...flags,sandbox:false}))
     const state=page.waitForResponse(r=>r.url().includes('/api/session?'))
-    await openFixture(page, '/login')
+    await openFixture(page, '/sign-in')
     await state
     await expect(page.getByRole('radio',{name:'Email code'})).toHaveCount(0)
     await expect(page.locator('input[type=password]')).toBeVisible()
@@ -435,7 +437,7 @@ test('邮箱验证码登录已验证的密码账户，多标签页同步重发�
   const other=await page.context().newPage()
   try {
     for(const tab of [page,other]){
-      await tab.goto('/login?callbackUrl=%2Faccount')
+      await tab.goto('/sign-in?callbackUrl=%2Fsettings')
       await tab.getByRole('radio',{name:'Email code'}).check()
       await tab.getByLabel('Email',{exact:true}).fill(email)
     }
@@ -451,7 +453,7 @@ test('邮箱验证码登录已验证的密码账户，多标签页同步重发�
     await expect(other.locator('main')).not.toContainText('Sandbox code')
     await page.getByLabel('6-digit code').fill(previewCode)
     await page.getByRole('button',{name:'Verify and sign in'}).click()
-    await expect(page).toHaveURL('/account')
+    await expect(page).toHaveURL('/settings')
     const state=await (await page.request.get('/api/state')).json()
     expect(state.user).toMatchObject({id:user.id,name:'Reader',email,verified:true})
     expect(state.account.hasPassword).toBe(true)
@@ -473,7 +475,7 @@ test('所有者可核对验证码登录状态、未接通发信时的提示与�
     enabled=false
     await route.fulfill({json:{ok:true}})
   })
-  await openFixture(page, '/zh/admin?section=settings')
+  await openFixture(page, '/zh/admin/settings')
   await expect(page.getByText('请先配置发信服务。')).toBeVisible()
   await page.getByRole('button',{name:'修改',exact:true}).click()
   const dialog=page.getByRole('dialog')

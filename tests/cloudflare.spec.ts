@@ -5,7 +5,7 @@ const password = 'Fixture-Owner-Pass-2026'
 const accountId = 'a'.repeat(32)
 const zoneId = 'c'.repeat(32)
 const accounts = [{ id: accountId, name: 'Studio' }]
-const settings = '/admin?section=settings'
+const settings = '/admin/settings'
 const profile = (service: 'email' | 'r2', extra: object = {}) => ({
   service,
   method: 'oauth',
@@ -68,7 +68,7 @@ test('Cloudflare Email 授权、回调、多账户选域、重试、测试发信
     if (body.action === 'start') {
       expect(body).toEqual({ action: 'start', service: 'email', password })
       profiles.email = profile('email', { pending: true })
-      return { json: { url: baseURL + settings + '&cloudflare=email&outcome=select' } }
+      return { json: { url: baseURL + settings + '?cloudflare=email&outcome=select' } }
     }
     if (body.action === 'finish') {
       expect(body).toEqual({ action: 'finish', service: 'email', accountId, zoneId, sender_email: sender })
@@ -89,8 +89,8 @@ test('Cloudflare Email 授权、回调、多账户选域、重试、测试发信
   await modal.getByLabel('Account password').fill(password)
   await modal.getByRole('button', { name: 'Authorize' }).click()
   // The provider returns by a full navigation. Re-enter with the mocked account configuration.
-  await expect(page).toHaveURL(settings + '&cloudflare=email&outcome=select')
-  await openFixture(page, settings + '&cloudflare=email&outcome=select')
+  await expect(page).toHaveURL(settings + '?cloudflare=email&outcome=select')
+  await openFixture(page, settings + '?cloudflare=email&outcome=select')
   await expect(modal).toContainText('Could not load accounts.')
   await modal.getByRole('button', { name: 'Retry' }).click()
   const confirm = modal.getByRole('button', { name: 'Confirm connection' })
@@ -167,7 +167,7 @@ test('手机暗色 R2 回调区分公开桶和私有桶，新建、站点文件�
     }
     return { json: { ok: true, revoked: false } }
   })
-  await openFixture(page, '/zh' + settings + '&cloudflare=r2&outcome=select')
+  await openFixture(page, '/zh' + settings + '?cloudflare=r2&outcome=select')
   const card = page.getByRole('region', { name: 'Cloudflare R2' })
   const modal = page.getByRole('dialog')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -314,7 +314,7 @@ test('重新授权可取消，保留旧连接，授权拒绝和过期时允许�
     ['denied', 'Authorization canceled.'],
     ['expired', 'The authorization session expired.'],
   ]) {
-    await openFixture(page, settings + '&cloudflare=email&outcome=' + outcome)
+    await openFixture(page, settings + '?cloudflare=email&outcome=' + outcome)
     await expect(email).toContainText(expected)
     await expect(email).toContainText(from)
     await email.getByRole('button', { name: 'Reconnect' }).click()
@@ -342,7 +342,7 @@ test('R2 授权中转显示服务来源，返回后只展示已连接的桶与�
         prefix: 'media',
       },
     })
-    return { json: { url: baseURL + settings + '&cloudflare=r2&outcome=connected' } }
+    return { json: { url: baseURL + settings + '?cloudflare=r2&outcome=connected' } }
   })
   await openFixture(page, settings)
   const card = page.getByRole('region', { name: 'Cloudflare R2' })
@@ -352,8 +352,8 @@ test('R2 授权中转显示服务来源，返回后只展示已连接的桶与�
   await modal.getByLabel('Account password').fill(password)
   await modal.getByRole('button', { name: 'Authorize' }).click()
   // The provider returns by a full navigation. Re-enter with the mocked account configuration.
-  await expect(page).toHaveURL(settings + '&cloudflare=r2&outcome=connected')
-  await openFixture(page, settings + '&cloudflare=r2&outcome=connected')
+  await expect(page).toHaveURL(settings + '?cloudflare=r2&outcome=connected')
+  await openFixture(page, settings + '?cloudflare=r2&outcome=connected')
   await expect(card).toContainText('Brokered OAuth')
   await expect(card).toContainText('assets/media')
   await expect(card).toContainText('Connected. You can now test this connection.')
@@ -370,7 +370,7 @@ test('部署固定发件地址时优先选用匹配的子域，更换到不匹�
     const zones = [{ id: zoneId, name: 'example.org' }]
     return { json: { accounts, zones, ...(body.zoneId ? { senders: ['example.org', 'notify.example.org'] } : {}) } }
   })
-  await openFixture(page, settings + '&cloudflare=email&outcome=select')
+  await openFixture(page, settings + '?cloudflare=email&outcome=select')
   const modal = page.getByRole('dialog')
   const confirm = modal.getByRole('button', { name: 'Confirm connection' })
   await expect(modal.getByRole('combobox', { name: 'Sending domain' })).toContainText('notify.example.org')

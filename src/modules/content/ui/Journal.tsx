@@ -13,7 +13,7 @@ import { image, styles } from '../../../domain/art'
 import { visible } from '../../../ui/routes'
 import site from '../../../ui/site.json'
 
-const links = ['/', '/docs', '/help', '/pricing', '/register', '/blog', '/showcase', '/cases', '/api-explorer', '/changelog', '/support']
+const links = ['/', '/docs', '/help', '/pricing', '/sign-up', '/blog', '/showcase', '/cases', '/api-explorer', '/changelog', '/settings/tickets']
 const textLink = 'inline-flex w-fit items-center gap-2 font-semibold text-accent-foreground underline-offset-4 hover:underline'
 function Action({ path, label }: { path: string; label: string }) {
   const {state}=useUi()

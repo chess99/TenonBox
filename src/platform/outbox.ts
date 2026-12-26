@@ -45,7 +45,7 @@ async function send(store:RelationalDb, job: Delivery, env: Settings) {
     const mail=accountMail(env)
     if(mail.mode!=='configured') return 'Email transport is not configured'
     const lang=user.value_json==='"zh"'?'zh':'en'
-    const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/support':'/support',mail.origin))
+    const content=mailTemplate(await readPresentation(store),lang,'ticket',new URL(lang==='zh'?'/zh/settings/tickets':'/settings/tickets',mail.origin))
     return await sendMail(mail,String(user.email),content,job.id) ? undefined : 'Email was not accepted'
   }
   const { id, operation, createdAt, channel } = job

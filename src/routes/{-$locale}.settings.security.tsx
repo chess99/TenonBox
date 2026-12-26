@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { AccountOverview } from '../ui/Account.tsx'
+import { Security } from '../ui/Account.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/{-$locale}/account')({
+export const Route = createFileRoute('/{-$locale}/settings/security')({
   beforeLoad: requireAccount,
   loader: ({ context }) => context.accountPage,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: AccountOverview,
+  component: Security,
 })

@@ -227,7 +227,7 @@ async function checkModules() {
 
   const routes = [...owners.routes.keys()]
   for (const path of routes) {
-    if (!/^\/[\w-]+(?:\/[\w-]+)*$/.test(path) || /^\/(?:api|_serverFn|zh|admin|login|register|reset|verify|forgot|account|settings|welcome|docs|privacy|terms|changelog|help)(?:\/|$)/.test(path))
+    if (!/^\/[\w-]+(?:\/[\w-]+)*$/.test(path) || /^\/(?:api|_serverFn|zh|admin|sign-in|sign-up|reset-password|verify-email|forgot-password|settings(?:$|\/(?:profile|security|inbox))|welcome|docs|privacy|terms|changelog|help)(?:\/|$)/.test(path))
       issue(path, '无效或占用系统入口的模块路由')
     if (!files.has(routePath(path))) issue(path, '缺少所属模块的页面文件')
   }

@@ -26,33 +26,35 @@ export function isolated(store: RelationalDb, env: Settings): RelationalDb {
 }
 
 // Start 的服务端加载器与浏览器刷新共用授权和字段白名单。
-export async function pageState(db: RelationalDb, env: Settings, req: Request, route: string, section = '', offset = 0) {
+export async function pageState(db: RelationalDb, env: Settings, req: Request, route: string, offset = 0) {
   const store = isolated(db, env)
   const url = new URL(req.url)
   if (sandbox(env)) check(['127.0.0.1','localhost','[::1]'].includes(url.hostname), '沙盒仅支持本机访问', 403)
   check(store.mode === (sandbox(env) ? 'sandbox' : 'production'), '数据库环境不匹配', 503)
   installLookup(store, env, req)
   if (req.headers.has('cookie')) await checkOwner(store)
-  return browserState(store, env, req, route, section, offset)
+  return browserState(store, env, req, route, offset)
 }
 
-export async function browserState(store: RelationalDb, deployment: Settings, req: Request, route: string | undefined, section: string, offset: number) {
+export async function browserState(store: RelationalDb, deployment: Settings, req: Request, route: string | undefined, offset: number) {
   const url = new URL(req.url)
   const full = route === undefined
+  const adminPage = route === '/admin' || !!route?.startsWith('/admin/')
+  const section = adminPage ? route!.slice('/admin/'.length) : ''
   let env = deployment
   check(!req.headers.has('authorization'), '令牌请使用 workspace.read', 403)
   const session = await sessionDigest(req)
   let account: { hasPassword:boolean; providers:string[] } | undefined
   const s = await read(store, async q => {
-    const profile = full || route === '/account' || route === '/settings'
-    await q.identity({ session }, profile || route === '/admin')
+    const profile = full || route === '/settings' || route === '/settings/profile' || route === '/settings/security'
+    await q.identity({ session }, profile || adminPage)
     const user = sessionUser(q.s, session)
     account = undefined
     if (user && profile) {
       const rows = await q.repo.rows(sql`SELECT DISTINCT provider_id FROM identity_accounts WHERE user_id=${user.id} AND provider_id IN ('github','google') ORDER BY provider_id`)
       account = { hasPassword:!!q.s.passwords[user.id], providers:rows.map(r=>String(r.provider_id)) }
     }
-    const admin = user?.role === 'admin' && (full || route === '/admin')
+    const admin = user?.role === 'admin' && (full || adminPage)
     if (settingsEnabled(deployment)) await q.credentials()
     await q.view(user?.id, admin, true,
       Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset * 60000 : 0, route, section)
@@ -67,7 +69,7 @@ export async function browserState(store: RelationalDb, deployment: Settings, re
       item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
     ledger: data.ledger.map(({ userId, sourceId, ...item }) => item),
     submissions: data.submissions.map(({ body, ...item }) => item),
-    notifications: (full || route === '/inbox' ? data.notifications : []).map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
+    notifications: (full || route === '/settings/inbox' ? data.notifications : []).map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
     timeline: data.timeline.map(({ id, body, createdAt }) => ({ id, body, createdAt })),
   }
   localizedResults('state',summary,requestLanguage(req))
@@ -81,7 +83,7 @@ export async function browserState(store: RelationalDb, deployment: Settings, re
       ...(!enabled('billing') && { plans: [] }),
     },
     agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
-    ...((full || route === '/admin') && user?.role === 'admin' && {
+    ...((full || adminPage) && user?.role === 'admin' && {
       admin: {
         ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),
         auth: { invitations:user.verified, resetPassword:user.verified && !!s.passwords[user.id] },

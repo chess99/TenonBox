@@ -1,7 +1,7 @@
 # 使用文档
 
 ## 从这里开始
-先[注册](/register)或[登录](/login)。在[账户设置](/settings)可管理资料、登录方式和邮箱验证。详细操作见[帮助中心](/help)。
+先[注册](/sign-up)或[登录](/sign-in)。在[个人资料](/settings/profile)里验证邮箱、修改昵称，在[登录与安全](/settings/security)里管理密码。详细操作见[帮助中心](/help)。
 
 ## 内容发布
 <!-- module: content -->
@@ -13,7 +13,7 @@
 
 ## 账单与积分
 <!-- module: billing -->
-在[定价页](/pricing)查看方案，在[账单](/billing)核对订单、积分和订阅状态。
+在[定价页](/pricing)查看方案，进入账户核对[订阅状态](/settings/billing)、[订单记录](/settings/payments)或[积分明细](/settings/credits)。
 
 ## API 与自动化
 <!-- module: agents -->
@@ -21,7 +21,7 @@
 
 ## 联系支持
 <!-- module: support -->
-遇到账户或订单问题，可[提交工单](/support)，并附相关订单号或错误提示。注意不要附上密码或访问令牌。
+遇到账户或订单问题，可[提交工单](/settings/tickets)，并附相关订单号或错误提示。注意不要附上密码或访问令牌。
 
 ## 站点条款
 参阅[隐私条款](/privacy)、[服务约定](/terms)及[更新日志](/changelog)。

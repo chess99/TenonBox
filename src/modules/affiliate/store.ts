@@ -12,7 +12,7 @@ const lines: ModuleQuery = ({ q, raw }) => affiliateLines(q.repo, raw as Filter,
 export default {
   name: 'affiliate',
   async workspace(q, { id, workspace, needs, first }) {
-    if (!needs('/rewards')) return
+    if (!needs('/settings/affiliates')) return
     await commissionTotals(q, id, workspace)
     q.s.domain.referrals = await q.repo.list('referrals', sql`WHERE user_id=${id}`)
     q.s.domain.withdrawals = await first('withdrawals')
@@ -46,7 +46,7 @@ export default {
     },
   },
   async page(q, { route, publicOnly, admin, summaryOnly }) {
-    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/rewards')) await q.config('policy')
+    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/settings/affiliates')) await q.config('policy')
   },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)

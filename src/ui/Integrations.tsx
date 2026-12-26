@@ -9,7 +9,7 @@ export function Footer() {
   return <footer className="mx-auto flex max-w-[1064px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-[22px] pt-6 pb-8 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
     <b className="mr-auto text-base font-bold tracking-tight text-foreground max-[720px]:w-full">{site.brand}</b>
     {product.externalApp ? <>
-      {enabled('support') && <Link to="/support">{t('联系客服','Support')}</Link>}
+      {enabled('support') && <Link to="/settings/tickets">{t('联系客服','Support')}</Link>}
       <a href={product.externalApp.privacy[en?1:0]}>{t('隐私政策','Privacy')}</a>
       <a href={product.externalApp.terms[en?1:0]}>{t('服务条款','Terms')}</a>
     </> : <><Link to="/help">{t('帮助中心','Help')}</Link>

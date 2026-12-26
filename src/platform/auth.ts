@@ -68,7 +68,7 @@ export async function deliver(store: RelationalDb, env: Settings, purpose: 'rese
     s.codes.push({ purpose, digest: mail.mode === 'sandbox' ? digest : staged, userId: user.id, expiresAt })
     return prior
   }, { workspaces: [] })
-  const path = (lang==='zh'?'/zh':'') + '/' + purpose + '?token=' + token
+  const path = (lang==='zh'?'/zh':'') + (purpose === 'verify' ? '/verify-email' : '/reset-password') + '?token=' + token
   if (mail.mode === 'sandbox') return { previewUrl: path }
   let accepted = false
   try {

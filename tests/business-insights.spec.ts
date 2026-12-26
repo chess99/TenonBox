@@ -29,12 +29,12 @@ test('后台订阅台账、积分分页和同期群按实际数据切换', async
   } finally {
     await buyer.close()
   }
-  await page.goto('/admin?section=subscriptions')
+  await page.goto('/admin/subscriptions')
   await expect(page.getByRole('heading', { name: 'Subscriptions', exact: true })).toBeVisible()
   await expect(page.getByText('Renewal stopped; access continues', { exact: true }).first()).toBeVisible()
   await page.getByRole('searchbox').fill('no-such-subscription')
   await expect(page.getByRole('button', { name: 'No matches. Clear filters' })).toBeVisible()
-  await page.goto('/zh/admin?section=credits')
+  await page.goto('/zh/admin/credits')
   await expect(page.getByRole('heading', { name: '积分流水', exact: true })).toBeVisible()
   await page.getByRole('searchbox').fill(orderId)
   await expect(page.getByText(orderId, { exact: true }).first()).toBeVisible()
@@ -42,7 +42,7 @@ test('后台订阅台账、积分分页和同期群按实际数据切换', async
   await page.getByRole('searchbox').fill('no-such-credit')
   await expect(page.getByRole('button', { name: '暂无匹配记录，清除筛选' })).toBeVisible()
   await page.setViewportSize({ width: 375, height: 820 })
-  await page.goto('/admin?section=cohorts')
+  await page.goto('/admin/cohorts')
   await expect(page.getByRole('heading', { name: 'Signup cohorts', exact: true })).toBeVisible()
   await expect(page.getByText('Denominator:', { exact: false })).toBeVisible()
   const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10)

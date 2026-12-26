@@ -53,7 +53,7 @@ test('文章翻页、按需编辑和关联阅读',async({page,baseURL})=>{
   await expect(page.getByRole('navigation',{name:'继续阅读'}).getByRole('link')).toHaveCount(3)
   await page.getByRole('navigation',{name:'继续阅读'}).getByRole('link').first().click()
   await expect(page.locator('[data-slot=article-body]')).toContainText('校样 10')
-  await page.goto('/zh/admin?section=posts')
+  await page.goto('/zh/admin/posts')
   await page.getByRole('searchbox').fill('serial-0')
   const detail=page.waitForResponse(r=>r.url().includes('/api/editorial/') && r.request().method()==='GET')
   await page.getByRole('region',{name:'文章工作台'}).getByRole('listitem').filter({hasText:'印刷手记 0'}).getByText('编辑').click()
@@ -71,7 +71,7 @@ test('文章翻页、按需编辑和关联阅读',async({page,baseURL})=>{
 test('草稿、插图、封面、旧版和归档贯穿真实编辑器',async({page,request,baseURL})=>{
   await ensureAdmin(page.request,baseURL,page.context())
   const slug='editorial-'+randomUUID().slice(0,8)
-  await page.goto('/zh/admin?section=posts')
+  await page.goto('/zh/admin/posts')
   await page.getByRole('button',{name:'新建文章'}).click()
   const dialog=page.getByRole('dialog')
   await dialog.getByLabel('标题',{exact:true}).fill('山野笔记')
@@ -97,7 +97,7 @@ test('草稿、插图、封面、旧版和归档贯穿真实编辑器',async({pa
   await page.goto('/zh/blog/'+slug)
   await expect(page.locator('main img')).toHaveCount(2)
   expect((await request.get(url)).ok()).toBeTruthy()
-  await page.goto('/zh/admin?section=posts')
+  await page.goto('/zh/admin/posts')
   await page.getByRole('searchbox').fill(slug)
   await page.getByRole('button',{name:'编辑',exact:true}).click()
   await dialog.locator('#post-input').fill('未公开的第二稿')
@@ -169,7 +169,7 @@ test('后台分类目录可复用、重命名和恢复',async({page,baseURL})=>{
   })
   const categories = page.getByRole('button',{name:'管理文章分类'})
   try {
-    await page.goto('/zh/admin?section=posts',{waitUntil:'commit'})
+    await page.goto('/zh/admin/posts',{waitUntil:'commit'})
     await expect(categories).toBeDisabled()
   } finally { resume() }
   await categories.click()

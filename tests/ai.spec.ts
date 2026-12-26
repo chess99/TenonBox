@@ -23,7 +23,7 @@ test('后台按用户筛选任务，账户页固定用户，详情只显示任�
     if (request.url().includes('/api/actions/billing.')) requests.push(request.url())
   })
 
-  await openFixture(page, '/zh/admin?section=tasks')
+  await openFixture(page, '/zh/admin/tasks')
   await page.getByRole('button', { name: '筛选用户' }).click()
   const picker = page.getByRole('dialog', { name: '筛选用户' })
   await picker.getByRole('searchbox').fill('history@example.org')
@@ -45,7 +45,7 @@ test('后台按用户筛选任务，账户页固定用户，详情只显示任�
 
   await page.setViewportSize({ width: 375, height: 812 })
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
-  await openFixture(page, '/admin?section=users')
+  await openFixture(page, '/admin/users')
   await page.getByRole('button', { name: 'Details', exact: true }).click()
   const account = page.getByRole('dialog', { name: '读者' })
   const scoped = scopedTasks()
@@ -73,7 +73,7 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   const create=page.getByRole('button',{name:/生成海报/})
   await create.click()
   await expect(page.locator('input[type="email"]')).toBeVisible()
-  if(!page.url().includes('/register'))await page.locator('a[href="/zh/register"]').first().click()
+  if(!page.url().includes('/sign-up'))await page.locator('a[href="/zh/sign-up"]').first().click()
   await page.locator('input[name="name"]').fill('创作者')
   await page.locator('input[type="email"]').fill('reader@example.org')
   await page.locator('input[type="password"]').first().fill(randomUUID())
@@ -96,8 +96,8 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   await expect(page.getByText('潮水来信')).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('潮水来信')).toHaveCount(0)
-  for(const path of ['/create','/studio','/pricing','/billing','/settings',...(enabled('agents')?['/keys']:[]),
-    ...(enabled('support')?['/support']:[]),...(enabled('affiliate')?['/rewards']:[])]){
+  for(const path of ['/create','/studio','/pricing','/settings/billing','/settings/profile',...(enabled('agents')?['/settings/api-keys']:[]),
+    ...(enabled('support')?['/settings/tickets']:[]),...(enabled('affiliate')?['/settings/affiliates']:[])]){
     await page.setViewportSize({width:375,height:810})
     await page.goto('/zh'+path)
     await expect(page.locator(path==='/create'?'#prompt':'h1').first()).toBeVisible()
@@ -107,7 +107,7 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
 })
 
 test('两轮对话可重开、删除，已扣积分不会因删除返还',async({page})=>{
-  await page.goto('/zh/register?callbackUrl=%2Fchat')
+  await page.goto('/zh/sign-up?callbackUrl=%2Fchat')
   await page.locator('input[name="name"]').fill('读者')
   await page.locator('input[type="email"]').fill('chat-'+randomUUID()+'@example.org')
   await page.locator('input[type="password"]').fill(randomUUID())

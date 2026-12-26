@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Support } from '../modules/support/ui/Support.tsx'
+import { Billing } from '../modules/billing/ui/Billing.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/{-$locale}/support')({
+export const Route = createFileRoute('/{-$locale}/settings/billing')({
   beforeLoad: requireAccount,
   loader: ({ context }) => context.accountPage,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Support,
+  component: Billing,
 })

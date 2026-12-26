@@ -33,11 +33,11 @@ export function History({ events, inspect }: { events: Event[]; inspect?: (id: s
               <code className="rounded bg-muted px-1.5 py-0.5">{item.context.kind}</code>
               {item.context.resourceId && <code>{item.context.resourceId}</code>}
               {enabled('billing') && admin && item.context.kind.startsWith('order.') && item.context.resourceId &&
-                <Link className="underline" to="/admin" search={{section:'orders','billing.orders.q':item.context.resourceId}}>{t('查看订单','View order')}</Link>}
+                <Link className="underline" to="/admin/orders" search={{'billing.orders.q':item.context.resourceId}}>{t('查看订单','View order')}</Link>}
               {enabled('billing') && admin && item.context.kind.startsWith('credits.') && item.userId &&
-                <Link className="underline" to="/admin" search={{section:'credits','billing.creditLedger.q':item.userId}}>{t('查看积分','View credits')}</Link>}
+                <Link className="underline" to="/admin/credits" search={{'billing.creditLedger.q':item.userId}}>{t('查看积分','View credits')}</Link>}
               {enabled('support') && admin && item.context.kind.startsWith('ticket.') && item.context.resourceId &&
-                <Link className="underline" to="/admin" search={{section:'tickets','ticket.list.q':item.context.resourceId}}>{t('查看工单','View ticket')}</Link>}
+                <Link className="underline" to="/admin/tickets" search={{'ticket.list.q':item.context.resourceId}}>{t('查看工单','View ticket')}</Link>}
             </div>}
             {item.body}
             <small className={ui.note}>

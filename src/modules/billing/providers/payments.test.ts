@@ -154,7 +154,7 @@ test('stripe 回跳仅查询已绑定会话，拒绝金额、完成前和退款�
   let mode = 'pending', reads = 0
   const { state, send, orderId, open } = setup(t, (url, opts) => {
     if (opts.method === 'POST') {
-      assert.equal((opts.body as URLSearchParams).get('success_url'), 'https://app.invalid/billing?checkout=' + orderId)
+      assert.equal((opts.body as URLSearchParams).get('success_url'), 'https://app.invalid/settings/payments?checkout=' + orderId)
       return { id:'cs_x', url:'https://checkout.stripe.com/start' }
     }
     assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions/cs_x?expand[]=payment_intent.latest_charge')
@@ -360,7 +360,7 @@ test("Stripe 仅预填已验证的本人邮箱，首次选择的语言与回跳�
     const body=opts.body as URLSearchParams
     assert.equal(body.get("customer_email"), "a@example.org")
     assert.equal(body.get("locale"), "zh")
-    assert.match(body.get("success_url")!, /\/zh\/billing\?checkout=/)
+    assert.match(body.get("success_url")!, /\/zh\/settings\/payments\?checkout=/)
     if(!previous){ previous=body.toString(); throw Error("offline") }
     assert.equal(body.toString(),previous)
     return {id:"cs_zh",url:"https://checkout.stripe.com/session"}
@@ -410,7 +410,7 @@ test('回跳保留完整定价地址的查询参数与片段，订单号只能�
   assert.equal(checkoutReturn(base, order, 'zh', config), base + '/zh/pro?src=mail&checkout=A%26B#pay')
   assert.equal(checkoutReturn(base, order, 'en', config), 'https://buyer.invalid/pro?checkout=A%26B&x=1#plan')
   assert.throws(() => checkoutReturn(base, order, 'ja', config))
-  assert.equal(checkoutReturn(base, {...order,planId:'other'}, 'en', config), base + '/billing?checkout=A%26B')
+  assert.equal(checkoutReturn(base, {...order,planId:'other'}, 'en', config), base + '/settings/payments?checkout=A%26B')
 })
 
 test('收银台关闭渠道与移除 Creem 商品映射均保留历史订单的核对能力', () => {

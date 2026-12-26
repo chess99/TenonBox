@@ -7,9 +7,13 @@ test('管理导航、表格和筛选：桌面键盘及小屏', async ({ page, ba
   await page.goto('/admin')
   const nav=page.getByRole('navigation',{name:'Admin navigation'})
   await expect(nav).toBeVisible()
+  await expect(nav.locator('[aria-current=page]')).toHaveCount(1)
   await expect(page.getByRole('heading',{name:'Overview',exact:true})).toBeVisible()
-  await nav.getByRole('button',{name:'Users',exact:true}).click()
+  await nav.getByRole('link',{name:'Users',exact:true}).click()
   await expect(page.getByRole('table')).toBeVisible()
+  await expect(nav.locator('[aria-current=page]')).toHaveCount(1)
+  await expect(nav.locator('[aria-current=page]')).toHaveText('Users')
+  await expect(page).toHaveURL('/admin/users')
   await fit(page)
 
   await page.setViewportSize({width:360,height:800})
@@ -22,7 +26,7 @@ test('管理导航、表格和筛选：桌面键盘及小屏', async ({ page, ba
   await expect(menu).toBeFocused()
   await menu.click()
   const target=enabled('billing')?'Orders':'Roles'
-  await dialog.getByRole('button',{name:target,exact:true}).click()
+  await dialog.getByRole('link',{name:target,exact:true}).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('heading',{name:target,exact:true}).first()).toBeVisible()
   if (enabled('billing')) {
@@ -40,9 +44,9 @@ test('后台只在切换分区时重读会话，逐字搜索只请求当前列�
   const requests: string[] = []
   page.on('request', req => {
     const url = new URL(req.url())
-    if (url.pathname === '/api/session') requests.push(url.searchParams.get('section') ?? '')
+    if (url.pathname === '/api/session') requests.push(url.searchParams.get('page') ?? '')
   })
-  await page.goto('/zh/admin?section=users')
+  await page.goto('/zh/admin/users')
   await expect(page.getByRole('table')).toBeVisible()
   const search = page.getByRole('searchbox')
   const query = 'operator@example.org'
@@ -52,8 +56,30 @@ test('后台只在切换分区时重读会话，逐字搜索只请求当前列�
   expect((await filtered).status()).toBe(200)
   expect(requests).toEqual([])
   await expect(search).toHaveValue(query)
-  await page.getByRole('navigation', {name:'管理导航'}).getByRole('button', {name:'概览', exact:true}).click()
+  await page.getByRole('navigation', {name:'管理导航'}).getByRole('link', {name:'概览', exact:true}).click()
   await expect(page.getByRole('heading', {name:'概览', exact:true})).toBeVisible()
   await expect(page.getByText('注册用户', {exact:true})).toBeVisible()
-  expect(requests).toEqual(['overview'])
+  expect(requests).toEqual(['/zh/admin'])
+})
+
+test('分区直达、访问拒绝和两个侧栏的选中状态', async ({page,baseURL,browser}) => {
+  await ensureAdmin(page.request,baseURL,page.context())
+  const response = await page.goto('/zh/admin/users')
+  expect(response?.status()).toBe(200)
+  await expect(page).toHaveTitle(/^用户 · /)
+  expect((await page.request.get('/zh/admin/not-a-section')).status()).toBe(404)
+  await page.goto('/zh/settings/profile')
+  const nav = page.getByRole('navigation', {name:'账户导航'})
+  await expect(nav.locator('[aria-current=page]')).toHaveCount(1)
+  await expect(nav.locator('[aria-current=page]')).toHaveText('个人资料')
+  await page.setViewportSize({width:375,height:810})
+  await page.getByRole('button',{name:'账户导航'}).click()
+  await page.getByRole('dialog').getByRole('link',{name:'登录与安全'}).click()
+  await expect(page).toHaveURL('/zh/settings/security')
+  await fit(page)
+  const guest=await browser.newContext({baseURL})
+  try {
+    const blocked=await guest.request.get('/admin/users',{maxRedirects:0})
+    expect(blocked.headers().location).toBe('/sign-in?callbackUrl=%2Fadmin%2Fusers')
+  } finally { await guest.close() }
 })

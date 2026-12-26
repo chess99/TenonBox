@@ -8,7 +8,7 @@ export function gatewayError(provider: "alipay" | "wechat" | "stripe", upstreamS
 
 export function checkoutReturn(site: string, order: { id: string; planId: string }, locale: unknown,
                                config: Pick<typeof product, 'lifetime' | 'externalApp'> = product) {
-  const fallback = locale === 'zh' ? '/zh/billing' : '/billing'
+  const fallback = locale === 'zh' ? '/zh/settings/payments' : '/settings/payments'
   const pricing = config.lifetime?.id === order.planId ? config.externalApp?.pricing : undefined
   const path = pricing?.[locale === 'ja' ? 2 : locale === 'zh' ? 0 : 1] || fallback
   const url = https(new URL(path, site).href)

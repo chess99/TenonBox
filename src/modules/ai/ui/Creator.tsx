@@ -1,3 +1,4 @@
+import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { useState, useEffect, useMemo } from 'react'
 import { product } from '../../../product'
 import { Link } from '../../../ui/navigation'
@@ -24,7 +25,7 @@ import { Alert } from '../../../components/ui/feedback'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
 import { image, ratios, styles } from '../../../domain/art'
 import { posterSamples as names, posterSamplePath } from '../domain/samples'
-import { useHistoryPage, Busy, Copy, Empty, Layout, Modal, Status, stamp, useUi, type Task, type State } from '../../../ui/common'
+import { useHistoryPage, Busy, Copy, Empty, Modal, Status, stamp, useUi, type Task, type State } from '../../../ui/common'
 
 const media = [
   [Picture, '海报', 'Poster', 'image'],
@@ -493,7 +494,6 @@ export function Studio() {
   const [id, set] = useState('')
   const task = tasks.find((x) => x.id === id)
   return (
-    <main>
       <Layout
         title={t('作品库', 'Library')}
         action={
@@ -567,6 +567,5 @@ export function Studio() {
           </Modal>
         )}
       </Layout>
-    </main>
   )
 }

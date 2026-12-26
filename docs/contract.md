@@ -13,7 +13,7 @@
 
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
-| `GET /api/session?page=/zh/account` | 浏览器 | 当前页面需要的会话、站点配置和业务数据。管理概览统计仅在概览页读取 |
+| `GET /api/session?page=/zh/settings` | 浏览器 | 当前页面需要的会话、站点配置和业务数据。管理概览统计仅在概览页读取 |
 | `GET /api/state` | 浏览器 | 当前用户、站点公开配置、个人历史首屏及管理员概要 |
 | `GET /api/tasks/:id/media.svg`、`GET /api/tasks/:id/media.wav` | 本人浏览器会话 | 沙盒成功任务的矢量图、动态图或音频，支持 `?download=1` |
 | `POST /api/ai/stream` | 本人浏览器会话、同源 JSON | 领取或续读已有对话轮次；`snapshot` 是该轮已保存全文，详见[生成服务](providers.md)。不能预占新任务或更改模型。 |

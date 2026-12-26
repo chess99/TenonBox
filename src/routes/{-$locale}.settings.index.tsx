@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Rewards } from '../modules/affiliate/ui/Rewards.tsx'
+import { AccountOverview } from '../ui/Account.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/{-$locale}/rewards')({
+export const Route = createFileRoute('/{-$locale}/settings/')({
   beforeLoad: requireAccount,
   loader: ({ context }) => context.accountPage,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Rewards,
+  component: AccountOverview,
 })

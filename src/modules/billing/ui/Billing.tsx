@@ -1,3 +1,4 @@
+import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { useConfirmation } from '../../../components/ui/confirmation'
 import { Button, buttonVariants } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
@@ -16,7 +17,6 @@ import {
   useRemote,
   type Order,
   Empty,
-  Layout,
   Modal,
   Send,
   Status,
@@ -48,7 +48,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
     if (detail.value && detail.value.status !== 'pending') {
       pay('')
       void refresh()
-      go(detail.value.planId === 'submission' ? '/showcase' : '/billing')
+      go(detail.value.planId === 'submission' ? '/showcase' : '/settings/payments')
       notify(
         detail.value.status === 'canceled' ? t('订单已取消','Order canceled') : detail.value.status === 'paid' ? t('支付成功', 'Payment successful') : t('订单已退款', 'Order refunded'),
       )
@@ -101,7 +101,7 @@ export function Checkout({ id, initial }: { id: string; initial?: Order }) {
               onClick={() =>
                 run('billing.pay', { orderId: id }, () => {
                   pay('')
-                  go(order.planId === 'submission' ? '/showcase' : '/billing')
+                  go(order.planId === 'submission' ? '/showcase' : '/settings/payments')
                   notify(t('支付成功', 'Payment successful'))
                 })
               }
@@ -211,10 +211,6 @@ function ReturnedPayment({ id, initialCheck = false }: { id: string; initialChec
 }
 
 export function Billing() {
-  const orderParam = useLocation({select:l=>new URLSearchParams(l.searchStr).get('order')})
-  const focusedOrder = orderParam && /^[a-zA-Z0-9_-]{1,128}$/.test(orderParam) ? orderParam : ''
-  const focused = useRemote<Order>(focusedOrder ? 'actions/billing.order' : '',{orderId:focusedOrder})
-
   const ask = useConfirmation()
   const {
     state: {
@@ -226,20 +222,11 @@ export function Billing() {
     t,
     en,
     pay,
-    refresh,
   } = useUi()
-  const { items: orders, pager: orderPager, loading } = useHistoryPage('orders', t('订单', 'Orders'))
-  const {
-    items: ledger,
-    pager: ledgerPager,
-    loading: ledgerLoading,
-  } = useHistoryPage('ledger', t('积分明细', 'Credit history'))
-  const checkout = useLocation({ select: location => new URLSearchParams(location.searchStr).get('checkout') })
-  const returned = !sandbox && checkout && /^[a-zA-Z0-9_-]{1,128}$/.test(checkout) ? checkout : ''
   const renewing = plans.find((p) => p.id === s?.planId)
   return (
     <Layout
-      title={product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}
+      title={product.lifetime ? t('会员与账单','Membership & billing') : t('会员与账单', 'Billing')}
       action={
         product.externalApp ? <a className={buttonVariants()} href={product.externalApp.home[en?1:0]}>{t('返回应用','Back to app')}</a> :
         product.lifetime && lifetimeOrder?.status === 'paid' ? null :
@@ -262,19 +249,11 @@ export function Billing() {
             <small className="block text-sm leading-relaxed text-muted-foreground">
               {t('预占积分', 'Reserved credits')} {reserved}
             </small></>}
-            <form
-              className="flex min-w-0 flex-wrap items-center gap-2"
-              onSubmit={(e) => run('credits.redeem', values(e))}
-            >
-              <Input
-                className="min-w-32 flex-1"
-                aria-label={t('兑换码', 'Redemption code')}
-                name="code"
-                placeholder={t('兑换码', 'Redemption code')}
-                required
-              />
-              <Send operation="credits.redeem" variant="dark">{t('兑换', 'Redeem')}</Send>
-            </form>
+            <div className="flex flex-wrap gap-4 font-semibold text-accent-foreground">
+              {!product.lifetime && <Link to="/settings/credits">{t('查看明细','Credit history')}</Link>}
+              <Link to="/settings/payments">{t('订单记录','Payments')}</Link>
+              <Link to="/settings/redeem">{t('使用兑换码','Redeem a code')}</Link>
+            </div>
           </div>
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
             {product.lifetime ? <>
@@ -348,16 +327,6 @@ export function Billing() {
             </>}
           </div>
         </div>
-        {returned && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
-          <h2 className="font-semibold">{t('支付回跳核对', 'Checkout return')}</h2>
-          <code className="break-all text-xs">{returned}</code>
-          <ReturnedPayment key={returned} id={returned} initialCheck />
-        </section>}
-        {focusedOrder && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
-          <h2 className="font-semibold">{t('订单详情','Order details')}</h2>
-          {focused.value ? <div><code>{focused.value.id}</code> · <Status value={focused.value.status}/></div> : <p>{focused.error ?
-            t('无法查看该订单。','That order is not available.') : t('正在读取…','Reading…')}</p>}
-        </section>}
         <Rights />
         {membership && (
           <article className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
@@ -382,79 +351,151 @@ export function Billing() {
             </div>
           </article>
         )}
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('订单', 'Orders')}</h2>
-          <Button variant="outline" onClick={refresh}>
-            {t('刷新', 'Refresh')}
-          </Button>
-        </div>
-        <ul
-          aria-label={t('订单', 'Orders')}
-          className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
-        >
-          {orders.length
-            ? orders.map((o) => {
-                const price = o.status === 'pending' ? paymentOptions(providers, sandbox, o).price : money(o.amount, o.currency)
-                return (
-                <li className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6" key={o.id}>
-                  <div className="min-w-36 flex-1">
-                    <b>
-                      {o.planName ?? o.planId} ·{' '}
-                      {price || (o.paymentProvider ? money(o.amount, o.currency) : t('暂未开放', 'Currently unavailable'))}
-                    </b>
-                    <small className="block text-sm leading-relaxed text-muted-foreground">
-                      {stamp(o.createdAt)} · {o.id}
-                    </small>
-                  </div>
-                  <Status value={o.status} />
-                  {!sandbox && o.id !== returned && o.status === 'pending' && o.paymentProvider &&
-                    ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
-                  {o.paymentProcessing && <small>{t('付款处理中', 'Payment processing')}</small>}
-                  {o.status === 'pending' && price && !o.paymentProcessing && (
-                    <Button variant="outline" onClick={() => pay(o.id, o)}>
-                      {t('继续支付', 'Pay')}
-                    </Button>
-                  )}
-                </li>
-                )
-              })
-            : !loading && (
-                <li>
-                  <Empty />
-                </li>
-              )}
-        </ul>
-        {orderPager}
-        {!product.lifetime && <><h2 id="credit-history" className="scroll-mt-20 text-xl leading-tight font-semibold tracking-tight">{t('积分明细', 'Credit history')}</h2>
-        <ul
-          aria-label={t('积分明细', 'Credit history')}
-          className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
-        >
-          {!ledger.length && !ledgerLoading && (
-            <li>
-              <Empty />
-            </li>
-          )}
-          {ledger.map((item) => (
-            <li
-              className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
-              key={item.id}
-            >
-              <div>
-                {item.reason}
-                <small className="block text-sm leading-relaxed text-muted-foreground">
-                  {stamp(item.createdAt)}
-                </small>
-              </div>
-              <b>
-                {item.amount > 0 ? '+' : ''}
-                {item.amount}
-              </b>
-            </li>
-          ))}
-        </ul>
-        {ledgerPager}</>}
       </div>
+    </Layout>
+  )
+}
+
+export function Payments() {
+  const {state: {providers, sandbox}, t, pay, refresh} = useUi()
+  const orderParam = useLocation({select:l=>new URLSearchParams(l.searchStr).get('order')})
+  const focusedOrder = orderParam && /^[a-zA-Z0-9_-]{1,128}$/.test(orderParam) ? orderParam : ''
+  const focused = useRemote<Order>(focusedOrder ? 'actions/billing.order' : '',{orderId:focusedOrder})
+
+  const { items: orders, pager: orderPager, loading } = useHistoryPage('orders', t('订单', 'Orders'))
+  const checkout = useLocation({ select: location => new URLSearchParams(location.searchStr).get('checkout') })
+  const returned = !sandbox && checkout && /^[a-zA-Z0-9_-]{1,128}$/.test(checkout) ? checkout : ''
+  return (
+    <Layout title={t('订单记录', 'Payments')}>
+      {returned && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
+        <h2 className="font-semibold">{t('支付回跳核对', 'Checkout return')}</h2>
+        <code className="break-all text-xs">{returned}</code>
+        <ReturnedPayment key={returned} id={returned} initialCheck />
+      </section>}
+      {focusedOrder && <section className="grid gap-2 rounded-card border border-border bg-card p-5">
+        <h2 className="font-semibold">{t('订单详情','Order details')}</h2>
+        {focused.value ? <div><code>{focused.value.id}</code> · <Status value={focused.value.status}/></div> : <p>{focused.error ?
+          t('无法查看该订单。','That order is not available.') : t('正在读取…','Reading…')}</p>}
+      </section>}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl leading-tight font-semibold tracking-tight">{t('订单', 'Orders')}</h2>
+        <Button variant="outline" onClick={refresh}>
+          {t('刷新', 'Refresh')}
+        </Button>
+      </div>
+      <ul
+        aria-label={t('订单', 'Orders')}
+        className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
+      >
+        {orders.length
+          ? orders.map((o) => {
+              const price = o.status === 'pending' ? paymentOptions(providers, sandbox, o).price : money(o.amount, o.currency)
+              return (
+              <li className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3 sm:px-6" key={o.id}>
+                <div className="min-w-36 flex-1">
+                  <b>
+                    {o.planName ?? o.planId} ·{' '}
+                    {price || (o.paymentProvider ? money(o.amount, o.currency) : t('暂未开放', 'Currently unavailable'))}
+                  </b>
+                  <small className="block text-sm leading-relaxed text-muted-foreground">
+                    {stamp(o.createdAt)} · {o.id}
+                  </small>
+                </div>
+                <Status value={o.status} />
+                {!sandbox && o.id !== returned && o.status === 'pending' && o.paymentProvider &&
+                  ['stripe', 'creem', 'paypal', 'wechat', 'alipay'].includes(o.paymentProvider) && <ReturnedPayment id={o.id} />}
+                {o.paymentProcessing && <small>{t('付款处理中', 'Payment processing')}</small>}
+                {o.status === 'pending' && price && !o.paymentProcessing && (
+                  <Button variant="outline" onClick={() => pay(o.id, o)}>
+                    {t('继续支付', 'Pay')}
+                  </Button>
+                )}
+              </li>
+              )
+            })
+          : !loading && (
+              <li>
+                <Empty />
+              </li>
+            )}
+      </ul>
+      {orderPager}
+    </Layout>
+  )
+}
+
+export function Credits() {
+  const {state:{data:{balance, reserved}}, t} = useUi()
+  const {
+    items: ledger,
+    pager: ledgerPager,
+    loading: ledgerLoading,
+  } = useHistoryPage('ledger', t('积分明细', 'Credit history'))
+  return (
+    <Layout title={t('积分明细','Credit history')} action={<Link to="/pricing" className={buttonVariants()}>{t('充值','Get credits')}</Link>}>
+      <section className="grid gap-2 rounded-card border border-border bg-card p-5 sm:p-6">
+        <h2 className="text-sm text-muted-foreground">{t('可用积分', 'Available credits')}</h2>
+        <div className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
+          <Coins className="size-6 text-accent-foreground" aria-hidden="true" /> {balance}
+        </div>
+        <small className="block text-sm leading-relaxed text-muted-foreground">
+          {t('预占积分', 'Reserved credits')} {reserved}
+        </small>
+      </section>
+
+      <ul
+        aria-label={t('积分明细', 'Credit history')}
+        className="min-w-0 divide-y divide-border overflow-hidden rounded-card border border-border bg-card"
+      >
+        {!ledger.length && !ledgerLoading && (
+          <li>
+            <Empty />
+          </li>
+        )}
+        {ledger.map((item) => (
+          <li
+            className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
+            key={item.id}
+          >
+            <div>
+              {item.reason}
+              <small className="block text-sm leading-relaxed text-muted-foreground">
+                {stamp(item.createdAt)}
+              </small>
+            </div>
+            <b>
+              {item.amount > 0 ? '+' : ''}
+              {item.amount}
+            </b>
+          </li>
+        ))}
+      </ul>
+      {ledgerPager}
+    </Layout>
+  )
+}
+
+export function Redeem() {
+  const {t, run} = useUi()
+  return (
+    <Layout title={t('兑换码','Redeem a code')}>
+      <section className="grid max-w-xl gap-4 rounded-card border border-border bg-card p-6">
+        <p>{t('输入收到的兑换码，确认后权益会发放到当前账户。','Enter your code to add its benefits to this account.')}</p>
+        <form
+          className="flex min-w-0 flex-wrap items-center gap-2"
+          onSubmit={(e) => run('credits.redeem', values(e))}
+        >
+          <Input
+            className="min-w-32 flex-1"
+            aria-label={t('兑换码', 'Redemption code')}
+            name="code"
+            placeholder={t('兑换码', 'Redemption code')}
+            required
+          />
+          <Send operation="credits.redeem" variant="dark">{t('兑换', 'Redeem')}</Send>
+        </form>
+        <Link className="font-medium text-accent-foreground" to="/settings/billing">{t('查看会员权益','View benefits')}</Link>
+      </section>
     </Layout>
   )
 }

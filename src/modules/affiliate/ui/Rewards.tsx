@@ -1,8 +1,9 @@
+import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { PartnerPortal, CommissionLines } from './PartnerOps'
 import { paperStyle } from '../../../components/blocks/document-page'
 import { Input } from '../../../components/ui/input'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../../components/ui/table'
-import { useHistoryPage, Copy, Empty, Layout, Send, Status, date, money, useUi, values } from '../../../ui/common'
+import { useHistoryPage, Copy, Empty, Send, Status, date, money, useUi, values } from '../../../ui/common'
 
 const heading = 'text-lg leading-snug font-bold tracking-tight'
 const panel = paperStyle + ' grid gap-5'
@@ -24,7 +25,7 @@ export function Rewards() {
       : mode === 'first'
         ? t('首笔美元订单', 'the first USD order')
         : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
-  const invite = origin + (en ? '' : '/zh') + '/register?ref=' + encodeURIComponent(referralCode)
+  const invite = origin + (en ? '' : '/zh') + '/sign-up?ref=' + encodeURIComponent(referralCode)
   const metrics = [
     [t('已邀请', 'Invited'), a.invited], [t('可提现', 'Available'), money(a.available)],
     [t('冻结中', 'On hold'), money(a.frozen)], [t('处理中', 'Pending'), money(a.pending)], [t('已提现', 'Paid'), money(a.paid)],

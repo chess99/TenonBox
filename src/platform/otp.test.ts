@@ -254,7 +254,7 @@ test('站点设置的 OTP 开关在首屏和接口即时生效，部署值优先
   const save=(value:string)=>execute('admin/settings',{id:'EMAIL_OTP_ENABLED',value,password:person.password},owner.headers)
   assert.equal((await save('yes')).status,400)
   assert.equal((await save('true')).status,200)
-  const loginPage=async()=>(await publicPageData(new URL(origin+'/login'),db,env)).state
+  const loginPage=async()=>(await publicPageData(new URL(origin+'/sign-in'),db,env)).state
   assert.equal((await loginPage()).emailOtpEnabled,true)
   const locked=fixtureDb(db,{...env,EMAIL_OTP_ENABLED:'false'}).execute
   assert.equal((await locked(send,{email})).status,404)

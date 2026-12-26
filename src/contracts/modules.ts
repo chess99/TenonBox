@@ -45,7 +45,7 @@ export const modules: Record<string, ModuleSpec> = {
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
       'credits.grant','credits.deduct', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
     ],
-    routes: ['/billing', '/pricing'],
+    routes: ['/settings/billing', '/settings/payments', '/settings/credits', '/settings/redeem', '/pricing'],
   },
   content: {
     deps: [],
@@ -66,20 +66,20 @@ export const modules: Record<string, ModuleSpec> = {
     deps: ['billing'],
     tables: ['referrals', 'withdrawals', 'affiliate_partners', 'affiliate_channels', 'affiliate_sources', 'affiliate_payments', 'affiliate_allocations'],
     operations: ['affiliate.apply', 'affiliate.review', 'affiliate.channel', 'affiliate.channelState', 'affiliate.portal', 'affiliate.applications', 'affiliate.payoutExport', 'affiliate.lines', 'affiliate.myLines', 'affiliate.configure', 'affiliate.withdraw', 'affiliate.decide', 'affiliate.withdrawals', 'my.withdrawals'],
-    routes: ['/rewards'],
+    routes: ['/settings/affiliates'],
   },
   support: {
     deps: [],
     tables: ['tickets', 'ticket_messages','ticket_files'],
     operations: ['ticket.open', 'ticket.reply', 'ticket.close', 'ticket.respond', 'ticket.resolve', 'ticket.reopen', 'ticket.reopenAny', 'ticket.list', 'my.tickets'],
-    routes: ['/support'],
+    routes: ['/settings/tickets'],
   },
   agents: {
     deps: [],
     tables: ['service_accounts', 'agent_tokens', 'approvals'],
     operations: ['my.agents', 'agent.list', 'approval.list'],
     platformActions: ['agent.create', 'agent.revoke', 'serviceAccount.create', 'serviceAccount.rotate', 'approval.decide'],
-    routes: ['/keys', '/api-explorer'],
+    routes: ['/settings/api-keys', '/api-explorer'],
   },
 }
 export const allModules = Object.keys(modules)

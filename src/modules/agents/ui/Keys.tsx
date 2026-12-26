@@ -1,3 +1,4 @@
+import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { useEffect, useRef, useState } from 'react'
 import {clientConfig} from '../contracts/mcp-client.mjs'
 import { historySize } from '../../../contracts/pagination'
@@ -7,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription } from '../../../components/ui
 import { Alert, Badge } from '../../../components/ui/feedback'
 import { Input } from '../../../components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
-import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Layout, Send, stamp, useUi, values } from '../../../ui/common'
+import { Busy, Pager, Retry, useRemote, type Agent, Copy, Empty, Send, stamp, useUi, values } from '../../../ui/common'
 
 const heading = 'text-lg leading-snug font-bold tracking-tight'
 const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'

@@ -130,7 +130,7 @@ function Request({ op }: { op: Operation }) {
             {t('预览请求', 'Preview request')}
           </Button>
         ) : (
-          <Link className={buttonVariants()} to="/login">
+          <Link className={buttonVariants()} to="/sign-in">
             {t('登录后预览', 'Log in to preview')}
           </Link>
         )}
@@ -210,7 +210,7 @@ export function ApiExplorer() {
             OpenAPI
             <ArrowUpRight />
           </a>
-          <Link className={buttonVariants({variant:'secondary'})} to="/keys">
+          <Link className={buttonVariants({variant:'secondary'})} to="/settings/api-keys">
             {t('管理令牌', 'Manage keys')}
           </Link>
         </div>

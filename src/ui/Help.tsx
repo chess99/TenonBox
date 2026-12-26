@@ -20,7 +20,7 @@ export function Help() {
     {
       enabled: true,
       name: t('账户与安全', 'Account and security'),
-      path: '/settings',
+      path: '/settings/profile',
       questions: [
         [
           t('如何验证邮箱？', 'How do I verify my email?'),
@@ -80,7 +80,7 @@ export function Help() {
     },
     {
       name: product.lifetime ? t('永久版与支付','Lifetime access and payments') : t('积分与支付', 'Credits and payments'),
-      path: '/billing',
+      path: '/settings/billing',
       enabled: enabled('billing'),
       questions: [
         ...(product.lifetime ? [[t('永久版需要续费吗？', 'Do I need to renew?'), t('一次购买，永久使用。你可在会员与账单页面核对购买记录。', 'No renewal is needed. Review your purchase in Membership & billing.')]] : [[
@@ -88,10 +88,10 @@ export function Help() {
           t(
             '注册赠送的积分有效期为 ' +
               data.signupDays +
-              ' 天，单次购买的积分长期有效。订阅积分按已支付周期计算。前往账单与积分查看可用余额和明细。',
+              ' 天，单次购买的积分长期有效。订阅积分按已支付周期计算。在账户的「积分明细」里查看余额和流水。',
             'Signup credits last ' +
               data.signupDays +
-              ' days. One-time packs do not expire. Subscription credits follow the paid period. Billing shows your balance and activity.',
+              ' days. One-time packs do not expire. Subscription credits follow the paid period. Open Credits to view your balance and activity.',
           ),
         ]]),
         ...(enabled('ai')
@@ -108,7 +108,7 @@ export function Help() {
         [
           t('如何确认支付状态？', 'How do I check payment status?'),
           t(
-            '以账单里的订单状态为准。若已扣款但订单仍显示待付款，请刷新页面核对，避免重复支付。联系支持时附上订单号。',
+            '付款结果以「订单记录」里的状态为准。若已扣款但订单仍显示待付款，请刷新页面核对，避免重复支付。联系支持时附上订单号。',
             'Check the status in Billing. If charged while the order still says pending, refresh the page before paying again. Include the order ID when contacting support.',
           ),
         ],
@@ -186,7 +186,7 @@ export function Help() {
     },
     {
       name: t('邀请与提现', 'Referrals'),
-      path: '/rewards',
+      path: '/settings/affiliates',
       enabled: enabled('affiliate'),
       questions: [
         [
@@ -200,7 +200,7 @@ export function Help() {
     },
     {
       name: t('联系支持', 'Support'),
-      path: '/support',
+      path: '/settings/tickets',
       enabled: enabled('support'),
       questions: [
         [
@@ -228,7 +228,7 @@ export function Help() {
       title={t('帮助中心', 'Help center')}
       action={
         enabled('support') && (
-          <Link to="/support" className={buttonVariants({variant:'outline'})}>
+          <Link to="/settings/tickets" className={buttonVariants({variant:'outline'})}>
             {t('联系支持', 'Contact support')}
           </Link>
         )

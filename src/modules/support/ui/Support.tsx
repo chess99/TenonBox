@@ -1,9 +1,10 @@
+import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { useLocation } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
 import { paperStyle } from '../../../components/blocks/document-page'
 import { Button } from '../../../components/ui/button'
 import { Input, Textarea } from '../../../components/ui/input'
-import { useHistoryPage, useRemote, Empty, Layout, Send, Status, stamp, useUi, values, type Ticket } from '../../../ui/common'
+import { useHistoryPage, useRemote, Empty, Send, Status, stamp, useUi, values, type Ticket } from '../../../ui/common'
 
 import { TicketFiles } from './TicketFiles'
 

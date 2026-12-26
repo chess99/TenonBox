@@ -1,204 +1,21 @@
-import { authSearch } from '../auth-return'
-import { AvatarEditor } from './AvatarEditor'
-import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
 import { enabled, product } from '../product'
-import { Link, useNavigate } from './navigation'
-import { useLocation } from '@tanstack/react-router'
-import { ArrowRight, Check } from 'lucide-react'
-import { Button, buttonVariants } from '../components/ui/button'
+import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Alert, Badge } from '../components/ui/feedback'
-import { paperStyle, titleStyle } from '../components/blocks/document-page'
-import { useHistoryPage, Empty, Layout, Send, stamp, useUi, values, type Result } from './common'
-import { AuthSocial } from './AuthSocial'
-import { EmailOtp } from './EmailOtp'
+import { paperStyle } from '../components/blocks/document-page'
+import { AvatarEditor } from './AvatarEditor'
+import { SettingsLayout as Layout } from './SettingsLayout'
+import { useHistoryPage, Empty, Send, stamp, useUi, values } from './common'
+import { Link } from './navigation'
+import { field, textLink, sandboxZh, sandboxEn, unavailableZh, unavailableEn } from './identity-copy'
 
-const unavailableZh = '本站暂未启用账户邮件。已有且未过期的链接仍可使用；如需帮助，请联系站点管理员。'
-const unavailableEn = 'Account email is unavailable. Existing valid links still work. Contact the site administrator if you need help.'
-const sandboxZh = '沙盒仅提供本地链接，不会发送邮件。'
-const sandboxEn = 'Sandbox only provides local links. No email is sent.'
-
-const field = 'grid gap-1.5 text-sm font-semibold [&_input]:font-normal'
 const heading = 'text-lg leading-snug font-bold tracking-tight'
-const textLink = 'w-fit rounded-sm font-semibold text-accent-foreground underline-offset-4 hover:underline'
 const panel = paperStyle + ' grid content-start gap-5'
-
-export function Auth() {
-  const {
-    t,
-    state: { registration, data, accountMail, emailOtpEnabled },
-    en,
-    busy,
-    path,
-    run,
-    go,
-    setPreviewUrl,
-    notify,
-  } = useUi('auth/')
-  const register = path === '/register',
-    forgot = path === '/forgot',
-    reset = path === '/reset',
-    verify = path === '/verify'
-  const login = !(register || forgot || reset || verify)
-  const inviteOnly = register && registration === 'invite'
-  const [invite, setInvite] = useState('')
-  const [email, setEmail] = useState('')
-  const [useCode, setUseCode] = useState(false)
-  const [otpPending, setOtpPending] = useState(false)
-  const canUseCode = (login || register) && emailOtpEnabled && accountMail !== 'unavailable'
-  const otp = canUseCode && useCode
-  const [ready, setReady] = useState(false)
-  useEffect(() => setReady(true), [])
-  const navigate = useNavigate()
-  const search = useLocation({ select: l => l.searchStr })
-  const after = authSearch(path, search)
-  function signedIn(r: Result) {
-    setPreviewUrl(r.previewUrl || '')
-    const [to, query] = (after.callbackUrl ?? '/').split('?')
-    if (product.externalApp && (to === '/' || to === '/pricing')) {
-      location.assign(product.externalApp[to === '/' ? 'home' : 'pricing'][en ? 1 : 0])
-      return
-    }
-    void navigate({ to, search: Object.fromEntries(new URLSearchParams(query)) })
-  }
-  const title = register
-    ? t('创建账户', 'Create account')
-    : forgot
-      ? t('找回密码', 'Forgot password')
-      : reset
-        ? t('设置新密码', 'Reset password')
-        : verify
-          ? t('验证邮箱', 'Verify email')
-          : t('登录', 'Log in')
-  const [message, set] = useState(''),
-    [url, preview] = useState('')
-  const query = new URLSearchParams(search)
-  const ref = query.get('ref') || undefined,
-    token = query.get('token')
-  const invitationField = <label className={field}>
-    {t('邀请码','Invitation code')}
-    <Input id="auth-invite" value={invite} onChange={e=>setInvite(e.target.value)} autoComplete="off"
-      spellCheck={false} maxLength={128} required disabled={otpPending} />
-    <small className="font-normal text-muted-foreground">{t('本站仅接受邀请注册；推广链接不包含注册权限。','An invitation is required. A referral link does not grant access.')}</small>
-  </label>
-  return (
-    <main aria-labelledby="auth-title" className="mx-auto my-[clamp(2rem,7vh,5.5rem)] grid w-[min(92%,28rem)] gap-5 rounded-card border border-border bg-card p-6 shadow-paper sm:p-9">
-      <img src="/tenon.svg" alt="" width="40" height="42" />
-      <h1 id="auth-title" className={titleStyle}>{title}</h1>
-      {path === '/login' && query.get('error') === 'oauth' && (
-        <Alert tone="danger">
-          {t('第三方登录未完成。请重试，或用邮箱和密码登录。', 'Third-party sign-in didn’t complete. Try again or log in with your email and password.')}
-        </Alert>
-      )}
-      {register && enabled('billing') && !product.lifetime && data.signupCredits > 0 && (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {t(
-            `注册即送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,
-            `Get ${data.signupCredits} credits, valid for ${data.signupDays} days.`,
-          )}
-        </p>
-      )}
-      {(login || register || forgot) && accountMail === 'unavailable' && <Alert>{t(unavailableZh, unavailableEn)}</Alert>}
-      {!otp && (register || forgot) && accountMail === 'sandbox' && <Alert>{t(sandboxZh, sandboxEn)}</Alert>}
-      {canUseCode && <fieldset className="grid min-w-0 grid-cols-2 gap-1 rounded-control bg-muted p-1" disabled={!ready || busy || otpPending}>
-        <legend className="sr-only">{t('邮箱验证方式', 'Email sign-in method')}</legend>
-        {[false, true].map(byCode=>
-          <label key={String(byCode)} className="relative cursor-pointer">
-            <input type="radio" name="email-method" className="peer absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default" value={byCode ? 'code' : 'password'}
-              checked={useCode === byCode} onChange={()=>setUseCode(byCode)} />
-            <span className="flex min-h-11 items-center justify-center rounded-md px-1 text-center text-sm font-semibold text-muted-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-paper peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
-              {byCode ? t('邮箱验证码','Email code') : t('使用密码','Use password')}
-            </span>
-          </label>
-        )}
-      </fieldset>}
-      {otp ? <EmailOtp key={path} register={register} email={email} onEmail={setEmail} invite={invite.trim()}
-        invitationField={invitationField} referral={ref} onPending={setOtpPending} onSignedIn={()=>signedIn({})} />
-      : forgot && accountMail === 'unavailable' ? null : message ? (
-        <>
-          <Alert>{message}</Alert>
-          {url && (
-            <a className={buttonVariants({ variant: 'outline' })} href={url}>
-              {t('预览重置邮件', 'Preview reset link')}
-            </a>
-          )}
-        </>
-      ) : (
-        <form
-          className="grid gap-4"
-          method="post"
-          onSubmit={(e) => {
-            const fields = values(e)
-            if (verify || reset)
-              return void run(verify ? 'auth/verify' : 'auth/reset', { ...fields, token }, () => {
-                notify(t('操作成功', 'Done'))
-                setPreviewUrl('')
-                go(verify ? '/settings' : '/login')
-              })
-            if (forgot)
-              return void run('auth/forgot', fields, (r) => {
-                set(accountMail === 'sandbox'
-                  ? t('可用的重置链接会显示在这里。', 'Any available reset link appears here.')
-                  : t('已处理请求。符合条件的账户可能会收到重置邮件。', 'Request processed. Eligible accounts may receive a reset email.'))
-                preview(accountMail === 'sandbox' ? r.previewUrl || '' : '')
-              })
-            if(inviteOnly && !invite.trim())return
-            void run(register ? 'auth/register' : 'auth/login',
-              { ...fields, ref, ...(inviteOnly && { invite:invite.trim() }) }, signedIn)
-          }}
-        >
-          {inviteOnly && invitationField}
-          {register && (
-            <label className={field}>
-              {t('昵称', 'Name')}
-              <Input name="name" autoComplete="name" required maxLength={60} />
-            </label>
-          )}
-          {!reset && !verify && (
-            <label className={field}>
-              {t('邮箱', 'Email')}
-              <Input type="email" name="email" autoComplete="email" required placeholder="name@example.com"
-                defaultValue={email} onChange={e=>setEmail(e.target.value)} />
-            </label>
-          )}
-          {!forgot && !verify && (
-            <label className={field}>
-              {t('密码', 'Password')}
-              <Input
-                type="password"
-                name="password"
-                autoComplete={login ? 'current-password' : 'new-password'}
-                minLength={10}
-                maxLength={128}
-                placeholder={t('至少 10 个字符', '10 or more characters')}
-                required
-              />
-            </label>
-          )}
-          {login && accountMail !== 'unavailable' && (
-            <Link className={textLink} to="/forgot">
-              {t('忘记密码？', 'Forgot password?')}
-            </Link>
-          )}
-          <Send operation="auth/" disabled={!ready}>
-            {forgot ? (accountMail === 'sandbox' ? t('预览重置链接', 'Preview reset link') : t('请求重置链接', 'Request reset link')) : title}
-            <ArrowRight />
-          </Send>
-        </form>
-      )}
-      {(login || register) && !otpPending && <AuthSocial key={otp ? 'otp' : 'password'} callbackUrl={after.callbackUrl} register={register} invite={inviteOnly ? invite : ''} onSignedIn={signedIn}/> }
-      {!verify && (
-        <Link className="justify-self-center rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-accent-foreground hover:underline" to={login ? '/register' : '/login'} search={after}>
-          {login ? t('没有账户？免费注册', 'Create a free account') : t('已有账户？登录', 'Back to login')}
-        </Link>
-      )}
-    </main>
-  )
-}
 
 export function AccountSettings() {
   const {
-    state: { user, account, accountMail, emailOtpEnabled },
+    state: { user, accountMail },
     busy,
     run,
     t,
@@ -208,11 +25,11 @@ export function AccountSettings() {
   } = useUi('auth/resend')
   const u = user!
   return (
-    <Layout title={t('账户设置', 'Account')}>
-      <div className="grid items-start gap-5 md:grid-cols-2">
+    <Layout title={t('个人资料', 'Profile')}>
+      <div className="grid max-w-2xl gap-5">
         <section className={panel}>
           <div className="grid gap-1">
-            <h2 className={heading}>{t('个人资料', 'Profile')}</h2>
+            <h2 className={heading}>{u.name}</h2>
             <p className="break-all text-muted-foreground">{u.email}</p>
           </div>
           <AvatarEditor />
@@ -251,6 +68,17 @@ export function AccountSettings() {
             <Send operation="account.update">{t('保存', 'Save')}</Send>
           </form>
         </section>
+        <Link to="/settings/security" className={textLink}>{t('管理登录方式和密码', 'Manage sign-in methods and password')}</Link>
+      </div>
+    </Layout>
+  )
+}
+
+export function Security() {
+  const { state: {account, accountMail, emailOtpEnabled}, t, run, notify } = useUi()
+  return (
+    <Layout title={t('登录与安全','Security')}>
+      <div className="grid max-w-2xl gap-5">
         <section className={panel}>
           <h2 className={heading}>{t('已绑定的登录方式', 'Connected sign-in methods')}</h2>
           <ul className="grid gap-2">
@@ -291,7 +119,7 @@ export function AccountSettings() {
           <h2 className={heading}>{t('账户密码', 'Account password')}</h2>
           <p>{t('你还没有设置账户密码。', 'You haven’t set a password yet.')}</p>
           {accountMail === 'unavailable' ? <Alert>{t(unavailableZh, unavailableEn)}</Alert> :
-            <Link className={textLink} to="/forgot">{t('通过邮箱设置初始密码', 'Set your first password by email')}</Link>}
+            <Link className={textLink} to="/forgot-password">{t('通过邮箱设置初始密码', 'Set your first password by email')}</Link>}
         </section>}
       </div>
     </Layout>
@@ -310,16 +138,17 @@ export function AccountOverview() {
         <dt>{t('邮箱状态','Email status')}</dt><dd>{u.verified ? t('已验证','Verified') : t('未验证','Unverified')}</dd>
         <dt>{t('登录方式','Sign-in methods')}</dt><dd>{count}</dd>
       </dl>
-      <Link className={textLink} to="/settings">{t('管理个人资料与登录方式','Manage profile and sign-in methods')}</Link>
+      <Link className={textLink} to="/settings/profile">{t('编辑个人资料','Edit profile')}</Link>
+      <Link className={textLink} to="/settings/security">{t('管理登录方式和密码','Manage sign-in methods and password')}</Link>
     </section>
     {enabled('billing') && <section className={panel}>
       <h2 className={heading}>{product.lifetime ? t('会员权益','Membership') : t('账单与积分','Billing and credits')}</h2>
       {product.lifetime
         ? <p>{data.lifetimeOrder?.status==='paid' ? t('永久版已开通','Lifetime access') : data.membership?.status==='active' ? data.membership.name : t('免费版','Free')}</p>
         : <p>{t('可用积分','Available credits')}: {data.balance}</p>}
-      <Link className={textLink} to="/billing">{t('查看账单','View billing')}</Link>
+      <Link className={textLink} to="/settings/billing">{t('查看账单','View billing')}</Link>
     </section>}
-    <Link className={textLink} to="/inbox">{t('查看通知与近期活动','View notifications and recent activity')}</Link>
+    <Link className={textLink} to="/settings/inbox">{t('查看通知与近期活动','View notifications and recent activity')}</Link>
   </Layout>
 }
 
@@ -354,9 +183,9 @@ export function Inbox() {
               <span className={event.context?.kind.endsWith('.failed') || event.context?.kind.endsWith('.refunded') ? 'text-red-700 dark:text-red-300' :
                 event.context?.kind.endsWith('.paid') || event.context?.kind.endsWith('.succeeded') ? 'text-emerald-700 dark:text-emerald-300' : ''}>{event.body}</span>
               {event.context && <code className="block text-xs text-muted-foreground">{event.context.kind}</code>}
-              {enabled('billing') && event.context?.kind.startsWith('order.') && event.context.resourceId && <Link className="block text-sm underline" to="/billing" search={{ order: event.context.resourceId }}>{t('查看订单','View order')}</Link>}
-              {enabled('billing') && event.context?.kind.startsWith('credits.') && <Link className="block text-sm underline" to="/billing" hash="credit-history">{t('查看积分','View credits')}</Link>}
-              {enabled('support') && event.context?.kind.startsWith('ticket.') && event.context.resourceId && <Link className="block text-sm underline" to="/support" search={{ ticket: event.context.resourceId }}>{t('查看工单','View ticket')}</Link>}
+              {enabled('billing') && event.context?.kind.startsWith('order.') && event.context.resourceId && <Link className="block text-sm underline" to="/settings/payments" search={{ order: event.context.resourceId }}>{t('查看订单','View order')}</Link>}
+              {enabled('billing') && event.context?.kind.startsWith('credits.') && <Link className="block text-sm underline" to="/settings/credits">{t('查看积分','View credits')}</Link>}
+              {enabled('support') && event.context?.kind.startsWith('ticket.') && event.context.resourceId && <Link className="block text-sm underline" to="/settings/tickets" search={{ ticket: event.context.resourceId }}>{t('查看工单','View ticket')}</Link>}
             </span>
             <time dateTime={new Date(event.createdAt).toISOString()} className="text-xs text-muted-foreground">{stamp(event.createdAt)}</time>
           </li>)}

@@ -8,20 +8,19 @@ import { runtime } from './platform/runtime.server.ts'
 import { visible } from './ui/routes.ts'
 import type { State } from './ui/common.tsx'
 
-type Input = { pathname: string; section: string; signal: AbortSignal }
+type Input = { pathname: string; signal: AbortSignal }
 type Page = Awaited<ReturnType<typeof loadPage>>
 
 const loadRoute = createIsomorphicFn()
-  .server(async ({ pathname, section }: Input) => {
+  .server(async ({ pathname }: Input) => {
     const { loadPage } = await import('./platform/page.ts')
     const request = getRequest()
     const { store, settings } = await runtime(request)
-    return loadPage(store, settings, request, pathname, section)
+    return loadPage(store, settings, request, pathname)
   })
-  .client(async ({ pathname, section, signal }: Input): Promise<Page> => {
+  .client(async ({ pathname, signal }: Input): Promise<Page> => {
     const search = new URLSearchParams({ page: pathname })
-    if (section) search.set('section', section)
-    if (/\/admin\/?$/.test(pathname)) search.set('offset', String(new Date().getTimezoneOffset()))
+    if (/^\/(?:zh\/)?admin(?:\/|$)/.test(pathname)) search.set('offset', String(new Date().getTimezoneOffset()))
     const res = await fetch('/api/session?' + search, { signal, cache: 'no-store' })
     if (!res.ok) throw Error('Unable to load page (' + res.status + ')')
     return res.json()
@@ -35,8 +34,7 @@ type PageContext = {
 
 export async function pageLoader({ location, params, abortController }: PageContext) {
   const url = new URL(location.publicHref, 'http://localhost')
-  const section = /\/admin\/?$/.test(url.pathname) ? (url.searchParams.get('section') ?? '') : ''
-  const { page, ...state } = await loadRoute({ pathname: url.pathname, section, signal: abortController.signal })
+  const { page, ...state } = await loadRoute({ pathname: url.pathname, signal: abortController.signal })
   const { info } = page
   const missing =
     (params.locale !== undefined && params.locale !== 'zh') ||
@@ -52,13 +50,18 @@ export async function requireAccount(context: PageContext) {
   if (!missing && !state.user) {
     const search = new URL(context.location.publicHref, 'http://localhost').search
     throw redirect({
-      to: localized('/login', info.zh),
+      to: localized('/sign-in', info.zh),
       search: authSearch(info.route, search),
       replace: true,
       headers: { 'cache-control': 'private, no-store' },
     })
   }
-  if (info.route === '/admin' && !state.admin && !state.permissions?.length) accountPage.missing = true
+  if (!missing && (info.route === '/admin' || info.route.startsWith('/admin/'))) {
+    const { adminNavigation } = await import('./ui/admin-navigation.ts')
+    const {target} = adminNavigation(state, info.route, (zh,en) => info.zh ? zh : en)
+    if (!target) accountPage.missing = true
+    else info.heading = target[1] + ' · ' + info.heading
+  }
   return { accountPage }
 }
 

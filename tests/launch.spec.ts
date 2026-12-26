@@ -36,7 +36,7 @@ test('品牌首页：区块、双语明暗主题、手机注册并继续原旅�
   await page.getByLabel('Email', { exact: true }).fill('journey-' + randomUUID() + '@example.org')
   await page.getByLabel('Password', { exact: true }).fill(randomUUID())
   await page.getByRole('button', { name: 'Create account', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp((directory ? '/showcase' : enabled('billing') ? '/pricing' : '/settings') + '$'))
+  await expect(page).toHaveURL(new RegExp((directory ? '/showcase' : enabled('billing') ? '/pricing' : '/settings/profile') + '$'))
   if (directory) {
     await page.getByRole('button', { name: 'Submit a project' }).click()
     await expect(page.getByRole('dialog')).toContainText('Submit and pay')

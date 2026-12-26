@@ -3,8 +3,8 @@ import { enabled as feature, product } from '../../../product'
 import { Check, Coins } from 'lucide-react'
 import { Button } from '../../../components/ui/button'
 import { Alert } from '../../../components/ui/feedback'
-import { paperStyle } from '../../../components/blocks/document-page'
-import { Empty, Layout, money, paymentOptions, useUi, type Plan } from '../../../ui/common'
+import { DocumentPage as Layout, paperStyle } from '../../../components/blocks/document-page'
+import { Empty, money, paymentOptions, useUi, type Plan } from '../../../ui/common'
 
 export function expected(plan: Plan) {
   return { expectedPrice: plan.price, expectedCredits: plan.credits, expectedCnyPrice: plan.cnyPrice ?? 0 }

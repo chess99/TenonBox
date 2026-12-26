@@ -16,7 +16,7 @@ export function Launch() {
   const billing = enabled('billing')
   const lifetime = billing && product.lifetime
   const copy = landingCopy(site.showcaseVisible)
-  const destination = directory ? '/showcase' : billing ? '/pricing' : '/settings'
+  const destination = directory ? '/showcase' : billing ? '/pricing' : '/settings/profile'
   const primary = directory ? t('提交我的项目', 'Submit my project') : user ? t('进入我的账户', 'Open my account') : registration === 'invite' ? t('使用邀请注册', 'Register with an invitation') : t('创建免费账户', 'Create a free account')
   const journey = directory ? [
     t('准备项目', 'Prepare a listing'), t('写下项目能做什么，附上访问网址，并挑选封面。', 'Describe what your project does, add its website and choose a cover.'),
@@ -32,7 +32,7 @@ export function Launch() {
   ]
   const blocks = product.blocks ?? ['story', 'workflow', 'faq']
   const features = [
-    {title:t('个人账户','Your account'), text:t('管理资料、登录方式与通知。','Manage your profile, sign-in methods and notifications.'), href:'/settings'},
+    {title:t('个人账户','Your account'), text:t('管理资料、登录方式与通知。','Manage your profile, sign-in methods and notifications.'), href:'/settings/profile'},
     ...(enabled('ai') ? [{title:t('创作台','Creative studio'),text:t('从提示词出发，生成作品，再到作品库找回。','Create from a prompt, then find your results in the library.'),href:'/create'}] : []),
     ...(enabled('content') ? [{title:t('编辑部','Journal'),text:t('阅读已发布的文章，按主题继续探索。','Read published articles and explore related topics.'),href:'/blog'}] : []),
     ...(enabled('showcase') ? [{title:t('项目目录','Project directory'),text:t('浏览通过审核的项目，直接访问作者的网站。','Browse reviewed projects and visit their creators’ sites.'),href:'/showcase'}] : []),
@@ -47,7 +47,7 @@ export function Launch() {
         <h1 className="my-[.34em] max-w-[15ch] text-[clamp(36px,5.2vw,76px)] leading-[1.08] font-bold tracking-[-.05em] text-balance">{t(...copy.title)}</h1>
         <p className="mt-4 mb-6 max-w-[52ch] text-lg leading-relaxed text-muted-foreground">{t(...copy.summary)}</p>
         <div className="flex flex-wrap items-center gap-2.5">
-          {user ? <Link className={buttonVariants({variant:'secondary'})} to={directory ? '/showcase' : '/settings'}>{primary}</Link> :
+          {user ? <Link className={buttonVariants({variant:'secondary'})} to={directory ? '/showcase' : '/settings/profile'}>{primary}</Link> :
             <Button variant="secondary" onClick={() => login(destination)}>{primary}</Button>}
           {(directory || billing) && <Link className={buttonVariants({variant:'outline'})} to={destination}>{directory ? t('浏览目录', 'Browse the directory') : t('查看定价', 'See pricing')} <ArrowUpRight /></Link>}
         </div>
@@ -99,7 +99,7 @@ export function Launch() {
     </section> : null)}
     <section className={section+' flex flex-wrap items-center justify-between gap-4'} data-block="cta">
       <div><p className={kicker}>{site.brand}</p><h2 className={heading}>{user?t('继续你的旅程。','Pick up where you left off.'):t('准备好开始了吗？','Ready to get started?')}</h2></div>
-      <Link className={buttonVariants({variant:'secondary'})} to={user?destination:'/register'}>{user?t('继续','Continue'):t('前往注册','Go to registration')} ↗</Link>
+      <Link className={buttonVariants({variant:'secondary'})} to={user?destination:'/sign-up'}>{user?t('继续','Continue'):t('前往注册','Go to registration')} ↗</Link>
     </section>
   </main>
 }

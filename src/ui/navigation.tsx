@@ -9,7 +9,7 @@ import { isChinese, localized } from '../locale.ts'
 // Pages use canonical, unprefixed destinations. Translation links opt into the other locale explicitly.
 export function Link({ to, ...props }: LinkComponentProps & { to: string }) {
   const zh = useLocation({ select: (location) => isChinese(location.pathname) })
-  return <RouterLink {...props} to={localized(to, zh)} />
+  return <RouterLink activeOptions={{ exact: true, includeSearch: false }} {...props} to={localized(to, zh)} />
 }
 
 export function useNavigate() {

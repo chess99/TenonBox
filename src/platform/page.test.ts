@@ -46,22 +46,22 @@ test('服务端和浏览器导航共用会话，只有后台概览包含统计�
   t.after(() => db.close())
   const owner = await register()
   const reader = await register(other)
-  const session = async (path: string, headers = owner.headers, section = '') => {
-    const params = new URLSearchParams({ page: path, section })
+  const session = async (path: string, headers = owner.headers) => {
+    const params = new URLSearchParams({ page: path })
     const response = await execute('session?' + params, undefined, headers)
     assert.equal(response.status, 200)
     assert.match(response.headers.get('cache-control')!, /no-store/)
     return response.json()
   }
-  const first = await loadPage(db, env, new Request(origin + '/zh/account', { headers: owner.headers }), '/zh/account')
+  const first = await loadPage(db, env, new Request(origin + '/zh/settings', { headers: owner.headers }), '/zh/settings')
   assert.equal(first.user?.email, person.email)
   assert.equal(first.page.info.zh, true)
-  const account = await session('/zh/account')
+  const account = await session('/zh/settings')
   assert.deepEqual(first.user, account.user)
   assert.equal(account.account.hasPassword, true)
   assert.equal(account.admin, undefined)
   assert.equal(account.data.admin?.overview, undefined)
-  const privatePage = await session('/admin', owner.headers, 'users')
+  const privatePage = await session('/admin/users', owner.headers)
   assert.ok(privatePage.admin)
   assert.equal(privatePage.data.admin?.overview, undefined)
   assert.equal(privatePage.data.admin?.funnel, undefined)
@@ -71,7 +71,7 @@ test('服务端和浏览器导航共用会话，只有后台概览包含统计�
   assert.equal((await session('/admin', reader.headers)).admin, undefined)
   assert.equal((await session('/admin', reader.headers)).data.admin, undefined)
   assert.equal((await execute('auth/logout', {}, owner.headers)).status, 200)
-  assert.equal((await session('/zh/account')).user, null)
+  assert.equal((await session('/zh/settings')).user, null)
   for (const page of ['//example.invalid', '/docs?token=test', '/a#b', '/a\\b']) {
     assert.equal((await execute('session?' + new URLSearchParams({ page }))).status, 400)
   }
@@ -106,6 +106,6 @@ test('TLS 反代后的 SSR 以配置站点识别会话，不信任客户端转�
   const wrongPort = new Request(request.url, {
     headers:{ cookie:headers.cookie.replace('better-auth.', 'tenon-8787-better-auth.') },
   })
-  assert.equal((await loadPage(db,env,wrongPort,'/account')).user, null)
-  await assert.rejects(loadPage(db, {...env,APP_URL:'https://other.invalid'},request,'/account'), /站点地址/)
+  assert.equal((await loadPage(db,env,wrongPort,'/settings')).user, null)
+  await assert.rejects(loadPage(db, {...env,APP_URL:'https://other.invalid'},request,'/settings'), /站点地址/)
 })

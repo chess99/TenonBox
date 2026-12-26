@@ -25,10 +25,8 @@ export default {
     const d = q.s.domain
     await accessRights(q, workspace)
     await q.totals(workspace)
-    if (needs('/billing')) {
-      d.ledger = await first('ledger')
-      d.orders = await first('orders')
-    }
+    if (needs('/settings/credits')) d.ledger = await first('ledger')
+    if (needs('/settings/payments')) d.orders = await first('orders')
     d.subscriptions = await q.repo.list('subscriptions', sql`WHERE workspace_id=${workspace} ${newest} LIMIT 1`)
   },
   route: accessRoute,
@@ -40,13 +38,13 @@ export default {
           sql`id,name,price,cny_price,credits,"interval",enabled`)
         await catalogPage(q, items, true)
       }
-      if (route && (['/pricing','/help','/register','/create','/welcome'].includes(route) ||
+      if (route && (['/pricing','/help','/sign-up','/create','/welcome'].includes(route) ||
           route === '/showcase' && enabled('showcase'))) await q.config('settings')
       return
     }
-    if (admin || route === undefined || ['/billing','/pricing','/welcome'].includes(route)) await catalogPreview(q)
+    if (admin || route === undefined || ['/settings/billing','/pricing','/welcome'].includes(route)) await catalogPreview(q)
     if (!summaryOnly && (admin || route === undefined ||
-        ['/create','/studio','/welcome','/pricing','/register','/help','/showcase','/billing'].includes(route)))
+        ['/create','/studio','/welcome','/pricing','/sign-up','/help','/showcase','/settings/billing'].includes(route)))
       await q.config('settings')
   },
   queries: {

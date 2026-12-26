@@ -40,7 +40,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
     }
   }, [])
   const links = [
-    ...navigation('navigation', t),
+    ...navigation(t),
     ['/docs', t('文档', 'Docs')],
   ]
     .filter(([href]) => (!product.externalApp || href!=='/docs') && surfaceVisible(href,site))
@@ -73,22 +73,22 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
         {user ? (
           <>
             {enabled('billing') && (
-              <Link className="flex items-center gap-1 rounded-full bg-accent px-2.5 py-1.5 font-semibold text-accent-foreground" to="/billing">
+              <Link className="flex items-center gap-1 rounded-full bg-accent px-2.5 py-1.5 font-semibold text-accent-foreground" to={product.lifetime ? '/settings/billing' : '/settings/credits'}>
                 {product.lifetime ? (data.lifetimeOrder?.status==='paid' || data.membership?.status==='active'
                   ? product.lifetime.name : t('免费版','Free')) : <><Coins />{data.balance}</>}
               </Link>
             )}
-            <Link to="/inbox" className="inbox relative max-[600px]:hidden" title={t('通知', 'Inbox')}>
+            <Link to="/settings/inbox" className="inbox relative max-[600px]:hidden" title={t('通知', 'Inbox')}>
               <Bell />
               {data.unread && <b className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-mark"/>}
             </Link>
           </>
         ) : (
           <>
-            <Link to="/login" search={after} className="whitespace-nowrap hover:text-accent-foreground">
+            <Link to="/sign-in" search={after} className="whitespace-nowrap hover:text-accent-foreground">
               {t('登录', 'Log in')}
             </Link>
-            <Link to="/register" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'max-[600px]:hidden'})}>
+            <Link to="/sign-up" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'max-[600px]:hidden'})}>
               {t('免费注册', 'Sign up')}
             </Link>
           </>
@@ -122,11 +122,11 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
               {user ? (
                 <>
                   {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
-                  {enabled('billing') && <Link to="/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}</Link>}
-                  <Link to="/account">{t('账户概览', 'Account overview')}</Link>
-                  <Link to="/settings">{t('账户设置', 'Account settings')}</Link>
-                  <Link to="/inbox">{t('通知', 'Inbox')}</Link>
-                  {enabled('support') && <Link to="/support">{t('支持工单', 'Support')}</Link>}
+                  {enabled('billing') && <Link to="/settings/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}</Link>}
+                  <Link to="/settings">{t('账户概览', 'Account overview')}</Link>
+                  <Link to="/settings/profile">{t('账户设置', 'Account settings')}</Link>
+                  <Link to="/settings/inbox">{t('通知', 'Inbox')}</Link>
+                  {enabled('support') && <Link to="/settings/tickets">{t('支持工单', 'Support')}</Link>}
                   {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
                   <hr />
                   <Button variant="ghost" className="justify-start"
@@ -152,7 +152,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
                   </Button>
                 </>
               ) : (
-                <Link to="/register" search={after}>{t('免费注册', 'Sign up')}</Link>
+                <Link to="/sign-up" search={after}>{t('免费注册', 'Sign up')}</Link>
               )}
             </div>
           )}

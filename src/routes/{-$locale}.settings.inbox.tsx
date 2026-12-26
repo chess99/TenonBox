@@ -1,10 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { Keys } from '../modules/agents/ui/Keys.tsx'
+import { Inbox } from '../ui/Account.tsx'
 import { requireAccount, routeHead } from '../ssr.ts'
 
-export const Route = createFileRoute('/{-$locale}/keys')({
+export const Route = createFileRoute('/{-$locale}/settings/inbox')({
   beforeLoad: requireAccount,
   loader: ({ context }) => context.accountPage,
   head: ({ loaderData }) => routeHead(loaderData),
-  component: Keys,
+  component: Inbox,
 })

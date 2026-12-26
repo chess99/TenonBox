@@ -19,10 +19,6 @@ export type Role = {
 type Person = Pick<User, 'id' | 'name' | 'role' | 'verified' | 'createdAt'> & { maskedEmail: string }
 type Activity = State['data']['timeline'][number]
 
-export function canVisit(id: string, permissions: string[]) {
-  return permissions.some(scope => delegations.get(scope)?.section === id)
-}
-
 const names = Object.fromEntries([...delegations].map(([scope,{label}]) => [scope,label]))
 
 function EditRole({ role, close }: { role?: Role; close: () => void }) {

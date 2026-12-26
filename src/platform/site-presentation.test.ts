@@ -73,7 +73,7 @@ test('网站设置的角色、来源、版本、草稿和部署边界', async t 
   assert.deepEqual(JSON.parse(String(row.value_json)), { revision:3, overrides:{} })
   await db.atomic([{query:sql`UPDATE app_config SET value_json='{"revision":3,"overrides":{"noticeLive":true}}' WHERE key='site.presentation.v1'`,expected:1}])
   assert.equal((await get(owner.headers)).status, 503)
-  const fallback = await publicPageData(new URL(origin+'/login'), db, env)
+  const fallback = await publicPageData(new URL(origin+'/sign-in'), db, env)
   assert.equal(fallback.state.site.brand, product.brand)
   assert.equal(fallback.state.site.notice, undefined)
 })

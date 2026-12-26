@@ -43,9 +43,9 @@ const slot = (service: Service): ConnectionKey => ('cf:' + service) as Connectio
 const draft = (service: Service): ConnectionKey => ('pending:' + service) as ConnectionKey
 const cookieName = (service: Service) => '__Host-tenon-connect-' + service
 const redirect = (service: Service, locale: string, outcome: string, clear = false) => {
-  const params = new URLSearchParams({ section: 'settings', cloudflare: service, outcome })
+  const params = new URLSearchParams({ cloudflare: service, outcome })
   const headers = new Headers({
-    location: localized('/admin', locale === 'zh') + '?' + params,
+    location: localized('/admin/settings', locale === 'zh') + '?' + params,
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
   })

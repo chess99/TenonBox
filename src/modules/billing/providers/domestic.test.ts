@@ -147,7 +147,7 @@ for (const mode of ["pc", "h5"]) {
     const payment = await open("wechat", mode)
     assert.equal(number, first)
     if (mode === "pc") assert.match(payment.qr, /^data:image\/svg\+xml;base64,/)
-    else assert.equal(new URL(payment.url).searchParams.get("redirect_url"), "https://checkout.invalid/billing?checkout="+orderId)
+    else assert.equal(new URL(payment.url).searchParams.get("redirect_url"), "https://checkout.invalid/settings/payments?checkout="+orderId)
     await open("wechat", mode)
     assert.equal(mock.mock.callCount(), 2)
     const notify = (changes = {}, refund = false, badKey = false, age = 0, invalid = false) => {

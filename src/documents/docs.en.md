@@ -1,7 +1,7 @@
 # Documentation
 
 ## Start here
-[Create an account](/register) or [log in](/login). Use [account settings](/settings) to manage your profile, login and verification. For step-by-step answers, see the [help center](/help).
+[Create an account](/sign-up) or [log in](/sign-in). Edit your [profile](/settings/profile), verify your email or update your [sign-in methods](/settings/security). For step-by-step answers, see the [help center](/help).
 
 ## Publishing
 <!-- module: content -->
@@ -13,7 +13,7 @@ Describe your project in the [studio](/create) or start a [conversation](/chat).
 
 ## Billing
 <!-- module: billing -->
-Review plans on the [pricing page](/pricing). Open [Billing](/billing) for orders, credits and subscription status.
+Review plans on the [pricing page](/pricing). Check your [subscription](/settings/billing), [orders](/settings/payments) and [credit history](/settings/credits).
 
 ## API and automation
 <!-- module: agents -->
@@ -21,7 +21,7 @@ The [API console](/api-explorer) documents operations and offers a preview mode.
 
 ## Support
 <!-- module: support -->
-Open a [support ticket](/support) for account or order issues. Include the order ID or relevant error message. Never attach passwords or access tokens.
+Open a [support ticket](/settings/tickets) for account or order issues. Include the order ID or relevant error message. Never attach passwords or access tokens.
 
 ## Policies
 Review the [privacy policy](/privacy) and [terms of service](/terms). Browse the [changelog](/changelog) for recent updates.

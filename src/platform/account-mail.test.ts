@@ -50,7 +50,7 @@ test('account mail checks configuration locally and conservatively', () => {
 
 test('sendMail forwards EMAIL_REPLY_TO as reply_to for Resend and replyTo for Cloudflare', async t => {
   const { sendMail } = await import('./account-mail.ts')
-  const content = mailTemplate({ brand: 'Site', brandZh: '' }, 'en', 'verify', new URL('https://example.org/verify'))
+  const content = mailTemplate({ brand: 'Site', brandZh: '' }, 'en', 'verify', new URL('https://example.org/verify-email'))
   const resendBodies: Record<string, unknown>[] = []
   t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
     resendBodies.push(JSON.parse(String(init.body)))
@@ -106,7 +106,7 @@ test('account mail changes affect issuance without invalidating existing tokens 
       body: data && JSON.stringify(data),
     }))
   assert.equal((await (await send('state')).json()).accountMail, 'unavailable')
-  assert.equal((await publicPageData(new URL(origin + '/login'), db, unavailable)).state.accountMail, 'unavailable')
+  assert.equal((await publicPageData(new URL(origin + '/sign-in'), db, unavailable)).state.accountMail, 'unavailable')
   assert.equal((await send('auth/register', { ...person, email: 'new@example.org' })).status, 200)
   assert.deepEqual(await (await send('auth/forgot', { email: other.email })).json(), { ok: true })
   assert.deepEqual(await (await send('auth/resend', {}, owner.headers)).json(), { ok: true })
@@ -188,7 +188,7 @@ test('page language takes priority; scoped API errors and account mail retain us
     payloads.push(JSON.parse(String(opts.body)));return Response.json({id:'fixture'},{status:202})
   })
   const {db,execute}=await fixture(configured); t.after(()=>db.close())
-  const en={'accept-language':'zh-CN',referer:origin+'/register'}, zh={'accept-language':'en',referer:origin+'/zh/register'}
+  const en={'accept-language':'zh-CN',referer:origin+'/sign-up'}, zh={'accept-language':'en',referer:origin+'/zh/sign-up'}
   assert.equal(requestLanguage(new Request(origin+'/api/a',{headers:{referer:'https://other.invalid/zh/','accept-language':'en-US'}})),'en')
   assert.equal(requestLanguage(new Request(origin+'/api/a',{headers:{'accept-language':'zh;q=0,en;q=0.9'}})),'en')
   const bad=await execute('auth/forgot',{email:'bad'},en)
@@ -205,9 +205,9 @@ test('page language takes priority; scoped API errors and account mail retain us
   assert.match(payloads[0].html,/<html lang="en">/)
   assert.match(payloads[0].text,/within 30 minutes/)
   assert.match(payloads[1].html,/<html lang="zh-CN">/)
-  assert.match(payloads[1].text,/\/zh\/reset\?token=/)
+  assert.match(payloads[1].text,/\/zh\/reset-password\?token=/)
   assert.doesNotMatch(payloads[0].subject+payloads[0].text,/\p{Script=Han}/u)
-  const escaped=mailTemplate({brand:'A&B',brandZh:''},'en','verify',new URL('https://example.org/verify?a=1&b=2'))
+  const escaped=mailTemplate({brand:'A&B',brandZh:''},'en','verify',new URL('https://example.org/verify-email?a=1&b=2'))
   assert.match(escaped.html,/A&amp;B/);assert.match(escaped.html,/a=1&amp;b=2/)
   const ledgerResult={items:[{reason:message('ledger.refundRemaining')}]}
   localizedResults('billing.creditLedger',ledgerResult,'en')
@@ -243,6 +243,6 @@ test('operator reply queues one private notification in the verified ticket owne
   assert.equal(sent.length,3)
   const email=sent[2]
   assert.equal(email.to,other.email);assert.match(email.html,/<html lang="en">/)
-  assert.match(email.text,/https:\/\/localhost\/support/);assert.match(email.text,/Sign in/)
+  assert.match(email.text,/https:\/\/localhost\/settings\/tickets/);assert.match(email.text,/Sign in/)
   assert.ok(!JSON.stringify(email).includes(body) && !JSON.stringify(email).includes(response) && !JSON.stringify(email).includes('private subject'))
 })

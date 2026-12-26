@@ -6,7 +6,12 @@ import type { ModuleUi } from '../../ui/module'
 
 export default {
   navigation: [[40, '/pricing', '定价', 'Pricing']],
-  account: [[20, '/billing', product.lifetime ? '会员与账单' : '账单与积分', 'Billing']],
+  account: [
+    [20, '/settings/billing', '会员与账单', 'Billing', Wallet],
+    [21, '/settings/payments', '订单记录', 'Payments', Receipt],
+    ...(!product.lifetime ? [[22, '/settings/credits', '积分明细', 'Credits', CircleDollarSign] as const] : []),
+    [23, '/settings/redeem', '兑换码', 'Redeem', Gift],
+  ],
   home: { path: '/pricing', component: lazyRouteComponent(() => import('./ui/Pricing'), 'Pricing') },
   Checkout: lazy(() => import('./ui/Billing').then((m) => ({ default: m.Checkout }))),
   Overview: lazy(() => import('./ui/PeriodReport').then((m) => ({ default: m.PeriodReport }))),

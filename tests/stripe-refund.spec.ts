@@ -65,7 +65,7 @@ for (const mobile of [false, true]) test('Stripe full refund via operator UI: ' 
       localStorage.setItem('theme', mobile ? 'dark' : 'light')
     },mobile)
     if (mobile) await page.setViewportSize({width:390,height:844})
-    await openFixture(page, (mobile ? '/zh' : '') + '/admin?section=orders')
+    await openFixture(page, (mobile ? '/zh' : '') + '/admin/orders')
     await page.getByRole('button',{name:'spark',exact:true}).click()
     const d=page.getByRole('dialog')
     const panel=d.getByRole('region',{name:mobile ? 'Stripe 全额退款':'Stripe full refund'})

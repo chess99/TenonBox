@@ -66,12 +66,14 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       browserPage.on('pageerror',e=>failures.push(e.name+': '+e.message.slice(0,160)))
       browserPage.on('response',r=>{if(r.status()>=400) failures.push(r.status()+' '+new URL(r.url()).pathname)})
       browserPage.on('requestfailed',r=>failures.push('failed '+new URL(r.url()).pathname))
-      const hydration=browserPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/state' && r.ok(),{timeout:15000}).catch(()=>null)
-      await browserPage.goto(origin+'/register')
-      assert(await hydration,'registration page failed to hydrate: '+JSON.stringify(failures))
+      await browserPage.goto(origin+'/sign-up')
+      // SSR 直接提供页面数据，表单水合后才允许提交。
+      const submit=browserPage.locator('main form button[type=submit]')
+      await submit.and(browserPage.locator(':enabled')).waitFor({timeout:15000})
+      assert.deepEqual(failures, [])
       for(const k of ['name','email','password'])await browserPage.locator('form input[name='+k+']').fill(buyer[k])
       const completed=browserPage.waitForResponse(r=>new URL(r.url()).pathname==='/api/auth/register')
-      await browserPage.locator('form button').first().click()
+      await submit.click()
       const res=await completed
       assert.equal(res.status(),200)
       const {user}=await res.json()
@@ -91,7 +93,7 @@ export async function acquisitionGate({browser,origin,api,query,outbound,target}
       assert.equal(done.headers().location,target)
     }
     const social=await context(false,store)
-    try {await oauth(social,'/zh/billing?checkout=order_12')} finally {await social.close()}
+    try {await oauth(social,'/zh/settings/payments?checkout=order_12')} finally {await social.close()}
     const [u]=await query('SELECT id FROM users WHERE email=?','social-gate@example.invalid')
     assert.equal((await query('SELECT invited_by FROM referrals WHERE user_id=?',u.id))[0].invited_by,partner.user.id)
     const clean=await context()

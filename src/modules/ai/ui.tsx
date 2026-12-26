@@ -9,7 +9,7 @@ export default {
     [10, product.home === '/create' ? '/' : '/create', '创作台', 'Create'],
     [20, '/chat', '对话', 'Chat'],
   ],
-  account: [[10, '/studio', '作品库', 'Library']],
+  account: [[10, '/studio', '作品库', 'Library', Workflow]],
   home: { path: '/create', component: lazyRouteComponent(() => import('./ui/Creator'), 'Creator') },
   userTabs: [['tasks', '任务', 'Tasks', lazy(() => import('./ui/Admin'))]],
   menu: [['workspace', 'tasks', '生成任务', 'Tasks', Workflow]],

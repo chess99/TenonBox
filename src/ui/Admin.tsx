@@ -1,36 +1,29 @@
 import { adminStyle as ui, AdminButton, AdminDialog } from '../components/blocks/admin-controls'
 import { uiModules } from './routes'
-import { Suspense, useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from './navigation'
+import { adminNavigation, adminPath } from './admin-navigation'
+import { Suspense, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from './navigation'
+import { MissingPage } from './Content'
 import { useHydrated, useLocation } from '@tanstack/react-router'
 import {
   ArrowRight,
   CircleDollarSign,
-  History as HistoryIcon,
-  KeyRound,
-  LayoutDashboard,
-  Mail,
   PanelLeft,
   Receipt,
   RefreshCw,
-  Settings2,
-  ShieldCheck,
   Users,
-  Wallet,
   Workflow,
-  type LucideIcon,
 } from 'lucide-react'
-import { enabled, product } from '../product'
+import { enabled } from '../product'
 import { PresentationSettings } from './PresentationSettings'
 import { SiteSettings } from './SiteSettings'
 import { Invitations } from './Invitations'
-import { Roles, TeamUsers, TeamHistory, canVisit } from './Roles'
+import { Roles, TeamUsers, TeamHistory } from './Roles'
 import { AdminList } from './AdminList'
 import { History, People, UserDetails } from './AdminPeople'
 import { Busy, Retry, Status, stamp, useRemote, useUi } from './common'
 import type { Audit, Delivery, Timeline } from './common'
 
-type MenuItem = [string, string, LucideIcon]
 type Choose = (id: string, status?: string) => void
 
 function HealthBanner({onAttention}:{onAttention?:()=>void}) {
@@ -54,10 +47,6 @@ function Overview({ choose }: { choose: Choose }) {
   const [person, inspect] = useState('')
 
   const { overview, funnel } = data.admin!
-  // Invalid or unavailable sections fall back to the only route that requests the report.
-  useEffect(() => {
-    if (!overview || !funnel) choose('overview')
-  }, [overview, funnel])
   if (!overview || !funnel) return <Busy />
   const metrics = [
     [t('注册用户', 'Registered'), funnel.registered, Users, 'users'],
@@ -261,79 +250,34 @@ export function Admin() {
   const {
     t,
     refresh,
-    state: { sandbox, admin, permissions = [] },
+    path,
+    state,
   } = useUi()
   const navigate = useNavigate()
-  const selected = useLocation({ select: (location) => new URLSearchParams(location.searchStr).get('section') })
-  const [initial, setInitial] = useState<string>()
+  const {sandbox,admin} = state
+  const initial = useLocation({ select: location => new URLSearchParams(location.searchStr).get('status') ?? undefined })
   const [menu, show] = useState(false),
     [loading, spin] = useState(false)
-  const items = (group: string): MenuItem[] =>
-    uiModules.flatMap(module => module.menu.filter(([slot]) => slot === group)
-      .map(([, key, zh, en, icon]): MenuItem => [key, t(zh, en), icon]))
-  const groups: [string, MenuItem[]][] = [
-    [
-      t('工作区', 'Workspace'),
-      [
-        ['overview', t('概览', 'Overview'), LayoutDashboard],
-        ['users', t('用户', 'Users'), Users],
-        ['timeline', t('用户时间线', 'Timeline'), HistoryIcon],
-        ...items('workspace'),
-      ],
-    ],
-    [
-      t('商品与交易', 'Commerce'),
-      [
-        ...items('commerce'),
-      ],
-    ],
-    [
-      t('内容', 'Content'),
-      [
-        ...items('content'),
-      ],
-    ],
-    [
-      t('系统', 'System'),
-      [
-        ['roles', t('权限组', 'Roles'), ShieldCheck],
-        ...items('system'),
-        ['audit', t('审计', 'Audit'), HistoryIcon],
-        ['services', t('服务', 'Services'), Settings2],
-        ['presentation', t('站点设置', 'Site settings'), Settings2],
-        ['settings', t('服务配置', 'Configuration'), KeyRound],
-        ['invitations', t('注册邀请', 'Registration invitations'), KeyRound],
-        ['deliveries', t('通知投递', 'Deliveries'), Mail],
-      ],
-    ],
-  ]
-  const allowed = ([key]: MenuItem) =>
-    !(product.lifetime && ['credits','subscriptions'].includes(key)) &&
-    (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
-    (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
-    (key !== 'invitations' || Boolean(admin?.auth?.invitations)) &&
-    (admin ? key !== 'timeline' : canVisit(key, permissions))
-  const choices = groups.flatMap(([, items]) => items).filter(allowed)
-  if (!choices.length) return null
-  const [id, title] = choices.find((item) => item[0] === selected) ?? choices[0]
+  const {groups,target} = adminNavigation(state, path, t)
+  if (!target) return <MissingPage />
+  const [id, title] = target
   function choose(section: string, status?: string) {
-    setInitial(status)
     show(false)
-    void navigate({ to: '/admin', search: { section } })
-    window.scrollTo(0, 0)
+    void navigate({ to: adminPath(section), search: status ? { status } : {} })
   }
   const nav = (
     <nav aria-label={t('管理导航','Admin navigation')} className="grid gap-5">
       {groups.map(
         ([name, items]) =>
-          items.some(allowed) && (
+          (
             <section key={name} className="grid gap-1">
               <small className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{name}</small>
-              {items.filter(allowed).map(([key, label, Icon]) => (
-                <AdminButton variant="ghost" className="w-full justify-start gap-3 px-3 py-2 text-left text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground" key={key} aria-pressed={key === id} onClick={() => choose(key)}>
-                  <Icon />
+              {items.map(([key, label, Icon]) => (
+                <Link key={key} to={adminPath(key)} preload={false} aria-current={key === id ? 'page' : undefined} onClick={() => show(false)}
+                  className="flex min-h-10 items-center gap-3 rounded-control px-3 py-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-accent-foreground">
+                  <Icon aria-hidden className="size-4 shrink-0" />
                   {label}
-                </AdminButton>
+                </Link>
               ))}
             </section>
           ),

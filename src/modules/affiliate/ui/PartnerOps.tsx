@@ -96,7 +96,7 @@ export function PartnerPortal() {
             <Send operation="affiliate.channel">{t('创建渠道链接', 'Create channel link')}</Send>
           </form>
           {p.channels.map((c) => {
-            const url = origin + (en ? '' : '/zh') + '/register?ref=' + encodeURIComponent(c.id),
+            const url = origin + (en ? '' : '/zh') + '/sign-up?ref=' + encodeURIComponent(c.id),
               stats = p.stats[c.id]
             return (
               <article

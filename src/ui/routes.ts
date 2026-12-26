@@ -24,9 +24,9 @@ export function visible(path: string) {
   return !owner || enabled(owner.feature)
 }
 
-export function navigation(slot: 'navigation' | 'account', t: (zh: string, en: string) => string) {
+export function navigation(t: (zh: string, en: string) => string) {
   return uiModules
-    .flatMap((module) => module[slot] ?? [])
+    .flatMap((module) => module.navigation ?? [])
     .sort(([a], [b]) => a - b)
     .map(([, path, zh, en]) => [path, t(zh, en)])
 }

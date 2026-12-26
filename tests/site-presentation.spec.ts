@@ -18,9 +18,9 @@ test('site settings: bilingual edits, stale tab recovery, public SSR and visitor
   const guest = await browser.newContext({ baseURL, viewport:{width:375,height:812} })
   const otherTab = await page.context().newPage()
   try {
-    await page.goto('/admin?section=presentation')
+    await page.goto('/admin/presentation')
     await expect(page.getByRole('heading',{name:'Site settings',exact:true})).toBeVisible()
-    await otherTab.goto('/zh/admin?section=presentation')
+    await otherTab.goto('/zh/admin/presentation')
     await otherTab.setViewportSize({width:375,height:812})
     await expect(otherTab.getByLabel('站点名称')).toHaveValue(original.values.brand)
     await fit(otherTab)

@@ -105,13 +105,13 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   })
   const fail=async (source:{state:string;cookie:string},query:URLSearchParams) => {
     const r=await execute('identity/callback/google?'+query,undefined,{cookie:source.cookie})
-    assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/zh/login?error=oauth')
+    assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/zh/sign-in?error=oauth')
     assert(!r.headers.getSetCookie().some(v=>v.includes('better-auth.session_token=')))
     assert.equal(await r.text(),'')
   }
-  const fallback=await begin('/zh/billing?order=t_01&token=discard')
+  const fallback=await begin('/zh/settings/payments?order=t_01&token=discard')
   const error=await execute('identity/callback/google?'+new URLSearchParams({state:fallback.state,error:'access_denied'}),undefined,{cookie:fallback.cookie})
-  assert.equal(error.headers.get('location'),'/zh/login?error=oauth&callbackUrl=%2Fbilling%3Forder%3Dt_01')
+  assert.equal(error.headers.get('location'),'/zh/sign-in?error=oauth&callbackUrl=%2Fsettings%2Fpayments%3Forder%3Dt_01')
   const a=await begin();await fail(a,new URLSearchParams({state:a.state,error:'access_denied'}))
   const b=await begin();await fail(b,new URLSearchParams({code:'local-code',state:'wrong'}))
   assert.equal(outbound.length,0)
@@ -123,8 +123,8 @@ test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t 
   const response=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:d.state}),undefined,{cookie:d.cookie})
   assert.equal(response.headers.get('location'),'/zh/')
   assert(response.headers.getSetCookie().some(v=>v.startsWith('__Secure-better-auth.session_token=')))
-  for (const [path,dest] of [['/zh/billing?checkout=ord_a&token=private','/zh/billing?checkout=ord_a'],
-    ['/pricing','/zh/pricing'],['//outside.invalid','/zh/'],['/zh/login','/zh/']]) {
+  for (const [path,dest] of [['/zh/settings/payments?checkout=ord_a&token=private','/zh/settings/payments?checkout=ord_a'],
+    ['/pricing','/zh/pricing'],['//outside.invalid','/zh/'],['/zh/sign-in','/zh/']]) {
     const next=await begin(path)
     const callback=await execute('identity/callback/google?'+new URLSearchParams({code:'local-code',state:next.state}),undefined,{cookie:next.cookie})
     assert.equal(callback.headers.get('location'),dest)
@@ -313,7 +313,7 @@ test('公开接口、个人历史与权限组授权范围一致', async t => {
   assert.equal(sitemap.status, 200)
   const xml = await sitemap.text()
   assert.ok(xml.includes(origin + '/privacy'))
-  assert.ok(!xml.includes('/settings'))
+  assert.ok(!xml.includes('/settings/profile'))
   const schema = await (await execute('openapi.json')).json()
   const operations = async () => (await (await execute('operations', undefined, member.headers)).json())
     .map((op: { name: string }) => op.name)
@@ -409,10 +409,10 @@ test('回环地址不同端口的注册会话可以并存，不互认也不覆�
 })
 
 test('仅允许站内返回路径，过滤认证循环与敏感查询参数', () => {
-  for(const path of ['https://outside.invalid','//outside.invalid','/zh//outside.invalid','/\\outside.invalid','/%2fexample','/zh/../login','/zh/reset?token=secret','/verify','/api/auth/logout','/_serverFn/x','/login?callbackUrl=/pricing'])
+  for(const path of ['https://outside.invalid','//outside.invalid','/zh//outside.invalid','/\\outside.invalid','/%2fexample','/zh/../login','/zh/reset-password?token=secret','/verify-email','/api/auth/logout','/_serverFn/x','/sign-in?callbackUrl=/pricing'])
     assert.equal(authReturn(path),undefined,path)
-  assert.equal(authReturn('/zh/support?ticket=T_1&token=x&ref=bad'),'/support?ticket=T_1')
-  assert.equal(authReturn('/billing?order=O-123&email=test'),'/billing?order=O-123')
+  assert.equal(authReturn('/zh/settings/tickets?ticket=T_1&token=x&ref=bad'),'/settings/tickets?ticket=T_1')
+  assert.equal(authReturn('/settings/payments?order=O-123&email=test'),'/settings/payments?order=O-123')
   assert.equal(authReturn('/zh/'),'/')
   assert.equal(siteCookieName(new URL('https://site.example:9000'),'better-auth'),'better-auth')
   assert.equal(siteCookieName(new URL('https://localhost:4511'),'__Secure-better-auth.session_token'),'__Secure-tenon-4511-better-auth.session_token')
