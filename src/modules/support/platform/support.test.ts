@@ -32,8 +32,11 @@ test('运营权限组隔离、并发版本、独立工单与文章权限、账�
     assert.deepEqual(results.map(r => r.status).sort(), [200, 409])
     const next = await results.find(r => r.status === 200)!.json()
     const summary = (await (await execute('state', undefined, owner.headers)).json()).admin
-    assert.equal(summary.roles[0].memberCount, 1)
-    assert(!('memberIds' in summary.roles[0]))
+    assert(!Object.hasOwn(summary,'roles'))
+    const groups = await (await execute('actions/admin.roles', {limit:10}, owner.headers)).json()
+    assert.equal(groups.items[0].memberCount, 1)
+    assert.equal(groups.items[0].revision, next.revision)
+    assert(!('memberIds' in groups.items[0]))
     const roster = await (await execute('actions/admin.accounts', { roleId: role.id }, owner.headers)).json()
     assert.equal(roster.total, 1)
     assert.equal(roster.items[0].id, account)

@@ -22,7 +22,7 @@ export default {
     }
   },
   async page(q, { route, admin }) {
-    if (admin || route === undefined || route === '/showcase') await q.config('showcaseSettings')
+    if (route === undefined || route === '/showcase' || (admin && route === '/admin/submissions')) await q.config('showcaseSettings')
   },
   async workspace(q, { needs, first }) {
     if (needs('/showcase')) q.s.domain.ownSubmissions = await first('submissions')

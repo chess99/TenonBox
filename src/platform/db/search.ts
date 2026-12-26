@@ -7,7 +7,7 @@ import { moduleStores } from '../modules.ts'
 import { operationOwners } from '../../contracts/modules.ts'
 import { likePattern, list, type SearchContext, type SearchModule } from './search-types.ts'
 
-export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
+const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
   CAST((SELECT COUNT(*) FROM user_roles WHERE role_id=roles.id) AS INTEGER) AS member_count`
 
 function users({ repo, filter }: SearchContext, accounts: boolean, extra = sql``) {

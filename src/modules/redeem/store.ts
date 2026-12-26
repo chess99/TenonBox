@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 import type { Selection } from '../../platform/db/select.ts'
 import type { RedeemState } from './domain/model.ts'
-import { plan } from '../billing/platform/db/selection.ts'
+import { catalogPreview, plan } from '../billing/platform/db/selection.ts'
 import { loadWallet } from '../billing/platform/db/wallet.ts'
 import { registerRedemptionWrites } from './platform/writes.ts'
 import search from './search.ts'
@@ -17,6 +17,9 @@ async function codes(q: Selection, tail: SQL) {
 export default {
   name: 'redeem',
   search,
+  async page(q, { route, admin }) {
+    if (admin && route === '/admin/codes') await catalogPreview(q)
+  },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id), user = text(input.userId)
     if (['redeem.create', 'redeem.campaignState', 'redeem.codeState'].includes(name)) await repo.window?.global()

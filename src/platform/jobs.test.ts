@@ -74,7 +74,8 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   async function start() {
     const proc = spawn(process.execPath, ['--import',pathToFileURL(preload).href,
       join(app,'.output/server/index.mjs')], { cwd:app, env: { ...hostEnv(), ...synthetic, TENON_SANDBOX:'false',
-        APP_URL: origin, BETTER_AUTH_SECRET: signingKey, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port) }, windowsHide:true })
+        APP_URL: origin, BETTER_AUTH_SECRET: signingKey, TENON_DATA_DIR: root, HOST:'127.0.0.1', PORT:String(port),
+        NITRO_HOST:'127.0.0.1', NITRO_PORT:String(port), NODE_ENV:'production' }, windowsHide:true })
     child = proc
     let errors = ''
     proc.stderr.on('data', b => { errors += b.toString() })
@@ -86,6 +87,18 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
   }
   await (await sqliteStore(root,'production','migrate')).close()
   await start()
+  // 首次启动日志可能先于 HTTP 就绪。只重试无副作用的探测，不能重复注册或提交生成。
+  let ready = false, cause: unknown
+  for (let attempt = 0; attempt < 100 && child?.exitCode === null; attempt++) {
+    try {
+      const response = await fetch(origin+'/api/state',{signal:AbortSignal.timeout(1500)})
+      if (!response.ok) throw Error('HTTP '+response.status)
+      ready = (await response.json()).sandbox === false
+      if (ready) break
+    } catch (error) { cause = error }
+    await sleep(100)
+  }
+  if (!ready) throw Error('本机生产入口未就绪', {cause})
   const post = (path:string, data:object, cookie='') => fetch(origin + '/api/' + path, {
     method:'POST', headers:{ ...jsonHeaders,origin,cookie,'idempotency-key':crypto.randomUUID() }, body:JSON.stringify(data),
   })

@@ -11,7 +11,7 @@ import { holdStores, moduleStores } from '../modules.ts'
 import { HttpError } from '../storage.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
-import { historyRows, historySource, roleFields } from './search.ts'
+import { historyRows, historySource } from './search.ts'
 import { access, readOnly, UnitOfWork, columns, primaryKey, decodeRow, insert, Repo, table, type Scope, type Table } from './repo.ts'
 
 type Group = SelectedRecords['roles'][number]
@@ -265,7 +265,6 @@ export class Selection {
     }
     if (admin) {
       if (overview) await this.overview(offset)
-      if (platform) s.roleSummary = await repo.list('roles', newest, roleFields)
       if (!id) return
     }
     if (!id) return

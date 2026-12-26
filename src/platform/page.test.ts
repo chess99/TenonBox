@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { defaults } from '../site/catalog.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { enabled, product } from '../product.ts'
 import { sql } from 'drizzle-orm'
 import { shareHtml } from './runtime.worker.server.ts'
 import { fixture, identityTestConfig, origin, other, person } from './fixtures.ts'
@@ -108,4 +111,44 @@ test('TLS 反代后的 SSR 以配置站点识别会话，不信任客户端转�
   })
   assert.equal((await loadPage(db,env,wrongPort,'/settings')).user, null)
   await assert.rejects(loadPage(db, {...env,APP_URL:'https://other.invalid'},request,'/settings'), /站点地址/)
+})
+
+test('页面读取按需加载站点外观、会员与商品，后台不在首屏枚举权限组', {
+  skip: !enabled('billing') || !!product.lifetime,
+}, async t => {
+  const env = { ...identityTestConfig, TENON_SANDBOX:'true' }
+  const {db,register,execute} = await fixture(env)
+  t.after(() => db.close())
+  const admin = await register(), reader = await register(other)
+  const role = await execute('actions/role.save',{name:'Test role',scopes:['site.health']},admin.headers)
+  assert.equal(role.status,200)
+  const queries: string[] = []
+  const prepare = DatabaseSync.prototype.prepare
+  t.mock.method(DatabaseSync.prototype, 'prepare', function(this:DatabaseSync, query:string) {
+    if (/^\s*(SELECT|WITH)\b/i.test(query)) queries.push(query)
+    return prepare.call(this, query)
+  })
+  const load = async (path:string, headers:Record<string,string>) => {
+    queries.length = 0
+    const result = await loadPage(db,env,new Request(origin+path,{headers}),path)
+    t.diagnostic(path+' 首屏查询 '+queries.length+'，序列化 '+Buffer.byteLength(JSON.stringify(result))+' 字节')
+    assert.equal(result.data.balance, defaults.signupCredits)
+    return result
+  }
+  const noDetails = () => {
+    assert.doesNotMatch(queries.join(' '),/\b(trial_invitations|memberships|subscriptions|plans)\b/i)
+    assert.equal(queries.filter(q=>/FROM "?app_config"?/i.test(q)).length,1)
+  }
+  const docs = await load('/docs',reader.headers)
+  noDetails()
+  assert(!Object.hasOwn(docs,'product'))
+  const orders = await load('/admin/orders',admin.headers)
+  noDetails()
+  assert(!queries.some(q=>/FROM "?roles"?/i.test(q)))
+  assert(!JSON.stringify(orders).includes('Test role'))
+  assert(!Object.hasOwn((await load('/docs',admin.headers)).data,'admin'))
+  await load('/settings/billing',reader.headers)
+  for (const table of ['trial_invitations','memberships','subscriptions','plans']) assert(queries.some(q=>q.includes(table)),table)
+  const roles = await (await execute('actions/admin.roles',{limit:1},admin.headers)).json()
+  assert.equal(roles.items[0].name,'Test role')
 })

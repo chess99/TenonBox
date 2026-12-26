@@ -53,7 +53,6 @@ export type Delivery = {
 export type SelectedRecords = {
   signupOrigin?: import('./acquisition.ts').Origin & {id:string; createdAt:number}
   credentials?: CredentialVault
-  roleSummary?: (Omit<RoleGroup, 'memberIds'> & { memberCount: number })[]
   roles: RoleGroup[]
   deliveries: Delivery[]
   domain: ReturnType<typeof initial>

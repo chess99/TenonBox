@@ -109,6 +109,7 @@ function EditRole({ role, close }: { role?: Role; close: () => void }) {
 }
 
 function Members({ role, close }: { role: Role; close: () => void }) {
+  const [revision, updated] = useState(role.revision)
   const ask = useConfirmation()
   const {
     state: { sandbox },
@@ -156,8 +157,11 @@ function Members({ role, close }: { role: Role; close: () => void }) {
                         if (!(await ask(action + ' · ' + role.name + ' · ' + u.email + '?'))) return
                         void run(
                           'role.assign',
-                          { id: role.id, userId: u.id, assigned: !member, revision: role.revision },
-                          () => notify(t('成员已更新', 'Membership updated')),
+                          { id: role.id, userId: u.id, assigned: !member, revision },
+                          result => {
+                            if (result.revision !== undefined) updated(result.revision)
+                            notify(t('成员已更新', 'Membership updated'))
+                          },
                         )
                       }}
                     >
@@ -176,20 +180,15 @@ function Members({ role, close }: { role: Role; close: () => void }) {
 
 export function Roles() {
   const ask = useConfirmation()
-  const {
-    state: { admin },
-    run,
-    t,
-  } = useUi()
-  const [editing, edit] = useState<string>(),
-    [roster, members] = useState('')
-  const roles = admin?.roles ?? [],
-    role = roles.find((r) => r.id === roster)
+  const { run, t } = useUi()
+  // 编辑只使用当前分页中选择的记录，提交时由服务器核对版本。
+  const [editing, edit] = useState<Role | null>()
+  const [role, members] = useState<Role>()
   return (
     <>
       <div className={ui.row}>
         <p className="leading-relaxed text-muted-foreground">{t('给普通账户分配具体操作权限。', 'Delegate specific operations to standard accounts.')}</p>
-        <AdminButton variant="default" onClick={() => edit('')}>
+        <AdminButton variant="default" onClick={() => edit(null)}>
           <Plus />
           {t('新建权限组', 'Create role')}
         </AdminButton>
@@ -210,11 +209,11 @@ export function Roles() {
                   </small>
                 </div>
                 <div className={ui.group}>
-                  <AdminButton onClick={() => members(r.id)}>
+                  <AdminButton onClick={() => members(r)}>
                     <Users />
                     {t('成员', 'Members')} · {r.memberCount}
                   </AdminButton>
-                  <AdminButton onClick={() => edit(r.id)}>{t('编辑', 'Edit')}</AdminButton>
+                  <AdminButton onClick={() => edit(r)}>{t('编辑', 'Edit')}</AdminButton>
                   <AdminButton
                     onClick={async () =>
                       (await ask(
@@ -231,9 +230,9 @@ export function Roles() {
         )}
       />
       {editing !== undefined && (
-        <EditRole role={roles.find((r) => r.id === editing)} close={() => edit(undefined)} />
+        <EditRole role={editing ?? undefined} close={() => edit(undefined)} />
       )}
-      {role && <Members role={role} close={() => members('')} />}
+      {role && <Members key={role.id} role={role} close={() => members(undefined)} />}
     </>
   )
 }

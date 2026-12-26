@@ -67,7 +67,7 @@ export default {
     },
   },
   async page(q, { route, publicOnly, admin, summaryOnly }) {
-    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/settings/affiliates')) await q.config('affiliatePolicy')
+    if (!publicOnly && !summaryOnly && (route === undefined || route === '/settings/affiliates' || (admin && route === '/admin/affiliate'))) await q.config('affiliatePolicy')
   },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)

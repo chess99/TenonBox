@@ -1,6 +1,7 @@
 import { choices } from './acquisition.ts'
 import { check, cookieValue, requestOrigin, sandbox, type Settings } from './model.ts'
 import { jsonLd, pageInfo, publicCollections, publicPageData } from './seo.ts'
+import { publicPresentation, readPresentation } from './site-presentation.ts'
 import { pageState } from './session-state.ts'
 import type { RelationalDb } from './storage.ts'
 
@@ -26,7 +27,8 @@ export async function loadPage(
   url.pathname = pathname
   const pageRequest = new Request(url, { headers: request.headers, signal: request.signal })
   async function personal() {
-    const info = await pageInfo(url, store, env)
+    const presentation = await readPresentation(store)
+    const info = await pageInfo(url, store, env, publicPresentation(presentation))
     const headers = new Headers(request.headers)
     headers.set('x-tenon-language', info.zh ? 'zh' : 'en')
     const session = new Request(url, { headers, signal: request.signal })
@@ -36,6 +38,7 @@ export async function loadPage(
       session,
       info.available ? info.route : '/help',
       Number.isInteger(offset) && Math.abs(offset) <= 840 ? offset : 0,
+      presentation,
     )
     return { info, state, ...(await publicCollections(info, store)) }
   }

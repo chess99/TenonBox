@@ -29,6 +29,9 @@ export default {
   },
   creditHolds,
   queries: { 'my.conversations': conversation, 'my.conversation': conversation },
+  async page(q, { route }) {
+    if (route === '/create') await q.config('signupSettings')
+  },
   async workspace(q, { id, workspace, needs, first }) {
     const d = q.s.domain
     if (needs('/create', '/studio')) d.tasks = await first('tasks')

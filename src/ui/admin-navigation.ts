@@ -53,7 +53,7 @@ export function adminNavigation(state: State, path: string, t: (zh:string,en:str
   const allowed = ([key]: MenuItem) =>
     !(product.lifetime && ['credits','subscriptions'].includes(key)) &&
     (key !== 'presentation' || Boolean(admin?.listPageSize)) &&
-    (key !== 'settings' || Boolean(admin?.settings && !sandbox)) &&
+    (key !== 'settings' || Boolean((admin?.canManageSettings || admin?.settings) && !sandbox)) &&
     (key !== 'invitations' || Boolean(admin?.auth?.invitations)) &&
     (admin ? key !== 'timeline' : permissions.some(scope => delegations.get(scope)?.section === key))
   const groups = sections.map(([group, links]): [string, MenuItem[]] => [group,links.filter(allowed)])

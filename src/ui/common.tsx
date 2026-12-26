@@ -92,6 +92,7 @@ export type Approval = Entry & { agentId: string; agentName: string; operation: 
 export type Audit = Entry & { targetId?:string;status?:string;durationMs?:number; operation: string; agentId?: string }
 export type State = import('../ssr').SessionState
 export type Result = {
+  revision?: number
   evidence?: 'configuration'
   id?: string
   qr?: string

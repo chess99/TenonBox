@@ -34,29 +34,27 @@ export default {
   },
   async workspace(q, { workspace, needs, first }) {
     const d = q.s.domain
-    await accessRights(q, workspace)
+    // 买断站的导航显示权益，其余站点只显示钱包。订阅明细只在账户和账单页读取。
+    const account = needs('/settings','/settings/billing')
+    if (product.lifetime || account) await accessRights(q, workspace)
     await walletTotals(q, workspace)
     if (needs('/settings/credits')) d.ledger = await first('ledger')
     if (needs('/settings/payments')) d.orders = await first('orders')
-    d.subscriptions = await q.repo.list('subscriptions', sql`WHERE workspace_id=${workspace} ${newest} LIMIT 1`)
+    if (account) d.subscriptions = await q.repo.list('subscriptions', sql`WHERE workspace_id=${workspace} ${newest} LIMIT 1`)
   },
   route: accessRoute,
-  async page(q, { route, publicOnly, admin, summaryOnly }) {
+  async page(q, { route, admin, summaryOnly }) {
     q.s.domain.catalog = []
-    if (publicOnly) {
-      if (route === '/pricing') await catalogPreview(q)
-      if (route === '/') {
-        const items = await q.repo.list<Plan>('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
-          sql`id,name,price,cny_price,credits,"interval",enabled`)
-        await catalogPage(q, items, true)
-      }
-      if (route && ['/pricing','/help','/sign-up','/create','/'].includes(route)) await q.config('signupSettings')
-      return
+    if (route === '/') {
+      const items = await q.repo.list<Plan>('plans', sql`WHERE enabled=${true} ORDER BY sort_order, id LIMIT 3`,
+        sql`id,name,price,cny_price,credits,"interval",enabled`)
+      await catalogPage(q, items, true)
+    } else if (route === undefined || route === '/pricing' || route === '/settings/billing' ||
+        (admin && ['/admin', '/admin/catalog', '/admin/users'].includes(route))) {
+      await catalogPreview(q)
     }
-    if (admin || route === undefined || ['/settings/billing','/pricing','/'].includes(route)) await catalogPreview(q)
-    if (!summaryOnly && (admin || route === undefined ||
-        ['/create','/studio','/','/pricing','/sign-up','/help','/settings/billing'].includes(route)))
-      await q.config('signupSettings')
+    if (!summaryOnly && (route === undefined || ['/pricing','/help','/sign-up'].includes(route) ||
+        (admin && route === '/admin/catalog'))) await q.config('signupSettings')
   },
   queries: {
     'billing.subscriptions': ({ q, raw }) => businessRegister(q.repo, 'billing.subscriptions', raw as Filter, q.now),

@@ -58,7 +58,7 @@ test('TenonBox • 本机独立验收', async t => {
     const state=await admin.state()
     const summary=state.data.admin
     assert.deepEqual(Object.keys(summary).sort(),enabled('billing') ? ['funnel','overview','plans'] : ['funnel','overview'])
-    for(const key of ['users','orders','tickets','withdrawals','submissions','timeline','codes','deliveries','approvals','audit','agents']){
+    for(const key of ['users','orders','tickets','withdrawals','submissions','timeline','codes','deliveries','approvals','audit','agents','roles']){
       assert(!(key in state.admin))
     }
     assert.equal(summary.funnel.registered,2)

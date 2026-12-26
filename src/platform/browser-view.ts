@@ -8,9 +8,10 @@ import { localizedResults, type Language } from './request-locale.ts'
 
 // 匿名 SSR、登录首屏和浏览器刷新共享一份公开字段清单。完整流水和详情从 my.* 分页获取。
 export function browserView(s: SelectedRecords, env: Settings, user: User | null, route: string | undefined, lang: Language) {
-  const { tasks, ledger, submissions, notifications, timeline, ...other } = view(s.domain, context(s, env, user))
+  const { admin, tasks, ledger, submissions, notifications, timeline, ...other } = view(s.domain, context(s, env, user))
   const data = {
     ...other,
+    ...(admin && (route === undefined || route === '/admin' || route.startsWith('/admin/')) && {admin}),
     ...(tasks && { tasks: tasks.map(({userId, finishedAt, style, ...item}) =>
       item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item) }),
     ...(ledger && { ledger: ledger.map(({ userId, sourceId, ...item }) => item) }),
