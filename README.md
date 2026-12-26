@@ -7,7 +7,7 @@
 
 克隆后即可运行一套双语应用。首页演示图片压缩，访客在浏览器里免费处理图片，登录后可用积分保存跨设备预设。把示例换成自己的业务，继续使用账户、支付、订阅、积分和管理后台。项目基于 TanStack Start、React 和 TypeScript，采用 [Apache-2.0 许可](LICENSE)。
 
-[本机启动](#本机启动) · [定制产品](#定制产品) · [验证与部署](#验证与部署) · [接收上游修复](#接收上游修复) · [架构导览](ARCHITECTURE.md) · [参与贡献](CONTRIBUTING.md)
+[项目官网](https://cearl.cc/TenonBox/) · [上手指南](https://cearl.cc/TenonBox/guide/) · [本机启动](#本机启动) · [定制产品](#定制产品) · [验证与部署](#验证与部署) · [接收上游修复](#接收上游修复) · [架构导览](ARCHITECTURE.md) · [参与贡献](CONTRIBUTING.md)
 
 ![TenonBox 默认示例的中文首页，支持拖动比较压缩前后的图片](docs/images/home.webp)
 
@@ -110,4 +110,5 @@ git log --oneline HEAD..upstream/main
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
 | 发布开源版本 | [发布核对清单](docs/release.md)、[安全报告](SECURITY.md)、[贡献指南](CONTRIBUTING.md) |
+| 维护 TenonBox 官网 | [独立静态站点](website/README.md) |
 | 评估新功能是否适合模板 | [功能取舍标准](CONTRIBUTING.md#功能取舍) |

@@ -9,7 +9,7 @@ export function Footer() {
   return <footer className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center gap-x-6 gap-y-4 border-t border-border px-5 pt-7 pb-9 sm:px-9 lg:px-12 text-sm text-muted-foreground [&>a:hover]:text-accent-foreground">
     <div className="mr-auto flex min-w-0 flex-col items-start max-[720px]:w-full">
       <b className="max-w-full text-base font-bold tracking-tight text-foreground [overflow-wrap:anywhere]">{site.brand}</b>
-      {product.showPoweredBy && <a href="https://github.com/chess99/TenonBox" target="_blank" rel="noopener noreferrer nofollow"
+      {product.showPoweredBy && <a href={en ? 'https://cearl.cc/TenonBox/en/' : 'https://cearl.cc/TenonBox/'} target="_blank" rel="noopener noreferrer nofollow"
         lang="en" className="inline-flex min-h-6 items-center text-xs hover:text-foreground hover:underline underline-offset-4">
         Powered by TenonBox
       </a>}
