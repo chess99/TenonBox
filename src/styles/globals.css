@@ -5,6 +5,7 @@
 @source "../components";
 @source "../routes";
 @source "../modules/*/ui.tsx";
+@source "../integrations/*/ui/**/*.{ts,tsx}";
 @source "../modules/*/ui/**/*.{ts,tsx}";
 
 @font-face {
