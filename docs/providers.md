@@ -2,7 +2,7 @@
 
 [Cloudflare Email 与 R2 配置和测试](cloudflare-connect.md)支持 OAuth、授权中转和手动接入。
 
-本机沙盒（TENON_SANDBOX=true）拒绝外部支付和模型请求。要联调供应商测试环境，请使用独立数据库、HTTPS 的 APP_URL、TENON_SANDBOX=false 和 PAYMENT_TEST_MODE=true，并使用各自测试凭据。PAYMENT_TEST_MODE 只切换 Creem、PayPal 地址和 Stripe 事件环境校验，Stripe API 实际环境由密钥决定。模型接口没有此测试模式，配置真实凭据会产生费用。优先使用服务端环境变量，部分字段也支持由站点所有者[加密配置](settings.md)。离线协议测试替换了 fetch，未连接真实账号，未验证商户开通状态、审核、线上税费、模型权限或额度。
+本机沙盒（TENON_SANDBOX=true）拒绝外部支付和模型请求。要联调供应商测试环境，请使用独立数据库、HTTPS 的 APP_URL、TENON_SANDBOX=false 和 PAYMENT_TEST_MODE=true，并使用各自测试凭据。PAYMENT_TEST_MODE 只切换 Creem、PayPal 地址和 Stripe 事件环境校验，Stripe API 实际环境由密钥决定。模型接口没有此测试模式，配置真实凭据会产生费用。优先使用服务端环境变量，部分字段也支持由站点所有者[加密配置](settings.md)。联调前请向服务商确认商户开通和审核状态、线上税费、模型权限与额度。
 
 ## 收款与退款
 
@@ -85,7 +85,7 @@ Replicate、Fal 和 Kie 确认生成成功后，若白名单内的媒体下载�
 
 模型输出须为 HTTPS 文件 URL 或 URL 列表，只取第一个，限 [replicate.delivery 及其子域](https://replicate.com/docs/topics/predictions/output-files)，禁止重定向。文件限 24 MiB，按文件标识接收 PNG、JPEG、WebP、WAV、MP3、MP4，下载后立即持久化。不可重试的下载失败、媒体校验失败、上游失败或取消均释放预占。请根据实际模型价格调整服务端积分成本。
 
-所有协议测试均使用本地模拟数据。可运行 `npm test`，覆盖签名、退款与重放、图像上传、异步恢复、上下文隔离等行为。真实账号、真实桶、外网回调和模型结果未在本次测试中验证。
+`npm test` 使用本地模拟数据验证签名、退款与重放、图像上传、异步恢复和上下文隔离。上线前按[真实服务验收](testing.md#真实服务验收)核对账号权限、存储桶读写、外网回调和模型结果。
 
 ## Fal 与 Kie 图像生成
 

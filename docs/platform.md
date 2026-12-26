@@ -66,7 +66,7 @@ Webhook 正文为 `{eventId,eventType,workspaceId,aggregateId,occurredAt,version
 
 后台的「检查服务」区分只读 API 响应与本地配置检查：Stripe、Creem、OpenAI、Gemini、Replicate、Kie 和 Resend 使用渠道固定 HTTPS 地址，不跟随重定向。私有工单、公开内容及头像存储通过当前适配器读取不存在的随机对象；Telegram 仅查询机器人身份（不验证群组写权限）。AI 产物存储、OAuth、其他支付和通知渠道仅核对配置，不会试扣款、生成作品、发送群消息或写入桶。账户密钥草稿可单独检查，不自动保存，不会把新密钥写入日志。只读成功不能证明写权限或实际送达。
 
-接收方用 NOTIFY_SECRET 对 `X-Tenon-Timestamp + "." + 原始请求体` 计算 HMAC-SHA256，取小写十六进制，前缀 `sha256=`，与 X-Tenon-Signature 恒时比较。时间戳单位为秒，建议拒绝超过五分钟的请求，并按 eventId 去重，旧格式使用 id。
+接收方用 NOTIFY_SECRET 对 `X-Tenon-Timestamp + "." + 原始请求体` 计算 HMAC-SHA256，取小写十六进制，前缀 `sha256=`，与 X-Tenon-Signature 恒时比较。时间戳单位为秒，建议拒绝超过五分钟的请求，并按 `eventId` 去重。
 
 提交成功后立即唤醒同一个领取器；不等待外部网络返回。Workers 通过请求的 waitUntil 保持后台任务。唤醒失败、进程退出或平台超时不会撤销业务变更；定时任务继续领取已到期记录。Node 每 15 秒检查一次，Workers 使用每分钟一次的 Cron Trigger。每次批量领取最多 4 条，租约 60 秒，异常退出后其他实例可以接续。交付语义为至少一次，外部系统接收成功后本进程未完成回写可能导致重复。失败按 1、2、4、8 分钟退避，五次失败后由管理员检查配置并执行 `delivery.retry {id}`。后台可查看失败原因和待重试任务，保留最近 100 条已送达记录。更换渠道账户前应检查未投递任务，重试使用当前配置。
 
@@ -80,7 +80,7 @@ SQLite、PostgreSQL、D1 和 Turso 采用相同的关系表结构。业务变更
 
 ### Outbox 渠道模板
 
-飞书使用[自定义机器人的 post 富文本](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)，企业微信使用[群机器人 Markdown](https://cloud.tencent.com/document/product/1813/130774)，Telegram 使用 [Bot API 的 HTML 格式](https://core.telegram.org/bots/api#formatting-options)。标题、出账金额和本地时间线编号使用服务端模板；固定的管理页链接只取自配置的 HTTPS 站点域名。工单正文、邮件、密钥不进入通知。普通签名 Webhook 保持原来的 JSON 协议。模板是中英文内置文案，不执行运营人员输入的代码或表达式。
+飞书使用[自定义机器人的 post 富文本](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)，企业微信使用[群机器人 Markdown](https://cloud.tencent.com/document/product/1813/130774)，Telegram 使用 [Bot API 的 HTML 格式](https://core.telegram.org/bots/api#formatting-options)。标题、出账金额和本地时间线编号使用服务端模板；固定的管理页链接只取自配置的 HTTPS 站点域名。工单正文、邮件、密钥不进入通知。普通签名 Webhook 发送上文定义的 JSON 事件。模板是中英文内置文案，不执行运营人员输入的代码或表达式。
 
 ### 双语事务邮件与客服回复
 

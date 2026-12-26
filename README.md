@@ -110,4 +110,4 @@ git log --oneline HEAD..upstream/main
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
 | 发布开源版本 | [发布核对清单](docs/release.md)、[安全报告](SECURITY.md)、[贡献指南](CONTRIBUTING.md) |
-| 评估新功能是否适合模板 | [功能取舍标准](DESIGN-PHILOSOPHY.md#如何决定下一项功能) |
+| 评估新功能是否适合模板 | [功能取舍标准](CONTRIBUTING.md#功能取舍) |

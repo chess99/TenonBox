@@ -4,7 +4,7 @@
 
 ## 1. 核对发行内容
 
-- [ ] 确认目标提交、版本号、[变更记录](../CHANGELOG.md) 和 [升级说明](../UPGRADING.md) 一致。确认是否要在仓库设置中启用 GitHub Template。
+- [ ] 确认目标提交、版本号、[变更记录](../CHANGELOG.md) 和 [升级说明](../UPGRADING.md) 一致。
 - [ ] 核对 [许可证](../LICENSE)、[署名](../NOTICE) 和素材来源。自有站点文案、截图、域名、图标不能混入公共模板。
 - [ ] 检查本次提交范围、拟公开的 Git 历史与发布附件。排除真实密钥、环境文件、数据库、用户文件、日志和测试跟踪。若有凭据曾经泄漏，先轮换。
 - [ ] 在 GitHub 设置中核实私密安全报告渠道可用，更新 [安全说明](../SECURITY.md)。核对默认分支、受保护分支和 CI 权限。
@@ -27,22 +27,7 @@ npm run dev
 
 ## 3. 回归和部署验证
 
-准备 Chromium 和独立测试数据库，参照[验证手册](testing.md)配置测试环境。以下命令都在源码根目录执行。
-
-```sh
-npm run check:docs
-npm run check:arch
-npm run typecheck
-npm test
-npm run build
-node tests/production-start.mjs
-npm run worker:dry-run
-npm run test:e2e
-node tests/project-module.mjs
-node tests/start-gate.mjs node .output/server/index.mjs
-node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
-npm run verify:all
-```
+准备 Chromium 和独立测试数据库，按[发布前检查](testing.md#发布前检查)执行回归，再运行 `npm run verify:all` 覆盖可选模块。
 
 - [ ] 检查 [CI](../.github/workflows/verify.yml) 三个任务。确认容器迁移与启动、可选业务、临时 PG、Hyperdrive、本地 D1 和文件型 libSQL 的实际结果，标明失败与跳过条件。
 - [ ] 逐版执行迁移与回滚演练。核验加密快照、文件存储、停卖、迟到回执、撤权和重启后的投递。
@@ -50,4 +35,4 @@ npm run verify:all
 
 ## 4. 发布说明
 
-列出目标提交、兼容性、影响范围、迁移、验证结果、已知限制和恢复条件。记录真实可用的反馈方式。创建公开仓库、推送、打标签、创建 Release 与部署站点均需单独确认目标和授权。
+列出目标提交、兼容性、影响范围、迁移、验证结果、已知限制和恢复条件。记录真实可用的反馈方式。

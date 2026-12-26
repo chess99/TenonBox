@@ -49,6 +49,7 @@ D1 单测通过 [localD1](../tests/local-d1.ts) 给每个场景创建独立的 M
 
 ```sh
 npm run doctor
+npm run check:docs
 npm run check:arch
 npm run typecheck
 npm run build
@@ -91,7 +92,7 @@ git diff --check
 
 `node tests/project-module.mjs` 在独立副本中增加评价业务、双语路由和嵌套表，验证权限、查询、迁移、MCP 和备份恢复。`src/platform/cli.test.ts` 还会在独立目录修改品牌和开关，验证停用时的首页回退、接口可见性与历史数据恢复。
 
-`node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；在停卖后投递迟到和重复的合成回执，核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。未验证真实商户或远端部署。
+`node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；在停卖后投递迟到和重复的合成回执，核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。
 
 ### 数据库迁移回归
 
@@ -107,6 +108,8 @@ git diff --check
 `npm test` 在启用计费模块后运行 `src/modules/billing/platform/concurrency.test.ts`。下述完整场景还需要 AI、推广、兑换和令牌模块。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。除单实例基线外，另开 8 个独立数据库包装和 API 实例，共享该绑定并各自管理内存队列，重复同钱包 50 并发，核对余额、预占、批次、账本和任务数。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
 
 CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.test.ts` 与 `concurrency.test.ts` 各自创建随机 schema，连接池限定 `search_path` 并核对 `current_schema()`。两组用例均在 `finally` 中执行 `DROP SCHEMA … CASCADE`。单测后检查 `public` 仍为空，再运行 `node tests/matrix.mjs sqlite pg d1`。
+
+本地 Hyperdrive 验收会初始化数据库并写入测试账号。将 `TEST_HYPERDRIVE_URL` 指向本机 PostgreSQL 的全新专用数据库（命名为 `tenon_gate_*`），只接受回环地址。执行 `npm run build:worker` 后运行 `node --import tsx tests/worker-hyperdrive.mjs`，核对 workerd 重启后读取和 SSR。云端连接池、证书与访问策略需在部署环境另行验证。
 
 ## 履约、通知和派发恢复回归
 
@@ -144,10 +147,6 @@ CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.tes
 
 本地文件型 libSQL 验证不代表真实托管 Turso、Hyperdrive 或远程 D1 已验证，服务端连接与迁移范围见[存储与迁移](databases.md)。
 
-### 上线前仍需复核
+按站点启用的渠道核对[服务商配置](providers.md)、[人民币收款](domestic.md)、[通知与认证](platform.md)和[凭据管理](settings.md)。上线前按预期并发量、订单历史和模型耗时压测，并检查超时任务能否按期处理。
 
-支付商户、OAuth、邮件、对象存储、推理模型、客服、统计和机器人通知使用本机沙盒、协议样例或模拟网络进行开发验证。没有真实扣款、推理费用、远程消息投递或生产环境发布。每种渠道的具体条件见 [服务商说明](providers.md)、[人民币收款](domestic.md)、[通知与认证](platform.md) 和 [凭据管理](settings.md)。
-
-当前版本侧重小型独立站。管理员完整列表的响应体随历史记录增长，生产环境定时检查超时任务。已验证的站点管理员可在订单详情核对并办理 Stripe、PayPal、Creem 及支付宝和微信直连商户的合资格全额退款；境内纯人民币订单需原收款商户及资金证据，见[渠道边界](domestic.md)。未提供部分退款、自动催收、线下佣金自动打款或任意模型工作流转换。部署前应按真实并发量、订单历史和模型耗时独立压测。
-
-本地 Hyperdrive 验收使用本机 PostgreSQL 的全新专用数据库（命名 tenon_gate_*），设置 TEST_HYPERDRIVE_URL。执行 npm run build:worker 后运行 node --import tsx tests/worker-hyperdrive.mjs。会初始化该空库并写入测试账号，不接受非回环地址。测试涵盖实际 workerd、Worker 重启后读取和 SSR，不能证明云端连接池、证书与访问策略。
+站点管理员通过邮箱验证后，可在订单详情办理符合条件的 Stripe、PayPal、Creem、支付宝和微信直连商户全额退款。境内纯人民币订单需核对原收款商户及资金证据，见[渠道边界](domestic.md)。不支持部分退款、自动催收、线下佣金自动打款或任意模型工作流转换。

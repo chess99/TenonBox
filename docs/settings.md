@@ -22,7 +22,7 @@
 
 1. 用部署环境配置 HTTPS 的 APP_URL、ADMIN_EMAIL 和发信服务。先完成所有者邮箱验证，并确认账户已设置密码。仅通过 OAuth 登录的账户可先使用邮件重置流程设置密码。
 2. 生成独立的 32 字节随机密钥，以 64 个十六进制字符保存为 TENON_SETTINGS_KEY。请使用安全的密钥生成和托管工具。不要复用数据库密码、备份口令或任何服务商令牌，也不要将它写进源码、公开配置、前端变量或日志。所有运行实例应使用同一密钥。
-3. 在运行环境设置 TENON_SETTINGS_ENABLED=true，确保 TENON_SANDBOX 未开启。Node 及框架适配器使用服务进程环境，Workers 使用后台变量和 Secrets。部署后由站点所有者登录管理后台的凭据设置页。
+3. 在运行环境设置 TENON_SETTINGS_ENABLED=true，确保 TENON_SANDBOX 未开启。Node 使用服务进程环境，Workers 使用后台变量和 Secrets。部署后由站点所有者登录管理后台的凭据设置页。
 4. 普通凭据每次只保存一个字段，Cloudflare 连接按服务整组保存。凭据值需为 8–2048 个可见 ASCII 字符，不能包含空格或换行；群机器人 URL 只接受各区域固定主机和路径，语言只接受 en/en-US/zh/zh-CN；`GOOGLE_ONE_TAP` 和 `EMAIL_OTP_ENABLED` 只接受小写 `true` 或 `false`。已存在于部署环境的同名变量始终优先且锁定，包括显式设置为空的变量。若需改用数据库保存，先评估停机影响，备妥原凭据，再从所有实例移除对应环境变量。
 
 ## 支持范围

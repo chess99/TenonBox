@@ -29,19 +29,4 @@
 
 默认用当前分支。提交前查看 `git diff --staged`，只提交本次已验证的改动。使用项目原创内容或许可明确的材料。数据库、密钥、构建输出和测试账户不进版本库。
 
-
-### 主目录验收清单
-
-合入本机主分支后，在 TenonBox 根目录用 Node 22 LTS 重新运行下列命令，不复用隔离工作树的安装状态或结果。只使用合成资料和隔离沙盒；浏览器需要先安装 Chromium，或明确选择本机受支持的 Chrome / Edge。
-
-```sh
-npm ci
-npm run check:arch
-npm run typecheck
-npm test
-npm run build
-npm run build:worker
-npm run test:e2e
-```
-
-预发布另行验证托管服务、付款商户和 OAuth 的真实配置。把跳过项与失败项列明，未验证不标成通过。
+发布前在干净的检出目录按[验证手册](docs/testing.md#发布前检查)执行完整检查。托管服务、付款商户和 OAuth 需要单独联调。记录失败和跳过的项目。
