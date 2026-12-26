@@ -28,6 +28,7 @@ export type Operation = {
   approval?: boolean
   browserOnly?: boolean
   schema: Record<string, unknown>
+  outputSchema?: Record<string, unknown>
 }
 
 function normalize(key: string, field: Field, raw: unknown) {
@@ -51,12 +52,13 @@ export function operation<R extends Role, P extends Shape, O extends Shape = Rec
   role: R, name: string, description: string, required: P, optional: O,
   handle: (s: DomainState, ctx: R extends "system" ? Context : Context & { user: User },
            args: Values<P> & Partial<Values<O>>) => unknown,
-  options: { approval?: boolean; read?: boolean; browserOnly?: boolean } = {},
+  options: { approval?: boolean; read?: boolean; browserOnly?: boolean; outputSchema?: Record<string, unknown> } = {},
 ) {
   const properties = { ...required, ...optional }
   const meta: Operation = {
     ...(options.browserOnly && { browserOnly: true }),
-    role, name, description, write: !options.read, approval: options.approval ?? (role === "admin" && !options.read),
+    ...(options.outputSchema && { outputSchema: options.outputSchema }),
+    role, name, description, write: !options.read, approval: !!options.approval || (role === "admin" && !options.read),
     schema: { type: "object", properties, required: Object.keys(required), additionalProperties: false },
   }
   return {

@@ -15,10 +15,15 @@ export type FirstPage = <T>(key: HistoryKey | 'conversations', rows: T[]) => T[]
 export const histories = history
 export const filters = { ...page, userId: str() }
 export const read = { read: true }
+export const pageOutput = (items: Record<string,unknown> = {type:'object'}) => ({
+  type:'object', required:['items','total'],
+  properties:{items:{type:'array',items}, total:{type:'integer',minimum:0}},
+})
+export const readPage = { read:true, outputSchema:pageOutput() }
 export type Filter = { campaignId?: string; code?: string; id?: string; orderId?: string; category?: string; query?: string; userId?: string; roleId?: string; offset?: number; limit?: number; status?: string }
 
 // 在统一的操作入口完成授权和参数规范化，检索由仓储执行。
 export function query(name: string, description: string, states: string[]) {
   return operation("admin", name, description, {}, { ...filters, status: str(10, states) },
-    (_s, _ctx, args) => args, read)
+    (_s, _ctx, args) => args, readPage)
 }

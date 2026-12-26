@@ -30,6 +30,16 @@
 
 浏览器用同源 HttpOnly Cookie，POST 请求需携带同源 Origin 和 JSON 请求体。成功后读取响应结果并按需刷新状态。常规 HTTP 失败使用非 2xx 和 error 字段，MCP 调用还需检查 JSON-RPC error 与 result.isError。敏感操作返回待审批单时，业务数据尚未变更。
 
+## 用接口描述生成客户端
+
+`GET /api/openapi.json` 生成当前产品的 OpenAPI 3.1 描述。身份、审批和系统接口有独立协议，未声明为业务操作的端点不会自动进入此清单。登录后可用 `GET /api/operations` 查看当前身份真正获准的操作。服务端每次请求和批准执行时都会复核权限。
+
+- `security` 按操作声明，可使用同源浏览器会话或被授权的 Bearer 令牌。仅支持浏览器的操作只包含会话方案。停用 `agents` 时整个文档不提供令牌方案。Cookie 名根据公开源、HTTPS 和本机端口确定。
+- `x-write` 标记写操作。提交变更时提供 `Idempotency-Key`，同一写入重试复用原键。使用 `X-Preview: true` 预演不保存改动，HTTP 预演可省略幂等键。MCP 的写工具仍要求 `idempotencyKey`。
+- 成功响应的 `anyOf` 依次列出常规结果、预览和适用时的待审批单。预览返回 `{preview:true,approval,result,quote?}`。若令牌操作需审批，提交后返回 `{approvalId,status:"pending"}`，此时不得当作购买或履约成功。失败响应包含可读的 `error`。
+- 订单详情、建单、手动续订、个人订单列表与导出预设有字段级声明。分页查询声明 `items` 和 `total`。其余尚未声明明细的结果按对象描述。自有操作可在 `operation` 选项传入 `outputSchema`，按实际 HTTP 投影声明公开字段。标准分页操作使用 `readPage`。这些声明供文档和客户端使用，服务器仍需按主体和权限筛选返回字段。
+- 运行 `node --import tsx --test src/platform/protocol.test.ts` 对照业务响应和字段白名单。启用 `agents` 时还会测试令牌、申请和审批标记。
+
 ## 文章检索
 
 内容模块启用时，`GET /api/posts?query=版画&category=设计&limit=10&offset=0` 返回 `{items,total,categories}`。`query` 最长 254 字符，匹配标题、正文、分类或路径中的字面子串。`category` 最长 40 字符，精确匹配。两者留空表示不限。`limit` 默认 25，范围 1–100，`offset` 默认 0，须为非负整数。结果按更新时间和编号倒序，`total` 为筛选后的总数，`categories` 为全部已发布文章的非空分类去重列表。

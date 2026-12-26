@@ -3,7 +3,7 @@ import { generation, sandboxChat } from './domain/generation.ts'
 import { creditHolds, settle, taskResult, taskTimedOut, timeout } from './domain/settlement.ts'
 import { check, mine, requireItem } from '../../domain/model.ts'
 import { bool, operation, sandbox, str, webUrl } from '../../domain/operation.ts'
-import { range, query, read } from '../../domain/query.ts'
+import { range, query, readPage } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'
 
 const taskId = str()
@@ -31,8 +31,14 @@ const actions = [
     }),
 ]
 const queries = [
-  operation("user", "my.conversations", "查询本人对话列表", {}, range, (_s, _ctx, args) => args, read),
-  operation("user", "my.conversation", "查询本人对话轮次", { id: str() }, range, (_s, _ctx, args) => args, read),
+  operation("user", "my.conversations", "查询本人对话列表", {}, range, (_s, _ctx, args) => args, readPage),
+  operation("user", "my.conversation", "查询本人对话轮次", { id: str() }, range, (_s, _ctx, args) => args, {
+    read:true,
+    outputSchema:{
+      type:'object', required:['id','title','turns','total'],
+      properties:{id:{type:'string'}, title:{type:'string'}, turns:{type:'array',items:{type:'object'}}, total:{type:'integer'}},
+    },
+  }),
   query("ai.tasks", "查询任务状态与积分消耗，不返回生成内容", ["pending", "succeeded", "failed"]),
 ]
 

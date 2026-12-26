@@ -13,7 +13,12 @@ export const projectDomain: TenonModule[] = [{
   name: 'image-profiles',
   queries: [
     operation('user', 'imageProfile.list', '读取我的图片导出预设', {}, {}, () => ({}),
-      {read:true, browserOnly:true}),
+      {read:true, browserOnly:true, outputSchema:{
+        type:'object', required:['items'], properties:{items:{type:'array',items:{
+          type:'object', additionalProperties:false, required:['id','name','format','quality','maxEdge'],
+          properties:{id:{type:'string'},name:str(40),format:str(4,['webp','jpeg']),quality:int(100),maxEdge:int(edgeLimit,0)},
+        }}},
+      }}),
   ],
   actions: [
     operation('user', 'imageProfile.save', '保存图片导出预设', {
@@ -36,13 +41,15 @@ export const projectDomain: TenonModule[] = [{
       if (cost) consume(state, user.id, now, cost, row.id)
       profiles.push(row)
       return {id:row.id, cost}
-    }, {browserOnly:true}),
+    }, {browserOnly:true,outputSchema:{
+      type:'object', required:['id','cost'], properties:{id:{type:'string'},cost:int(1000,0)},
+    }}),
     operation('user', 'imageProfile.remove', '删除本人的导出预设', {id:str()}, {}, (state, {user}, {id}) => {
       const profiles = state.imageProfiles
       const index = profiles?.findIndex(p => p.userId === user.id && p.id === id)
       check(profiles && index !== undefined && index >= 0, '找不到导出预设', 404)
       profiles.splice(index,1)
       return {id}
-    }, {browserOnly:true}),
+    }, {browserOnly:true,outputSchema:{type:'object',required:['id'],properties:{id:{type:'string'}}}}),
   ],
 }]

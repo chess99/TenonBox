@@ -5,11 +5,12 @@ import { approvalQuote, catalogActions, expected, requireSales, settings } from 
 import { promotionActions, promotionInput } from "./domain/promotions.ts"
 import { trialActions } from "./domain/trial.ts"
 import { checkout, pay, refund, subscription } from "./domain/commerce.ts"
+import { orderOutput, checkoutOutput } from './domain/response.ts'
 import { publicOrder } from './domain/view.ts'
 import { check, day, log, mine, requireItem } from '../../domain/model.ts'
 import type { Order } from './domain/model.ts'
 import { int, operation, sandbox, str } from '../../domain/operation.ts'
-import { filters, page, query, read } from '../../domain/query.ts'
+import { filters, page, query, readPage } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'
 
 const orderId = str()
@@ -27,9 +28,9 @@ const actions = [
     (s, ctx, a) => {
       requireSales(ctx)
       return orderResult(checkout(s, ctx.user.id, ctx.now, a.planId, false, ctx.providers?.cnyPrices, a))
-    }, sensitive),
+    }, { ...sensitive, outputSchema:checkoutOutput }),
   operation("user", "billing.order", "读取本人订单及支付状态", { orderId }, {}, (s, { user }, a) =>
-    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true }),
+    publicOrder(requireItem(s.orders.find(o => o.userId === user.id && o.id === a.orderId))), { read: true, outputSchema:orderOutput }),
   operation("user", "billing.pay", "沙盒确认本人支付", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     const order = requireItem(mine(s.orders, ctx.user.id).find(o => o.id === a.orderId))
@@ -56,7 +57,7 @@ const actions = [
     const sub = subscription(s, user.id, now)
     check(sub, failure('error.subscription.notFound'), 409)
     return orderResult(checkout(s, user.id, now, sub.planId, true, providers?.cnyPrices, a))
-  }, sensitive),
+  }, { ...sensitive, outputSchema:checkoutOutput }),
   operation("admin", "billing.refund", "沙盒全额退款", { orderId }, {}, (s, ctx, a) => {
     sandbox(ctx)
     return refund(s, requireItem(s.orders.find(o => o.id === a.orderId)), ctx.now)
@@ -78,22 +79,22 @@ const actions = [
     }),
 ]
 const queries = [
-  operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read),
-  operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
-  operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, read),
-  operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,read),
+  operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, readPage),
+  operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), readPage),
+  operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, readPage),
+  operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,readPage),
   operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
-    { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
+    { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, readPage),
   operation("admin", "billing.periodReport", "按入账事件日期及币种比较两个等长期间",
-    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, read),
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, { read:true }),
   ...([
     ['billing.subscriptions', '全站已登记的订阅', ['active','ending','expired']],
     ['billing.creditLedger', '全站积分流水和已生效的到期', ['grant','reserve','consume','release','expire','refund','revoke','deduct']],
   ] as const).map(([name, title, statuses]) => operation("admin", name, title, {},
-    { ...filters, status: str(16, [...statuses]) }, (_s,_ctx,a) => a, { ...read, browserOnly: true })),
+    { ...filters, status: str(16, [...statuses]) }, (_s,_ctx,a) => a, { ...readPage, browserOnly: true })),
   operation("admin", "billing.signupCohorts", "按注册日比较完整观察窗内的账户转化",
     { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]), days: int(90) }, { source: str(32), country: str(7) },
-    (_s,_ctx,a) => a, { ...read, browserOnly: true }),
+    (_s,_ctx,a) => a, { read:true, browserOnly: true }),
   query("billing.payments", "查询支付记录，包括后续退回的付款", ["paid", "refunded"]),
   query("billing.refunds", "查询全额退款记录", ["refunded"]),
 ]

@@ -11,7 +11,10 @@ export function publicOrder(row: Order) {
     paidAt, refundedAt, subscriptionId, periodStart, periodEnd, promotion, checkout} = row
   return {
     id, userId, planId, planName, amount, cnyPrice, credits, interval, status, createdAt,
-    paidAt, refundedAt, subscriptionId, periodStart, periodEnd, promotion,
+    paidAt, refundedAt, subscriptionId, periodStart, periodEnd,
+    promotion: promotion && {
+      code:promotion.code, basisPoints:promotion.basisPoints, listPrice:promotion.listPrice, listCnyPrice:promotion.listCnyPrice,
+    },
     currency: row.currency ?? 'USD',
     paymentProvider: checkout?.provider ?? (row.invoiceId && row.reference?.startsWith('stripe:') ? 'stripe' : undefined),
     paymentProcessing: status === 'pending' && checkout?.processing ? true : undefined,

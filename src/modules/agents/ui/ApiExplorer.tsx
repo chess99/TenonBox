@@ -15,7 +15,7 @@ type Schema = {
   required: string[]
   properties: Record<string, { type: string; enum?: string[]; minimum?: number }>
 }
-type Operation = { name: string; description: string; schema: Schema; write: boolean; approval?: boolean }
+type Operation = { name: string; description: string; schema: Schema; write: boolean; approval?: boolean; browserOnly?: boolean; outputSchema?: object }
 
 function example(schema: Schema) {
   return JSON.stringify(
@@ -99,13 +99,20 @@ function Request({ op }: { op: Operation }) {
         <Copy value={origin + endpoint} />
       </div>
       <p className="leading-relaxed text-muted-foreground">{op.description}</p>
-      {op.approval && (
+      {op.browserOnly && <small className="text-sm text-muted-foreground">
+        {t('此操作仅限网页登录会话。', 'This operation requires a signed-in browser session.')}
+      </small>}
+      {!op.browserOnly && op.approval && (
         <small className="text-sm text-muted-foreground">{t('令牌执行此操作时需要审批。', 'API key requests require approval for this operation.')}</small>
       )}
       <details className="rounded-control border border-border p-3 open:[&_summary]:mb-3">
         <summary className="cursor-pointer rounded-sm font-semibold">{t('参数结构', 'Request schema')}</summary>
         <Shell command={JSON.stringify(op.schema, null, 2)} />
       </details>
+      {op.outputSchema && <details className="rounded-control border border-border p-3 open:[&_summary]:mb-3">
+        <summary className="cursor-pointer rounded-sm font-semibold">{t('返回结构', 'Response schema')}</summary>
+        <Shell command={JSON.stringify(op.outputSchema, null, 2)} />
+      </details>}
       <label className="grid gap-2 text-sm font-semibold">
         {t('请求体', 'Request body')} · JSON
         <Textarea className="font-mono font-normal"
@@ -119,7 +126,7 @@ function Request({ op }: { op: Operation }) {
           }}
         />
       </label>
-      <Shell command={curl} />
+      {!op.browserOnly && <Shell command={curl} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <small className="text-sm text-muted-foreground">
           {t('预览使用当前账户权限，不会保存更改。', 'Preview uses your session without saving changes.')}
@@ -170,7 +177,9 @@ export function ApiExplorer() {
           post: {
             operationId: string
             summary: string
-            parameters: { name: string; required: boolean }[]
+            'x-browser-only': boolean
+            'x-write': boolean
+            responses: { '200': { content: { 'application/json': { schema: { anyOf: object[] } } } } }
             'x-role': string
             'x-requires-approval': boolean
             requestBody: { content: { 'application/json': { schema: Schema } } }
@@ -185,7 +194,9 @@ export function ApiExplorer() {
               description: p.summary,
               approval: p['x-requires-approval'],
               schema: p.requestBody.content['application/json'].schema,
-              write: p.parameters.some(param => param.name === 'Idempotency-Key' && param.required),
+              write: p['x-write'],
+              browserOnly: p['x-browser-only'],
+              outputSchema: p.responses['200'].content['application/json'].schema.anyOf[0],
             })),
         )
       }

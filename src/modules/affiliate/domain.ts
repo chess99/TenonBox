@@ -3,7 +3,7 @@ import { commission, affiliate, allocatePayment, partnerOperations } from './dom
 import { check, log, owned, requireItem } from '../../domain/model.ts'
 import type { Policy } from './domain/model.ts'
 import { bool, int, operation, sandbox, str } from '../../domain/operation.ts'
-import { filters, page, read } from '../../domain/query.ts'
+import { filters, page, readPage } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'
 
 const id = str(), approve = bool, sensitive = { approval: true }
@@ -43,13 +43,13 @@ const actions = [
 ]
 const queries = [
   operation("admin", "affiliate.applications", "查询渠道申请、状态和审核意见", {}, { ...page, status: str(10, ["pending","approved","rejected"]) },
-    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
+    (_s, _ctx, a) => a, { ...readPage, browserOnly: true }),
   operation("admin", "affiliate.payoutExport", "导出指定申请日期内的提现记录，不含收款账户",
-    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, { ...read, browserOnly: true }),
-  operation("admin", "affiliate.lines", "按订单查看佣金、渠道与打款分配", {}, { ...page, userId: str() }, (_s, _ctx, a) => a, { ...read, browserOnly: true }),
-  operation("user", "affiliate.myLines", "查询本人佣金，不含买家账户", {}, page, (_s, {user}, a) => ({...a, userId: user.id}), read),
+    { start: str(10), end: str(10), zone: str(20, ["UTC", "Asia/Shanghai"]) }, {}, (_s, _ctx, a) => a, { read:true, browserOnly: true }),
+  operation("admin", "affiliate.lines", "按订单查看佣金、渠道与打款分配", {}, { ...page, userId: str() }, (_s, _ctx, a) => a, { ...readPage, browserOnly: true }),
+  operation("user", "affiliate.myLines", "查询本人佣金，不含买家账户", {}, page, (_s, {user}, a) => ({...a, userId: user.id}), readPage),
   operation("admin", "affiliate.withdrawals", "查询提现申请（含收款账户）", {}, { ...filters, status: str(10, ["pending","paid","rejected"]) },
-    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
+    (_s, _ctx, a) => a, { ...readPage, browserOnly: true }),
 ]
 
 export default {

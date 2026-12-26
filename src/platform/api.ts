@@ -119,7 +119,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       }).join('')
       return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'+entries+'</urlset>', {headers:{'content-type':'application/xml; charset=utf-8'}})
     }
-    if (path === '/api/openapi.json') return openapi()
+    if (path === '/api/openapi.json') return openapi(new URL(origin))
     if (path === '/api/operations') {
       const actor = await identify(req)
       const state = await read(store, q => q.identity(actor), { workspaces: [] })
