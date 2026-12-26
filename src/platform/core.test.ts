@@ -83,8 +83,8 @@ test('角色变更撤销会话，停用阻止登录，所有者受保护', async
   assert.equal((await (await execute('auth/login', other)).json()).user.role, 'user')
 })
 
-async function googleLogin(t: TestContext) {
-  const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', BETTER_AUTH_URL: origin })
+async function googleLogin(t: TestContext, options = {}) {
+  const { db, execute } = await fixture({ GOOGLE_CLIENT_ID: 'public', GOOGLE_CLIENT_SECRET: 'private', BETTER_AUTH_URL: origin, ...options })
   t.after(()=>db.close())
   const begin=async (target='', lang='zh') => {
     const r=await execute('auth/oauth/google?lang='+lang+(target?'&callbackUrl='+encodeURIComponent(target):''))
@@ -122,20 +122,20 @@ test('OAuth 登录回到独立前台配置的中英日页面，拒绝站外地�
   }
   const denied = await begin('/pricing','ja')
   const back = await execute('identity/callback/google?'+new URLSearchParams({state:denied.state,error:'access_denied'}),undefined,{cookie:denied.cookie})
-  assert.equal(back.headers.get('location'),'/ja/pricing/?authError=1')
+  assert.equal(back.headers.get('location'),'/ja/pricing/?authError=cancelled')
 })
 
 test('OAuth 回调校验状态、通过供应商已验证邮箱登录', async t => {
   const { db, execute, begin, outbound, enable } = await googleLogin(t)
   const fail=async (source:{state:string;cookie:string},query:URLSearchParams) => {
     const r=await execute('identity/callback/google?'+query,undefined,{cookie:source.cookie})
-    assert.equal(r.status,302);assert.equal(r.headers.get('location'),'/zh/sign-in?error=oauth')
+    assert.equal(r.status,302);assert.equal(r.headers.get('location'), query.has('error') ? '/zh/sign-in?error=cancelled' : '/zh/sign-in?error=oauth')
     assert(!r.headers.getSetCookie().some(v=>v.includes('better-auth.session_token=')))
     assert.equal(await r.text(),'')
   }
   const fallback=await begin('/zh/settings/payments?order=t_01&token=discard')
   const error=await execute('identity/callback/google?'+new URLSearchParams({state:fallback.state,error:'access_denied'}),undefined,{cookie:fallback.cookie})
-  assert.equal(error.headers.get('location'),'/zh/sign-in?error=oauth&callbackUrl=%2Fsettings%2Fpayments%3Forder%3Dt_01')
+  assert.equal(error.headers.get('location'),'/zh/sign-in?error=cancelled&callbackUrl=%2Fsettings%2Fpayments%3Forder%3Dt_01')
   const a=await begin();await fail(a,new URLSearchParams({state:a.state,error:'access_denied'}))
   const b=await begin();await fail(b,new URLSearchParams({code:'local-code',state:'wrong'}))
   assert.equal(outbound.length,0)
@@ -546,4 +546,39 @@ test('正式邮箱验证码通过账户邮件发送，不在响应暴露验证�
   const result=await execute('auth/otp/verify',{email,otp})
   assert.equal(result.status,200,await result.clone().text())
   assert.equal((await result.json()).user.role,'admin')
+})
+
+test('邀请制下 OAuth 区分首次注册和已有账户，不透传邀请或上游错误', async t => {
+  const invite = crypto.randomUUID()
+  const { execute, begin, enable, db } = await googleLogin(t, {
+    TENON_REGISTRATION:'invite', TENON_BOOTSTRAP_INVITE:invite, ADMIN_EMAIL:person.email,
+  })
+  enable()
+  const prior = product.externalApp
+  t.after(()=>{product.externalApp=prior})
+  product.externalApp = {home:['/','/en/','/ja/'],pricing:['/pricing/','/en/pricing/','/ja/pricing/'],
+    privacy:['/privacy/','/en/privacy/'],terms:['/terms/','/en/terms/']}
+  async function callback(path:string, extra='') {
+    const a = await begin(path,'en')
+    const query = new URLSearchParams({code:'fixture-code',state:a.state})
+    return execute('identity/callback/google?'+query,undefined,{cookie:a.cookie+extra})
+  }
+  const denied = await callback('/en/')
+  assert.equal(denied.headers.get('location'),'/en/?authError=invitation_required')
+  assert.equal((await snapshot(db)).users.length,0)
+  const internal = await callback('/settings/payments?order=q1&token=discard')
+  assert.equal(internal.headers.get('location'),'/sign-up?error=invitation_required&callbackUrl=%2Fsettings%2Fpayments%3Forder%3Dq1')
+  const staged = await execute('auth/invitation',{invite})
+  const enrollment = staged.headers.getSetCookie().find(h=>h.includes('tenon_enrollment='))!
+  assert.match(enrollment,/HttpOnly/)
+  for (const cookie of ['; '+enrollment.split(';')[0],'']) {
+    const r = await callback('/en/',cookie)
+    assert.equal(r.headers.get('location'),'/en/')
+    const session = r.headers.getSetCookie().find(h=>h.includes('better-auth.session_token='))!
+    assert.ok(session)
+    const state = await (await execute('state',undefined,{cookie:session.split(';')[0]})).json()
+    assert.equal(state.user.email,person.email)
+    assert.equal(state.user.role,'admin')
+  }
+  assert.equal((await snapshot(db)).users.length,1)
 })
