@@ -1,4 +1,4 @@
 import type { ProjectMigration } from './migrations.ts'
 
-// 自有表的增量升级按目标版本逐步登记。add 使用数据库表名和列名。
+// 新项目从 v1 开始。已有库逐版登记变更前的列和固定 SQL，见 docs/databases.md。
 export const projectMigrations: readonly ProjectMigration[] = []

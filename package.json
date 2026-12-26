@@ -23,6 +23,7 @@
     "test:e2e": "playwright test",
     "verify:all": "node tests/all-features.mjs",
     "db": "node src/platform/backup.ts",
+    "db:generate": "node scripts/generate-schema.mjs",
     "build:worker": "vite build --mode worker && node scripts/check-worker.mjs && node scripts/check-bundle.mjs Start .output-worker/public"
   },
   "dependencies": {

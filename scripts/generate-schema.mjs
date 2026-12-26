@@ -64,7 +64,7 @@ export function generateSchema(root, check = false) {
   for (const [target,data] of dialectFiles(root)) {
     const path = join(root, target)
     if (existsSync(path) && readFileSync(path,'utf8') === data) continue
-    if (check) throw new Error('方言表定义过期，请运行 node scripts/generate-schema.mjs 更新 ' + target)
+    if (check) throw new Error('方言表定义过期，请运行 npm run db:generate 更新 ' + target)
     writeFileSync(path, data)
   }
 }

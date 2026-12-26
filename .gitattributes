@@ -4,3 +4,10 @@
 *.webp binary
 *.ico binary
 *.woff2 binary
+
+# 折叠自动同步的 PostgreSQL 表定义，手写驱动仍完整显示。
+src/modules/*/schema.pg.ts linguist-generated=true
+src/platform/db/schema.pg.ts linguist-generated=true
+src/platform/db/project.pg.ts linguist-generated=true
+src/platform/db/core.pg.ts linguist-generated=true
+src/platform/identity/pg.ts linguist-generated=true

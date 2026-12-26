@@ -536,17 +536,17 @@ async function main([command, path, ...options]: string[]) {
       const mode = process.env.TENON_SANDBOX === 'true' ? 'sandbox' : 'production'
       const before = await readOnly(process.env, async (rows, pg) => {
         const kind = pg ? 'postgres' : /^(?:file|libsql|https?):/i.test(process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || '') ? 'turso' : 'sqlite'
-        const { applied, pending } = await inspectMigrations(rows, pg)
+        const { applied, pending, projectFields } = await inspectMigrations(rows, pg)
         const tables = command === 'status' ? await tableReport(rows, pg, mode, kind) : {}
-        return { mode, kind, ...tables, appliedMigrations: applied, pendingMigrations: pending }
+        return { mode, kind, ...tables, projectFields, appliedMigrations: applied, pendingMigrations: pending }
       })
       if (command === 'status') return output(before)
       if (path === '--dry-run') return output({ dryRun: true, ...before })
       store = await localStore(process.env, 'migrate')
       const after = await inspectStore(store, repo => inspectMigrations(repo.rows, repo.pg))
       ensure(!after.pending.length, '数据库迁移未完成')
-      const appliedNow = before.pendingMigrations.map(m => m.id)
-      const alreadyApplied = before.appliedMigrations.map(m => m.id).filter(id => !appliedNow.includes(id))
+      const alreadyApplied = before.appliedMigrations.map(m => m.id)
+      const appliedNow = after.applied.map(m => m.id).filter(id => !alreadyApplied.includes(id))
       return output({ mode, kind: store.kind, appliedNow, alreadyApplied, appliedMigrations: after.applied, pendingMigrations: after.pending })
     }
     if (command === 'sync-owner') {

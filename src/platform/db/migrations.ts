@@ -10,7 +10,9 @@ import type { Reader, Row } from './runtime.ts'
 export type ProjectMigration = {
   module: string
   to: number
-  add: Record<string, readonly string[]>
+  // 只列发生变化的表，值为迁移前的完整数据库列名。新表用空数组。
+  before: Record<string, readonly string[]>
+  sql: readonly (string | { sqlite: string; postgres: string })[]
 }
 
 export type Extension = {
@@ -48,7 +50,7 @@ const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"'
 export const probes = layouts.map(({ table, columns }) =>
   'SELECT ' + columns.map(c => 't.' + quote(c)).join(',') + ' FROM ' + quote(table) + ' t WHERE 1=0')
 
-// 项目增量只支持向已有表添加普通列。升级 SQL 的标识符、类型和默认值由 Drizzle 提供。
+// 当前 Drizzle 定义只负责新库。已有库执行项目保存的逐版 SQL，不从新字段反推旧升级。
 export class MigrationError extends Error {}
 export function requireMigration(condition: unknown, message: string): asserts condition {
   if (!condition) throw new MigrationError(message)
@@ -58,17 +60,18 @@ export const projects = Object.entries(projectModules).map(([module, spec]) => {
   const entry = migrations.find(m => m.id === module + '.v' + spec.version)!
   const steps = projectMigrations.filter(step => step.module === module).sort((a,b) => a.to - b.to)
   requireMigration(steps.length === spec.version - 1, '项目迁移步骤不完整 ' + module)
-  const added = new Set<string>()
   for (const [i, step] of steps.entries()) {
-    requireMigration(step.to === i + 2 && Object.keys(step.add).length, '项目迁移必须从 v2 逐版递增 ' + module)
-    for (const [table, columns] of Object.entries(step.add)) {
-      const fields = entry.tables.find(t => t.table === table)?.columns
-      requireMigration(fields && Array.isArray(columns) && columns.length, '迁移必须指定模块自有表和新增列 ' + table)
-      for (const column of columns) {
-        const key = table + '.' + column
-        requireMigration(fields.includes(column) && !added.has(key), '项目新增列未定义或重复 ' + key)
-        added.add(key)
-      }
+    requireMigration(step.to === i + 2, '项目迁移必须从 v2 逐版递增 ' + module)
+    requireMigration(Array.isArray(step.sql) && step.sql.length > 0, '项目迁移缺少 SQL ' + module)
+    for (const [table, columns] of Object.entries(step.before)) {
+      requireMigration(entry.tables.some(t => t.table === table) && Array.isArray(columns) &&
+        columns.every(c => typeof c === 'string' && c.length > 0) && new Set(columns).size === columns.length,
+        '迁移的来源表或列无效 ' + table)
+    }
+    // 迁移来自受版本控制的应用源码。事务、版本登记和 D1 分批由运行器统一管理。
+    for (const pair of step.sql) for (const text of typeof pair === 'string' ? [pair] : [pair.sqlite, pair.postgres]) {
+      requireMigration(typeof text === 'string' && /^\s*(?:ALTER|CREATE|DROP|INSERT|UPDATE|DELETE|WITH)\b/i.test(text) &&
+        !text.includes(';'), '每项须为一条不含分号的结构或数据变更语句 ' + module + '.v' + step.to)
     }
   }
   requireMigration(spec.tables.length === entry.tables.length, '项目表与注册信息不一致 ' + module)
@@ -91,11 +94,24 @@ export function projectVersion(project: Project, ids: string[]) {
   return current
 }
 
-export function pendingColumns(project: Project, table: string, version: number) {
-  return new Set(project.steps.filter(step => step.to > version).flatMap(step => step.add[table] ?? []))
+export function projectColumns(project: Project, table: Project['tables'][number], version: number) {
+  // 某一版的列集合由下一次修改这张表时保存的 before 确定。
+  const next = project.steps.find(step => step.to > version && Object.hasOwn(step.before, table.table))
+  return next ? next.before[table.table] : table.columns
 }
 
 const literal = (s: string) => "'" + s.replaceAll("'", "''") + "'"
+const statements = (step: ProjectMigration, pg: boolean) =>
+  step.sql.map(item => typeof item === 'string' ? item : pg ? item.postgres : item.sqlite)
+
+// 每个已执行的中间步骤都和数据一起提交。空库只记录当前结构的基线。
+export function upgradeSQL(step: ProjectMigration, pg: boolean) {
+  const id = literal(step.module + '.v' + step.to)
+  const clock = pg ? '(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP)*1000)::bigint' : 'unixepoch()*1000'
+  return [...statements(step, pg),
+    `INSERT INTO schema_migrations(id,name,applied_at) VALUES (${id},${literal(step.module)},${clock})`]
+}
+
 // 引导阶段先创建版本登记表。字段与当前版本在同一个事务中读取。
 export function projectInventory(pg: boolean) {
   const names = projects.flatMap(p => p.tables.map(t => literal(t.table))).join(',') || 'NULL'
@@ -110,17 +126,16 @@ export function projectPlan(inventory: Row[]) {
   const plans: ProjectMigration[] = []
   for (const project of projects) {
     const current = projectVersion(project, ids)
-    for (const {table,columns} of project.tables) {
-      const actual = new Set(inventory.filter(row => row.table_name === table).map(row => String(row.column_name)))
+    for (const table of project.tables) {
+      const actual = new Set(inventory.filter(row => row.table_name === table.table).map(row => String(row.column_name)))
       if (!current) {
-        requireMigration(!actual.size, '既有项目表缺少版本登记 ' + table)
+        requireMigration(!actual.size, '既有项目表缺少版本登记 ' + table.table)
         continue
       }
-      // 每个检查在任何 ALTER 之前完成。禁止因缺列重放旧升级，也不接管来源不明的列。
-      const pending = pendingColumns(project, table, current)
-      for (const field of columns) requireMigration(actual.has(field) !== pending.has(field),
-        '项目字段与版本不符 ' + table + '.' + field)
-      requireMigration(actual.size === columns.length - pending.size, '项目表含未登记字段 ' + table)
+      const expected = projectColumns(project, table, current)
+      for (const field of expected) requireMigration(actual.has(field),
+        '项目字段与版本不符 ' + table.table + '.' + field)
+      requireMigration(actual.size === expected.length, '项目表含未登记字段 ' + table.table)
     }
     if (current) plans.push(...project.steps.filter(step => step.to > current))
   }
@@ -141,7 +156,9 @@ export async function inspectMigrations(rows: Reader, pg: boolean) {
   const history = current.has('schema_migrations')
     ? await rows(sql`SELECT id,name,applied_at FROM schema_migrations ORDER BY id`) : []
   const applied = history.map(row => ({ id: String(row.id), name: String(row.name), appliedAt: Number(row.applied_at) }))
-  for (const project of projects) projectVersion(project, applied.map(step => step.id))
+  const projectFields = Object.fromEntries(projects.flatMap(project => project.tables.map(({table}) =>
+    [table, [...(current.get(table) ?? [])]])))
+  projectPlan([...fields, ...applied.map(({id}) => ({table_name:null, column_name:id}))])
   const invalid = await rows(sql.raw(indexDrift(pg)))
   const pending = []
   for (const { id, name, tables } of migrations) {
@@ -153,9 +170,10 @@ export async function inspectMigrations(rows: Reader, pg: boolean) {
     if (missingTables.length || missingColumns.length || invalidIndexes.length || !applied.some(row => row.id === id)) {
       const project = projects.find(p => id === p.module + '.v' + p.version)
       const current = project && projectVersion(project, applied.map(step => step.id))
-      const upgrades = current && project ? project.steps.filter(step => step.to > current) : []
+      const upgrades = current && project ? project.steps.filter(step => step.to > current)
+        .map(step => ({module:step.module, to:step.to, sql:statements(step,pg)})) : []
       pending.push({ id, name, missingTables, missingColumns, ...(invalidIndexes.length && { invalidIndexes }), ...(upgrades.length && { upgrades }) })
     }
   }
-  return { applied, pending, known: migrations.length }
+  return { applied, pending, known: migrations.length, projectFields }
 }

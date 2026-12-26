@@ -2,9 +2,9 @@ import type { Pool } from 'pg'
 import { extensions } from './extensions.ts'
 import { PgDialect, getTableConfig } from 'drizzle-orm/pg-core'
 import { drizzle as postgres } from 'drizzle-orm/node-postgres'
-import { compileUpgrades, createDDL, historyStatement, ensureEnvMode, insertMeta, read, version, onConnect, type EnvMode, type SchemaAction } from './bootstrap.ts'
+import { createDDL, historyStatement, ensureEnvMode, insertMeta, read, version, onConnect, type EnvMode, type SchemaAction } from './bootstrap.ts'
 import { indexDrift } from './indexes.ts'
-import { MigrationError, migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationPG } from './migrations.ts'
+import { MigrationError, migrations, projects, projectInventory, projectPlan, upgradeSQL, probes, migrationValues, recordMigrationPG } from './migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, validate, type Reader, type Unit, type Writes } from './runtime.ts'
 import * as pg from './schema.pg.ts'
 
@@ -24,13 +24,14 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
     if (projects.length) {
       await client.query(historyStatement(ddl))
       const existing = await client.query(projectInventory(true))
-      const upgrades = projectPlan(existing.rows).flatMap(upgradePostgres)
+      const upgrades = projectPlan(existing.rows).flatMap(step => upgradeSQL(step, true))
       if (upgrades.length) await client.query(upgrades.join(';\n'))
     }
     await client.query([...ddl, ...probes].join(';\n'))
     const [invalid] = (await client.query(indexDrift(true))).rows
     if (invalid) throw new MigrationError('索引与定义不符 ' + invalid.idx)
     for (const step of migrations) await client.query(recordMigrationPG, [...migrationValues(step)])
+    if (projects.length) projectPlan((await client.query(projectInventory(true))).rows)
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK')
@@ -41,7 +42,6 @@ export async function bootstrapPostgres(pool: Pool, mode: EnvMode, [meta, ...ddl
 }
 
 const postgresTables = Object.values(pg).map(getTableConfig)
-const upgradePostgres = compileUpgrades(postgresTables)
 const postgresDDL = createDDL(postgresTables, new PgDialect())
 postgresDDL.push(...extensions.flatMap(ext => ext.postgres ?? []))
 

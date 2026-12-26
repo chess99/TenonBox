@@ -70,8 +70,9 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
           TEST_AUTH_POSTGRES: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
-      - run: node scripts/generate-schema.mjs --check
       - run: node tests/project-module.mjs
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
       - name: Local Hyperdrive → PostgreSQL
         run: |
           psql "$PGADMIN" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tenon_gate_worker'

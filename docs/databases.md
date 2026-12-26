@@ -39,17 +39,41 @@ npm run db -- status
 
 ### 项目自有表的增量迁移
 
-项目表从版本 1 开始。在 `src/platform/db/project.sqlite.ts` 中定义表，也可从子目录重导出。给已有的 `reviews` 表增加可选摘要和默认 0 的置顶标记时，先把 `src/contracts/project.json` 对应模块的 `version` 提升到 2，更新表定义，再在 `src/platform/db/project.migrations.ts` 追加一步。
+项目表从版本 1 开始。新库直接按当前 Drizzle 定义建立最新结构，无需执行旧数据的回填。已上线的库按版本依次运行固定 SQL，后续改动 Drizzle 默认值不会改写过去的升级。
+
+1. 在改动前执行 `npm run db -- status`。保存 `projectFields` 中本次涉及表的数据库列名，备份数据库，在隔离副本上演练。
+2. 编辑 `src/platform/db/project.sqlite.ts`，将 `src/contracts/project.json` 中相应模块的 `version` 增加 1。在 [project.migrations.ts](../src/platform/db/project.migrations.ts) 追加一步。
+3. 执行 `npm run db:generate` 和 `npm run check:arch`，把生成的 PG 定义与增量 SQL 一起提交。已发布步骤只追加，不原地修改。
+4. 在目标库使用 `npm run db -- migrate --dry-run` 核对版本和本方言的待执行语句。停写、备份后执行 `npm run db -- migrate`，再查 `status` 和业务记录。生产 Worker 连接 D1 的流程见下一节。
+
+[评价模块验收](../tests/project-module.mjs) 从版本 1 的 `message` 列升级到 `body`，为原记录补摘要，再增加置顶标记。
 
 ```ts
 export const projectMigrations: readonly ProjectMigration[] = [
-  { module: 'reviews', to: 2, add: { reviews: ['summary', 'pinned'] } },
+  {
+    module: 'reviews', to: 2,
+    before: { reviews: ['id', 'workspace_id', 'user_id', 'message', 'created_at'] },
+    sql: [
+      'ALTER TABLE reviews RENAME COLUMN message TO body',
+      'ALTER TABLE reviews ADD COLUMN summary text',
+      'UPDATE reviews SET summary = substr(body, 1, 20)',
+    ],
+  },
+  {
+    module: 'reviews', to: 3,
+    before: { reviews: ['id', 'workspace_id', 'user_id', 'body', 'created_at', 'summary'] },
+    sql: [{
+      sqlite: 'ALTER TABLE reviews ADD COLUMN pinned integer NOT NULL DEFAULT 0',
+      postgres: 'ALTER TABLE reviews ADD COLUMN pinned boolean NOT NULL DEFAULT false',
+    }],
+  },
 ]
 ```
 
-`add` 使用数据库表名和列名，支持模块自身已有表的普通可空列，以及带常量字符串、布尔或零默认值的非空列。列类型来自当前方言的表定义。涉及表级检查、主外键变更、列重命名、删除、类型转换或历史数据重算时，需单独设计、备份和演练原生迁移。保留从版本 2 开始的每个递增步骤。
-
-运行 `node scripts/generate-schema.mjs` 生成 PostgreSQL 定义。先在副本运行 `npm run db -- migrate --dry-run` 核对计划，再执行迁移。SQLite、PostgreSQL 和 Turso 在事务内复核来源版本、执行新增列、验证字段并登记版本。任何一步失败都会回滚。空库直接创建最新版，打开已升级的库不会重放旧步骤。
+- `before` 只列出字段发生变化的自有表，每张表列出变更前的全部数据库列名。新增表填空数组，纯数据更新可填空对象。SQL 由开发者编写和评审，作用范围应限制在本业务。
+- 每项写一条不含分号的 SQL。SQLite、D1 和 Turso 使用 `sqlite` 语句。PostgreSQL 与 Hyperdrive 使用 `postgres`。共用语句直接写字符串。由迁移运行器管理事务、版本登记和回滚，不在 SQL 中写事务控制指令。
+- 运行前校验来源版本和实际字段，执行后核对新结构。SQLite、PostgreSQL、Turso 的版本和数据在同一事务内提交。D1 逐版使用原子批次。重复执行不会重做已完成的步骤。涉及约束、类型、删表或大规模重算时，要先核对两种方言的真实行为与平台限制。列名校验无法证明数据语义正确。
+- 多次发布期间的初始化数据应由当前应用提供。需要给现有站点补齐商品或邀请信息时，使用下文的显式回填命令。
 
 ### D1 部署
 
@@ -66,7 +90,7 @@ npx wrangler d1 execute DB --remote --file ../private/d1-schema.sql
 
 ### 维护内置结构
 
-核心表在 `src/platform/db/core.sqlite.ts`，可选功能的表和增量迁移在 `src/modules/<模块>/schema.sqlite.ts` 与 `migrations.ts`。表定义统一使用 `columns.sqlite.ts` 提供的构建器。改动后运行 `node scripts/generate-schema.mjs` 生成对应的 PG 类型与方言注册表，运行 `node scripts/generate-schema.mjs --check` 核对同步。PG 时间、布尔值和 Better Auth 日期字段由对应的方言构建器映射。
+核心表在 `src/platform/db/core.sqlite.ts`，可选功能的表和增量迁移在 `src/modules/<模块>/schema.sqlite.ts` 与 `migrations.ts`。表定义统一使用 `columns.sqlite.ts` 提供的构建器。改动后运行 `npm run db:generate` 生成对应的 PG 类型与方言注册表，`npm run check:arch` 核对同步。PG 时间、布尔值和 Better Auth 日期字段由对应的方言构建器映射。
 
 ## 事务与数据边界
 

@@ -5,6 +5,7 @@ import ts from 'typescript'
 import { getTableName } from 'drizzle-orm'
 import { getTableConfig as sqliteConfig } from 'drizzle-orm/sqlite-core'
 import { getTableConfig as pgConfig } from 'drizzle-orm/pg-core'
+import { generateSchema } from './generate-schema.mjs'
 import { checkMessages } from './check-messages.mjs'
 import { projectModules } from '../src/contracts/project.ts'
 import { core, catalog as modules } from '../src/contracts/modules.ts'
@@ -141,7 +142,11 @@ trace('src/platform/worker-cron.ts')
 trace('src/platform/db/runtime.ts')
 
 // 加载真实注册表和方言元数据前先完成静态检查，避免执行违规导入。
-if (!errors.length) await checkModules()
+if (!errors.length) {
+  try { generateSchema(process.cwd(), true) }
+  catch (error) { fail('src/platform/db/schema.pg.ts',1,error.message) }
+  await checkModules()
+}
 if (errors.length) {
   console.error(errors.join('\n'))
   process.exitCode = 1

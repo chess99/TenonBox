@@ -22,7 +22,7 @@ const node = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, encod
 const files = {
   'src/contracts/project.json': JSON.stringify({
     reviews: {
-      version: 2, deps: ['support'], routes: ['/reviews'], tables: ['reviews'],
+      version: 3, deps: ['support'], routes: ['/reviews'], tables: ['reviews'],
       publicPages:[{path:'/reviews',title:['评价','Reviews'],description:['全部公开评价','Published reviews']}],
       delegations:[{operation:'review.list',section:'reviews',label:['读取全部评价','Read all reviews']}],
       lists:['review.list'],
@@ -79,7 +79,19 @@ export const projectStores: ModuleStore[] = [{
   'src/platform/db/project.sqlite.ts': `export * from './reviews/feedback.sqlite.ts'\n`,
   'src/platform/db/project.migrations.ts': `import type { ProjectMigration } from './migrations.ts'
 export const projectMigrations: readonly ProjectMigration[] = [
-  {module:'reviews', to:2, add:{reviews:['summary','pinned']}},
+  {
+    module:'reviews', to:2,
+    before:{reviews:['id','workspace_id','user_id','message','created_at']},
+    sql:['ALTER TABLE reviews RENAME COLUMN message TO body',
+      'ALTER TABLE reviews ADD COLUMN summary text',
+      'UPDATE reviews SET summary = substr(body, 1, 20)'],
+  },
+  {
+    module:'reviews', to:3,
+    before:{reviews:['id','workspace_id','user_id','body','created_at','summary']},
+    sql:[{sqlite:'ALTER TABLE reviews ADD COLUMN pinned integer NOT NULL DEFAULT 0',
+          postgres:'ALTER TABLE reviews ADD COLUMN pinned boolean NOT NULL DEFAULT false'}],
+  },
 ]
 `,
   'src/ui/project.ts': `import { createElement } from 'react'
@@ -189,7 +201,7 @@ async function exercise() {
     assert.equal(state.reviews.length, 1)
     assert.equal(state.reviews[0].user_id, member.user.id)
     assert.equal(state.reviews[0].workspace_id, state.workspaces.find(w => w.owner_user_id === member.user.id).id)
-    assert(state.schema_migrations.some(m => m.id === 'reviews.v2'))
+    assert(state.schema_migrations.some(m => m.id === 'reviews.v3'))
     const { Selection } = await load('src/platform/db/select.ts')
     const { readOnly } = await load('src/platform/db/repo.ts')
     const selected = await readOnly(db, repo => new Selection(repo, db).owned('reviews', sql`WHERE id=${id}`, sql`body`))
@@ -218,6 +230,77 @@ async function exercise() {
 }
 
 // 用真实的 v1 库测试逐列升级、重复打开、回滚、降级和 D1 的部署前置条件。
+// 先用当前空库建表，再还原 v1 表，保证每次只操作本次测试创建的隔离数据库。
+const previous = [
+  "INSERT INTO users(id,email,name,verified,created_at) VALUES('u','u@example.test','Tester',true,1)",
+  "INSERT INTO workspaces(id,name,kind,owner_user_id,created_at) VALUES('w','Tester','personal','u',1)",
+  "INSERT INTO reviews(id,user_id,workspace_id,body,created_at) VALUES('r','u','w','first',1)",
+  'ALTER TABLE reviews DROP COLUMN summary',
+  'ALTER TABLE reviews DROP COLUMN pinned',
+  'ALTER TABLE reviews RENAME COLUMN body TO message',
+  "UPDATE schema_migrations SET id='reviews.v1' WHERE id='reviews.v3'",
+]
+const upgraded = 'SELECT body,summary,pinned FROM reviews'
+
+async function runtimeUpgrades() {
+  // Windows 上原生 libSQL 可能保持文件映射，子进程结束后再清理整个隔离目录。
+  node(root,'--input-type=module','--eval',`
+    import assert from 'node:assert/strict'
+    import {connectLibsql, openTurso} from './src/platform/turso.ts'
+    const db = await connectLibsql('file:review-upgrade.db')
+    try {
+      await openTurso(db,'sandbox')
+      for (const statement of ${JSON.stringify(previous)}) await db.execute(statement)
+      await openTurso(db,'sandbox')
+      await openTurso(db,'sandbox','verify')
+      const [row] = (await db.execute(${JSON.stringify(upgraded)})).rows
+      assert.deepEqual({...row},{body:'first',summary:'first',pinned:0})
+    } finally { db.close() }
+  `)
+  const {localD1} = await load('tests/local-d1.ts')
+  const {bootstrapD1, verifyD1, d1Upgrade} = await load('src/platform/db/bootstrap.ts')
+  const proxy = await localD1(), db = proxy.env.DB
+  try {
+    await bootstrapD1(db,'production')
+    await db.batch(previous.map(q => db.prepare(q)))
+    await assert.rejects(verifyD1(db,'production'))
+    const run = (to) => db.batch(d1Upgrade('production','reviews',to).trim().split(';').filter(s => s.trim()).map(s => db.prepare(s)))
+    await assert.rejects(run(3))
+    await run(2)
+    await assert.rejects(run(2))
+    await run(3)
+    await verifyD1(db,'production')
+    assert.deepEqual({...await db.prepare(upgraded).first()},{body:'first',summary:'first',pinned:0})
+  } finally { await proxy.dispose() }
+
+  if (!process.env.TEST_POSTGRES_URL) {
+    console.log('未设置 TEST_POSTGRES_URL，跳过 PostgreSQL 项目增量检查。')
+    return
+  }
+  const {Pool} = await import('pg')
+  const {openPostgres} = await load('src/platform/db/runtime.pg.ts')
+  const schema = 'reviews_' + randomUUID().replaceAll('-','')
+  const connectionString = process.env.TEST_POSTGRES_URL
+  const admin = new Pool({connectionString})
+  const pool = new Pool({connectionString, options:'-c search_path=' + schema})
+  try {
+    await admin.query('CREATE SCHEMA ' + schema)
+    try {
+      assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, schema)
+      await openPostgres(pool,'production','migrate')
+      for (const statement of previous) await pool.query(statement)
+      await assert.rejects(openPostgres(pool,'production','verify'))
+      await openPostgres(pool,'production','migrate')
+      await openPostgres(pool,'production','verify')
+      assert.deepEqual((await pool.query(upgraded)).rows[0],{body:'first',summary:'first',pinned:false})
+    } finally {
+      await pool.end()
+      await admin.query('DROP SCHEMA ' + schema + ' CASCADE')
+    }
+  } finally { await admin.end() }
+  console.log('PostgreSQL 隔离 schema 的逐版升级和生产只读启动已通过。')
+}
+
 async function upgrades() {
   const { bootstrapSQLite } = await load('src/platform/db/bootstrap.node.ts')
   const { d1Schema, d1Upgrade } = await load('src/platform/db/bootstrap.ts')
@@ -232,36 +315,41 @@ async function upgrades() {
     }
     try {
       boot()
-      db.exec(`INSERT INTO users(id,email,name,verified,created_at) VALUES('u','u@example.test','Tester',1,1);
-        INSERT INTO workspaces(id,name,kind,owner_user_id,created_at) VALUES('w','Tester','personal','u',1);
-        INSERT INTO reviews(id,user_id,workspace_id,body,created_at) VALUES('r','u','w','first',1);
-        ALTER TABLE reviews DROP COLUMN summary;
-        ALTER TABLE reviews DROP COLUMN pinned;
-        UPDATE schema_migrations SET id='reviews.v1' WHERE id='reviews.v2';`)
+      db.exec(previous.join(';\n'))
       const status = await inspectMigrations(run, false)
-      assert.deepEqual(status.pending.map(m => m.upgrades),
-        [[{module:'reviews',to:2,add:{reviews:['summary','pinned']}}]])
+      assert.deepEqual(status.pending.map(m => m.upgrades.map(v => v.to)), [[2,3]])
+      assert(status.pending[0].upgrades[1].sql[0].includes('integer NOT NULL DEFAULT 0'))
+      assert(status.projectFields.reviews.includes('message'))
+      db.exec('ALTER TABLE reviews ADD COLUMN drift TEXT')
+      assert.throws(boot)
+      db.exec('ALTER TABLE reviews DROP COLUMN drift')
       if (worker) {
         assert.throws(boot)
         assert.throws(() => db.exec(d1Upgrade('production','reviews',2)))
         const migration = d1Upgrade('sandbox','reviews',2)
+        assert.throws(() => db.exec(d1Upgrade('sandbox','reviews',3)))
         db.exec(migration)
         assert.throws(() => db.exec(migration))
+        assert.equal(db.prepare('SELECT summary FROM reviews').get().summary,'first')
+        db.exec(d1Upgrade('sandbox','reviews',3))
       } else {
         // 故意让最后一步字段探测失败，之前的 ALTER TABLE 必须随事务回滚。
         db.exec('ALTER TABLE users DROP COLUMN avatar_digest')
         assert.throws(boot, /avatar_digest/)
         assert.equal(db.prepare("SELECT 1 FROM pragma_table_info('reviews') WHERE name='pinned'").get(),undefined)
         assert.equal(db.prepare("SELECT 1 FROM schema_migrations WHERE id='reviews.v2'").get(),undefined)
+        assert.equal(db.prepare('SELECT message FROM reviews').get().message,'first')
         db.exec('ALTER TABLE users ADD COLUMN avatar_digest TEXT')
       }
       boot()
       boot()
-      assert.deepEqual({...db.prepare('SELECT body,summary,pinned FROM reviews').get()}, {body:'first',summary:null,pinned:0})
+      assert.deepEqual({...db.prepare('SELECT body,summary,pinned FROM reviews').get()}, {body:'first',summary:'first',pinned:0})
       assert.deepEqual((await inspectMigrations(run, false)).pending, [])
-      db.exec("INSERT INTO schema_migrations VALUES ('reviews.v3','future',0)")
+      assert.deepEqual(db.prepare("SELECT id FROM schema_migrations WHERE id LIKE 'reviews.%' ORDER BY id").all()
+        .map(r=>r.id),['reviews.v1','reviews.v2','reviews.v3'])
+      db.exec("INSERT INTO schema_migrations VALUES ('reviews.v4','future',0)")
       assert.throws(boot)
-      db.exec("DELETE FROM schema_migrations WHERE id='reviews.v3'; ALTER TABLE reviews DROP COLUMN summary")
+      db.exec("DELETE FROM schema_migrations WHERE id='reviews.v4'; ALTER TABLE reviews DROP COLUMN summary")
       assert.throws(boot)
     } finally { db.close() }
   }
@@ -311,6 +399,7 @@ export const Route = createFileRoute('/{-$locale}/reviews')({
   node(root, '--test', '--test-name-pattern=两种方言', 'src/platform/db/schema.test.ts')
   await exercise()
   await upgrades()
+  await runtimeUpgrades()
   console.log('评价模块通过双语公开页、筛选、委派、权限、幂等、审计、OpenAPI、MCP、备份恢复和增量迁移检查。')
 } finally {
   const target = realpathSync(root)

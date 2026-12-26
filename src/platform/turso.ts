@@ -1,9 +1,9 @@
 import { createClient, type Client, type Config, type InStatement, type ResultSet, type Transaction } from '@libsql/client/http'
 import { drizzle } from 'drizzle-orm/libsql/http'
 import type { SQL } from 'drizzle-orm'
-import { ensureEnvMode, historyDDL, upgradeSQLite, metaDDL, read, seed, sqliteDDL, version, onConnect, verifySQLite, type SchemaAction, type EnvMode } from './db/bootstrap.ts'
+import { ensureEnvMode, historyDDL, metaDDL, read, seed, sqliteDDL, version, onConnect, verifySQLite, type SchemaAction, type EnvMode } from './db/bootstrap.ts'
 import { indexDrift } from './db/indexes.ts'
-import { MigrationError, migrations, projects, projectInventory, projectPlan, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
+import { MigrationError, migrations, projects, projectInventory, projectPlan, upgradeSQL, probes, migrationValues, recordMigrationSQL } from './db/migrations.ts'
 import { checkChanges, extendedSchema, hit, prune, sqliteQuery, validate, type Reader, type Writes, type Unit } from './db/runtime.ts'
 import * as schema from './db/schema.sqlite.ts'
 
@@ -49,13 +49,14 @@ async function initialize(client: Client, mode: EnvMode) {
     ensureEnvMode(mode, records(meta)[0])
     if (projects.length) {
       await tx.execute(historyDDL)
-      const upgrades = projectPlan(records(await tx.execute(projectInventory(false)))).flatMap(upgradeSQLite)
+      const upgrades = projectPlan(records(await tx.execute(projectInventory(false)))).flatMap(step => upgradeSQL(step, false))
       if (upgrades.length) await tx.batch(upgrades)
     }
     await tx.batch(sqliteDDL)
     const [invalid] = records(await tx.execute(indexDrift(false)))
     if (invalid) throw new MigrationError('索引与定义不符 ' + invalid.idx)
     await tx.batch([...probes, ...migrations.map(m => ({ sql: recordMigrationSQL, args: [...migrationValues(m)] }))])
+    if (projects.length) projectPlan(records(await tx.execute(projectInventory(false))))
     await tx.commit()
   } finally { tx.close() }
 }

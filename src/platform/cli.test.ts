@@ -176,6 +176,7 @@ test('可以直接新增或改名源码和文档，仍检查跨层导入、驱�
   assert.equal(drift.status, 1)
   assert.match(drift.stderr, /SQLite 表 无对应实现 absent/)
   assert.match(drift.stderr, /操作 无对应实现 post\.missing/)
+  assert.match(drift.stderr, /db:generate/)
   assert.match(drift.stderr, /方言列 无对应实现 reviews\.user_id/)
   assert.match(drift.stderr, /外键缺少模块依赖.*credit_batches/)
   writeFileSync(manifest, original)

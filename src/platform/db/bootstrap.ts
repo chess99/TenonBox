@@ -5,7 +5,7 @@ import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { HttpError } from '../storage.ts'
 import { extensions } from './extensions.ts'
 import { migrations, probes, migrationValues, recordMigrationSQL, version, projects, projectInventory,
-  projectPlan, pendingColumns, requireMigration, type Project, type ProjectMigration } from './migrations.ts'
+  projectPlan, projectColumns, upgradeSQL, requireMigration, type Project } from './migrations.ts'
 import { indexDrift } from './indexes.ts'
 import * as sqlite from './schema.sqlite.ts'
 
@@ -73,32 +73,7 @@ export function historyStatement(ddl: string[]) {
   return statement
 }
 
-export function compileUpgrades(configs: TableConfig[]) {
-  const compiled = new Map<ProjectMigration, string[]>()
-  for (const { steps } of projects) for (const step of steps) {
-    const statements: string[] = []
-    for (const [name, fields] of Object.entries(step.add)) {
-      const table = configs.find(t => t.name === name)
-      requireMigration(table, '项目表不存在 ' + name)
-      for (const field of fields) {
-        const column = table.columns.find(c => c.name === field)
-        requireMigration(column && !column.primary && !column.generated && !column.isUnique &&
-          (!column.notNull || column.default !== undefined) &&
-          !table.primaryKeys.some(k => k.columns.some(c => c.name === field)) &&
-          !table.foreignKeys.some(k => k.reference().columns.some(c => c.name === field)) &&
-          !table.checks.length && !table.uniqueConstraints.length &&
-          ['text','integer','bigint','boolean'].includes(column.getSQLType()),
-          '项目增量仅支持普通可空列或带常量默认值的列，含表级检查或关联约束的表需显式重建 ' + name + '.' + field)
-        statements.push('ALTER TABLE ' + quote(name) + ' ADD COLUMN ' + columnDdl(column))
-      }
-    }
-    compiled.set(step, statements)
-  }
-  return (step: ProjectMigration) => compiled.get(step)!
-}
-
 const sqliteTables = Object.values(sqlite).map(getTableConfig)
-export const upgradeSQLite = compileUpgrades(sqliteTables)
 export const [metaDDL, ...sqliteDDL] = createDDL(sqliteTables)
 export const historyDDL = historyStatement(sqliteDDL)
 sqliteDDL.push(...extensions.flatMap(ext => Object.values(ext.sqlite ?? {})))
@@ -145,10 +120,10 @@ function d1ProjectReady(project: Project, target: number) {
       AND (CAST(substr(id,length(${prefix})+1) AS INTEGER)>${target}
       OR CAST(substr(id,length(${prefix})+1) AS INTEGER)<=0
       OR id<>${prefix} || CAST(substr(id,length(${prefix})+1) AS INTEGER)))`
-  const checks = project.tables.map(({table, columns}) => {
-    const added = pendingColumns(project, table, target)
-    const fields = columns.filter(c => !added.has(c)).map(literal)
-    const source = `pragma_table_info(${literal(table)})`
+  const checks = project.tables.map(table => {
+    const fields = projectColumns(project, table, target).map(literal)
+    const source = `pragma_table_info(${literal(table.table)})`
+    if (!fields.length) return 'NOT EXISTS(SELECT 1 FROM ' + source + ')'
     return `(SELECT count(*)=${fields.length} AND count(CASE WHEN name IN (${fields.join(',')}) THEN 1 END)=${fields.length} FROM ${source})`
   })
   return [history, ...checks].join(' AND ')
@@ -189,16 +164,19 @@ function deploymentGuard(mode: EnvMode, test: string) {
   return `${insertMeta} SELECT 2, ${literal(mode)}, ${version}, 0 WHERE NOT (${test})`
 }
 
-export function d1Upgrade(mode: EnvMode, module: string, to: number) {
+function d1Step(mode: EnvMode, module: string, to: number) {
   const project = projects.find(p => p.module === module)
   const step = project?.steps.find(s => s.to === to)
   requireMigration(project && step, '未知项目升级步骤')
   return [
     deploymentGuard(mode, `EXISTS(SELECT 1 FROM tenon_meta WHERE id=1 AND env_mode=${literal(mode)} AND schema_version=${version}) AND ${d1ProjectReady(project,to - 1)}`),
-    ...upgradeSQLite(step),
-    `INSERT INTO schema_migrations(id,name,applied_at) VALUES (${literal(module + '.v' + to)},${literal(module)},unixepoch()*1000)`,
+    ...upgradeSQL(step, false),
     deploymentGuard(mode, d1ProjectReady(project,to)),
-  ].join(';\n') + ';\n'
+  ]
+}
+
+export function d1Upgrade(mode: EnvMode, module: string, to: number) {
+  return d1Step(mode, module, to).join(';\n') + ';\n'
 }
 
 // 交由 Wrangler 在部署阶段执行。环境不符时由 CHECK 约束中止，避免接管已有库。
@@ -231,7 +209,7 @@ export async function bootstrapD1(db: D1Database, mode: EnvMode) {
   if (projects.length) {
     await db.prepare(historyDDL).run()
     const existing = await db.prepare(projectInventory(false)).all()
-    upgrades.push(...projectPlan(existing.results).flatMap(upgradeSQLite))
+    upgrades.push(...projectPlan(existing.results).flatMap(step => d1Step(mode,step.module,step.to)))
   }
   // 结构、字段校验和版本记录在同一批内提交，任一语句失败都不留下半完成的变更。
   await db.batch([...[...upgrades, ...d1DDL, ...probes, deploymentGuard(mode, indexGuard)].map(query => db.prepare(query)),

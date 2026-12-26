@@ -15,7 +15,7 @@
 - 修改可选业务先找 `src/modules/<模块名>/`。模块根目录接入各层注册表，`domain/` 放业务规则，`platform/` 放服务端实现，`providers/` 放服务商适配，`ui/` 放界面，`contracts/` 放专属契约。单测与实现放在同一层。核心能力和跨模块共享实现放在 `src/` 下的对应层。详见[模块边界](docs/product.md#模块边界)。
 - 新增操作先明确输入、所有者、读写、审批与重复请求的结果。用匿名、普通用户、管理员和令牌做正反测试并更新接口约定。服务端检查授权、HTTP 请求和外部回执，审批执行时复核当前权限。正式模式禁止模拟服务。事务可能重试，内部不得发邮件、请求服务商或写文件。支付以验签且与订单匹配的服务端回执为准。
 - `src/ui` 放公共页面和交互，`src/components/ui` 放无业务状态的基础组件，`src/routes` 接入 Start 路由。对外页面只写帮助用户完成任务的文案；维护说明用中文，放开发文档。
-- 新增源码、测试和文档直接放入相应目录。业务操作、表、依赖和受开关控制的路由在 `src/contracts/modules.ts` 声明。改动 SQLite 表结构后执行 `node scripts/generate-schema.mjs` 更新 PostgreSQL 定义。路由树由 Start 维护。
+- 新增源码、测试和文档直接放入相应目录。业务操作、表、依赖和受开关控制的路由在 `src/contracts/modules.ts` 声明。改动 SQLite 表结构后执行 `npm run db:generate` 更新 PostgreSQL 定义。路由树由 Start 维护。
 
 ## 二次开发与发布
 

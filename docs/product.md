@@ -27,7 +27,7 @@
 | 购买和消耗 | [初始套餐](../src/site/catalog.ts)、[定价页](../src/site/Pricing.tsx) | 价格以分计。新站首次开户播种，已有站点通过管理后台修改。关闭计费时保存免费，买断站按会员权益校验 |
 | 验收 | [单测](../src/platform/project.test.ts)、[浏览器流程](../tests/launch.spec.ts) | 覆盖访客下载、数据隔离、幂等、并发、恢复和删除 |
 
-要换成自己的工具，先改首页、导航和对应路由。将图片业务的三项操作及表登记替换为自己的 [project.json](../src/contracts/project.json)，同步调整 `projectDomain`、`ProjectState`、`projectStores`、表定义和测试。若只做静态页，可把项目清单设为 `{}`，项目状态设为 `Record<never, never>`，两个注册数组设为空数组，项目表文件保留 `export {}`。运行 `node scripts/generate-schema.mjs` 和 `npm run check:arch`。新库按当前结构初始化，已有业务数据须先导出并安排显式迁移。
+要换成自己的工具，先改首页、导航和对应路由。将图片业务的三项操作及表登记替换为自己的 [project.json](../src/contracts/project.json)，同步调整 `projectDomain`、`ProjectState`、`projectStores`、表定义和测试。若只做静态页，可把项目清单设为 `{}`，项目状态设为 `Record<never, never>`，两个注册数组设为空数组，项目表文件保留 `export {}`。运行 `npm run db:generate` 和 `npm run check:arch`。新库按当前结构初始化，已有业务数据须先导出并安排显式迁移。
 
 ## 功能开关
 
@@ -94,8 +94,8 @@
 | `src/platform/project.ts` | 在 `projectStores` 注册同名 `ModuleStore`。`prepare` 按授权主体选取所需记录，`bind` 声明保存规则，`persist` 可提交显式 SQL |
 | `src/ui/project.ts` | 有页面时加入 `projectUi`，在 `src/routes` 增加对应的双语文件路由 |
 | `src/platform/db/project.sqlite.ts` | 使用 `columns.sqlite.ts` 定义 Drizzle 表和约束 |
-| `src/platform/db/project.pg.ts` | 由 `node scripts/generate-schema.mjs` 递归生成并随项目提交 |
-| `src/platform/db/project.migrations.ts` | 按版本逐步登记自有表的新增列，详见[版本化迁移](databases.md#版本化迁移) |
+| `src/platform/db/project.pg.ts` | 由 `npm run db:generate` 递归生成并随项目提交 |
+| `src/platform/db/project.migrations.ts` | 按版本保存自有表变更前的列名和增量 SQL，详见[版本化迁移](databases.md#版本化迁移) |
 
 `ModuleStore.page` 按页面读取公开配置，`workspace` 只在已确认账户及工作区归属后运行。两者只对启用的模块生效。`creditHolds` 的超时和退款处理覆盖已停用的模块，以便结清历史预占。模块可用 `unit.registerWrites` 为自己的表登记写入顺序、插入条件或并发更新保护。每张表只接受一份策略。
 
