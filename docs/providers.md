@@ -29,6 +29,12 @@
 - PayPal 使用 Orders v2。订阅 CHECKOUT.ORDER.APPROVED、PAYMENT.CAPTURE.COMPLETED、PAYMENT.CAPTURE.REFUNDED。通过 PayPal 的验证接口核实 webhook 后，服务端按会话捕获支付，使用固定的 PayPal-Request-Id。退款需包含相关 capture_id，并查询实际捕获状态。
 - Stripe、PayPal、Creem、支付宝与微信支付的合资格已付订单可由已验证的站点管理员在「订单」详情办理原路全额退款；[国内通道](domestic.md)仅处理有原商户绑定、币种金额明确的人民币订单。PayPal 核对原订单及 Capture；Creem 核对原结账会话及交易，以含税实付金额为全退金额。发起前持久化唯一请求，响应丢失后先查单。只有渠道独立确认全退才处理本地权益。部分退款、争议、自动扣款失败后的催收和异常对账需由商户处理。拒审付费展示申请时在支付渠道全额退款，到账后系统下架并退回审批。结账时若产生额外税费，除上述 Creem 场景外，平台金额不符会拒绝入账。
 
+### Creem 退款被拒或等待确认
+
+订单详情区分提交回执和原交易的退款状态。Creem 明确提示可用余额不足时，先在[余额页](https://www.creem.io/dashboard/balances)查看可用金额。余额充足后，在[交易页](https://www.creem.io/dashboard/payments)确认没有已完成或在途退款，再由商户办理，回到本站点击「向 Creem 核对」。本站不会自动重发退款。等待处理、需人工操作或只收到提交成功回执时，原权益保持不变。
+
+连接中断、服务端错误或无法确认结果时，先核对原交易。管理员可在订单中查看已识别的原因、错误响应的 HTTP 状态和符合 UUID 格式的 Creem 追踪号。联系 Creem 支持时可提供追踪号。本站不保存错误原文。复查或签名通知确认全退后，订单改为已退款。
+
 ### Stripe 退款：商户核对与恢复
 
 仅支持直连商户、USD 和原渠道全额退款，不支持 Connect 或指定其他收款人。需允许读取当前账户、原 Checkout Session / 发票、PaymentIntent（含 Charge）和退款列表，以及创建退款。核对商户、模式、交易、币种和金额后才允许发起；订阅续费须能溯源至首次绑定与原发票。找不到历史凭据时不要猜测或补造。
