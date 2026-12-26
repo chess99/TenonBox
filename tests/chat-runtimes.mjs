@@ -56,11 +56,27 @@ async function open(){
     env:{...Object.fromEntries(f),...bindings,TENON_DATA_DIR:dir,HOST:'127.0.0.1',NITRO_HOST:'127.0.0.1',PORT:port,NITRO_PORT:port,NODE_ENV:'production'},windowsHide:true,stdio:['ignore','pipe','pipe']})
   closed=once(child,'close')
   let log='';for(const s of [child.stdout,child.stderr])s.on('data',b=>{log=(log+b).slice(-3000)})
-  for(let i=0;i<120;i++){assert.equal(child.exitCode,null,log);try{if((await call('state')).ok)return}catch{}await delay(200)}
+  for(let i=0;i<120;i++){
+    assert.equal(child.exitCode,null,log)
+    try {
+      const response=await call('state')
+      await response.body?.cancel()
+      if (response.ok) return
+    } catch {}
+    await delay(200)
+  }
   throw Error('Node startup failed '+log)
 }
-async function stop(){
-  if(child){child.kill();await closed;child=undefined}
+async function stop(interrupt=false){
+  if(child){
+    // POSIX 的 SIGTERM 会让运行时等待在途请求，有机会先超时结算。
+    // 中断场景只终止本用例创建的子进程，并等待它完全退出后再打开同一数据库。
+    const signal = interrupt ? 'SIGKILL' : 'SIGTERM'
+    child.kill(signal)
+    const [, received] = await closed
+    child=undefined
+    if (interrupt && process.platform !== 'win32') assert.equal(received,signal)
+  }
   if(mf){await mf.dispose();mf=undefined}
 }
 async function call(path,data,extra={}){
@@ -124,8 +140,12 @@ try{
   if(target==='node'){
     const lost=await send('interrupt process')
     await firstPartial(lost.taskId,'new turn after runtime restart');assert.equal(posts,2)
-    await stop();release();await open();await age(lost.taskId)
-    assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/);assert.equal(posts,2)
+    await stop(true)
+    release()
+    await open()
+    await age(lost.taskId)
+    for (let i=0;i<2;i++) assert.match(await (await watch(lost.taskId)).text(),/"status":"failed"/)
+    assert.equal(posts,2)
   }else{
     // Deterministic persisted claim from an interrupted worker (no upstream request for this fixture).
     const lost=await send('interrupted isolate'),db=await mf.getD1Database('DB')
