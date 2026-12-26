@@ -4,7 +4,7 @@ import { community } from './community.ts'
 import { requireItem, type Context, type DomainState } from './model.ts'
 import { adminView, workspace } from './view.ts'
 import { operation } from './operation.ts'
-import { domainModules } from './modules.gen.ts'
+import { domainModules } from './modules.ts'
 
 export { delegable } from './operation.ts'
 export { initial } from './model.ts'

@@ -21,7 +21,6 @@ function valid(entry: unknown): entry is ProjectModule {
     record(item) && typeof item.operation === 'string' && typeof item.section === 'string' && labels(item.label))
 }
 
-// CLI 可以从发行目录核对目标项目的依赖，无需加载目标目录中的可执行代码。
 export function parseProjectModules(value: unknown): Record<string, ProjectModule> {
   if (!record(value)) throw Error('src/contracts/project.json 必须是项目模块对象')
   const result: Record<string, ProjectModule> = {}
@@ -49,7 +48,7 @@ export function validateProjectDependencies(project: Record<string, ProjectModul
     if (builtins.includes(key)) throw Error('项目模块与内置模块重名 ' + key)
     for (const dep of spec.deps) {
       if (!Object.hasOwn(project, dep) && !features.includes(dep))
-        throw Error('项目模块 ' + key + ' 依赖 ' + dep + '，请先安装并启用该模块或调整项目依赖')
+        throw Error('项目模块 ' + key + ' 依赖 ' + dep + '，请先启用该模块或调整项目依赖')
     }
   }
 }

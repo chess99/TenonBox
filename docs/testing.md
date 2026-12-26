@@ -2,16 +2,16 @@
 
 `npm run typecheck` 在生成路由后检查 Node 和 Worker 两个入口。Worker 检查按 `tsconfig.worker.json` 建立 TypeScript 程序，并识别第三方类型声明间接引入的隐式 Node 全局，例如 `process` 和 `Buffer`。对象属性和同名局部变量不会被拒绝。
 
-`npm run check:arch` 检查模块依赖及分层、项目权限与列表声明、生成入口和独立升级基线。静态双语门禁覆盖平台、服务商、模块与领域中可提取的错误字面量、返回值和通知失败原因。动态用户输入、数据库约束和 CLI 诊断不参与翻译。单独运行 `node scripts/check-messages.mjs` 查看词条覆盖情况。
+`npm run check:arch` 检查模块依赖及分层、项目权限与列表声明、产品配置、路由和数据库结构。静态双语门禁覆盖平台、服务商、模块与领域中可提取的错误字面量、返回值和通知失败原因。动态用户输入、数据库约束和 CLI 诊断不参与翻译。单独运行 `node scripts/check-messages.mjs` 查看词条覆盖情况。
 
 
 验证目标是判断同一用户动作在不同入口和运行环境下是否产生同样的业务结果。所有测试都使用合成数据。不要在测试进程里配置商户凭据、生产数据库或真实通知地址。
 
-## 生成项目自测
+## 本地开发自测
 
 首次运行执行 `npm ci` 和 `npx playwright install chromium`。随后依次执行 `npm run check:arch`、`npm test`、`npm run build` 和 `npm run test:e2e`。只验证核心流程可执行 `npm run test:e2e -- tests/core.spec.ts`。测试服务每次使用新的本机沙盒目录。各浏览器文件可单独运行，共用测试管理员，可用 `TENON_E2E_ADMIN_PASS` 设置本次运行的沙盒口令。
 
-| 安装范围 | 单测与集成测试 | 浏览器场景 |
+| 功能 | 单测与集成测试 | 浏览器场景 |
 | --- | --- | --- |
 | 核心 | 领域权限、账户、会话、角色、通知投递、设置、存储、数据库与备份 | `core.spec.ts` 注册登录、公共页面、收件箱、账户设置、后台授权、语言和主题 |
 | billing | 订单、履约、支付渠道、并发记账和兑换 | `billing.spec.ts` 套餐与订单，`rights.spec.ts` 试用与兑换，`stripe-refund.spec.ts` 退款，`business-insights.spec.ts` 台账与报表 |
@@ -22,21 +22,23 @@
 | showcase | 投稿审核、支付履约和展示状态 | `showcase.spec.ts` 投稿和审核 |
 | affiliate | 佣金、提现、邀请码补齐及跨模块通知 | `affiliate.spec.ts` 推广和提现 |
 
-模块单测放在 `src/modules/<模块名>/` 下的相应实现层，浏览器场景保留在 `tests/`。两者均在 `src/contracts/modules.ts` 中随模块登记。`remove` 会移除相应文件，`disable` 保留文件，按功能开关跳过不适用的场景。表结构测试按安装清单核对，停用功能仍保留表。发行仓库另有 `src/platform/cli.test.ts`、`src/platform/jobs.test.ts`、`tests/acceptance.mjs`、`tests/matrix.mjs`、`tests/presets.mjs` 和 `tests/worker-payments.mjs`，生成项目不分发这些发行验收文件。
+模块单测放在 `src/modules/<模块名>/` 下的相应实现层，浏览器场景放在 `tests/`。功能开关决定哪些业务测试适用。表结构测试覆盖所有表，停用功能仍保留表。
 
-## 发行仓库发布前检查
+## 发布前检查
 
-使用 Node.js 22.22+（22 LTS）或 24.12+。从根目录执行 `npm ci`。准备 Playwright Chromium，或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。CI 单独运行裁剪矩阵。
+使用 Node.js 22.22+（22 LTS）或 24.12+。从根目录执行 `npm ci`。准备 Playwright Chromium，或设置 `PLAYWRIGHT_CHANNEL=chrome` 使用本机 Chrome。
 
 ```sh
+npm run doctor
 npm run check:arch
+npm run typecheck
 npm run build
 npm run build:worker
 npm test
 node tests/worker-payments.mjs
 node tests/matrix.mjs sqlite d1
 npm run test:e2e
-node tests/presets.mjs
+node tests/project-module.mjs
 node tests/start-gate.mjs node .output/server/index.mjs
 node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
 # 跨页面邀请、无脚本隐私表单、邮箱和模拟 OAuth 注册，全部在本机临时沙盒
@@ -48,13 +50,13 @@ git diff --check
 
 ## 架构检查
 
-`npm run check:arch` 检查领域层和前端层的导入、Workers 运行时与 Cron 等入口的本地依赖闭包、分发文件和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
+`npm run check:arch` 检查领域层和前端层的导入、Workers 运行时与 Cron 等入口的本地依赖闭包、模块契约和疑似泄露的私钥或令牌。类型导入、再导出和动态导入都参与检查。受检查的代码中，动态导入须使用可静态读取的路径字面量。凭据诊断只报告位置，不回显内容。
 
-发行仓库新增核心文件或发行专用验收脚本时更新 `cli/files.mjs`。在 `src/contracts/modules.ts` 中，用 `files` 登记模块内文件，`entries` 登记路由、CLI 和集成测试，`shared` 登记多模块共用文件。架构检查会拒绝目录与归属不符、清单重复和未声明的跨模块导入。完整发行检查统一的 Start 路由、两类运行时、7 个模块的表、操作与路由。完整发行的精确数量以架构门禁为准。生成项目按 `.tenonbox.json` 检查分发文件、指纹范围、模块依赖及功能开关。可自行增加文件、表、操作和路由，无需登记到发行清单。新增代码仍须遵守分层约束，两种数据库的表、列和外键须一致。门禁按 `src/contracts/modules.ts` 检查受管模块的实现、重复声明和跨模块外键。
+新增源码、测试或文档后直接运行检查。`src/contracts/modules.ts` 与 `src/contracts/project.json` 声明业务依赖、操作、受功能开关控制的路径和表。检查会核对跨模块导入、操作实现、重复声明、路由以及两种数据库的表、列与外键。
 
 ## 构建与首屏脚本
 
-`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行 Nitro Node 构建、类型和脚本预算检查，并核对启动文件。实际镜像构建由发行仓库 CI 的 Docker 任务执行。
+`src/platform/cli.test.ts` 按 `.dockerignore` 的包含和排除顺序在临时目录重建默认镜像的构建上下文，确认其中没有 CLI、适配器和测试文件。测试连接本机依赖，执行 Nitro Node 构建、类型和脚本预算检查，并核对启动文件。实际镜像构建由 CI 的 Docker 任务执行。
 
 `scripts/check-bundle.mjs` 从客户端入口递归解析静态导入和再导出，按文件去重，累计原始字节和逐文件 gzip 字节。动态导入只在页面实际预加载对应脚本时计入该页预算。
 
@@ -65,19 +67,14 @@ git diff --check
 
 公开页行为由 `tests/start-gate.mjs` 分别启动 Node 服务和本机 workerd 沙盒验证，不把 Node 渲染结果推定为 Worker 结果。
 
-## 预设与生命周期
+## 业务定制与开关
 
-`node tests/presets.mjs` 在 `.data/presets-*` 下生成项目，逐一核对模块源码与测试、依赖和锁文件、指纹清单、工作流及 CLI 更新计划，再运行架构检查。所有预设共用根入口；脚本只在本机空闲端口启动沙盒，结束时清理该次临时数据。
+`node tests/project-module.mjs` 在独立副本中增加评价业务、双语路由和嵌套表，验证权限、查询、迁移、MCP 和备份恢复。`src/platform/cli.test.ts` 还会在独立目录修改品牌和开关，验证停用时的首页回退、接口可见性与历史数据恢复。
 
-矩阵覆盖七种产品预设，以及纯内容站、最小项目加 AI、创作站去工单三种裁剪组合。可追加预设名运行单项，例如 `node tests/presets.mjs launch directory`。每个生成项目构建自己的路由树与 Nitro Node 产物，检查注册、SQLite 表、启用模块的实际写入、OpenAPI 和关闭模块的拒绝响应。最小项目加入自定义页面，停服加装计费与推广，再连接同一数据库验证旧账户购买、新用户返佣。另有测试核对定价和内容路由是否随模块增删。
+`node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。未验证真实商户或远端部署。
 
-`src/platform/cli.test.ts` 对 `sqlite`、`pg`、`d1` 三种目标逐一检查新工程只有一份锁文件、不含旧适配器、工作流对应 PostgreSQL 和 Workers 配置。升级用例保留用户文件，并核对发行基线不包含项目定制内容。
+### 数据库迁移回归
 
-发行验收 `node tests/worker-payments.mjs` 从本项目 Workers 配置读取实际入口、兼容日期及标志，在本地 workerd 中运行正式模式的结账路径，所有出网请求由合成商户截获。正确的 API 响应应能创建会话，307 跳往其他主机则必须中止。合成付款入账后，测试模拟商户已接受全额退款但响应丢失，销毁 workerd 并重新打开原 D1；核实只发出一次退款请求，查回成功才冲销积分和佣金，重复核对不会再记账。未验证真实商户或远端部署。
-
-### 升级与迁移回归
-
-- `inspect` 核对四类文件、修改和缺失路径。`upgrade check`、`upgrade plan` 和 `upgrade apply --dry-run` 应给出相同计划，不启动 npm。受管文本的独立改动自动合并，重叠改动整批停止，使用 `--resolved` 仅确认已经手工合并的冲突。初始文件和自建文件保持原样。应用后用 `upgrade verify` 核对格式 5 的清单和 `.tenonbox-base/` 内每份原文，校验目录中没有重复、缺失或过期的内容。
 - `src/platform/cli.test.ts` 核对新库预演不建表、版本首次登记、重复执行结果及缺失登记的只读预演。
 - `src/platform/db/schema.test.ts` 检查模块清单和双方言构建结果、结构漂移拒绝、D1 生产连接只读核验、触发器及跨工作区并发冲突。为 PostgreSQL 测试单独提供 `TEST_POSTGRES_URL`，身份与恢复回归还需指定本机测试库 `TEST_AUTH_POSTGRES`。
 
@@ -87,9 +84,9 @@ git diff --check
 
 数据库验收会启动独立服务进程。D1 使用 Wrangler 的本地模拟器并隔离持久化目录。PostgreSQL 可设置环境变量 `TEST_POSTGRES_URL` 后执行 `node tests/matrix.mjs pg`，只允许连接专用的空白测试库。运行器检测到已有应用状态表会退出，运行后保留测试数据以便复核。每次重测应换用新数据库。
 
-`npm test` 在安装计费模块后运行 `src/modules/billing/platform/concurrency.test.ts`。下述完整场景还需要 AI、推广和令牌模块。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。除单实例基线外，另开 8 个独立数据库包装和 API 实例，共享该绑定并各自管理内存队列，重复同钱包 50 并发，核对余额、预占、批次、账本和任务数。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
+`npm test` 在启用计费模块后运行 `src/modules/billing/platform/concurrency.test.ts`。下述完整场景还需要 AI、推广和令牌模块。每种数据库用独立沙盒，50 次同钱包预占须有 10 次成功、40 次积分不足，20 个不同幂等键确认订单只入账和返佣一次，退款与任务结算竞争后按已消费金额核对净余额，30 人抢 5 个兑换名额时核对获奖账户与数据库明细。测试输出从发起 50 个 HTTP 请求到收齐响应的耗时，不含注册和数据库初始化。D1 使用不持久化的本地绑定。除单实例基线外，另开 8 个独立数据库包装和 API 实例，共享该绑定并各自管理内存队列，重复同钱包 50 并发，核对余额、预占、批次、账本和任务数。设置 `TEST_POSTGRES_URL` 时，另在随机临时模式中运行同一套测试，结束后清理该模式。
 
-发行仓库 CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.test.ts` 与 `concurrency.test.ts` 各自创建随机 schema，连接池限定 `search_path` 并核对 `current_schema()`。两组用例均在 `finally` 中执行 `DROP SCHEMA … CASCADE`。单测后检查 `public` 仍为空，再运行 `node tests/matrix.mjs sqlite pg d1`。
+CI 的单测和黑箱验收共用一个专用 PostgreSQL 数据库。`schema.test.ts` 与 `concurrency.test.ts` 各自创建随机 schema，连接池限定 `search_path` 并核对 `current_schema()`。两组用例均在 `finally` 中执行 `DROP SCHEMA … CASCADE`。单测后检查 `public` 仍为空，再运行 `node tests/matrix.mjs sqlite pg d1`。
 
 ## 履约、通知和派发恢复回归
 
@@ -109,15 +106,15 @@ git diff --check
 
 | 入口 | 核心断言 |
 | --- | --- |
-| `npm test` | 记账、到期和退款，权限与生命周期，外部协议模拟，脚手架与持久化 |
+| `npm test` | 记账、到期和退款，权限与生命周期，外部协议模拟，产品配置与持久化 |
 | `tests/acceptance.mjs` | HTTP 注册、用户隔离、并发支付、佣金撤回、任务预占和退回、订阅取消、博客、工单、付费审核、兑换竞争 |
 | `tests/acceptance.mjs` 的 MCP 用例 | 令牌只看到授权工具，预览没有副作用，人工批准后发放积分，撤销令牌立即生效 |
 | `tests/*.spec.ts` | 浏览器保留访客输入，完成注册与创作，下载并打开作品，移动端布局，购买与工单，语言与主题记忆，对话历史与删除，中文文章搜索与服务端元数据 |
-| `tests/presets.mjs` | 根工程的预设裁剪、构建、模块加装与本机沙盒回归 |
+| `tests/project-module.mjs` | 新业务的双语页面、权限、检索、数据库迁移和恢复 |
 | `node --import tsx --test tests/mcp-transports.mjs`（agents + content） | 官方 SDK 客户端分别连接真实本机 HTTP 端口、子进程 stdio，验证预览、人工批准、轮换、撤销和托管指南；构建 Worker 后加环境变量 `TENON_MCP_WORKER=1`，同一官方客户端再验本地 workerd 和 D1 |
 | Wrangler dry run | 只生成 Worker 发布包并检查绑定，不向线上部署 |
 
-根目录验收采用默认 studio 配置。定制功能后同步调整产品级场景。预设矩阵在每个生成项目中独立执行 `npm ci --prefer-offline`，加装模块后再按新锁文件安装。脚本优先读取本机 npm 缓存，缺少包时需要访问配置的 registry。`minimal` 运行账户和会话浏览器测试，`launch`、`directory` 运行品牌首页和注册流程测试。
+完整验收使用仓库默认功能配置。修改产品后按实际模块、套餐和支付渠道更新场景及断言。
 
 ## 真实服务验收
 

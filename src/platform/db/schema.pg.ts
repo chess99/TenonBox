@@ -1,4 +1,4 @@
-// 由 scripts/generate-schema.mjs 生成。
+// 由 scripts/generate-schema.mjs 生成，请修改对应的 SQLite 定义。
 export * from './core.pg.ts'
 export * from './project.pg.ts'
 export * from '../../modules/affiliate/schema.pg.ts'

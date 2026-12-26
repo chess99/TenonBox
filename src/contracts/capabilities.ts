@@ -4,7 +4,7 @@ import { projectModules } from './project.ts'
 type Localized = [zh:string, en:string]
 type PublicPage = { path:string; title:Localized; description:Localized }
 type Delegation = { operation:string; section:string; label:Localized }
-export type ProjectModule = Pick<ModuleSpec, 'tables' | 'operations' | 'platformActions' | 'routes' | 'deps' | 'settlement'> & {
+export type ProjectModule = ModuleSpec & {
   version: number
   publicPages?: PublicPage[]
   delegations?: Delegation[]

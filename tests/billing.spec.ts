@@ -13,7 +13,7 @@ test('注册后购买积分并确认余额',async({page})=>{
   await page.locator('input[type="password"]').fill(randomUUID())
   await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL('/zh/')
-  if(enabled('ai'))await expect(page.locator('#prompt')).toBeVisible()
+  await expect(page.locator('main h1').first()).toBeVisible()
   await page.goto('/zh/pricing')
   await page.getByRole('button',{name:'购买积分'}).click()
   const dialog=page.getByRole('dialog')

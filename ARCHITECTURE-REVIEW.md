@@ -1,5 +1,7 @@
 # TenonBox 架构评审与首个稳定版取舍
 
+> 历史评审。当前项目已改为直接克隆开发，交付方式与功能配置见 [README](README.md) 和[产品配置](docs/product.md)。下文中的实验、文件路径和行号对应评审时的提交，可用 `git show 3ddda23:<路径>` 复查。
+
 评审基于 `main@3ddda23`（0.4.0）。面向独立开发者从模板创建、定制并长期持有源码的场景。当前没有存量项目需要迁移。文中的目标架构、支持等级和验收标准为建议，当前功能以代码和使用手册为准。
 
 ## 一页结论
@@ -26,7 +28,7 @@
 | --- | --- | --- |
 | `b23db2c` | 从单行快照迁到关系表和工作区事务 | 当前仍有大状态对象，但它是请求内选取的记录集。数据库已经按表持久化 |
 | `15a026e` | 当时的 `docs/presets.md` 明确要求在共享文件插入 `@only`、`@module`、`@end`，支持 JSX 注释。仅计双斜线标记就有 36 个源文件、582 行 | 早期确实存在依赖注释位置和源码形状的物理裁剪 |
-| `8e5f653`、`83b3bb4`、`e9f5de8`、`de1880a`、`4b028ec`、`0d30d93` | 依次迁出表、服务商、领域操作、查询、界面和生成器 | 现在由[静态生成器](scripts/generate-modules.mjs#L24)按依赖顺序生成 9 个分层入口。[架构检查](scripts/check-arch.mjs#L96)禁止在登记的共享 TS/TSX 中重引旧标记 |
+| `8e5f653`、`83b3bb4`、`e9f5de8`、`de1880a`、`4b028ec`、`0d30d93` | 依次迁出表、服务商、领域操作、查询、界面和生成器 | 现在由静态生成器（`scripts/generate-modules.mjs#L24`）按依赖顺序生成 9 个分层入口。[架构检查](scripts/check-arch.mjs#L96)禁止在登记的共享 TS/TSX 中重引旧标记 |
 | `1bdcdc3` 至 `3ddda23` | 实现和单测归入模块目录，写入策略、任务预占、账户扩展和页面按模块装配 | 模块目录有实际作用。剩余问题集中在跨模块数据、调用和生命周期 |
 
 历史可用 `git show 15a026e:docs/presets.md` 和 `git grep -nE '(// @only|// @module|// @end)' 15a026e -- src` 核对。对评审提交运行同一搜索命中 0 行。
@@ -48,7 +50,7 @@
 - **安装边界成立。** 按 [7 个模块的依赖关系](src/contracts/modules.ts#L32)，有计费时有 64 种组合，无计费时有 8 种。枚举 72 种组合，分别构造 `distribution`、`registries`、`templatePackage`，解析 `src` 下可静态识别的本地引用和模块专属 npm 引用，未发现缺项。此项未覆盖动态计算路径，也未逐一构建 72 个工程。
 - **项目扩展能跑通。** [自有评价用例](tests/project-module.mjs#L22)通过权限、筛选、MCP、迁移、备份恢复和升级检查。它也展示了开发者需要理解的成本，包括共享入口、类型断言、读写绑定和独立检索注册。
 - **运行时仍知道全部业务。** Minimal 已无 `src/modules/` 实现。保留的非契约源码中仍有 26 个文件直接调用 `enabled` 或 `installed` 判断具体内置模块，共 136 处。统计排除测试、`.gen.ts`、`.pg.ts`，只计字符串字面量。开关本身可以合理存在，关键在于公共层还处理了订单、钱包、推广和工单的具体规则。
-- **修改频率与耦合位置吻合。** 截至评审提交，最近 50 个第一父提交里，[发行文件表](cli/files.mjs)改过 9 次，[事务选取](src/platform/db/select.ts)、[领域模型](src/domain/model.ts)和[前端公共类型](src/ui/common.tsx)各改过 8 次。这一阶段正在重构，频率只用于定位热点。
+- **修改频率与耦合位置吻合。** 截至评审提交，最近 50 个第一父提交里，发行文件表（`cli/files.mjs`）改过 9 次，[事务选取](src/platform/db/select.ts)、[领域模型](src/domain/model.ts)和[前端公共类型](src/ui/common.tsx)各改过 8 次。这一阶段正在重构，频率只用于定位热点。
 
 ## 2. 五个可以复查的边界问题
 
@@ -64,15 +66,15 @@
 | 复制 `docs/testing.md` 为 `docs/verification.md`，两者都在清单 | 退出 0，计划新增 1 个文件 |
 | 从清单和副本移走旧路径，只留新路径 | 新发行副本通过架构检查，计划退出 1，报 `无效的文件指纹 docs/testing.md` |
 
-[readManifest](cli/tenonbox.mjs#L183) 用正在运行的发行版计算旧项目的合法路径。[references](cli/assemble.mjs#L125) 随即拒绝已经离开新集合的旧路径，走不到合并。即使通过读取校验，[previousFiles](cli/tenonbox.mjs#L382) 仍来自当前规则。原地升级需要独立的历史文件集合和迁移语义，越是重排目录，维护负担越大。
+readManifest（`cli/tenonbox.mjs#L183`） 用正在运行的发行版计算旧项目的合法路径。references（`cli/assemble.mjs#L125`） 随即拒绝已经离开新集合的旧路径，走不到合并。即使通过读取校验，previousFiles（`cli/tenonbox.mjs#L382`） 仍来自当前规则。原地升级需要独立的历史文件集合和迁移语义，越是重排目录，维护负担越大。
 
-文本合并实际调用 [git merge-file](cli/assemble.mjs#L171)。自研部分包括文件所有权、基线、包字段合并、冲突确认、锁文件和逐文件写回。链接检查、大小限制和写前复核对可改写目录的工具有价值。若保留这种工具，不应单独删保护。建议直接退役跨版本写回，同版本生成与上游补丁交付分开。
+文本合并实际调用 git merge-file（`cli/assemble.mjs#L171`）。自研部分包括文件所有权、基线、包字段合并、冲突确认、锁文件和逐文件写回。链接检查、大小限制和写前复核对可改写目录的工具有价值。若保留这种工具，不应单独删保护。建议直接退役跨版本写回，同版本生成与上游补丁交付分开。
 
 ### B. 关闭全部功能后，状态接口仍返回业务默认值
 
 用 Studio 创建项目，执行 `disable ai billing content showcase affiliate support agents`，新进程连接空沙盒。匿名读取 `/api/openapi.json` 只剩 13 个对外核心操作。读取 `/api/state` 仍有 `data.costs.image = 4`、`signupCredits = 30` 和 `affiliate.policy.basisPoints = 2000`。同版本 Minimal 没有这三项，但仍返回空的订单、任务、工单等字段。
 
-[领域入口](scripts/generate-modules.mjs#L37)汇总所有已安装服务，[visible](src/platform/features.ts#L14)清理部分记录后，[workspace](src/domain/view.ts#L18)再次调用服务计算默认值。实测是响应契约不一致，未观察到私有记录泄漏。另跑六个停用专项，操作拒绝、列表隐藏和表保留均通过。
+领域入口（`scripts/generate-modules.mjs#L37`）汇总所有已安装服务，[visible](src/platform/features.ts#L14)清理部分记录后，[workspace](src/domain/view.ts#L18)再次调用服务计算默认值。实测是响应契约不一致，未观察到私有记录泄漏。另跑六个停用专项，操作拒绝、列表隐藏和表保留均通过。
 
 **修复目标**　公开响应只拼接已启用模块的显式投影，未选功能没有对应键。另给在途订单、退款和积分预占保留受限的结算路径。验收同时比较未安装、已停用和已启用三种状态下的 SSR、会话、操作列表和退款结果。
 
@@ -115,7 +117,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 
 ### P0　缩小不可逆的维护承诺
 
-**01　脚手架同时负责创建、增删、升级、冲突恢复。** [CLI](cli/tenonbox.mjs#L379) 和 [assemble](cli/assemble.mjs#L36) 共享文件指纹、四级归属、包字段和基线逻辑。写集先复核、逐文件替换、清单最后写，异常中断后仍可能有部分文件已更新。案例 A 说明新版换目录会被旧清单卡住。
+**01　脚手架同时负责创建、增删、升级、冲突恢复。** CLI（`cli/tenonbox.mjs#L379`） 和 assemble（`cli/assemble.mjs#L36`） 共享文件指纹、四级归属、包字段和基线逻辑。写集先复核、逐文件替换、清单最后写，异常中断后仍可能有部分文件已更新。案例 A 说明新版换目录会被旧清单卡住。
 
 - 将发行工具留在上游。首次只写空目录，保留品牌生成、选择依赖、目标校验、锁文件、`doctor` 和数据库维护命令。保留路径与凭据检查。
 - 停止默认分发 `.tenonbox-base/`、全文件指纹、`upgrade apply`、原位 `remove` 和跨版本源文件管理。只记录模板版本或提交、目标、预设与显式选项，作为来源凭据。已交付的源码以项目 Git 为准。
@@ -128,7 +130,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 - 先迁评价和工单，随后迁内容，再迁支付与 AI。把订单读取、结算选取放回 billing，预占参与方只通过扣留、确认、释放等小接口协作。付款与履约需要共同回滚时使用同一事务，通知与生成服务留到提交后。
 - 让“未加载”和“已加载但为空”在类型上可区分。以 [UnitOfWork](src/platform/db/repo.ts#L69) 处理局部集合时保留追加、合并和完整替换的差异。新业务可以在模块内定义自己的状态类型，无需对全局对象做类型断言。
 
-**03　多目标的复杂度全部下发。** [CLI 选项](cli/tenonbox.mjs#L317)和[工作流](cli/assemble.mjs#L244)记录数据库偏好。[Node](src/platform/local.ts#L29) 按环境选择 SQLite、PG、Turso，[Worker](src/platform/runtime.worker.server.ts#L26) 按绑定选择 D1、Hyperdrive PG。实际是五条连接路径。指定 D1 的 Minimal 仍安装 `pg`、`@libsql/client`，用 Node 且无连接串时实测打开 SQLite。驱动有按需加载，安装成本和请求执行成本应分别衡量。
+**03　多目标的复杂度全部下发。** CLI 选项（`cli/tenonbox.mjs#L317`）和工作流（`cli/assemble.mjs#L244`）记录数据库偏好。[Node](src/platform/local.ts#L29) 按环境选择 SQLite、PG、Turso，[Worker](src/platform/runtime.worker.server.ts#L26) 按绑定选择 D1、Hyperdrive PG。实际是五条连接路径。指定 D1 的 Minimal 仍安装 `pg`、`@libsql/client`，用 Node 且无连接串时实测打开 SQLite。驱动有按需加载，安装成本和请求执行成本应分别衡量。
 
 | 使用场景 | 建议发行策略 | 项目应当拿到 |
 | --- | --- | --- |
@@ -143,7 +145,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 
 用当前窗口建立全新首版基线，保留环境认证和空库保护。常规变更可用 Drizzle Kit 生成并审阅 SQL，D1 由 Wrangler 执行有序迁移，触发器和数据回填用明确脚本。不要让新项目必须学习 AST 转写规则。后续已发布迁移不可原地改写。为增列、改名、约束变化、回填中断和恢复各保留一个小用例。
 
-**05　模块开关混合了安装、可见性、运营与存量履约。** [Provider 过滤](src/providers/index.ts#L7)按功能开启状态处理，[履约](src/modules/billing/domain/fulfillment.ts#L31)和[积分预占](src/platform/db/select.ts#L28)有意保留部分已停用能力。[CLI](cli/tenonbox.mjs#L366)只知道文件和表归属，无法得知线上是否还有待处理订单。
+**05　模块开关混合了安装、可见性、运营与存量履约。** [Provider 过滤](src/providers/index.ts#L7)按功能开启状态处理，[履约](src/modules/billing/domain/fulfillment.ts#L31)和[积分预占](src/platform/db/select.ts#L28)有意保留部分已停用能力。CLI（`cli/tenonbox.mjs#L366`）只知道文件和表归属，无法得知线上是否还有待处理订单。
 
 生成时决定代码是否存在。运行时分别定义是否接收新单、是否允许存量回执和退款、是否在导航展示。先实现最小停卖流程，列出待处理订单、预占、退款和审批数量，确认清零或明确移交后再下线。用“有未付订单时停卖、迟到回执、重复通知、退款、最后退出”贯穿 HTTP 和数据库验收。案例 B、C 的公开投影和初始化一起整改。
 
@@ -152,7 +154,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 | 编号与问题 | 证据和影响 | 建议与完成标准 |
 | --- | --- | --- |
 | 06　内置和自建模块有两套接线方式 | [内置清单](src/contracts/modules.ts#L29)要求七个固定入口，自有业务依赖 [project.json](src/contracts/project.ts) 和多处 `project.*`。评价示例用交叉类型给状态挂字段 | 统一模块目录与导出约定。只写实际用到的入口。把评价示例作为正式可复制目录，删除示例后只需改装配和路由，改表有明确迁移 |
-| 07　文件清单和代码生成混杂 | [发行清单](cli/files.mjs)、[模块清单](src/contracts/modules.ts)、[架构检查](scripts/check-arch.mjs)同时理解文件归属。新增一个模块内测试也要维护文件名 | 上游从受版本控制的模块目录生成发行清单，显式保留外部路由、共享资源与排除规则。对最终发行包做路径、密钥和跨层检查。下游新建私有文件无须登记。保留按前端、领域、服务端分开的静态入口 |
+| 07　文件清单和代码生成混杂 | 发行清单（`cli/files.mjs`）、[模块清单](src/contracts/modules.ts)、[架构检查](scripts/check-arch.mjs)同时理解文件归属。新增一个模块内测试也要维护文件名 | 上游从受版本控制的模块目录生成发行清单，显式保留外部路由、共享资源与排除规则。对最终发行包做路径、密钥和跨层检查。下游新建私有文件无须登记。保留按前端、领域、服务端分开的静态入口 |
 | 08　HTTP 扩展点依赖路径特判 | [api.ts](src/platform/api.ts#L54)直接区分 editorial、tickets、支付、AI、文章和展示请求。新的二进制上传入口不能只靠模块注册完成 | 按 JSON、文件、回调三类明确解析、来源、主体、大小、限流和回执规则。模块声明路径与处理函数，平台拒绝路径冲突。用第二个私有文件场景证明无需修改公共正则 |
 | 09　输入契约强，输出契约弱 | [operation](src/domain/operation.ts)能推导输入，[OpenAPI](src/platform/protocol.ts)成功响应只有描述。[前端](src/ui/common.tsx#L14)重写用户、订单、任务等类型，[会话层](src/platform/session-state.ts)再做字段裁剪 | 对外操作定义显式结果、分页、错误和审批回执。内部页面用类型推导，对外协议复用公开字段白名单。新增订单内部列时，普通用户、管理员、令牌、SSR 的响应快照都应保持受控 |
 | 10　页面数据和业务 URL 反向穿透 | [计费存储](src/modules/billing/store.ts#L20)认识 `/create` 和 `/showcase`，[SEO](src/platform/seo.ts#L97)认识文章与展示，[应用壳](src/ui/main.tsx#L55)统一刷新路由 | 页面声明需要的查询，模块提供窄结果。公共壳只取身份、站点和导航。先量出注册、定价、后台和创作页的查询次数与首屏字节，再消除无关请求。换创作页 URL 不需改计费 |
@@ -162,8 +164,8 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 | 14　基础安装附带完整服务运营后台 | Minimal 仍分发 [Cloudflare 管理](src/platform/cloudflare-admin.ts)、[连接授权](src/platform/cloudflare-connect.ts)、[配置界面](src/ui/CloudflareSettings.tsx)、凭据管理和获客统计。部署在 Node 的用户也要维护这些源文件 | 站点品牌、认证和最少配置作为基础。外部服务默认用部署变量。可视化凭据、Cloudflare 资源代管、归因和多渠道机器人独立选择。浏览器所需配置与服务端密钥继续隔离 |
 | 15　业务文案和错误码存在双轨 | [消息契约](src/contracts/messages.ts)使用稳定标识，[静态译表](src/platform/server-messages.ts)和[翻译逻辑](src/platform/request-locale.ts)还识别中文原文与具体操作名。改一句提示可能牵动公共检查 | 新增错误和持久化事件只存稳定标识与参数，模块拥有双语文案。旧字典按调用点清空，测试切换语言重放同一幂等结果，用户输入不翻译 |
 | 16　有队列和巡检，故障定位较分散 | [定时器](src/platform/runtime.node.server.ts#L18)、[Cron](src/platform/runtime.worker.server.ts#L48)、[健康查询](src/platform/site-health.ts)各管一部分。现已有队列计数、审计和部分支付日志 | 复用订单、任务、投递 ID，串起回调、重试、结算和失败原因。增加最老待办时长、未知结果、冲突重试次数及处理指引。一次失败能定位到安全的下一步，无需先部署消息中间件 |
-| 17　测试层次与分发范围不匹配 | [CLI 单测](src/platform/cli.test.ts#L78)会在子项目重复执行整套测试。[生成的 CI](cli/assemble.mjs#L244)即使选 D1 也用 [Node 服务](playwright.config.ts)做浏览器验收，Worker 另做构建和打包预演 | 分开快速单测、生成器回归、目标运行时验收和发行矩阵。D1 项目应在本地 workerd 上走注册、下单、回调、查询。主仓继续做跨目标一致性与裁剪验证 |
-| 18　生成物缺少针对项目的入门路径 | [预设](cli/tenonbox.mjs#L19)中 saas 默认带推广和 agents，content 默认带计费与付费展示。Minimal 的 README 仍从 Studio 海报开始，文档和技能包含未安装模块 | 生成项目首页说明只列本项目可运行的首个任务、配置、启动、迁移和部署。完整手册留上游或链接到对应版本。空项目照 README 能完成首个功能，不需要猜模块是否存在 |
+| 17　测试层次与分发范围不匹配 | [CLI 单测](src/platform/cli.test.ts#L78)会在子项目重复执行整套测试。生成的 CI（`cli/assemble.mjs#L244`）即使选 D1 也用 [Node 服务](playwright.config.ts)做浏览器验收，Worker 另做构建和打包预演 | 分开快速单测、生成器回归、目标运行时验收和发行矩阵。D1 项目应在本地 workerd 上走注册、下单、回调、查询。主仓继续做跨目标一致性与裁剪验证 |
+| 18　生成物缺少针对项目的入门路径 | 预设（`cli/tenonbox.mjs#L19`）中 saas 默认带推广和 agents，content 默认带计费与付费展示。Minimal 的 README 仍从 Studio 海报开始，文档和技能包含未安装模块 | 生成项目首页说明只列本项目可运行的首个任务、配置、启动、迁移和部署。完整手册留上游或链接到对应版本。空项目照 README 能完成首个功能，不需要猜模块是否存在 |
 
 ### P2　确定可以清理的历史分支
 
@@ -172,7 +174,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 | 旧生成任务 `legacy_inflight` | `git show 8e5f653 -- src/platform/db` 可见旧写入迁移已删除。[轮询](src/modules/ai/providers.ts#L22)、[领取](src/modules/ai/providers/models.ts#L220)、[结算](src/modules/ai/domain/settlement.ts#L23)和[展示](src/modules/ai/ui/Creator.tsx#L136)仍消费此值 | 确认新建、重试、导入均不再产生后，一并删除。保留当前实际会出现的提交失联、存储结果未知等状态 |
 | 旧队列空载荷 | [Webhook 投递](src/platform/outbox.ts#L57)明确保留旧协议，[测试](src/platform/core.test.ts#L184)专门验证 | 以当前版本事件为首个稳定格式，未知版本隔离并告警，保留重投、签名和幂等 |
 | 首稿缺省修订号 | [投稿审核](src/modules/showcase/domain/showcase.ts#L34)把未提供版本视为 0，[接口手册](docs/contract.md#L131)注明兼容旧调用 | 要求调用者始终带 `revision`，首稿显式传 0。旧页提交仍应得到冲突提示 |
-| 原 CLI 别名、框架选项和版本绕行 | [命令解析](cli/tenonbox.mjs#L272)保留单选框架及 `check/update`，还有旧框架回退字段。[锁文件处理](cli/assemble.mjs#L219)专门绕开 npm 11.6.2 | 退役升级器时一起清理别名。锁文件问题属于真实工具链差异，先明确支持的 npm 版本并验证跨平台安装，再删特判 |
+| 原 CLI 别名、框架选项和版本绕行 | 命令解析（`cli/tenonbox.mjs#L272`）保留单选框架及 `check/update`，还有旧框架回退字段。锁文件处理（`cli/assemble.mjs#L219`）专门绕开 npm 11.6.2 | 退役升级器时一起清理别名。锁文件问题属于真实工具链差异，先明确支持的 npm 版本并验证跨平台安装，再删特判 |
 | 兑换历史、旧退款明细 | [兑换查询](src/modules/billing/search.ts#L95)区分缺少权益快照的行，[退款面板](src/modules/billing/ui/StripeRefund.tsx#L241)允许缺少明细 | 先检查当代所有写入方和支付商能否提供该数据。仅能由旧库产生的分支才删除，正常业务的部分回执、迟到退款与对账差异继续支持 |
 
 区分“旧用户兼容”和“同一个用户明天仍会发生的业务”。有效期内的找回链接、旧账期迟到回执、已提交订单的价格快照、退订后退款和失联任务都属于后者。首个稳定版本发布之后，真实项目的数据迁移与安全修复要持续维护。

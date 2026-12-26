@@ -1,14 +1,9 @@
 import { operation, str } from './operation.ts'
 import { histories as history, type HistoryKey, filters, page, range, query, read } from './query.ts'
-import { domainModules } from './modules.gen.ts'
-import { operationOwners } from '../contracts/modules.ts'
-import { installed } from '../modules.gen.ts'
+import { domainModules } from './modules.ts'
 export type { Filter, HistoryKey } from './query.ts'
 
-export const historyKeys = (Object.keys(history) as HistoryKey[]).filter(key => {
-  const owner = operationOwners.get('my.' + key)
-  return !owner || installed(owner)
-})
+export const historyKeys = Object.keys(history) as HistoryKey[]
 export const queries = [
   ...domainModules.flatMap(module => module.queries),
   ...historyKeys.map(key => operation("user", "my." + key, "查询本人" + history[key], {}, String(key) === "tickets" ? {...range, id:str()} : range,

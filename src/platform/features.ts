@@ -2,7 +2,7 @@ import { operationOwners } from '../contracts/modules.ts'
 import { enabled, type Feature } from '../product.ts'
 import { providers } from '../providers/index.ts'
 import { sandbox, type Settings } from './model.ts'
-import { services as domainServices } from '../domain/modules.gen.ts'
+import { services as domainServices } from '../domain/modules.ts'
 import type { DomainState } from '../domain/index.ts'
 
 export const featureFor = (name: string) => operationOwners.get(name) as Feature | undefined

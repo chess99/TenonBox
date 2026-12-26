@@ -10,13 +10,12 @@ const section = 'mt-10 border-t border-border pt-6'
 const heading = 'my-2 text-xl font-bold tracking-tight'
 const body = 'max-w-[75ch] leading-relaxed text-muted-foreground'
 
-// 两种首页都只指向真实安装的功能。即使后续移除模块，也保留可达的账户入口。
 export function Launch() {
   const { t, login, state: { user, site, data, providers, sandbox, registration } } = useUi()
-  const directory = product.preset === 'directory' && enabled('showcase') && site.showcaseVisible
+  const directory = product.launchDirectory === true && enabled('showcase') && site.showcaseVisible
   const billing = enabled('billing')
   const lifetime = billing && product.lifetime
-  const copy = landingCopy()
+  const copy = landingCopy(site.showcaseVisible)
   const destination = directory ? '/showcase' : billing ? '/pricing' : '/settings'
   const primary = directory ? t('提交我的项目', 'Submit my project') : user ? t('进入我的账户', 'Open my account') : registration === 'invite' ? t('使用邀请注册', 'Register with an invitation') : t('创建免费账户', 'Create a free account')
   const journey = directory ? [

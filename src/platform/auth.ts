@@ -1,5 +1,4 @@
 import { discardObject, type FileStores } from './media-files.ts'
-import { installed } from '../modules.gen.ts'
 import { aliveAt, sessionId } from './identity/session.ts'
 import { sign } from './identity/bridge.ts'
 import { adminInvitations, adminPassword, oneTapChallenge, stageInvite } from './identity/control.ts'
@@ -139,7 +138,7 @@ export async function auth(store: RelationalDb, env: Settings, req: Request, nam
           SELECT ${crypto.randomUUID()},${id},${id},'credential',${password},${now},${now} WHERE NOT EXISTS
           (SELECT 1 FROM identity_accounts WHERE user_id=${id} AND provider_id='credential')`,expected:1})
       }
-      if (installed('agents') && password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
+      if (password) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
       q.repo.writes.push({ query:sql`UPDATE users SET verified_at=${q.now} WHERE id=${id}`,expected:1 })
     }
   }, s => {
@@ -176,18 +175,12 @@ async function closePersonalAccount(store: RelationalDb, env: Settings, req: Req
     const [fresh] = await q.repo.rows(sql`SELECT 1 FROM identity_sessions WHERE id=${session} AND user_id=${id}
       AND created_at>=${aliveAt(q.repo.pg,q.now-15*60000)}`)
     check(fresh, '请重新登录后再删除账户', 401)
-    if (installed('billing')) {
-      const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
-        UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
-      check(!open, '请先处理待付款订单或有效订阅', 409)
-    }
-    if (installed('affiliate')) {
-      check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
-        '请先处理待结算的提现',409)
-    }
-    if (installed('agents')) {
-      q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
-    }
+    const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
+      UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
+    check(!open, '请先处理待付款订单或有效订阅', 409)
+    check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
+      '请先处理待结算的提现',409)
+    q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
     q.s.codes = await q.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
     // 部分部署的外键未声明级联删除。子记录按实际行数核对并与身份一并提交。
     for (const table of ['identity_sessions','identity_accounts']) {

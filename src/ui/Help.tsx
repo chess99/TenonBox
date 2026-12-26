@@ -40,7 +40,7 @@ export function Help() {
     },
     {
       name: t('创作与下载', 'Creating and downloading'),
-      path: '/',
+      path: '/create',
       enabled: enabled('ai'),
       questions: [
         [

@@ -4,10 +4,10 @@ import { product, enabled } from '../src/product'
 import { ensureAdmin, fit } from './e2e'
 
 test('品牌首页：区块、双语明暗主题、手机注册并继续原旅程', async ({ page, request, baseURL }) => {
-  test.skip(product.home !== '/welcome', '适用于品牌首页预设')
+  test.skip(product.home !== '/welcome', '首页使用品牌页时验证')
   test.setTimeout(90000)
   await ensureAdmin(request, baseURL)
-  const directory = product.preset === 'directory' && enabled('showcase')
+  const directory = product.launchDirectory && enabled('showcase')
   await page.goto('/zh/')
   await expect(page.locator('main h1')).toBeVisible()
   await expect(page.locator('main [data-slot=kicker]').first()).toContainText(product.brand)

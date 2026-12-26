@@ -5,7 +5,7 @@ description: 修改 TenonBox 的文章编辑、发布图片或工单截图流程
 
 # 编辑与私有文件
 
-先看 `src/product.json`：文章需要 `content`，工单需要 `support`。两者都未启用时，到此停止；不要安装模块、生成内容或创建存储桶。只验证已启用的分支。在独立的本机沙盒中先建立管理员，再创建编辑 A 和无关账户 B。用合成 PNG，不要上传真实工单。
+先看 `src/product.json`：文章需要 `content`，工单需要 `support`。两者都未启用时，到此停止；不要启用模块、生成内容或创建存储桶。只验证已启用的分支。在独立的本机沙盒中先建立管理员，再创建编辑 A 和无关账户 B。用合成 PNG，不要上传真实工单。
 
 | 动作 | 必须观察的结果 |
 | --- | --- |
@@ -18,4 +18,4 @@ description: 修改 TenonBox 的文章编辑、发布图片或工单截图流程
 
 **选对应测试。** 已启用 `content`：运行 `node --import tsx --test src/modules/content/platform/editorial.test.ts`，浏览器入口运行 `npm run build` 后执行 `npm run test:e2e -- tests/content.spec.ts`。只有 `support`：用 `node --import tsx --test src/modules/support/platform/support.test.ts` 和 `tests/support.spec.ts` 覆盖工单；不要据此宣称已验证文章。改动上传时，从实际 HTTP 入口试一张正常大小的截图、一张接近允许上限的有效 PNG 和一个超限文件；微小图片、直接调用处理器都不能独自证明大文件能通过 HTTP 入口。
 
-仅完整发行仓库另跑 `npm run build:worker` 与 `node tests/worker-editorial.mjs`，检查 workerd、本地 D1 与两套本地 R2 绑定。保留“本机模拟器已过”和“远端存储未测”的区别。
+涉及 Workers 时另跑 `npm run build:worker` 与 `node tests/worker-editorial.mjs`，检查 workerd、本地 D1 与两套本地 R2 绑定。保留“本机模拟器已过”和“远端存储未测”的区别。

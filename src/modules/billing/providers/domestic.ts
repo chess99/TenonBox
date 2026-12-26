@@ -1,3 +1,4 @@
+import { product } from '../../../product.ts'
 import { confirmProviderRefund } from "../domain/commerce.ts"
 import { domesticAccount } from "./domestic-refunds.ts"
 import { merchantRefundEffects } from "./refund.ts"
@@ -132,7 +133,7 @@ async function session(channel: Channel, env: ProviderEnv, mutate: Mutate, input
   const format = (url: string) => channel === "wechat" && mode === "pc" ? { qr: paymentQR(url) } : { url }
   if (active.url) return format(active.url)
   const returnUrl = checkoutReturn(origin, row, input.locale)
-  const bill = { origin, returnUrl, mode, number: active.key, total: row.amount, subject: "TenonBox " + row.planId } as const
+  const bill = { origin, returnUrl, mode, number: active.key, total: row.amount, subject: product.brand + " " + row.planId } as const
   const url = channel === "alipay" ? await alipay(env, bill) : await wechat(env, bill, ip)
   await mutate((s, ctx) => {
     const order = s.orders.find(o => o.id === row.id && o.userId === ctx.user?.id)

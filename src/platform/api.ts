@@ -1,13 +1,13 @@
 import { projectPages } from '../contracts/capabilities.ts'
 import { DomainError } from '../contracts/messages.ts'
-import { moduleStores } from './modules.gen.ts'
+import { moduleStores } from './modules.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
 import { article, search } from './db/search.ts'
 import { showcase as searchShowcase } from './db/search.ts'
 import { readOnly } from './db/repo.ts'
 import { read, write, reconcile } from './db/select.ts'
 import { sql } from 'drizzle-orm'
-import { enabled, product } from '../product.ts'
+import { enabled, homePath } from '../product.ts'
 import { provider } from '../providers/index.ts'
 import { action, identify, permitted } from './actions.ts'
 import { finishCredentialUsage } from './actions.ts'
@@ -87,13 +87,15 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     if (['/sitemap.xml', '/robots.txt', '/llms.txt'].includes(path)) {
       const site = publicPresentation(await readPresentation(store))
       const paths = ['/docs', '/changelog', '/privacy', '/terms', '/help', ...projectPages.keys()]
+      if (enabled('ai')) paths.push('/create')
       if (enabled('billing')) paths.push('/pricing')
       if (enabled('showcase') && site.showcaseVisible) paths.push('/showcase')
       if (enabled('content') && site.journalVisible) {
         paths.push('/blog', '/cases')
         for (const post of await readOnly(store, repo => repo.list<{ slug: string }>('posts', sql``, sql`slug`))) paths.push('/blog/' + encodeURIComponent(post.slug))
       }
-      const pages = ['/', ...paths.filter(path => path !== product.home)]
+      const home = homePath(site)
+      const pages = ['/', ...paths.filter(path => path !== home)]
       const locales = (path:string) => [origin + path, origin + '/zh' + path]
       if (path === '/robots.txt') {
         const privatePages = ['/admin','/account','/settings','/billing','/keys','/rewards','/studio','/inbox','/verify','/reset','/support','/login','/register','/forgot']

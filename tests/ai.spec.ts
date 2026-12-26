@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
-import {enabled,product} from '../src/product'
+import {enabled} from '../src/product'
 import {image, styles} from '../src/domain/art'
 import {posterSamples, posterSamplePath} from '../src/modules/ai/domain/samples'
 import {openFixture,fit,ensureAdmin,historySandbox} from './e2e'
@@ -66,7 +66,7 @@ test('后台按用户筛选任务，账户页固定用户，详情只显示任�
 test('访客输入保留，注册、生成、下载和重新打开作品',async({page})=>{
   const errors:string[]=[]
   page.on('pageerror',e=>errors.push(e.message))
-  await page.goto('/zh/')
+  await page.goto('/zh/create')
   const prompt=page.locator('#prompt')
   await prompt.fill('潮水来信')
   await page.getByRole('button',{name:'16:9'}).click()
@@ -96,24 +96,23 @@ test('访客输入保留，注册、生成、下载和重新打开作品',async(
   await expect(page.getByText('潮水来信')).toHaveCount(0)
   await page.reload()
   await expect(page.getByText('潮水来信')).toHaveCount(0)
-  for(const path of ['/','/studio','/pricing','/billing','/settings',...(enabled('agents')?['/keys']:[]),
+  for(const path of ['/create','/studio','/pricing','/billing','/settings',...(enabled('agents')?['/keys']:[]),
     ...(enabled('support')?['/support']:[]),...(enabled('affiliate')?['/rewards']:[])]){
     await page.setViewportSize({width:375,height:810})
     await page.goto('/zh'+path)
-    await expect(page.locator(path==='/'?'#prompt':'h1').first()).toBeVisible()
+    await expect(page.locator(path==='/create'?'#prompt':'h1').first()).toBeVisible()
     await fit(page)
   }
   expect(errors).toEqual([])
 })
 
 test('两轮对话可重开、删除，已扣积分不会因删除返还',async({page})=>{
-  await page.goto('/zh/register')
+  await page.goto('/zh/register?callbackUrl=%2Fchat')
   await page.locator('input[name="name"]').fill('读者')
   await page.locator('input[type="email"]').fill('chat-'+randomUUID()+'@example.org')
   await page.locator('input[type="password"]').fill(randomUUID())
   await page.locator('form button[type="submit"]').click()
-  await expect(page.locator('#prompt')).toBeVisible()
-  await page.goto('/zh/chat')
+  await expect(page).toHaveURL('/zh/chat')
   const replies=page.getByRole('log').getByRole('article')
   let conversation:string|undefined
   for(const [index,text] of ['写一个春日故事','再帮我取个标题'].entries()){
@@ -239,10 +238,9 @@ test('作品库区分下载限流与存储未确认，中英和手机主题下�
   await fit(page);expect(submissions).toBe(0)
 })
 
-test('内置海报按需请求：双语首页正文不重复嵌入 SVG', async ({request}) => {
-  test.skip(product.home !== '/','仅用于创作台首页')
+test('内置海报按需请求：双语创作台正文不重复嵌入 SVG', async ({request}) => {
   for (const language of [0,1]) {
-    const response = await request.get(language ? '/' : '/zh/')
+    const response = await request.get(language ? '/create' : '/zh/create')
     expect(response.status()).toBe(200)
     const html = await response.text()
     expect(Buffer.byteLength(html)).toBeLessThan(64*1024)
@@ -267,7 +265,7 @@ test('创作台样式与比例、预览工具和手机对话记录键盘操作',
   await action('ai.finish', {taskId: first.taskId, success: true})
   const second = await action('ai.chat', {prompt: '林间来信'})
   await action('ai.finish', {taskId: second.taskId, success: true})
-  await openFixture(page, '/zh/')
+  await openFixture(page, '/zh/create')
   const preview = page.getByRole('region', {name:'作品预览'})
   const tools = page.getByRole('group', {name:'预览工具'})
   const style = page.getByRole('group', {name:'视觉风格'}).getByRole('button', {name:'几何'})
@@ -324,7 +322,7 @@ test('创作台样式与比例、预览工具和手机对话记录键盘操作',
 
 test('创作台与对话的生成服务可用方向键选择，无外部请求', async ({page,baseURL}) => {
   await historySandbox(page,baseURL)
-  await openFixture(page, '/zh/')
+  await openFixture(page, '/zh/create')
   const state = await page.evaluate(async () => (await fetch('/api/state')).json())
   state.sandbox = false
   state.providers = {...state.providers, models:['alpha','beta'], chatModels:['openai:alpha','openai:beta'], imageProviders:['alpha','beta']}
@@ -337,7 +335,7 @@ test('创作台与对话的生成服务可用方向键选择，无外部请求',
     external.push(route.request().url())
     return route.abort()
   })
-  for (const path of ['/zh/', '/zh/chat']) {
+  for (const path of ['/zh/create', '/zh/chat']) {
     await openFixture(page, path)
     const trigger = page.getByRole('combobox', {name:path.endsWith('/chat')?'对话模型':'生成服务'})
     await trigger.focus()
@@ -355,7 +353,7 @@ test('创作台与对话的生成服务可用方向键选择，无外部请求',
 })
 
 test('直达页面先恢复本标签页的草稿，再接受第一行输入', async ({page, request}) => {
-  for (const [path, id] of [['/zh/chat','chat-message'],['/zh/','prompt']]) {
+  for (const [path, id] of [['/zh/chat','chat-message'],['/zh/create','prompt']]) {
     // An editable server-rendered field can accept a real keystroke before React restores the saved draft.
     const html = await (await request.get(path)).text()
     const field = html.match(/<textarea\b[^>]*>/g)?.find(tag => tag.includes('id="' + id + '"'))
@@ -366,7 +364,7 @@ test('直达页面先恢复本标签页的草稿，再接受第一行输入', as
     sessionStorage.setItem('chat-draft', '保留的草稿')
     sessionStorage.setItem('draft', JSON.stringify({kind:'text',prompt:'保留的说明',theme:0,ratio:'3:4'}))
   })
-  for (const [path, name, saved] of [['/zh/chat','消息','保留的草稿'],['/zh/','创作描述','保留的说明']]) {
+  for (const [path, name, saved] of [['/zh/chat','消息','保留的草稿'],['/zh/create','创作描述','保留的说明']]) {
     await page.goto(path)
     const box = page.getByRole('textbox', {name,exact:true})
     await expect(box).toBeEditable()

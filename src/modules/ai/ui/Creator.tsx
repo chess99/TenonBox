@@ -246,7 +246,7 @@ export function Creator() {
   const generate = async () => {
     if (!user) {
       save({ kind, prompt, theme, ratio })
-      login('/')
+      login('/create')
       return
     }
     if (matchMedia('(max-width:800px)').matches) {
@@ -497,7 +497,7 @@ export function Studio() {
       <Layout
         title={t('作品库', 'Library')}
         action={
-          <Link to="/" className={buttonVariants()}>
+          <Link to="/create" className={buttonVariants()}>
             <Plus />
             {t('新建作品', 'New work')}
           </Link>
@@ -556,7 +556,7 @@ export function Studio() {
                       ),
                       ratio: ratios.find((r) => task.style?.endsWith(r)) || ratios[0],
                     })
-                    go('/')
+                    go('/create')
                   }}
                 >
                   {t('再次编辑', 'Remix')}

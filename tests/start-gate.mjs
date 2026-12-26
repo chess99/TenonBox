@@ -1,3 +1,4 @@
+import { enabled, product } from '../src/product.ts'
 import {siteCookieName} from '../src/contracts/site-origin.ts'
 // 构建完后分别运行：node tests/start-gate.mjs node <Nitro Node 入口>
 //                   node tests/start-gate.mjs d1 <Nitro Worker 的 wrangler.json>
@@ -113,6 +114,7 @@ async function api(path, input, cookie='', status=200) {
   return data
 }
 const zhTag = /^zh(?:-cn|-hans(?:-cn)?)?$/i
+const secondPage = product.home === '/docs' ? '/terms' : '/docs'
 const enTag = /^en(?:-us)?$/i
 const han = /\p{Script=Han}/u
 async function publicPages() {
@@ -125,7 +127,7 @@ async function publicPages() {
     return route.abort()
   })
   const page = await context.newPage()
-  for (const [en,zh] of [['/','/zh/'],['/docs','/zh/docs']]) {
+  for (const [en,zh] of [['/','/zh/'],[secondPage,'/zh'+secondPage]]) {
     for (const path of [en,zh]) {
       const chinese = path === zh
       const response = await page.goto(origin+path)
@@ -162,7 +164,7 @@ async function publicPages() {
   const robots=await file('/robots.txt',/^text\/plain\b/i)
   assert.match(robots,/^user-agent:\s*\*\s*$/im); assert.match(robots,/^disallow:\s*\/api\/?\s*$/im)
   const locations=[...(await file('/sitemap.xml',/^(?:text|application)\/xml\b/i)).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1])
-  for (const path of ['/','/zh/','/docs','/zh/docs']) assert(locations.includes(origin+path),'Sitemap omits '+path)
+  for (const path of ['/','/zh/',secondPage,'/zh'+secondPage]) assert(locations.includes(origin+path),'Sitemap omits '+path)
   assert.equal(locations.length,new Set(locations).size,'Duplicate sitemap locations')
   for (const loc of locations) {
     const u=new URL(loc); assert.equal(u.origin,origin)
@@ -246,8 +248,12 @@ try {
   const {cookie}=await api('auth/login',{email:person.email,password:person.password})
   assert.equal((await api('state',undefined,cookie)).user.id,user.id)
   const form={subject:'Local acceptance '+marker,body:'Synthetic only'}
-  await api('actions/ticket.open',form,'',401)
-  const {id}=await api('actions/ticket.open',form,cookie); assert(id)
+  let id
+  if (enabled('support')) {
+    await api('actions/ticket.open',form,'',401)
+    id = (await api('actions/ticket.open',form,cookie)).id
+    assert(id)
+  }
   const verify = async () => {
     assert.equal((await api('state')).user,null)
     assert.equal((await api('state',undefined,cookie)).user.id,user.id)
@@ -261,6 +267,7 @@ try {
     assert.equal(view.user.id,user.id)
     assert.equal(view.page.info.zh,true)
     assert.equal(view.admin,undefined)
+    if (!enabled('support')) return
     await api('actions/my.tickets',{},'',401)
     const {items}=await api('actions/my.tickets',{},cookie)
     assert.deepEqual(items.map(row=>[row.id,row.subject]), [[id,form.subject]])
@@ -280,7 +287,7 @@ try {
   assert.match(gated.headers.get('cache-control') ?? '',/no-store/i)
   await stop()
   assert.deepEqual(outbound,[],'Unexpected outbound requests')
-  console.log('  session + private ticket persisted across restart; logout invalidated session; no blocked outbound fetch')
+  console.log('  session' + (id ? ' + private ticket' : '') + ' persisted across restart, logout invalidated session, no blocked outbound fetch')
   if (publicFailure) throw publicFailure
   console.log('PASS',target)
   }

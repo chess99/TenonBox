@@ -1,7 +1,7 @@
 import { message } from '../contracts/messages.ts'
 import { configuredOrigin } from '../contracts/site-origin.ts'
 import { botEndpoint, secureURL } from './service-probes.ts'
-import { moduleStores } from './modules.gen.ts'
+import { moduleStores } from './modules.ts'
 import { enabled } from '../product.ts'
 import { accountMail } from './account-mail.ts'
 import { revokeMemberships } from './roles.ts'

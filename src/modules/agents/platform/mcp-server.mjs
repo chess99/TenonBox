@@ -1,4 +1,4 @@
-import { templateVersion } from '../../../contracts/version.mjs'
+import pkg from '../../../../package.json' with { type: 'json' }
 import { Server } from '@modelcontextprotocol/server'
 
 import { skill, skillUri } from './mcp-guide.mjs'
@@ -22,7 +22,7 @@ function toolDefinition(v) {
 
 export function operationServer({ list, call, siteName, origin, displayError = text => text }) {
   const failure = text => ({ isError: true, content: [{ type: 'text', text: displayError(text) }] })
-  const server = new Server({ name: 'tenonbox', version: templateVersion }, {
+  const server = new Server({ name: 'tenonbox', version: pkg.version }, {
     capabilities: { tools: {}, resources: {} },
     instructions: `Site: ${JSON.stringify(siteName)}. Origin: ${origin}. Read tenonbox://guides/agent before submitting a write. A pending request needs human approval.`,
   })
@@ -51,7 +51,7 @@ export function operationServer({ list, call, siteName, origin, displayError = t
     return { content: [{ type: 'text', text: JSON.stringify(result.value) }], ...(result.value && typeof result.value === 'object' && !Array.isArray(result.value) && {structuredContent: result.value}) }
   })
   server.setRequestHandler('resources/list', async () => ({ resources: [
-    { name: 'TenonBox agent guide', uri: skillUri, mimeType: 'text/markdown', description: 'Permissions, preview, idempotency and approval.' },
+    { name: siteName + ' agent guide', uri: skillUri, mimeType: 'text/markdown', description: 'Permissions, preview, idempotency and approval.' },
   ] }))
   server.setRequestHandler('resources/read', async ({params}) => {
     if (params.uri !== skillUri) throw new Error(displayError('Unknown resource'))

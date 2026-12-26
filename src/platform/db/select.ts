@@ -6,10 +6,9 @@ import type { Target } from '../../providers/types.ts'
 import type { WalletScope } from '../module.ts'
 import { historySize, type DomainState, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
-import { services } from '../../domain/modules.gen.ts'
-import { installed } from '../../modules.gen.ts'
+import { services } from '../../domain/modules.ts'
 import { operationOwners, settlementOwners } from '../../contracts/modules.ts'
-import { moduleStores } from '../modules.gen.ts'
+import { moduleStores } from '../modules.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
@@ -155,7 +154,7 @@ export class Selection {
       await this.repo.window?.global()
       this.repo.window?.guard(sql`NOT EXISTS (SELECT 1 FROM users WHERE email=${email} AND provisioned_at IS NOT NULL)`)
       await this.owner()
-      if (installed('billing')) await this.config('settings')
+      if (enabled('billing')) await this.config('settings')
       if (enabled('affiliate')) {
         const code = text(ref).toUpperCase()
         if (code) {
@@ -178,7 +177,7 @@ export class Selection {
     this.s.sessions = [...this.s.sessions.filter(v => v.userId !== id),
       ...await this.repo.list<SelectedRecords['sessions'][number]>('identitySessions', sql`WHERE user_id=${id}`,sql`id AS digest,user_id,expires_at`)]
     this.s.codes = await this.repo.list('verificationCodes', sql`WHERE user_id=${id}`)
-    if (installed('agents')) this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
+    this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
     if (roles) await this.roles(sql`id IN (SELECT role_id FROM user_roles WHERE user_id=${id})`)
   }
 
@@ -194,11 +193,9 @@ export class Selection {
     await this.roles(sql`id=${roleId} OR lower(name)=${text(input.name).toLowerCase()} OR
       id IN (SELECT role_id FROM user_roles WHERE user_id IN (${affected}))`)
     if (target) await this.users(sql`WHERE id=${target}`)
-    if (installed('agents')) {
-      this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id IN (${affected})`)
-      this.s.approvals = await this.repo.list('approvals', sql`WHERE status='pending' AND
-        agent_id IN (SELECT id FROM agent_tokens WHERE user_id IN (${affected}))`)
-    }
+    this.s.agents = await this.repo.list('agentTokens', sql`WHERE user_id IN (${affected})`)
+    this.s.approvals = await this.repo.list('approvals', sql`WHERE status='pending' AND
+      agent_id IN (SELECT id FROM agent_tokens WHERE user_id IN (${affected}))`)
   }
 
   async wallet(id: string, options: WalletScope = {}) {
@@ -302,7 +299,7 @@ export class Selection {
       return { date: (date.getUTCMonth() + 1) + '/' + date.getUTCDate(), accounts: 0, orders: 0 }
     })
     const series: ('accounts' | 'orders')[] = ['accounts']
-    if (installed('billing')) series.push('orders')
+    if (enabled('billing')) series.push('orders')
     for (const key of series) {
       const table = sql.identifier(key === 'accounts' ? 'users' : 'orders')
       const rows = await repo.rows(sql`SELECT (created_at - CAST(${start} AS BIGINT)) / 86400000 AS bucket,

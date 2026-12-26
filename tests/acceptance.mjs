@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { enabled } from '../src/product.ts'
+import { operationOwners } from '../src/contracts/modules.ts'
+
+const requires = (...features) => ({ skip: !features.every(enabled) })
 
 const url = new URL(process.env.TENON_TEST_URL || 'http://127.0.0.1:5173')
 assert(['127.0.0.1','localhost','[::1]'].includes(url.hostname))
@@ -105,9 +109,9 @@ test('TenonBox • 本机独立验收', async t => {
     await buyer.do('credits.grant', {userId:user.id,amount:10},reject)
     await admin.do('system.signup',{},reject)
     await buyer.do('billing.checkout',{planId:'spark'},{...reject,headers:{origin:'https://foreign.invalid'}})
-    assert.equal((await read()).balance,30)
+    assert.equal((await read()).balance, enabled('billing') ? 30 : 0)
   })
-  await t.test('服务端价格、跨账户隔离、重复支付及全额退款',async () => {
+  await t.test('服务端价格、跨账户隔离、重复支付及全额退款', requires('billing'), async () => {
     const key = randomUUID()
     const order = await buyer.do('billing.checkout',{planId:'spark'},{key})
     assert(order.orderId)
@@ -122,14 +126,14 @@ test('TenonBox • 本机独立验收', async t => {
     const replay = randomUUID()
     await Promise.all(Array.from({length:4},()=>buyer.do('billing.pay',args,{key:replay})))
     assert.equal((await read()).balance,130)
-    assert.equal((await admin.state()).data.affiliate.available,180)
+    if (enabled('affiliate')) assert.equal((await admin.state()).data.affiliate.available,180)
     await buyer.do('billing.refund',args,reject)
     await admin.do('billing.refund',args)
     assert.equal((await read()).balance,30)
     assert.equal((await read()).orders[0].status,'refunded')
-    assert.equal((await admin.state()).data.affiliate.available,0)
+    if (enabled('affiliate')) assert.equal((await admin.state()).data.affiliate.available,0)
   })
-  await t.test('生成预占、失败退还、成功作品可交付',async () => {
+  await t.test('生成预占、失败退还、成功作品可交付', requires('ai'), async () => {
     const start = () => buyer.do('ai.create',{kind:'image',prompt:'白鹭与松林',style:'alpine:3:4'})
     const first = await start()
     assert.equal((await read()).reserved,4)
@@ -152,19 +156,23 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal((await admin.request(file.slice(5), undefined, {media:true})).status, 404)
     assert(!(await visitor.state()).data.tasks?.length)
   })
-  await t.test('订阅开通与取消后保留本期权益',async () => {
+  await t.test('订阅开通与取消后保留本期权益', requires('billing'), async () => {
+    const before = (await read()).balance
     const {orderId} = await buyer.do('billing.checkout',{planId:'studio-month'})
     await buyer.do('billing.pay',{orderId})
     assert.equal((await read()).subscription?.status,'active')
     await buyer.do('billing.cancel')
     assert.equal((await read()).subscription?.status,'canceled')
-    assert.equal((await read()).balance,326)
+    assert.equal((await read()).balance,before+300)
   })
-  await t.test('工单双向沟通与内容发布',async () => {
+  let ticketId
+  await t.test('工单双向沟通', requires('support'), async () => {
     await buyer.do('ticket.open',{subject:'下载作品',body:'能保存原图吗？'})
-    const id = (await read()).tickets[0].id
-    await admin.do('ticket.reply',{id,body:'可以在作品页下载。'})
+    ticketId = (await read()).tickets[0].id
+    await admin.do('ticket.reply',{id:ticketId,body:'可以在作品页下载。'})
     assert.equal((await read()).tickets[0].messages.length,2)
+  })
+  await t.test('内容发布', requires('content'), async () => {
     await admin.do('post.publish',{slug:'first-'+run,title:'作品集',body:'第一次印刷的故事'})
     assert(!('posts' in (await visitor.state()).data))
     const page=await visitor.request('posts?query='+encodeURIComponent('印刷'))
@@ -175,6 +183,8 @@ test('TenonBox • 本机独立验收', async t => {
     const detail=await visitor.request('posts/first-'+run)
     assert.equal(detail.body,'第一次印刷的故事')
     assert.equal((await buyer.do('post.get',{slug:detail.slug})).body,detail.body)
+  })
+  await t.test('个人历史仅包含已启用的业务，校验记录归属',async () => {
     const workspace=await buyer.do('workspace.read')
     const state=await read()
     const compact={
@@ -184,15 +194,20 @@ test('TenonBox • 本机独立验收', async t => {
       timeline:({userId,context,...item})=>item,
     }
     for(const key of ['orders','tickets','ledger','tasks','notifications','timeline','submissions','withdrawals']){
+      const feature = operationOwners.get('my.'+key)
+      if (feature && !enabled(feature)) {
+        await buyer.do('my.'+key,{},reject)
+        continue
+      }
       const history=await buyer.do('my.'+key)
       assert.deepEqual(history.items,workspace[key])
       assert.deepEqual(compact[key]?history.items.map(compact[key]):history.items,state[key])
-      if(key==='timeline')assert(history.items.some(item=>item.context?.kind==='ticket.opened'&&item.context.resourceId===id))
+      if(key==='timeline' && ticketId)assert(history.items.some(item=>item.context?.kind==='ticket.opened'&&item.context.resourceId===ticketId))
       await buyer.do('my.'+key,{userId:owner.id},reject)
       await visitor.do('my.'+key,{},reject)
     }
   })
-  await t.test('MCP 权限、只读预览、人工审批、撤销',async () => {
+  await t.test('MCP 权限、只读预览、人工审批、撤销', requires('agents', 'billing'), async () => {
     const {token} = await admin.do('agent.create',{name:'review',scopes:['workspace.read','credits.grant']})
     assert(token)
     const agent = member(token)
@@ -200,9 +215,10 @@ test('TenonBox • 本机独立验收', async t => {
     assert.deepEqual(tools.result.tools.map(x=>x.name).sort(),['credits.grant','workspace.read'])
     const call = await agent.request('mcp',{jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'workspace.read',arguments:{}}})
     assert(call.result && !call.result.isError)
+    const previous = (await read()).balance
     const input = {userId:user.id,amount:14}
     await agent.do('credits.grant',input,{headers:{'x-preview':'true'}})
-    assert.equal((await read()).balance,326)
+    assert.equal((await read()).balance,previous)
     assert.equal((await admin.do('approval.list')).total,0)
     await agent.do('credits.grant',input)
     const {items:agents}=await admin.do('agent.list',{query:'review'})
@@ -210,14 +226,14 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal((await admin.state()).data.admin.overview.approvals,1)
     assert(!('digest' in agents[0]))
     assert.equal(approvals[0]?.status,'pending')
-    assert.equal((await read()).balance,326)
+    assert.equal((await read()).balance,previous)
     await admin.do('approval.decide',{id:approvals[0].id,approve:true})
-    assert.equal((await read()).balance,340)
+    assert.equal((await read()).balance,previous+14)
     await admin.do('agent.revoke',{id:agents[0].id})
     await agent.do('workspace.read',{},reject)
     assert(!JSON.stringify(await admin.state()).includes(token))
   })
-  await t.test('退回投稿保留已付订单，公开列表不留草稿',async () => {
+  await t.test('退回投稿保留已付订单，公开列表不留草稿', requires('showcase'), async () => {
     const entry=await buyer.do('submission.create',{title:'本地练习',body:'独立验收用的作品',url:'https://example.org/'})
     await buyer.do('billing.pay',{orderId:entry.orderId})
     const page=await admin.do('submission.list',{status:'pending',query:'本地练习'})
@@ -240,15 +256,16 @@ test('TenonBox • 本机独立验收', async t => {
     assert.deepEqual((await visitor.state()).data.showcase,[])
     assert.deepEqual((await read()).showcase,[])
   })
-  await t.test('限用一次的兑换码在两个账户之间只有一次生效',async () => {
+  await t.test('限用一次的兑换码在两个账户之间只有一次生效', requires('billing'), async () => {
+    const previous=(await read()).balance+(await admin.state()).data.balance
     const {code}=await admin.do('redeem.create',{amount:15,days:1,limit:1})
     const redeem=async actor=>actor.do('credits.redeem',{code})
     const results=await Promise.allSettled([redeem(buyer),redeem(admin)])
     assert.equal(results.filter(v=>v.status==='fulfilled').length,1)
-    assert.equal((await read()).balance+(await admin.state()).data.balance,385)
+    assert.equal((await read()).balance+(await admin.state()).data.balance,previous+15)
     await buyer.do('credits.redeem',{code},reject)
   })
-  await t.test('变价保护、历史订单快照以及审核后再执行',async () => {
+  await t.test('变价保护、历史订单快照以及审核后再执行', requires('billing', 'agents'), async () => {
     const plan={id:'print',name:'Print',price:200,credits:4,interval:'once',enabled:true}
     await buyer.do('billing.plan',plan,reject)
     await admin.do('billing.plan',plan)
@@ -275,7 +292,7 @@ test('TenonBox • 本机独立验收', async t => {
     await admin.do('approval.decide',{id:proposal.approvalId,approve:true},reject)
     assert.equal((await read()).balance,paid.balance)
   })
-  await t.test('批量会员兑换不会生成付款或佣金',async()=>{
+  await t.test('批量会员兑换不会生成付款或佣金', requires('billing'), async()=>{
     const before=await read()
     const {codes}=await admin.do('redeem.create',{limit:1,days:2,count:3,planId:'studio-month',memberDays:7})
     assert.equal(new Set(codes).size,3)
@@ -286,7 +303,7 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal(after.membership.status,'active')
     assert.equal(after.balance-before.balance,before.plans.find(p=>p.id==='studio-month').credits)
   })
-  await t.test('临时客服仅能查看工单，撤销同时收回令牌权限',async () => {
+  await t.test('临时客服仅能查看工单，撤销同时收回令牌权限', requires('support', 'agents'), async () => {
     const scopes=['ticket.list','ticket.respond']
     const team=await admin.do('role.save',{name:'客服',scopes})
     const args={id:team.id,revision:team.revision,userId:user.id,assigned:true}
@@ -307,7 +324,7 @@ test('TenonBox • 本机独立验收', async t => {
     await admin.do('approval.decide',{id:reply.approvalId,approve:true},reject)
     assert.equal((await read()).tickets[0].messages.length,2)
   })
-  await t.test('个人会话与访问令牌按页读取，首轮稳定且仅本人可见',async()=>{
+  await t.test('个人会话与访问令牌按页读取，首轮稳定且仅本人可见', requires('ai', 'agents'), async()=>{
     const client=member()
     await client.signup('pages')
     const first=await client.do('ai.chat',{prompt:'第一轮'})
@@ -333,7 +350,7 @@ test('TenonBox • 本机独立验收', async t => {
     await client.do('ai.deleteChat',{id:first.id})
     assert.equal((await client.do('my.conversations')).total,0)
   })
-  await t.test('不同幂等键并发支付、跨批预占和退款负余额追缴',async () => {
+  await t.test('不同幂等键并发支付、跨批预占和退款负余额追缴', requires('ai', 'affiliate'), async () => {
     await admin.do('billing.settings',{signupCredits:0,signupDays:30,submissionPrice:500})
     const client=member()
     const {user:account}=await client.signup('wallet', (await admin.state()).data.referralCode)

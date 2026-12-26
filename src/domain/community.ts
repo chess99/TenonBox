@@ -2,7 +2,7 @@ import { failure } from '../contracts/messages.ts'
 import { check, log, mine } from './model.ts'
 import { enabled } from '../product.ts'
 import { operation, str } from './operation.ts'
-import { domainModules } from './modules.gen.ts'
+import { domainModules } from './modules.ts'
 
 export const community = [
   operation("system", "system.signup", "初始化用户权益", {}, { ref: str() }, (s, { user, now }, a) => {

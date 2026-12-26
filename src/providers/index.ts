@@ -1,8 +1,11 @@
 import { product } from '../product.ts'
 import { HttpError } from '../platform/storage.ts'
-import { providerModules } from './modules.gen.ts'
-import type { Mutate, ProviderCapabilities, ProviderEnv } from './types.ts'
+import ai from '../modules/ai/config.ts'
+import billing from '../modules/billing/config.ts'
+import type { Mutate, ProviderCapabilities, ProviderEnv, ProviderModule } from './types.ts'
 export type { ProviderEnv } from './types.ts'
+
+const providerModules: [string, ProviderModule][] = [['ai', ai], ['billing', billing]]
 
 export function activeProviders() {
   return providerModules.filter(([id]) => product.features.includes(id)).map(([, module]) => module)

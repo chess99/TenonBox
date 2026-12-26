@@ -3,7 +3,7 @@ import { initial } from '../../../domain/index.ts'
 import { env, user } from './fixtures.ts'
 import { checkoutReturn } from './gateway.ts'
 import { paymentConfig as capabilities } from '../config.ts'
-import { enabled } from "../../../product.ts"
+import { enabled, product } from "../../../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
@@ -16,6 +16,7 @@ test("Stripe 服务端定价、会话去重、签名时效、金额匹配、退�
     if (opts.method === "GET") return refundReads(url, orderId, 900) ?? assert.fail(url)
     assert.equal(url, "https://api.stripe.com/v1/checkout/sessions")
     assert.equal((opts.body as URLSearchParams).get("line_items[0][price_data][unit_amount]"), "900")
+    assert.equal((opts.body as URLSearchParams).get("line_items[0][price_data][product_data][name]"), product.brand + " spark")
     return { id: "cs_1", url: "https://checkout.stripe.com/session" }
   })
   await open("stripe")

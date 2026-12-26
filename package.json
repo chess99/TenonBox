@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "vite dev",
+    "doctor": "node scripts/doctor.mjs",
+    "site:status": "node cli/site-status.mjs",
     "check:arch": "node scripts/check-arch.mjs",
     "typecheck": "node scripts/generate-routes.mjs && tsc --noEmit && node scripts/check-worker.mjs",
     "test": "node --import tsx --test --test-concurrency=6 \"src/**/*.test.ts\"",

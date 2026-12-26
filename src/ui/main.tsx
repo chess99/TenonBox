@@ -7,7 +7,7 @@ import { Header } from '../components/blocks/navigation'
 import '../styles/globals.css'
 import { unprefixed } from '../locale'
 import { surfaceVisible } from '../contracts/site-presentation'
-import { enabled, product } from '../product'
+import { enabled, homePath } from '../product'
 import { uiModules } from './routes'
 import { Busy, Context, request, type Order, type PostsPage, type Result, type ShowcasePage, type State } from './common'
 import { ConfirmationProvider } from '../components/ui/confirmation'
@@ -40,7 +40,7 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
       headers:{'content-type':'application/json'},body:JSON.stringify({event})}).catch(()=>{})
   },[reportPath])
 
-  const path = reportPath.replace(/\/$/, '') || (surfaceVisible(product.home,state.site) ? product.home : '/welcome')
+  const path = reportPath.replace(/\/$/, '') || homePath(state.site)
   const en = !initialChinese
   const [theme, color] = useState('light')
   const [toast, notify] = useState('')

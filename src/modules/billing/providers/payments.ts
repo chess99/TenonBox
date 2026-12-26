@@ -3,6 +3,7 @@ import { checkTransaction, fullRefund, orderTotals, checkoutProduct } from './cr
 import { creemOneTime, creemRecurring } from '../config.ts'
 import { creemProduct, creemEvent } from "./creem-subscriptions.ts"
 import { merchantRefundEffects } from "./refund.ts"
+import { product as site } from '../../../product.ts'
 import { confirmProviderRefund, refundBeforeGrant } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
@@ -23,7 +24,7 @@ async function stripe(env: ProviderEnv, row: Order, back: string) {
     mode: "payment", client_reference_id: row.id, success_url: back, cancel_url: back,
     "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(row.amount),
-    "line_items[0][price_data][product_data][name]": "TenonBox " + row.planId,
+    "line_items[0][price_data][product_data][name]": site.brand + " " + row.planId,
     "payment_intent_data[metadata][orderId]": row.id,
   })
   if (row.checkout?.stripeLocale) body.set("locale", row.checkout.stripeLocale)

@@ -1,4 +1,5 @@
-// 发行源回归：项目独立登记模块与嵌套表，验证契约、授权、数据库和升级流程。
+// 在隔离副本直接添加评价业务，验证双语路由、授权、检索与数据库迁移。
+import { copyApp } from './copy-app.mjs'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { sql } from 'drizzle-orm'
@@ -17,7 +18,6 @@ const path = name => join(root, name)
 const read = name => readFileSync(path(name), 'utf8')
 const load = name => import(pathToFileURL(path(name)).href)
 const node = (cwd, ...args) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8', windowsHide: true })
-const cli = (...args) => JSON.parse(node(source, 'cli/tenonbox.mjs', ...args, '--json'))
 
 const files = {
   'src/contracts/project.json': JSON.stringify({
@@ -267,23 +267,15 @@ async function upgrades() {
 }
 
 try {
-  const created = cli('create', root, '--preset', 'studio')
-  assert(created.ok)
-  const manifest = JSON.parse(read('.tenonbox.json'))
-  for (const file of starters) {
-    assert(existsSync(path(file)), '缺少项目扩展入口 ' + file)
-    assert(!Object.hasOwn(manifest.files, file), '项目入口不应由发行源接管 ' + file)
-  }
+  copyApp(root)
+  for (const file of starters) assert(existsSync(path(file)), '缺少项目扩展入口 ' + file)
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
-  const unchanged = ['src/product.json', '.tenonbox.json', 'src/contracts/project.json']
-  const installed = unchanged.map(read)
-  for (const operation of ['disable', 'remove']) {
-    const attempt = spawnSync(process.execPath, [join(source, 'cli/tenonbox.mjs'), operation, 'support', '--dir', root, '--json'], {encoding:'utf8', windowsHide:true})
-    assert.equal(attempt.status, 1, attempt.stdout)
-    assert.match(JSON.parse(attempt.stdout).error, /reviews 依赖 support/)
-    assert.deepEqual(unchanged.map(read), installed)
-    assert(existsSync(path('src/modules/support/store.ts')))
-  }
+  const product = {brand:'Review',brandZh:'评价',home:'/welcome',features:['agents','support']}
+  writeFileSync(path('src/product.json'), JSON.stringify({...product,features:['agents']}))
+  const missing = spawnSync(process.execPath, ['scripts/check-arch.mjs'], {cwd:root,encoding:'utf8',windowsHide:true})
+  assert.equal(missing.status,1)
+  assert.match(missing.stderr,/reviews 依赖 support/)
+  writeFileSync(path('src/product.json'), JSON.stringify(product))
   const moduleDir = 'src/modules/reviews'
   mkdirSync(path(moduleDir), { recursive:true })
   const implementation = files['src/domain/project.ts'].replaceAll("from './", "from '../../domain/")
@@ -318,15 +310,7 @@ export const Route = createFileRoute('/{-$locale}/reviews')({
   node(root, '--test', '--test-name-pattern=两种方言', 'src/platform/db/schema.test.ts')
   await exercise()
   await upgrades()
-  const before = starters.map(read)
-  const upgrade = (...args) => cli('upgrade', ...args, '--dir', root)
-  const plan = upgrade('check').plan
-  assert.deepEqual(plan.conflicts, [])
-  for (const file of starters) assert(plan.starter.includes(file))
-  assert(upgrade('apply').ok)
-  assert(upgrade('verify').ok)
-  assert.deepEqual(starters.map(read), before)
-  console.log('项目模块验证通过，已核对公开页面、列表筛选、委派撤回、嵌套表、项目增量和降级保护、双向权限、审计、幂等、OpenAPI、MCP、备份恢复和升级。')
+  console.log('评价模块通过双语公开页、筛选、委派、权限、幂等、审计、OpenAPI、MCP、备份恢复和增量迁移检查。')
 } finally {
   const target = realpathSync(root)
   assert.equal(dirname(target), parent)

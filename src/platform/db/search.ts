@@ -4,7 +4,13 @@ import type { Filter, HistoryKey } from '../../domain/query.ts'
 import { enabled } from '../../product.ts'
 import { decode, type Repo } from './repo.ts'
 import { projectStores } from '../project.ts'
-import { searchModules } from './search.gen.ts'
+import billing from '../../modules/billing/search.ts'
+import affiliate from '../../modules/affiliate/search.ts'
+import agents from '../../modules/agents/search.ts'
+import ai from '../../modules/ai/search.ts'
+import content from '../../modules/content/search.ts'
+import showcaseSearch from '../../modules/showcase/search.ts'
+import support from '../../modules/support/search.ts'
 import { likePattern, list, type SearchContext, type SearchModule, type Services } from './search-types.ts'
 
 export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
@@ -38,7 +44,13 @@ function timeline({ repo, filter, adminSession }: SearchContext) {
 }
 
 const modules: ReadonlyArray<readonly [string, SearchModule]> = [
-  ...searchModules,
+  ['billing', billing],
+  ['affiliate', affiliate],
+  ['agents', agents],
+  ['ai', ai],
+  ['content', content],
+  ['showcase', showcaseSearch],
+  ['support', support],
   ...projectStores.flatMap(store => store.search ? [[store.name, store.search] as const] : []),
 ]
 

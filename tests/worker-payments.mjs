@@ -1,3 +1,4 @@
+import { enabled } from '../src/product.ts'
 import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 // 用真实 workerd 入口、隔离的本地 D1 和禁止外连的虚拟商户测试不确定退款。
 import assert from 'node:assert/strict'
@@ -5,6 +6,12 @@ import { createHmac, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
+
+if (!enabled('billing')) {
+  console.log('SKIP 未启用计费，跳过 Worker 支付与退款专项')
+  process.exit(0)
+}
+
 const fromWrangler = createRequire(import.meta.resolve('wrangler'))
 const { Miniflare, convertV4MiniflareOptions } = fromWrangler('miniflare')
 
@@ -120,7 +127,7 @@ try {
   const paid = (await ok(buyer('state'))).data
   assert.equal(paid.balance, original + 100)
   assert.equal(paid.orders.find(o => o.id === orderId).status, 'paid')
-  assert.equal((await ok(admin('state'))).data.affiliate.available, 180)
+  if (enabled('affiliate')) assert.equal((await ok(admin('state'))).data.affiliate.available, 180)
 
   const refund = (actor, action) => actor('payments/stripe/refund', { orderId, action, ...(action === 'submit' && { period: 'withdraw' }) })
   const calls = requests.length
@@ -133,7 +140,7 @@ try {
   assert.equal(attempt.status, 200); assert.equal(attempt.body.state, 'unknown')
   assert.ok(refundBody, '商户已接受唯一一次退款，响应在传输中失败：' + JSON.stringify(attempt))
   assert.equal((await ok(buyer('state'))).data.balance, original + 100, '未知不能先撤权益')
-  assert.equal((await ok(admin('state'))).data.affiliate.available, 180, '未知不能先撤佣金')
+  if (enabled('affiliate')) assert.equal((await ok(admin('state'))).data.affiliate.available, 180, '未知不能先撤佣金')
   // 在不保留内存缓存和租约对象的全新 workerd 实例中打开原 D1。
   await mf.dispose()
   mf = undefined
@@ -147,12 +154,12 @@ try {
   const corrected = (await ok(buyer('state'))).data
   assert.equal(corrected.orders.find(o => o.id === orderId).status, 'refunded')
   assert.equal(corrected.balance, original)
-  assert.equal((await ok(admin('state'))).data.affiliate.available, 0)
+  if (enabled('affiliate')) assert.equal((await ok(admin('state'))).data.affiliate.available, 0)
   await ok(refund(admin, 'check'))
   assert.deepEqual((await ok(buyer('state'))).data.ledger, corrected.ledger)
   assert.equal(requests.filter(v => v === 'POST /v1/refunds').length, 1)
   assert.deepEqual(unexpected, [], '未声明的出网路径始终拒绝')
-  console.log('workerd + 持久 D1：合成支付、权限拒绝、退款回包丢失、停机重启、查回与账本/佣金幂等已通过；渠道退款 POST 共 1 次。')
+  console.log('workerd + 持久 D1：合成支付、权限拒绝、退款回包丢失、停机重启、查回与账本幂等已通过。渠道退款 POST 共 1 次。')
 } finally {
   try { await mf?.dispose() } finally {
     assert.equal(dirname(dir), data)

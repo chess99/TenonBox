@@ -3,90 +3,63 @@
 </p>
 <h1 align="center">TenonBox 榫盒</h1>
 
-TenonBox 是一套基于 TypeScript 和 TanStack Start 的开源建站模板。用七种预设创建网站，按需组合账户、收款、积分、AI 创作、内容和运营工具。你可以先在本机跑通业务，再接入自己的服务。采用 [Apache-2.0 许可](LICENSE)。
+TenonBox 是一套基于 TanStack Start、React 和 TypeScript 的开源 SaaS 模板。账户、支付、积分、内容和管理后台都在这个仓库里。克隆后就在当前目录开发自己的产品。采用 [Apache-2.0 许可](LICENSE)。
 
-[五分钟体验](#五分钟体验) · [创建产品](#创建产品) · [更换品牌](#更换品牌) · [部署指南](docs/deployment.md)
+[本机启动](#本机启动) · [定制产品](#定制产品) · [接收上游修复](#接收上游修复) · [部署指南](docs/deployment.md)
 
-## 五分钟体验
+## 本机启动
 
-使用 Node.js 22.22+（22 LTS）或 24.12+ 和 npm，打开仓库根目录。
+使用 Node.js 22.22+（22 LTS）或 24.12+ 和 npm。已 Fork 的项目请替换为自己的仓库地址。
 
 ```sh
+git clone https://github.com/chess99/TenonBox.git my-saas
+cd my-saas
 npm ci
 npm run dev
 ```
 
-访问 [本机中文工作台](http://127.0.0.1:5173/zh/)。在默认的 Studio 预设里输入海报标题，选择风格和比例，注册后生成、下载 SVG。沙盒第一位注册用户同时拥有管理员权限。新账号获得 30 点，生成一张海报需要 4 点。购买一次 Spark 后可用积分应为 126 点，管理员全额退回这笔订单后剩余 26 点。
+打开[中文首页](http://127.0.0.1:5173/zh/)或[英文首页](http://127.0.0.1:5173/)。默认沙盒使用本机 SQLite，数据在 `.data/sandbox`。首位注册用户拥有[后台管理权限](http://127.0.0.1:5173/zh/admin)。沙盒模拟邮件、付款和模型服务，无需外部账号。开发服务器只供本机使用。
 
-默认开发沙盒写入 `.data/sandbox`，显式设置 `TENON_DATA_DIR` 可改用独立目录。沙盒不需要外部账号。它以本地程序绘制海报、生成示例文案、WAV 乐句和 SVG 动画。登录验证、支付和模型服务在本机模拟。开发服务器和重置邮件预览仅供本机使用。
+要试一次完整交易，进入[创作台](http://127.0.0.1:5173/zh/create)生成一张海报。新账户有 30 点，生成后剩 26 点。在[定价页](http://127.0.0.1:5173/zh/pricing)购买 Spark，余额变为 126 点。在后台全额退款后，余额应回到 26 点。
 
-## 创建产品
+## 定制产品
 
-从发行目录运行，输出到空目录。生成结果有独立源码、锁文件、升级指纹和部署配置。
-
-```sh
-node cli/tenonbox.mjs create ../my-studio --preset studio
-cd ../my-studio
-npm ci
-node cli/tenonbox.mjs doctor
-npm run dev
-```
-
-| 预设 | 默认入口 | 典型用途 |
-| --- | --- | --- |
-| launch | 品牌首页 | 会员与客户服务 |
-| directory | 品牌首页 | 项目目录、内容与投稿 |
-| studio | 创作台 | 图片、对话、音视频和创作记录 |
-| saas | 定价页 | 收费应用、订阅、邀请返佣 |
-| content | 博客 | 文章发布、付费收录、展示审核 |
-| api | API 控制台 | 访问令牌、接口与计费 |
-| minimal | 使用文档 | 以身份与管理能力为起点自建应用 |
-
-只发布文章时，使用 `node cli/tenonbox.mjs create ../journal --preset content --without billing,showcase`，新库保留核心与文章模块，不安装计费和案例模块。需要创作功能时，`--with ai` 会一并安装计费模块。
-
-生成项目只分发所选模块的业务代码、表定义、路由和依赖。各模块的实现、单测和装配入口集中在 `src/modules/<模块名>/`，页面路由在 `src/routes/`，浏览器测试在 `tests/`。`disable` 和 `enable` 切换已安装功能，`remove` 移除代码并保留旧库数据，`add --source` 从发行目录恢复。详见 [脚手架](docs/cli.md) 和 [模块依赖](docs/presets.md)。
-
-## 更换品牌
-
-创建项目时可指定品牌名和中文别名。脚手架会生成首字图标和带品牌名的分享图。
-
-```sh
-node cli/tenonbox.mjs create ../my-site --preset launch --brand "Field Notes" --brand-zh "野外手记"
-```
-
-| 文件 | 用途 |
+| 想改什么 | 从哪里开始 |
 | --- | --- |
-| [产品配置](src/product.json) | `brand` 为品牌名，`brandZh` 为可选的中文别名 |
-| [Logo](public/tenon.svg) | 导航、账号页面、对话空白页、浏览器标签和本文档共用的 SVG |
-| [分享图](public/social.svg) | 链接预览使用的 1200 × 630 图片 |
+| 品牌与首页 | [src/product.json](src/product.json) 设置 `brand`、`brandZh`、`home`。默认首页是 [Launch.tsx](src/ui/Launch.tsx)，可直接替换组件 |
+| 图标与分享图 | 替换 [tenon.svg](public/tenon.svg) 和 [social.svg](public/social.svg)，参见[品牌素材](docs/ui.md#品牌素材) |
+| 业务开关 | 编辑 `features`。例如只做付费会员和客服，保留 `["billing", "support"]`。运行 `npm run doctor` 检查依赖 |
+| 页面与内容 | [src/routes](src/routes) 是文件路由，[src/documents](src/documents) 放双语文档，[site.json](src/ui/site.json) 提供示例内容 |
+| 业务与数据 | 在 [src/modules](src/modules) 直接改业务。新增操作、表和权限可参照[评价模块示例](docs/product.md#自有业务模块) |
+| 样式 | 编辑 [globals.css](src/styles/globals.css)，复用 [UI 组件](src/components/ui) |
 
-已有项目可以直接替换这两个 SVG，再重新构建。修改站点名称不会重绘图片，升级时会保留已定制的素材。详见[品牌素材指南](docs/ui.md#品牌素材)。
+配置随前端公开，密钥请放在服务端。修改产品配置后重启开发服务或重新构建。所有功能共用一份源码、锁文件和数据库结构。停用功能保留代码和历史数据。详见[产品配置与业务开发](docs/product.md)。
 
-## 升级已有项目
+## 接收上游修复
 
-从 0.4.0 起，可选业务源码按模块集中存放。项目清单仍为格式 5，数据库结构版本仍为 2。**旧目录布局不支持原地升级。** 请在空目录重新生成项目，使用独立空库，按需迁入自有代码和数据。保留原项目与原库，详见[升级边界](docs/cli.md#升级)。
-
-下列流程适用于采用新布局的项目。请把 `.tenonbox.json` 与 `.tenonbox-base/` 一同提交，后者保存三方合并所需的发行基线。新业务可通过[项目自有入口](docs/presets.md#自有业务模块)注册操作、表和界面。
-
-从新发行目录运行 `node cli/tenonbox.mjs inspect --dir ../my-studio` 查看文件归属。升级会比较受管源码（`managed`）和生成配置（`generated`）的指纹。初始文件（`starter`）交给项目维护者定制，已有的品牌、首页和说明会保留。自建文件（`user`）不参与更新。
+用自己的 Git 仓库管理业务。需要同步修复时，可以把原仓库设为 `upstream`，查看提交后拣选需要的改动。直接克隆的项目可先用 `git remote rename origin upstream`，再把自己的仓库设为 `origin`。Fork 项目可用 `git remote add upstream https://github.com/chess99/TenonBox.git`。
 
 ```sh
-node cli/tenonbox.mjs upgrade check --dir ../my-studio
-node cli/tenonbox.mjs upgrade plan --dir ../my-studio
-node cli/tenonbox.mjs upgrade apply --dir ../my-studio
-node cli/tenonbox.mjs upgrade verify --dir ../my-studio
+git fetch upstream
+git log --oneline HEAD..upstream/main
+git show <commit>
+git cherry-pick <commit>
 ```
 
-先备份数据库。在生成项目中执行 `npm ci`，确认目标库和环境后用 `npm run db -- status` 和 `npm run db -- migrate --dry-run` 查看迁移计划。执行 `npm run db -- migrate` 后核对 `schema_migrations` 记录。生产 D1 先用 `npm run db -- d1-schema ../d1-schema.sql` 生成建库脚本，在部署前应用到目标绑定。生产请求只核验结构版本。详见[数据库维护](docs/databases.md#版本化迁移)。
+先检查关联提交、环境变量和数据迁移，再合并到业务代码。更新依赖后执行 `npm ci`。涉及表结构时先备份，在独立环境执行 `npm run db -- status` 和 `npm run db -- migrate --dry-run`，按[数据库指南](docs/databases.md#版本化迁移)验证迁移与恢复。
 
-## 框架与运行环境
+## 验证与部署
 
-所有预设共用 TanStack Start 文件路由。每个项目按安装清单生成独立的入口与 npm 锁文件。开发与构建需 Vite；生产服务由 Nitro 生成。Node/Docker 连接 SQLite 或 PostgreSQL，Cloudflare Workers 使用 D1。
+```sh
+npm run check:arch
+npm run typecheck
+npm test
+npm run build
+npm run build:worker
+npm run test:e2e
+```
 
-- Node：`npm run build` 后执行 `npm start`。
-- Workers：`npm run worker:dev` 构建 Worker 并启动本机预览，不部署。
-
-参见 [Start 入口](docs/start.md) 和 [部署指南](docs/deployment.md)。
+浏览器验收需安装 Playwright Chromium 或指定本机 Chrome。Node/Docker 使用 Nitro，构建后执行 `npm start`。Workers 可用 `npm run worker:dev` 在本机预览。上线配置、数据库选择和第三方服务核验见[部署指南](docs/deployment.md)和[配置检查](docs/operations.md)。
 
 ## 从创作到运营
 
@@ -110,8 +83,4 @@ node cli/tenonbox.mjs upgrade verify --dir ../my-studio
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
 
-## 运行边界
-
-[验证手册](docs/testing.md)列出本机测试与上线前复核项。
-
-两个部署目标共用关系表和按工作区划分的业务事务。订阅和退款按支付渠道分别支持。上线前需完成商户沙盒、邮件、模型、对象存储和目标运行环境的实际联调。使用不同数据库隔离开发和生产。源代码许可见 [LICENSE](LICENSE)，外部服务依照各自条款计费。
+上线前使用独立数据库和商户测试环境，逐项验证付款回调、身份认证、邮件、模型与对象存储。外部服务依照各自条款计费。

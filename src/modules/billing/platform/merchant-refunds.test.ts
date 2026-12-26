@@ -291,12 +291,13 @@ test('Creem 单次订单处理状态跨请求保留，全退先到时不发放�
 })
 
 test('买断商品共用后台目录、权限、赠送和兑换记录，支持退款后回退到限时权益', {skip:!enabled('billing')}, async t=>{
-  // 真实加载独立产品目录。测试期间不改变发行站或其他用例已经导入的配置。
+  // 真实加载独立产品目录。测试期间不改变其他用例已经导入的配置。
   const { product } = await import('../../../product.ts')
   const planId='pro-lifetime'
   await mkdir('.data', {recursive:true})
   const root = await mkdtemp(join('.data','lifetime-'))
   t.after(() => rm(root, {recursive:true, force:true}))
+  await cp('package.json', join(root, 'package.json'))
   await cp('src', join(root, 'src'), { recursive:true, filter: path => !path.endsWith('.test.ts') })
   await writeFile(join(root, 'src/product.json'), JSON.stringify({
     ...product, lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,

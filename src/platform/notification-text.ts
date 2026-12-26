@@ -1,3 +1,4 @@
+import { product } from '../product.ts'
 import type { EventFacts } from '../domain/model.ts'
 import type { Delivery, Settings } from './model.ts'
 
@@ -47,7 +48,7 @@ export function notificationMessage(job: Delivery, env: Settings) {
   const event = job.payload?.version === 1 ? job.payload : undefined
   const template = Object.hasOwn(templates, job.operation) ? templates[job.operation as keyof typeof templates] :
     ['Site notification', '站点通知', 'Record', '记录', 'deliveries']
-  const title = 'TenonBox · ' + template[zh ? 1 : 0]
+  const title = product.brand + ' · ' + template[zh ? 1 : 0]
   const lines: string[] = []
   const label = (en: string, cn: string, value: string) => lines.push((zh ? cn + '：' : en + ': ') + value)
   const f = safeFacts(event?.facts)
@@ -78,9 +79,10 @@ export function notificationPayload(job: Delivery, env: Settings) {
     return { msg_type: 'post', content: { post: { [locale]: { title, content } } } }
   }
   if (job.channel === 'wecom') {
-    // The data model above emits only fixed translations, ISO timestamps, amounts and opaque UUIDs.
+    // 企业微信的标题包含项目配置的品牌，按 Markdown 纯文本显示。
     const href = link?.url.replace(/[()]/g, char => char === '(' ? '%28' : '%29')
-    const content = ['**' + title + '**', ...lines.map(line => '> ' + line), ...(link ? ['[' + link.text + '](' + href + ')'] : [])].join('\n')
+    const heading = title.replace(/[\\*_<>{}\[\]\x60]/g, char => '\\' + char)
+    const content = ['**' + heading + '**', ...lines.map(line => '> ' + line), ...(link ? ['[' + link.text + '](' + href + ')'] : [])].join('\n')
     return { msgtype: 'markdown', markdown: { content } }
   }
   const text = ['<b>' + html(title) + '</b>', ...lines.map(html),

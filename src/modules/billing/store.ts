@@ -37,12 +37,12 @@ export default {
         await catalogPage(q, items, true)
       }
       if (route && (['/pricing','/help','/register','/create','/welcome'].includes(route) ||
-          route === '/' && enabled('ai') || route === '/showcase' && enabled('showcase'))) await q.config('settings')
+          route === '/showcase' && enabled('showcase'))) await q.config('settings')
       return
     }
     if (admin || route === undefined || ['/billing','/pricing','/welcome'].includes(route)) await catalogPreview(q)
     if (!summaryOnly && (admin || route === undefined ||
-        ['/','/create','/studio','/welcome','/pricing','/register','/help','/showcase','/billing'].includes(route)))
+        ['/create','/studio','/welcome','/pricing','/register','/help','/showcase','/billing'].includes(route)))
       await q.config('settings')
   },
   queries: {

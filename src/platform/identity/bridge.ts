@@ -1,4 +1,3 @@
-import { installed } from '../../modules.gen.ts'
 import { identityDatabase } from './transaction.ts'
 import { authReturn, loginFailure } from '../../auth-return.ts'
 import { localized, isChinese } from '../../locale.ts'
@@ -114,7 +113,7 @@ async function service(store: RelationalDb, env: Settings, req: Request, input: 
             // Better Auth 已清理未证明邮箱归属时建立的密码、第三方关联与会话。
             // 一并撤回本站自己的验证链接、令牌与审批，不能让旧凭据继承新权限。
             await q.security(id)
-            if (installed('agents')) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
+            q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id} AND service_account_id IS NULL)`)
           }
         }, s=>{
           let u = s.users[0]

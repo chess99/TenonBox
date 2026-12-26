@@ -1,0 +1,118 @@
+# 产品配置与业务开发
+
+在仓库根目录安装依赖并运行 `npm run dev`。修改 [src/product.json](../src/product.json) 后重启开发服务，生产环境重新构建。该文件会随前端公开，服务端密钥只放在部署环境或[凭据管理](settings.md)中。
+
+## 创建品牌首页
+
+以下配置适合提供付费会员和客服的产品。可以直接将它写入 `src/product.json`，然后运行 `npm run doctor`。
+
+```json
+{
+  "brand": "Field Notes",
+  "brandZh": "野外手记",
+  "home": "/welcome",
+  "features": ["billing", "support"],
+  "launchCopy": {
+    "title": ["记下每一次野外观察", "Keep a record of every field trip"],
+    "summary": ["在一个地方整理观察记录、照片和路线。", "Organize your observations, photos and routes in one place."]
+  },
+  "blocks": ["workflow", "faq"]
+}
+```
+
+`home` 指定访问 `/` 或 `/zh/` 时渲染的页面。默认品牌页 `/welcome` 的组件是 [Launch.tsx](../src/ui/Launch.tsx)。`launchCopy` 按中文、英文顺序提供标题和摘要，页面和分享元数据共用。`blocks` 按顺序显示 `story`、`workflow` 和 `faq` 中选中的区块，空数组可隐藏三者。支持投稿的站点可设置 `launchDirectory: true`。仅在获得公开引用授权后填写 `launchTestimonial` 的 `author` 与双语 `quote`。站点设置中的名称覆盖网页上的默认品牌。支付渠道的商品标题和运营通知使用配置文件的 `brand`。替换图标和分享图见[品牌素材](ui.md#品牌素材)。
+
+| 首页路径 | 页面 | 需要开启 |
+| --- | --- | --- |
+| `/welcome` | 品牌与注册入口 | 无 |
+| `/docs` | 使用文档 | 无 |
+| `/pricing` | 套餐与定价 | `billing` |
+| `/blog` | 博客与文章 | `content` |
+| `/create` | AI 创作台 | `ai`、`billing` |
+
+## 功能开关
+
+`features` 控制内置业务的导航、路由、操作和服务接入。`[]` 保留身份、账户、权限、通知与基础页面。`content` 提供文章，`support` 提供工单，`agents` 提供访问令牌和 MCP。`ai` 创作、`showcase` 付费投稿和 `affiliate` 推广均依赖 `billing`。移除 `billing` 时需一并停用这三项。
+
+开关只改变可用功能。停用后保留依赖、源码、表和历史数据，首页指向已停用或隐藏的页面时回到品牌页。已有授权不会自动撤销。生产切换前请先处理在途订单、订阅和任务，按需撤销令牌。需要继续接收支付回调时保持 `billing` 和原渠道凭据可用。详见[交易规则](commerce.md)。
+
+## 模块边界
+
+普通组件、帮助函数、单测和文档可以直接增删或改名。为已有模块增加操作、表或受开关控制的路由时，在 [modules.ts](../src/contracts/modules.ts) 中更新对应的 `operations`、`tables` 或 `routes`。`deps` 表示跨模块依赖，`platformActions` 记录由平台处理的动作。业务文件通过普通 import 引用，npm 依赖由根目录的 `package.json` 管理。
+
+| 位置 | 职责 |
+| --- | --- |
+| `src/modules/<模块名>/` | `domain.ts` 注册操作和履约钩子，`store.ts` 接入读写、HTTP 和平台动作，`search.ts` 注册检索和分页，`ui.tsx` 注册菜单和页面。按需提供 `config.ts` 和 `providers.ts` |
+| 模块内的 `domain/`、`ui/`、`platform/`、`providers/`、`contracts/` | 分别存放业务规则、页面组件、服务端实现、服务商适配和专属契约。单测与对应实现同层，专用报表查询放在 `platform/db/` |
+| 模块根目录的 `schema.sqlite.ts`、`schema.pg.ts`、`migrations.ts` | 维护 SQLite 表定义，生成 PostgreSQL 方言，登记结构版本和迁移 |
+| `src/routes/`、`cli/`、`tests/` | 保留 Start 文件路由、命令行入口和浏览器验收 |
+| `src/domain/`、`src/ui/`、`src/platform/` 等公共目录 | 放置核心能力和多模块共用的实现。各层使用自己的 TypeScript 入口 |
+
+领域与存储入口在 `src/domain/modules.ts` 和 `src/platform/modules.ts`。导航和后台入口在 `src/ui/routes.ts`，查询在 `src/platform/db/search.ts`，外部服务在 `src/providers/index.ts`。浏览器和领域代码不能导入服务端驱动。事务选取的记录仅包含本次操作需要的部分，跨模块履约约定见[支付履约](commerce.md#支付履约)。
+
+## 自有业务模块
+
+单独增加页面可以直接在 `src/routes/` 创建[文件路由](start.md#页面与会话)。需要接入统一操作、权限、检索或备份时，可参照 [tests/project-module.mjs](../tests/project-module.mjs) 的评价业务。在 `src/contracts/project.json` 登记全局唯一的表名和操作名。`npm run check:arch` 会检查依赖、重复名称和实际实现。
+
+```json
+{
+  "reviews": {
+    "version": 1,
+    "deps": [],
+    "routes": ["/reviews"],
+    "tables": ["reviews"],
+    "publicPages": [{"path":"/reviews", "title":["评价","Reviews"], "description":["公开评价","Published reviews"]}],
+    "delegations": [{"operation":"review.list", "section":"reviews", "label":["查看全部评价","Read all reviews"]}],
+    "lists": ["review.list"],
+    "operations": ["review.submit", "review.mine", "review.list"]
+  }
+}
+```
+
+| 文件 | 职责 |
+| --- | --- |
+| `src/domain/project.ts` | 在 `projectDomain` 加入 `TenonModule`，用 `operation` 明确角色、输入、可否授权给令牌及是否须审批 |
+| `src/platform/project.ts` | 在 `projectStores` 注册同名 `ModuleStore`。`prepare` 按授权主体选取所需记录，`bind` 声明保存规则，`persist` 可提交显式 SQL |
+| `src/ui/project.ts` | 有页面时加入 `projectUi`，在 `src/routes` 增加对应的双语文件路由 |
+| `src/platform/db/project.sqlite.ts` | 使用 `columns.sqlite.ts` 定义 Drizzle 表和约束 |
+| `src/platform/db/project.pg.ts` | 由 `node scripts/generate-schema.mjs` 递归生成并随项目提交 |
+| `src/platform/db/project.migrations.ts` | 按版本逐步登记自有表的新增列，详见[版本化迁移](databases.md#版本化迁移) |
+
+`ModuleStore.page` 按页面读取公开配置，`workspace` 只在已确认账户及工作区归属后运行。两者只对启用的模块生效。`creditHolds` 的超时和退款处理覆盖已停用的模块，以便结清历史预占。模块可用 `unit.registerWrites` 为自己的表登记写入顺序、插入条件或并发更新保护。每张表只接受一份策略。
+
+`ModuleStore.queries` 按名称登记已声明的只读操作，接收授权后的用户、查询窗口和领域计算结果。`search.accountFields` 可在管理员浏览器会话的 `admin.accounts` 查询中追加列。普通用户、受委派人员和机器令牌均无法读取这些附加列。
+
+公开路由须有对应的 `src/routes/{-$locale}.reviews.tsx` 文件，使用 `pageLoader` 和 `routeHead`。只有在 `publicPages` 明确配置的项目页面会进入双语 SEO、站点地图和 `llms.txt`。私有页用 `requireAccount` 进行会话鉴权。
+
+列表操作同时登记在领域的 `queries` 和仓储的 `search.lists` 或 `search.reports` 中。用 `list` 指定可投影字段、允许检索的列、排序和条件，调用者身份与数据范围由服务端约束。后台可用 `<AdminList operation={projectList('review.list')} filters={{pinned:true}} ... />`，额外筛选键要在操作输入契约中声明。`delegations` 将管理操作绑定到后台分区和双语权限名称。权限组成员只得到被授予的操作，撤回授权会收窄既有令牌的可用范围。
+
+独立实现可以放在 `src/modules/reviews/`，从各层的项目入口引入。模块之间的静态导入、类型导入及动态导入均须与 `deps` 一致。页面、领域规则不能直接调用服务端存储或服务商。
+
+项目模块常驻，依赖的内置模块需要启用。操作通过统一授权、审批、审计、OpenAPI 和启用的 MCP 服务暴露。表纳入结构检查和加密备份。`unit.append` 只写新增记录，`unit.save` 默认保留未出现的行。只有明确拥有完整集合并需要同步删除时才能使用 `replace`。事务回调可能重试，外部副作用应在提交后执行。
+
+运行 `npm run check:arch`、`npm run typecheck` 和 `npm test`。运行 `node tests/project-module.mjs`，用合成评价验证授权、撤回、筛选、公开发现、幂等、审计、MCP、加密恢复、嵌套表及增量迁移。
+
+## 已有工具前台接入
+
+在 `src/product.json` 中按需加入以下公开字段。既有编辑器可作为同一 Worker 的静态资源交付，账户页和管理后台继续使用 Start 路由。外层站点要为其静态页面保留原路径和独立构建资源，避免覆盖平台文件。
+
+```json
+{
+  "lifetime": { "id": "pro-lifetime", "name": "PRO", "price": 1500 },
+  "paymentChannels": ["creem"],
+  "emailOtp": true,
+  "selfServiceDeletion": true,
+  "externalApp": {
+    "home": ["/", "/en/", "/ja/"],
+    "pricing": ["/pricing/", "/en/pricing/", "/ja/pricing/"],
+    "privacy": ["/privacy/", "/en/privacy/"],
+    "terms": ["/terms/", "/en/terms/"]
+  }
+}
+```
+
+- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。人民币价格取自 `CNY_PRICES`，修改商品名或美元价格会保留该报价来源。永久权益以此商品的已付订单为准。赠送、会员码和试用使用独立的到期日，不生成积分。买断站不要启用依赖积分消费的 AI 功能。
+- `paymentChannels` 限制新订单的收款渠道。保留旧渠道凭据以核验迟到的回调、查询与退款。独立前台用 `GET /api/access` 获取本人订单、限时会员、在售商品、公告和登录能力。`checkouts` 列出商品可用的渠道，`checkout` 为首选入口。先调用 `billing.checkout` 提交报价，再用订单号请求渠道会话。权益仅按服务端验签回执发放。
+- `POST /api/payments/cancel` 接收 `{orderId}`。只允许本人取消未绑定的待付款订单或经查证仍待付的 Creem 买断订单。已发出的收银台无法远程作废，购买者应丢弃旧链接。签名验证通过的迟到付款仍入账。
+- `externalApp` 路径按中文、英文排列，定价可额外指定日文。站点外层负责提供这些同源路径。平台后台仍使用 `/zh/admin` 和 `/admin`。
+- `npm test` 使用项目配置。买断站验收在独立产品目录加载合成商品与渠道，覆盖登录、购买、送会员、退款及权益回退。改动默认套餐或渠道时，同步调整依赖这些报价的样本。

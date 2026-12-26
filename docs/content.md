@@ -2,11 +2,11 @@
 
 ## 配置入口
 
-编辑 `src/ui/site.json` 并重新构建。配置会随前端公开，勿填写密码、令牌或内部地址。应用案例和营销区块仅使用本地生成的插画及站内链接。文本数组按中文、英文的顺序填写。修改预设见 [产品预设](presets.md)。
+编辑 `src/ui/site.json` 并重新构建。配置会随前端公开，勿填写密码、令牌或内部地址。应用案例和营销区块仅使用本地生成的插画及站内链接。文本数组按中文、英文的顺序填写。功能开关见[产品配置](product.md)。
 
 | 配置项 | 用途 |
 | --- | --- |
-| `marketing.enabled` | 控制 content 预设博客首页的介绍区块。搜索和筛选时收起 |
+| `marketing.enabled` | 以 `/blog` 为首页时控制博客介绍区块。搜索和筛选时收起 |
 | `marketing.title`、`summary` | 标题和简介 |
 | `cases` | `/cases` 公开案例列表。每项填写 `title`、`goal`、`steps` 和下方的插画及链接字段 |
 | `art`、`cover` | 插画样式和画面短标题。样式可选 `alpine`、`jazz`、`bloom`、`orbit` 或 `tide` |
@@ -51,7 +51,7 @@
 ## 帮助与接口
 
 - `/help` 保留按模块展示的操作问答。`/docs`、`/changelog`、`/privacy` 与 `/terms` 读取 `src/documents/` 的双语 Markdown，提供章节目录及本页检索。H1 是页标题，H2 是目录条目；小节首行可加模块注释（`<!-- module: content -->`），未启用时隐藏该小节。
-- `/api-explorer` 需要启用 `agents`。api 预设的首页和 `/docs` 直接展示控制台。访客可以阅读用户级 OpenAPI 和示例，登录后使用当前会话权限预览操作。请求固定携带 `X-Preview: true`，不会保存更改或生成审批。结果仅作预览，超长字段会截断。
+- `/api-explorer` 需要启用 `agents`。访客可以阅读用户级 OpenAPI 和示例，登录后使用当前会话权限预览操作。请求固定携带 `X-Preview: true`，不会保存更改或生成审批。结果仅作预览，超长字段会截断。
 - 复制 cURL 示例时，将 `TENON_KEY` 设为最小范围令牌。示例始终带预览头，正式写入前请阅读 [平台接口](platform.md)。
 - 隐私页的第一方偏好仍由本站表单保存，在禁用 JavaScript 时可用。上线前应根据实际数据处理方式、运营主体、联系方式和收费规则审核这些说明。
 

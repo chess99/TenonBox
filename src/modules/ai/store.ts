@@ -23,7 +23,7 @@ export default {
   queries: { 'my.conversations': conversation, 'my.conversation': conversation },
   async workspace(q, { id, workspace, needs, first }) {
     const d = q.s.domain
-    if (needs('/', '/create', '/studio')) d.tasks = await first('tasks')
+    if (needs('/create', '/studio')) d.tasks = await first('tasks')
     if (needs('/chat')) {
       const items = await conversationRows(q.repo, workspace, id, historySize + 1)
       d.conversationSummaries = { userId: id, items }

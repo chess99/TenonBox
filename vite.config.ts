@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { enabled, product, validateProduct } from './src/product.ts'
 import { defineConfig, type Plugin } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import { nitro } from 'nitro/vite'
@@ -14,7 +14,7 @@ function posterAssets(): Plugin {
   async function assets() {
     if (images) return images
     const files = new Map<string,string>()
-    if (JSON.parse(readFileSync(resolve('src/product.json'), 'utf8')).features.includes('ai')) {
+    if (enabled('ai')) {
       const art = await import(pathToFileURL(resolve('src/domain/art.ts')).href)
       const samples = await import(pathToFileURL(resolve('src/modules/ai/domain/samples.ts')).href)
       samples.posterSamples.forEach((pair:string[], index:number) => pair.forEach((prompt, lang) =>
@@ -39,6 +39,7 @@ function posterAssets(): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
+  validateProduct(product)
   const worker = mode === 'worker'
   return {
     plugins: [tailwindcss(), posterAssets(), tanstackStart(), nitro({

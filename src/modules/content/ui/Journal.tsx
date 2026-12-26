@@ -119,7 +119,7 @@ export function Journal() {
   const hero = site.marketing, lang = Number(en)
   return <DocumentPage title={t('博客', 'Blog')} action={enabled('showcase') && appearance.showcaseVisible &&
     <Link className={buttonVariants({variant:'outline'})} to="/showcase">{t('发现项目', 'Explore projects')}<ArrowRight/></Link>}>
-    {product.preset === 'content' && hero.enabled && !query && !category &&
+    {product.home === '/blog' && hero.enabled && !query && !category &&
       <section className="relative isolate grid min-h-52 grid-cols-[minmax(0,1fr)_24%] items-center gap-4 overflow-hidden rounded-card border border-border bg-accent p-5 sm:min-h-64 sm:px-10">
         <div className="grid min-w-0 gap-4">
           <h2 className="text-2xl leading-tight font-bold tracking-tight sm:text-4xl">{hero.title[lang]}</h2>

@@ -183,7 +183,7 @@ test('上线自查核对数据库地址，检查人民币支付、Replicate，�
       REPLICATE_IMAGE_VERSION: 'demo', IMAGE_PUT_URL: origin, IMAGE_WRITE_TOKEN: password,
       IMAGE_PUBLIC_URL: origin, ...patch,
     }
-    const result = spawnSync(process.execPath, ['cli/tenonbox.mjs', 'doctor', '--production', '--json'], {
+    const result = spawnSync(process.execPath, ['scripts/doctor.mjs', '--production', '--json'], {
       env, encoding: 'utf8', windowsHide: true,
     })
     assert(!result.stdout.includes(password))

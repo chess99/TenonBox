@@ -13,7 +13,7 @@ import { test } from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { createApi } from '../src/platform/api.ts'
-import { enabled } from '../src/product.ts'
+import { enabled, product } from '../src/product.ts'
 import { fixture, other, read } from '../src/platform/fixtures.ts'
 
 test('HTTP/stdio: one service account, current scopes, previews, human approval, CAS rotation and revocation',{skip: !enabled('agents') || !enabled('content')}, async t=>{
@@ -117,7 +117,7 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
     assert.equal(readTool.inputSchema.properties.idempotencyKey,undefined)
     assert.equal(readTool.annotations.openWorldHint,false)
     assert.equal(write.annotations.idempotentHint,true)
-    const ins=client.getInstructions();assert(ins.includes('TenonBox') && ins.includes(origin))
+    const ins=client.getInstructions();assert(ins.includes(JSON.stringify(product.brand)) && ins.includes(origin))
     const argCall=(args,meta={})=>client.callTool({name:'post.publish',arguments:{...post,...args},_meta:meta})
     assert.equal((await argCall({preview:true,idempotencyKey:'post-1'})).structuredContent.preview,true)
     assert.equal((await argCall({idempotencyKey:'post-1'},{idempotencyKey:'different'})).isError,true)

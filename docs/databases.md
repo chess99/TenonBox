@@ -16,7 +16,7 @@ Hyperdrive 配置见 [Cloudflare 官方 PostgreSQL 指南](https://developers.cl
 
 Turso 事务应保持短小，不能把网络调用、文件处理放进业务事务。SDK 连不上、提交结果未知或超时就返回失败，不自动重放。远程服务的事务超时和写入配额也适用于初始化与整库恢复；遇到超限使用供应商原生快照，在隔离环境预演。详见 [Turso TypeScript SDK](https://docs.turso.tech/sdk/ts/reference)。
 
-CLI 的 `--database` 记录目标数据库并选择[持续集成步骤](cli.md#测试和持续集成)。它不会修改运行时连接。Node 按连接串加载驱动；发行项目保留跨库迁移所需的驱动，Workers 的 Hyperdrive 也需要 PostgreSQL 驱动。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
+Node 根据运行时连接串选择驱动。Workers 使用 D1 绑定或通过 Hyperdrive 连接 PostgreSQL。Node 的本机验收使用独立的 SQLite 沙盒。验证 Workers 的 D1 读写要运行[数据库验收](testing.md#本机验收)，Wrangler 打包预演只检查发布包和绑定。
 
 ## 版本化迁移
 
@@ -29,11 +29,11 @@ npm run db -- migrate
 npm run db -- status
 ```
 
-- `status` 展示配置环境、库内环境、结构版本、已安装表、历史表、自建表及行数。未初始化时库内环境和版本为 `null`。它和 `migrate --dry-run` 都不会初始化数据库，可检查缺表、缺列的旧库。
+- `status` 展示配置环境、库内环境、结构版本、当前结构内表、历史表、自建表及行数。未初始化时库内环境和版本为 `null`。它和 `migrate --dry-run` 都不会初始化数据库，可检查缺表、缺列的旧库。
 - `appliedMigrations` 列出已登记的编号、名称和毫秒时间戳。`pendingMigrations` 按模块列出待登记版本、缺失表（`missingTables`）和缺失列（`missingColumns`）。新库按当前结构建表。项目表的待执行增量列在 `upgrades`。未声明的缺列、已登记版本与字段不一致、版本跳跃或降级都会阻止初始化。
 - `migrate` 和服务启动使用相同的初始化流程。`appliedNow` 列出本次处理的编号，`alreadyApplied` 列出此前已完成的编号。再次执行会保留原时间戳。迁移完成后确认 `pendingMigrations` 为空。
 
-`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 冷启动用一次查询校验环境、结构版本、受管表、模块触发器和迁移记录。生产环境缺少结构时拒绝启动，沙盒仅在缺失时初始化。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。安装模块时补建该模块的表，移除后保留旧表和历史记录。
+`schema_migrations` 按编号去重。SQLite 在立即事务中执行，PostgreSQL 在持有事务级咨询锁时执行。D1 冷启动用一次查询校验环境、结构版本、受管表、模块触发器和迁移记录。生产环境缺少结构时拒绝启动，沙盒仅在缺失时初始化。核心和各模块独立登记版本，如 `core.v2` 和 `billing.v1`。新库先解析所有受管字段，验证成功后才写入版本记录。功能开关不改变表结构，停用的业务仍保留表和历史记录。
 
 结构版本为 2。账户和认证共用 `users`，原来的 v1 库不能直接使用。建立新的空库进行开发。备份命令会拒绝只包含初始化元数据、迁移记录和限流记录的空库。恢复保留目标库自己的迁移记录。
 
@@ -70,9 +70,9 @@ npx wrangler d1 execute DB --remote --file ../private/d1-schema.sql
 
 ## 事务与数据边界
 
-Node 首次连接会创建当前安装范围内缺失的受管表，保留其他模块留下的历史表。系统通过 `tenon_meta` 检查环境与结构版本。更新 D1 时先暂停写入，待所有实例切换到新版本后再开放。
+Node 首次连接会创建当前结构中缺失的受管表，保留其他模块留下的历史表。系统通过 `tenon_meta` 检查环境与结构版本。更新 D1 时先暂停写入，待所有实例切换到新版本后再开放。
 
-每个账户注册时创建个人工作区和所有者成员关系。订单、订阅、积分、任务和审批等按工作区归属，用户编号用于审计。`db/select.ts` 根据操作选择记录，`db/repo.ts` 只写入新记录、删除的主键和有变化的列。账本变更通过触发器在同一事务中维护 `credit_balances` 的工作区余额，批次按有效期和发放时间使用。各模块的 `src/modules/<模块>/search.ts` 声明查询字段、身份信息可见范围、筛选条件、排序和历史记录投影。`db/search.ts` 统一处理分页和权限相关字段，缺失或未启用的模块不会执行查询。增加模块后运行 `node scripts/generate-modules.mjs` 更新注册表。`GET /api/state` 限制工作区明细条数。余额、预占、邀请收益和管理概览由数据库对全部匹配记录聚合，明细截断不改变统计结果。
+每个账户注册时创建个人工作区和所有者成员关系。订单、订阅、积分、任务和审批等按工作区归属，用户编号用于审计。`db/select.ts` 根据操作选择记录，`db/repo.ts` 只写入新记录、删除的主键和有变化的列。账本变更通过触发器在同一事务中维护 `credit_balances` 的工作区余额，批次按有效期和发放时间使用。各模块的 `src/modules/<模块>/search.ts` 声明查询字段、身份信息可见范围、筛选条件、排序和历史记录投影。`db/search.ts` 统一处理分页和权限相关字段，未启用的模块不会执行查询。`GET /api/state` 限制工作区明细条数。余额、预占、邀请收益和管理概览由数据库对全部匹配记录聚合，明细截断不改变统计结果。
 
 `readOnly` 使用 SQLite 延迟事务、Turso 只读事务或 PostgreSQL 的可重复读只读快照。写入使用 SQLite 立即事务、Turso 写事务或 PostgreSQL 可串行化事务，支付前对订单加行锁。通知由 `UPDATE ... RETURNING` 按租约领取，确认时复核该条记录的租约，投递过程不阻塞工作区。D1 在首次读取归属记录时取得工作区版本，在同一原子批次内先校验版本，再写业务记录。每条写入均校验影响行数，失败时整批回滚。
 
@@ -96,7 +96,7 @@ npm run db -- reconcile --batch-size 100 --drain
 npm run db -- reconcile
 ```
 
-`inspect` 返回数据库类型、环境、结构版本和行数。当前结构中的表列在 `installedTables`，已移除模块的历史表列在 `retainedTables` 并标注归属，其余表列在 `unmanagedTables`。请单独备份这些未纳入项目结构的自定义表。通过[项目自有入口](presets.md#自有业务模块)登记并导出的表会进入 `installedTables`，参与统一加密备份和恢复。
+`inspect` 返回数据库类型、环境、结构版本和行数。当前结构中的表列在 `installedTables`，仍有归属但未在当前结构中导出的历史表列在 `retainedTables` 并标注归属，其余表列在 `unmanagedTables`。请单独备份这些未纳入项目结构的自定义表。通过[项目自有入口](product.md#自有业务模块)登记并导出的表会进入 `installedTables`，参与统一加密备份和恢复。
 
 `reconcile` 只处理已启用的模块。已有用户且商品目录从未初始化时写入三个默认商品，已有商品保持原样。初始化后清空目录，前台和后台都显示空目录。推广模块按注册时间和用户编号排序，仅给有个人工作区且缺少邀请码的用户分配新码，不追溯邀请关系。空库不写入模块数据。
 
@@ -105,7 +105,7 @@ npm run db -- reconcile
 - 每个满批的进度随邀请码一起提交到 `app_config` 的 `module:affiliate:cursor`。中断后重新执行可从上次位置继续，处理到末尾后清除游标。`referralsBackfilled` 是本次新增邀请码总数，`remainingReferrals` 是剩余人数。
 - API 自动补齐时每次最多处理 50 人，定时维护每次最多处理 100 人。读取个人页面只探测商品目录，推广码按需单独补齐。个人访问不会标记所有账户都已补码，后续普通访问和定时维护仍可处理历史账户。批量导入后可手动运行命令核对结果。
 
-从 `minimal` 加装 `billing,affiliate` 后，重新构建并用原数据库启动。已有用户可用原账户下单或邀请新用户，系统不会补发注册赠送的积分。使用邀请码注册的新用户完成付款后，邀请人按当前规则获得佣金。重复执行 `reconcile` 不会重置商品或改写邀请码。
+在 `features` 中启用 `billing` 和 `affiliate` 后，重新构建并用原数据库启动。已有用户可用原账户下单或邀请新用户，系统不会补发注册赠送的积分。使用邀请码注册的新用户完成付款后，邀请人按当前规则获得佣金。重复执行 `reconcile` 不会重置商品或改写邀请码。
 
 ## 加密快照
 
@@ -117,10 +117,10 @@ npm run db -- verify ../private-backups/site-001.tenon
 ```
 
 - 目标父目录需预先创建，并限制为维护人员可访问。备份只创建新文件，拒绝覆盖已有路径。POSIX 系统使用 0600 权限，Windows 需检查父目录 ACL。勿将快照保存到站点静态目录、共享网盘或代码仓库。
-- 默认范围 `--scope all` 在同一事务内读取当前结构和已移除模块留下的表。显式指定 `--scope installed` 只备份当前结构，输出中用 `skippedRetainedTables` 列出排除的历史表。两种范围都不包含 `unmanagedTables`。
+- 默认范围 `--scope all` 在同一事务内读取当前结构和已知的历史表。显式指定 `--scope installed` 只备份当前结构，输出中用 `skippedRetainedTables` 列出排除的历史表。两种范围都不包含 `unmanagedTables`。
 - TENONDB3 以带随机盐的 scrypt 派生密钥，按主键游标分页读取，用 AES-256-GCM 为每帧独立加密认证。文件头、帧顺序和结束帧均参与校验，截断、篡改或重排都会报错。文件包含账号、密码摘要、订单、审计、限流计数和加密凭据等隐私数据。对象存储和部署密钥需要另行备份。
-- `verify` 可离线运行。它验证加密认证标签、环境和已安装表的列类型、主外键、工作区归属、任务预占及兑换计数。未安装模块的历史表仅检查归属和行格式，重新安装后再做完整校验。输出包括范围及历史表行数。仅接受 TENONDB3 文件。
-- 恢复时若历史表有数据且所属模块未安装，命令会列出模块和表并停止。请先安装对应模块，再对空库运行恢复，历史行将与当前结构一起校验和导入。仅在明确放弃这些历史数据时追加 `--skip-retained`，并核对 `skippedRetainedTables`。该参数不会跳过已安装表的校验。
+- `verify` 可离线运行。它验证加密认证标签、环境和当前结构内表的列类型、主外键、工作区归属、任务预占及兑换计数。缺少表定义的历史表仅检查归属和行格式，恢复表定义后再做完整校验。输出包括范围及历史表行数。仅接受 TENONDB3 文件。
+- 恢复时若历史表有数据且当前代码缺少对应表定义，命令会列出模块和表并停止。请先恢复对应版本的表定义，再对空库运行恢复，历史行将与当前结构一起校验和导入。仅在明确放弃这些历史数据时追加 `--skip-retained`，并核对 `skippedRetainedTables`。该参数不会跳过当前结构内表的校验。
 - 恢复时锁定目标库的应用表，核对环境、结构和空库条件，按外键依赖顺序在单个事务内导入。目标库只允许存在初始化元数据。任意一行失败都会回滚本次导入。CLI 使用匿名临时 SQLite 和有限页缓存校验跨表约束，恢复按外键顺序分批写入。维护机需为临时库预留磁盘空间并保护系统临时目录，建议使用加密卷。命令失败后留下的文件可能不完整，只使用返回成功且校验通过的快照。
 
 ## 跨存储迁移
@@ -151,7 +151,7 @@ npm run db -- d1-restore ../private/d1.tenon ../private/restore.sql
 npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 ```
 
-`d1-backup` 只读打开导出库。`d1-restore` 只生成 SQL，目标必须是全新的独立数据库；导入前无需另行建表。脚本默认撤销机器凭据，不恢复会话、挑战码及临时授权。请先安装所有含记录的保留模块。编码后单条 INSERT 达到 100,000 字节会停止生成，此时改用平台原生快照。导入若中断，丢弃演练副本并从空库重新执行。只有核对完整数据、权限、私有对象与通知状态后才可切换绑定。
+`d1-backup` 只读打开导出库。`d1-restore` 只生成 SQL，目标必须是全新的独立数据库；导入前无需另行建表。脚本默认撤销机器凭据，不恢复会话、挑战码及临时授权。请先恢复所有含记录的历史表定义。编码后单条 INSERT 达到 100,000 字节会停止生成，此时改用平台原生快照。导入若中断，丢弃演练副本并从空库重新执行。只有核对完整数据、权限、私有对象与通知状态后才可切换绑定。
 
 ## 验证范围
 
@@ -161,11 +161,11 @@ npx wrangler d1 execute NEW_EMPTY_DB --remote --file ../private/restore.sql
 - 各驱动均提供 `orm` 查询、`count`、`prune` 和 `atomic`。原子写入的每一项包含一条参数化写语句 `query` 和正整数 `expected`。影响行数不符时整批回滚。D1 在批内通过专用视图 `tenon_assert` 检查 `changes()`。影响行数不符时由触发器中止批次，每条写入额外需要一条不存储数据的断言。
 - PostgreSQL、Turso 和 SQLite 支持 `transaction`。身份钩子借用外层事务时，冲突会返回 409 并回滚，不会在已中止的 PostgreSQL 事务中重放。Turso 的身份事务、业务写入和扩展表事务共用同一客户端的串行队列。回调内只通过传入的事务对象执行数据库操作，避免调用同一连接的外层接口。外部请求和文件操作放在事务之外。
 
-`node --import tsx --test src/platform/db/schema.test.ts` 按 `.tenonbox.json` 中的安装清单核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。已安装推广模块时，`src/modules/affiliate/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
+`node --import tsx --test src/platform/db/schema.test.ts` 按 `src/contracts/modules.ts` 和项目业务声明核对两套表定义。具体表数以该版本的架构检查输出为准。测试覆盖结构漂移拒绝、版本检测、跨工作区争用、账本事务投影及兑换唯一性。本地 D1 用收件箱记录检查跨工作区版本冲突和全站聚合重试。提供 `TEST_POSTGRES_URL` 后还会在专用测试库中创建随机命名的 schema，测试完成后删除该 schema。测试账户需有建 schema 权限。启用推广模块时，`src/modules/affiliate/platform/affiliate.test.ts` 使用同一测试连接串和独立 schema 核验渠道归因、提现分摊、退款冲回、导出权限和跨库快照。
 
 ### 备份与驱动协议
 
-`node --import tsx --test src/platform/databases.test.ts` 覆盖协议参数、并发写入竞争、限流计数、事务回滚、文件篡改、错误口令、离线校验和空库恢复。备份命令同时验证 `--scope all` 和 `--scope installed`。未安装令牌模块时，恢复测试用工作区成员关系验证外键约束。本地使用 SQLite 与文件型 libSQL 的真实数据库引擎验证；不等同于访问托管 Turso。上线前应在目标服务商的专用测试库验证权限、TLS、并发、配额和灾难恢复过程。
+`node --import tsx --test src/platform/databases.test.ts` 覆盖协议参数、并发写入竞争、限流计数、事务回滚、文件篡改、错误口令、离线校验和空库恢复。备份命令同时验证 `--scope all` 和 `--scope installed`。本地使用 SQLite 与文件型 libSQL 的真实数据库引擎验证；不等同于访问托管 Turso。上线前应在目标服务商的专用测试库验证权限、TLS、并发、配额和灾难恢复过程。
 
 ## 在服务器端使用自定义业务表
 

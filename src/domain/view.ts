@@ -1,4 +1,5 @@
-import { domainModules, services } from './modules.gen.ts'
+import { domainModules, services } from './modules.ts'
+import { enabled } from '../product.ts'
 import { historySize, mine } from './model.ts'
 import type { Context, ConversationSummary, DomainState, Order } from './model.ts'
 import type { HistoryKey } from './query.ts'
@@ -10,7 +11,7 @@ export function publicOrder({ reference, commission, checkout, invoiceId, stripe
 }
 export function adminView(s: DomainState, ctx: Context) {
   return {
-    plans: services.catalog?.(s, ctx.providers?.cnyPrices) ?? [],
+    plans: enabled('billing') ? services.catalog?.(s, ctx.providers?.cnyPrices) ?? [] : [],
     ...s.summary,
   }
 }
@@ -30,8 +31,9 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
   const { ledger, ...totals } = wallet?.(s, uid, now, held) ?? { ledger: [], balance: 0, reserved: 0 }
   return {
     lifetimeOrder: s.lifetimeOrder ? publicOrder(s.lifetimeOrder) : null,
-    plans: catalog?.(s, providers?.cnyPrices).filter(p => p.enabled) ?? [], ...settings?.(s),
-    costs: services.costs,
+    plans: enabled('billing') ? catalog?.(s, providers?.cnyPrices).filter(p => p.enabled) ?? [] : [],
+    ...(enabled('billing') && settings?.(s)),
+    ...(enabled('ai') && { costs: services.costs }),
     membership: (() => {
       const current = membership?.(s, uid, now) ?? null
       const trial = s.trials?.find(v => v.userId === uid && v.status === 'active' && v.expiresAt! > now)
@@ -48,7 +50,7 @@ export function workspace(s: DomainState, { user, now, providers }: Context) {
     conversations: page("conversations", chats),
     tickets: page("tickets", mine(s.tickets, uid)),
     referralCode: s.referrals.find(r => r.userId === uid)?.code ?? "",
-    affiliate: affiliate?.(s, uid, now),
+    ...(enabled('affiliate') && { affiliate: affiliate?.(s, uid, now) }),
     withdrawals: page("withdrawals", mine(s.withdrawals, uid)),
     submissions: page("submissions", mine(s.ownSubmissions ?? s.submissions, uid)),
     timeline: page("timeline", mine(s.timeline, uid)),

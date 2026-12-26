@@ -1,4 +1,3 @@
-import { installed } from '../../modules.gen.ts'
 import { configuredOrigin } from '../../contracts/site-origin.ts'
 import { sql } from 'drizzle-orm'
 import { readOnly, type Repo } from '../db/repo.ts'
@@ -164,7 +163,7 @@ export async function adminPassword(store: RelationalDb, _env:Settings, req: Req
     await q.identity({session},true)
     await q.users(sql`WHERE id=${id}`,true)
     await q.security(id)
-    if (installed('agents')) q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`)
+    q.s.approvals=await q.repo.list('approvals',sql`WHERE status='pending' AND agent_id IN (SELECT id FROM agent_tokens WHERE user_id=${id})`)
   }, s=>{
     const owner=sessionUser(s,session), user=s.users.find(u=>u.id===id)
     check(owner?.id===actor.id && owner.role==='admin' && owner.verified && s.passwords[owner.id]===previous.passwords[actor.id] &&

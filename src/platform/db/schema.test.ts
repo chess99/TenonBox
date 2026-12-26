@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { projectModules } from '../../contracts/project.ts'
 import { allModules, core, modules } from '../../contracts/modules.ts'
-import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -27,9 +27,6 @@ import * as sqlite from './schema.sqlite.ts'
 const projectSql = 'CREATE TABLE project_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL)'
 const projectSQLite = sqliteTable('project_notes', { id: text('id').primaryKey(), title:text('title').notNull() })
 const projectPG = pgTable('project_notes', { id: pgText('id').primaryKey(), title:pgText('title').notNull() })
-const manifest = new URL('../../../.tenonbox.json', import.meta.url)
-const installed: (keyof typeof modules)[] = existsSync(manifest)
-  ? JSON.parse(readFileSync(manifest, 'utf8')).modules : allModules as (keyof typeof modules)[]
 const status = (code: number) => (error: unknown) => error instanceof HttpError && error.status === code
 async function migrationHistory(db: RelationalDb) {
   const report = await access(db, repo => inspectMigrations(repo.rows, repo.pg))
@@ -47,10 +44,10 @@ function layout(schema: Record<string, Table>) {
 }
 
 test('两种方言的全部表名和列集合一致', () => {
-  generateSchema(process.cwd(), installed, true)
+  generateSchema(process.cwd(), true)
   assert.throws(() => table('missingTable'), /未注册/)
   const expected = layout(sqlite)
-  assert.deepEqual(Object.keys(expected).sort(), [...core.tables, ...Object.values(projectModules).flatMap(mod => mod.tables), ...installed.flatMap(key => modules[key].tables)].sort())
+  assert.deepEqual(Object.keys(expected).sort(), [...core.tables, ...Object.values(projectModules).flatMap(mod => mod.tables), ...allModules.flatMap(key => modules[key].tables)].sort())
   assert.deepEqual(layout(pg), expected)
 })
 
@@ -85,9 +82,7 @@ test('SQLite 只读事务不获取写锁，批量写入和原始变更均受限'
   assert.equal(await target.count('other', 9), 2)
 })
 
-test('账本余额与写入同事务提交和回滚，佣金热查询命中表达式索引', {
-  skip: !installed.includes('billing'),
-}, async t => {
+test('账本余额与写入同事务提交和回滚，佣金热查询命中表达式索引', async t => {
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
   const target = await openSQLite(db,'sandbox')
@@ -158,7 +153,6 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
   assert.equal((await runtime.orm.query.workspaces.findFirst())?.version, 0)
   assert.equal(await runtime.orm.select().from(sqlite.users).where(eq(sqlite.users.id, 'absent')).get(), undefined)
   assert.throws(() => db.exec("INSERT INTO users (id,email,name,role,verified,created_at) VALUES ('v','u@example.invalid','乙','user',0,1)"), /users.email/)
-  if (!installed.includes('billing')) return
   const order = db.prepare(`INSERT INTO orders
     (id,workspace_id,user_id,plan_id,amount,currency,credits,interval,status,reference,created_at)
     VALUES (?, 'w','u','submission',500,'USD',0,'once','pending',?,1)`)
@@ -249,11 +243,9 @@ test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', as
   await DB.prepare('DROP TRIGGER tenon_assert_rows').run()
   await assert.rejects(connectD1(DB, 'production'), status(503))
   await openD1(DB, 'production')
-  if (installed.includes('billing')) {
-    await DB.prepare('DROP TRIGGER wallet_insert').run()
-    await assert.rejects(connectD1(DB, 'production'), status(503))
-    await openD1(DB, 'production')
-  }
+  await DB.prepare('DROP TRIGGER wallet_insert').run()
+  await assert.rejects(connectD1(DB, 'production'), status(503))
+  await openD1(DB, 'production')
   await DB.prepare(projectSql).run()
   await db.orm.batch([db.orm.insert(projectSQLite).values({id:'one',title:'first'}),
     db.orm.update(projectSQLite).set({title:'second'}).where(eq(projectSQLite.id,'one'))])

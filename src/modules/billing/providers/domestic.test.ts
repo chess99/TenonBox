@@ -1,4 +1,4 @@
-import { enabled } from "../../../product.ts"
+import { enabled, product } from "../../../product.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createCipheriv, generateKeyPairSync, sign, verify } from "node:crypto"
@@ -72,6 +72,7 @@ for (const mode of ["pc", "h5"]) {
     assert.ok(verify("sha256", Buffer.from(signed), merchant.publicKey, Buffer.from(proof, "base64")))
     assert.equal(params.get("method"), mode === "pc" ? "alipay.trade.page.pay" : "alipay.trade.wap.pay")
     const bill = JSON.parse(params.get("biz_content")!)
+    assert.equal(bill.subject, product.brand + " spark")
     assert.equal(bill.total_amount, "60.01")
     assert.equal(read().orders[0].currency, "CNY")
     assert.equal(read().orders[0].paymentMode, mode)

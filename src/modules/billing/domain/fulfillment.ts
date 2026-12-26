@@ -1,7 +1,7 @@
 import { settlementOwners } from '../../../contracts/modules.ts'
 import { failure } from '../../../contracts/messages.ts'
 import { check, type DomainState, type Order } from "../../../domain/model.ts"
-import { domainModules } from '../../../domain/modules.gen.ts'
+import { domainModules } from '../../../domain/modules.ts'
 import { enabled } from "../../../product.ts"
 import { builtins } from "./fulfillment.modules.ts"
 

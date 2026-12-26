@@ -11,7 +11,7 @@ description: 在多个 TenonBox 站点通过 MCP 做有审计的维护；用于�
 
 ```sh
 # 1. 只读健康巡检（读取 TENON_SITE_<ALIAS>_URL / TENON_SITE_<ALIAS>_TOKEN）
-node cli/tenonbox.mjs site status prod
+npm run site:status -- prod
 
 # 2. 多站点运维 CLI（profiles.json 含 origin 和 tokenEnv 变量名，不含密钥；JSON 参数走 stdin，写操作默认仅预览）
 node cli/site-ops.mjs profiles.json prod list

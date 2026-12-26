@@ -6,7 +6,7 @@
 - **基础组件**：`src/components/ui` 不读取业务状态，不自行发请求。按钮用 `Button`；导航链接复用 `buttonVariants`，保留链接和浏览器原生导航行为。输入框要有可访问的标签；仅图标按钮要有本地化的名称。
 - **组合区块**：`src/components/blocks` 放导航、纸面文档、版画等组合；页面保留权限、数据、语言和操作逻辑。公开正文和链接在无 JavaScript 时仍可读。登录、支付、授权等判断不放进通用组件。
 - **复合控件**：`DialogContent` 要求 `title` 与 `closeLabel`；触发器使用 `DialogTrigger`，或由调用方管理打开状态。`SelectTrigger` 使用关联标签，选项放在 `SelectContent` 中。`TabsList` 标明用途，`TabsTrigger` 与 `TabsContent` 的值配对。跨路由跳转使用有 `aria-current` 的链接，页面内的面板切换才使用 Tabs。
-- **分发**　模块页面放在 `src/modules/<模块名>/ui/`，通过同模块的 `ui.tsx` 接入静态注册表。在 `src/contracts/modules.ts` 的 `files` 登记专属组件，在 `entries` 登记文件路由，多模块共用的文件由各使用方登记在 `shared`。新增核心文件才更新 `cli/files.mjs`。维护包和生成项目都从各自的根锁文件构建。`src/styles/globals.css` 显式扫描模块入口 `ui.tsx` 与 `ui/` 下的 TS 和 TSX 文件。基础类按源码使用情况生成，勿拼接 `bg-${color}` 一类的动态工具类。
+- **页面组织**　模块页面放在 `src/modules/<模块名>/ui/`，由同模块的 `ui.tsx` 提供导航和后台入口。文件路由放在 `src/routes/`。`src/styles/globals.css` 显式扫描模块入口 `ui.tsx` 与 `ui/` 下的 TS 和 TSX 文件。基础类按源码使用情况生成，勿拼接 `bg-${color}` 一类的动态工具类。
 
 页面和弹窗统一使用主题工具类与共用组件。避免复活作用于整站的旧页面选择器，业务专属布局留在对应组件。更改后检查中英文、键盘焦点、窄屏和暗色模式。
 
@@ -16,7 +16,7 @@
 
 - **图标**　替换 `public/tenon.svg` 时保留文件名和有效的 `viewBox`。推荐使用接近正方形的图形，在 16 像素的浏览器标签上仍能辨认。SVG 内可通过 `prefers-color-scheme` 响应深色背景，页面不会对自定义标志执行反色滤镜。
 - **分享图**　[public/social.svg](../public/social.svg) 是独立的横版画面，图形内嵌以免预览服务需要额外加载素材。更换 Logo 后也要单独检查这张图。若目标平台只接受位图，请另行导出 PNG 或 JPEG，并更新 [分享元数据](../src/ssr.ts) 中的 `og:image`。
-- **名称**　[产品配置](../src/product.json) 提供初始名称，站点后台保存的名称可覆盖默认值。手动改名时同步修改 README 标题和图片中的文字。参见[创建品牌首页](presets.md#创建品牌首页)。
+- **名称**　[产品配置](../src/product.json) 提供初始名称，站点后台保存的名称可覆盖默认值。手动改名时同步修改 README 标题和图片中的文字。参见[创建品牌首页](product.md#创建品牌首页)。
 
 ## 操作确认和表单
 

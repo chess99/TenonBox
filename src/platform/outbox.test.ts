@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { enabled, product } from '../product.ts'
 import { sql } from 'drizzle-orm'
 import { fixture, person, read } from './fixtures.ts'
 import { createHmac } from 'node:crypto'
@@ -25,6 +26,7 @@ test('localized chat templates use only safe typed facts and fixed admin panels;
     facts: { amount: 12001, currency: 'CNY' as const, provider: 'wechat', actorId: uuid(), actorRole: 'customer' as const } }
   const job: Delivery = { id: uuid(), operation: event.eventType, payload: event, channel: 'feishu', createdAt: 12345, status: 'pending', attempts: 0, nextAt: 0 }
   const en = notificationText(job, env)
+  assert.ok(en.startsWith(product.brand + ' · '))
   for (const part of ['Full refund confirmed', 'Amount: CNY 120.01', 'Order: ' + event.aggregateId, 'Customer: ' + event.facts.actorId,
     'Payment channel: WeChat Pay', site + '/admin?section=refunds', 'Event: ' + event.eventId]) assert.ok(en.includes(part), part)
   for (const chan of ['telegram','wecom']) {
@@ -38,7 +40,7 @@ test('localized chat templates use only safe typed facts and fixed admin panels;
     actorRole: 'alien', amount: -1 } as unknown as typeof event.facts), {})
 })
 
-test('committed approvals and replies only; two destination languages, no raw ticket or agent inputs', async t => {
+test('committed approvals and replies only; two destination languages, no raw ticket or agent inputs', {skip: !enabled('support')}, async t => {
   const sent: { url:string; value:string }[] = []
   t.mock.method(globalThis, 'fetch', async (url:string, options:RequestInit) => {
     sent.push({ url, value: String(options.body) })
@@ -66,27 +68,34 @@ test('committed approvals and replies only; two destination languages, no raw ti
   await post('ticket.reply', {id, body:secret}, {...h, 'x-preview':'true'})
   await post('ticket.reply', {id, body:secret}, h)
   await post('ticket.reply', {id, body:secret}, h)
-  const agent = await post('agent.create', {name:secret, scopes:['billing.checkout']})
-  const ah = {authorization:'Bearer '+agent.token, 'idempotency-key':uuid()}
-  await post('billing.checkout', {planId:'spark'}, {...ah, 'x-preview':'true'})
-  await post('billing.checkout', {planId:'spark'}, ah)
-  await post('billing.checkout', {planId:'spark'}, ah)
+  const approvals = enabled('agents') && enabled('billing')
+  const hidden = [secret, actor.user.email, person.password]
+  const expected = ['新回复', 'New ticket reply', 'section=tickets', id]
+  if (approvals) {
+    const agent = await post('agent.create', {name:secret, scopes:['billing.checkout']})
+    const ah = {authorization:'Bearer '+agent.token, 'idempotency-key':uuid()}
+    await post('billing.checkout', {planId:'spark'}, {...ah, 'x-preview':'true'})
+    await post('billing.checkout', {planId:'spark'}, ah)
+    await post('billing.checkout', {planId:'spark'}, ah)
+    hidden.push(agent.token)
+    expected.push('待审批','awaiting approval','section=approvals',agent.id)
+  }
   const rows = (await read(store)).deliveries
-  assert.equal(rows.length, 12)
+  assert.equal(rows.length, approvals ? 12 : 9)
   assert.deepEqual(rows.map(j=>j.operation).filter(op=>op==='ticket.reply' || op==='approval.pending').sort(),
-    [...Array(3).fill('approval.pending'), ...Array(3).fill('ticket.reply')])
+    [...Array(approvals ? 3 : 0).fill('approval.pending'), ...Array(3).fill('ticket.reply')])
   for (let i=0;i<3;i++) await flush(store, env)
-  assert.equal(sent.length,12)
+  assert.equal(sent.length,rows.length)
   for (const { url, value } of sent) {
     const body = JSON.parse(value)
     if (url.includes('feishu.cn/')) {
       assert.equal(body.msg_type, 'post')
-      assert.ok(body.content.post.en_us.title.startsWith('TenonBox · '))
+      assert.ok(body.content.post.en_us.title.startsWith(product.brand + ' · '))
       assert.ok(body.content.post.en_us.content.flat().some((node: {tag:string; href?:string}) =>
         node.tag === 'a' && node.href?.startsWith('https://site.example.invalid/admin?section=')))
     } else if (new URL(url).hostname === 'qyapi.weixin.qq.com') {
       assert.equal(body.msgtype, 'markdown')
-      assert.match(body.markdown.content, /^\*\*TenonBox · .+\*\*/m)
+      assert.match(body.markdown.content, /^\*\*.+ · .+\*\*/m)
       assert.match(body.markdown.content, /\[前往管理后台\]\(https:\/\/site\.example\.invalid\/zh\/admin\?section=/)
     } else {
       assert.equal(body.parse_mode, 'HTML')
@@ -95,10 +104,10 @@ test('committed approvals and replies only; two destination languages, no raw ti
     }
   }
   const texts = sent.map(s => s.value).join(' ')
-  for (const hidden of [secret, actor.user.email, agent.token, person.password]) {
-    assert.ok(!JSON.stringify(rows).includes(hidden)); assert.ok(!texts.includes(hidden))
+  for (const value of hidden) {
+    assert.ok(!JSON.stringify(rows).includes(value)); assert.ok(!texts.includes(value))
   }
-  for (const part of ['新回复','待审批','New ticket reply','awaiting approval','section=tickets','section=approvals',agent.id,id]) assert.ok(texts.includes(part),part)
+  for (const part of expected) assert.ok(texts.includes(part),part)
 })
 
 test('lost acknowledgement / expired claimant can redeliver with same event ID but cannot overwrite the new result', async t => {

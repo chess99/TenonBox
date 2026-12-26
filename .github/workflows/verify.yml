@@ -34,14 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22.22.0'
           cache: npm
       - run: npm ci
+      - run: npm run doctor
       - run: npm run check:arch
+      - run: npm run typecheck
       - run: npm run build
       - run: npm run build:worker
       - run: npm test
@@ -68,20 +69,3 @@ jobs:
       - run: node tests/start-gate.mjs node .output/server/index.mjs
       - run: node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
       - run: npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
-
-  presets:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      WRANGLER_SEND_METRICS: "false"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.22.0'
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: node tests/presets.mjs

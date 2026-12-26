@@ -209,14 +209,14 @@ test('命名站点 CLI 和 MCP 使用同一只读权限；匿名、普通用户�
   await once(server,'listening');t.after(()=>new Promise<void>(done=>server.close(()=>done())))
   const origin='http://127.0.0.1:'+(server.address() as {port:number}).port
   const env={...hostEnv(),TENON_SITE_QA_URL:origin,TENON_SITE_QA_TOKEN:limited.token}
-  const command=(...args:string[])=>promisify(execFile)(process.execPath,['cli/tenonbox.mjs','site',...args],{env,windowsHide:true})
-  const result=JSON.parse((await command('status','qa','--json')).stdout)
+  const command=(...args:string[])=>promisify(execFile)(process.execPath,['cli/site-status.mjs',...args],{env,windowsHide:true})
+  const result=JSON.parse((await command('qa','--json')).stdout)
   assert.equal(result.origin,origin);assert.equal(result.site,'qa');assert.deepEqual(result.queues,health.queues)
   assert(!JSON.stringify(result).includes(limited.token))
-  await assert.rejects(command('status','absent'))
+  await assert.rejects(command('absent'))
   await assert.rejects(command('retry','qa')); assert.equal(calls,1)
   await post('agent.revoke',{id:limited.id},owner.headers)
-  await assert.rejects(command('status','qa'), (e:unknown)=>typeof e==='object' && !!e && 'stdout' in e && String(e.stdout).includes('HTTP 401'))
+  await assert.rejects(command('qa'), (e:unknown)=>typeof e==='object' && !!e && 'stdout' in e && String(e.stdout).includes('HTTP 401'))
   const rows=await db.unit(tx=>tx.rows(sql`SELECT status,attempts FROM outbox_deliveries WHERE id='test'`))
   assert.deepEqual({...rows[0]},{status:'failed',attempts:3})
 })
