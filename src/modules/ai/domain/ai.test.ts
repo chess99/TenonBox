@@ -18,7 +18,7 @@ test("多批次预占、到期、失败恢复、重复处理和剩余额度竞�
   run(a, "ai.finish", { ...second, success: true })
   assert.throws(() => run(a, "ai.finish", { ...second, success: false }))
   assert.equal(state().reserved, 0)
-  assert.equal(state().tasks[0].output, `/api/tasks/${second.taskId}/media.svg`)
+  assert.equal(state().tasks![0].output, `/api/tasks/${second.taskId}/media.svg`)
 })
 
 test("已用积分追缴、取消在途预占、后续发放抵扣以及负债归零", { skip: !enabled("ai") || !enabled("billing") }, () => {
@@ -50,11 +50,11 @@ test("对话上下文按用户隔离，删除后不保留消息，积分账本�
   assert.throws(() => run(admin, "ai.deleteChat", { id }))
   const next = run(a, "ai.chat", { id, prompt: "上一句说了什么" })
   run(a, "ai.finish", { taskId: next.taskId, success: true })
-  const chat = state().conversations[0]
+  const chat = state().conversations![0]
   assert(chat.turns)
   assert.equal(chat.turns[1].output, "我的书店叫海风")
-  assert.equal(state().tasks.length, 0)
-  assert.equal(state(admin).conversations.length, 0)
+  assert.equal(state().tasks!.length, 0)
+  assert.equal(state(admin).conversations!.length, 0)
   assert.equal(state().balance, 28)
   run(a, "ai.deleteChat", { id })
   assert.ok(!JSON.stringify(state()).includes("海风"))
@@ -70,5 +70,5 @@ test("删除已生成作品不改变积分，不删除别人作品或在途任�
   const balance=state().balance
   assert.throws(()=>run(admin,'ai.deleteWork',task))
   run(a,'ai.deleteWork',task)
-  assert.equal(state().tasks.length,0); assert.equal(state().balance,balance)
+  assert.equal(state().tasks!.length,0); assert.equal(state().balance,balance)
 })

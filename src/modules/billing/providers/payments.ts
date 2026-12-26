@@ -8,7 +8,7 @@ import { confirmProviderRefund, refundBeforeGrant } from "../domain/commerce.ts"
 import { reconcileStripeWebhook } from "./stripe-refunds.ts"
 import { recurringEvent, stripeVersion } from "./subscriptions.ts"
 import { execute } from "../../../domain/index.ts"
-import type { Order } from "../../../domain/model.ts"
+import type { Order } from '../domain/model.ts'
 import { ensure, https, object, post, string } from '../../../providers/http.ts'
 import { checkoutReturn, verify, stripePost } from './gateway.ts'
 import { paypalCheckout, paypalWebhook } from "./paypal.ts"

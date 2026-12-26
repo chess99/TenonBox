@@ -112,10 +112,16 @@ test('关闭全部业务后首页仍可用，接口、默认价格和索引随�
     const { headers } = await register()
     for (const auth of [{}, headers]) {
       const {data} = await (await execute('state',undefined,auth)).json()
-      for (const key of ['costs','affiliate','signupCredits']) assert(!Object.hasOwn(data,key), key)
-      assert.deepEqual(data.plans, [])
+      for (const key of ['costs','affiliate','signupCredits','submissionPrice']) assert(!Object.hasOwn(data,key), key)
+      for (const key of ['plans','balance','orders','ledger','tasks','conversations','tickets','showcase','submissions','withdrawals','referralCode']) {
+        assert(!Object.hasOwn(data,key),key)
+        assert(!Object.hasOwn(data.hasMore,key),key)
+      }
+      const session = await (await execute('state',undefined,auth)).json()
+      assert.deepEqual(session.providers,{})
+      assert(!Object.hasOwn(session,'agents'))
     }
-    assert.deepEqual((await (await execute('state',undefined,headers)).json()).data.admin.plans, [])
+    assert(!Object.hasOwn((await (await execute('state',undefined,headers)).json()).data.admin, 'plans'))
     const schema = await (await execute('openapi.json')).json()
     for (const spec of Object.values(modules)) for (const op of spec.operations) assert(!schema.paths['/api/actions/'+op])
     await db.close()

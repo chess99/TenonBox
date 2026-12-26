@@ -1,6 +1,7 @@
 import { failure } from '../../contracts/messages.ts'
 import { commission, affiliate, allocatePayment, partnerOperations } from './domain/affiliate.ts'
-import { check, log, owned, requireItem, type Policy } from "../../domain/model.ts"
+import { check, log, owned, requireItem } from '../../domain/model.ts'
+import type { Policy } from './domain/model.ts'
 import { bool, int, operation, sandbox, str } from '../../domain/operation.ts'
 import { filters, page, read } from '../../domain/query.ts'
 import type { TenonModule } from '../../domain/module.ts'
@@ -13,7 +14,7 @@ const actions = [
     mode: str(8, ["first", "firstN", "all"]), firstN: int(1000), basisPoints: int(10000, 0),
     freezeDays: int(365, 0), minimum: int(10_000_000),
   }, {}, (s, { user, now }, a) => {
-    s.policy = { ...a, mode: a.mode as Policy["mode"] }
+    s.affiliatePolicy = { ...a, mode: a.mode as Policy["mode"] }
     log(s, user.id, now, { kind: 'settings.commission' })
   }),
   operation("user", "affiliate.withdraw", "申请佣金提现，金额为美元分",
@@ -54,7 +55,6 @@ const queries = [
 export default {
   name: 'affiliate',
   actions, queries,
-  services: { affiliate },
   fulfillment: [commission],
   signup(s, user, now, ref) {
     check(!s.referrals.some(r => r.userId === user.id), failure('error.signup.alreadyGranted'), 409)

@@ -127,14 +127,14 @@ test("Stripe 订阅首付与续费乱序、同一周期重复发票、取消和�
   await assert.rejects(invoice(1))
   await invoice(0)
   await event("customer.subscription.updated", {id:"sub_x", current_period_start:now+span, current_period_end:now+2*span, cancel_at_period_end:false, metadata:{tenonBinding:binding}})
-  assert.equal(state().orders.length, 1)
+  assert.equal(state().orders!.length, 1)
   assert.equal(state().subscription?.expiresAt, (now + span) * 1000)
   await invoice(1)
   await invoice(0)
   await invoice(1)
   await assert.rejects(invoice(1, "other"))
   assert.equal(state().balance, 300)
-  assert.equal(state().orders.length, 2)
+  assert.equal(state().orders!.length, 2)
   assert.equal(state().subscription?.expiresAt, (now + 2 * span) * 1000)
   assert.throws(() => run("billing.cancel", {}))
   assert.throws(() => run("billing.renew", {}))
@@ -211,7 +211,7 @@ test('Creem 主动查单已全退，迟到的付款事件不得再发货', { ski
   const body={eventType:'checkout.completed',object:{id:'chk_x',mode:'test',request_id:orderId,status:'completed',order}}
   await send('payments/creem/webhook',body,{'creem-signature':hmac('creem-hook',JSON.stringify(body))})
   assert.equal(state().balance,30)
-  assert.equal(state().orders[0].status,'refunded')
+  assert.equal(state().orders![0].status,'refunded')
 })
 
 test('Creem 漏收付款通知后查到部分退款，只按有效的实付币种金额补发一次', {skip:!enabled('billing')}, async t=>{
@@ -247,7 +247,7 @@ test('Creem 处理中不重复下单，恢复待付后可续付，会话过期�
   status='processing'
   assert.deepEqual(await (await open('creem')).json(),{status:'processing'})
   assert.equal(await check(),'processing')
-  assert.equal(state().orders[0].paymentProcessing,true)
+  assert.equal(state().orders![0].paymentProcessing,true)
   assert.equal(run('billing.checkout',{planId:'spark'}).orderId,orderId)
   await assert.rejects(open('creem'),/处理中/)
   status='pending'
@@ -255,7 +255,7 @@ test('Creem 处理中不重复下单，恢复待付后可续付，会话过期�
   assert.equal((await (await open('creem')).json()).url,'https://test.creem.io/start')
   status='expired'
   assert.deepEqual(await (await open('creem')).json(),{status:'unconfirmed'})
-  assert.equal(state().orders[0].paymentProvider,undefined)
+  assert.equal(state().orders![0].paymentProvider,undefined)
   assert.equal(state().balance,30)
 })
 
@@ -293,13 +293,13 @@ test('Creem 自动续期核对商品与每期资金；乱序、重复通知和�
   p.price=2000;await assert.rejects(open('creem'));assert.equal(creates,0)
   p.price=1900;await open('creem');await open('creem');assert.equal(creates,1)
   await hook('checkout.completed',{id:sessionId,subscription:subscriptionId})
-  assert.equal(state().orders.filter(x=>x.status==='paid').length,0)
+  assert.equal(state().orders!.filter(x=>x.status==='paid').length,0)
   await assert.rejects(hook('subscription.paid',e('tx_future',mid,end)))
   await assert.rejects(hook('subscription.paid',{...e('tx_initial',prev,mid),metadata:{...metadata,tenonBinding:'wrong'}}))
   await hook('subscription.paid',e('tx_initial',prev,mid))
   await hook('subscription.paid',e('tx_future',mid,end))
   await hook('subscription.paid',e('tx_future',mid,end))
-  assert.equal(state().orders.filter(x=>x.status==='paid').length,2)
+  assert.equal(state().orders!.filter(x=>x.status==='paid').length,2)
   assert.equal(state().subscription?.expiresAt,end)
   assert.equal(state().subscription?.provider,'creem')
   assert.equal(state().subscription?.automatic,true)
@@ -329,7 +329,7 @@ test('Stripe 自动订阅回跳只根据已结算首期发票入账，与通知�
   refund=false;assert.equal((await(await send('payments/status',{orderId})).json()).status,'paid')
   const event={type:'invoice.paid',livemode:false,data:{object:{...invoice,payment_intent:'pi_sub'}}},sec=Math.floor(Date.now()/1000)
   await send('payments/stripe/webhook',event,{'stripe-signature':'t='+sec+',v1='+hmac('stripe-hook',sec+'.'+JSON.stringify(event))})
-  assert.equal(state().orders.filter(x=>x.status==='paid').length,1)
+  assert.equal(state().orders!.filter(x=>x.status==='paid').length,1)
 })
 
 test('Creem 创建响应丢失：不重复创建，签名通知恢复绑定后回跳补首期', {skip:!enabled('billing')},async t=>{
@@ -351,7 +351,7 @@ test('Creem 创建响应丢失：不重复创建，签名通知恢复绑定后�
   await send('payments/creem/webhook',e,{'creem-signature':hmac('creem-hook',JSON.stringify(e))})
   await assert.rejects(open('creem'));assert.equal(posts,1)
   assert.equal((await(await send('payments/status',{orderId})).json()).status,'paid')
-  assert.equal(state().orders.filter(x=>x.status==='paid').length,1)
+  assert.equal(state().orders!.filter(x=>x.status==='paid').length,1)
 })
 
 test("Stripe 仅预填已验证的本人邮箱，首次选择的语言与回跳地址在重试时保持一致", {skip: !enabled("billing")}, async t => {

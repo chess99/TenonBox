@@ -1,4 +1,4 @@
-import type { StripeRefundRecord } from '../../../domain/model.ts'
+import type { StripeRefundRecord } from '../domain/model.ts'
 import { aliRequest, cents, wxRequest } from './domestic-client.ts'
 import { ensure, object, string } from '../../../providers/http.ts'
 import type { ProviderEnv } from '../../../providers/types.ts'

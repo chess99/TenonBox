@@ -1,6 +1,9 @@
+import queries from './search.ts'
+import { loadWallet } from '../billing/platform/db/wallet.ts'
 import { downloadWork } from './providers/models.ts'
 import { media, mediaType } from './domain/render.ts'
-import { historySize, type Task } from '../../domain/model.ts'
+import { historySize } from '../../domain/model.ts'
+import type { Task } from './domain/model.ts'
 import type { Filter } from '../../domain/query.ts'
 import { conversationPage, conversationRows } from './search.ts'
 import { creditHolds } from './platform/db/holds.ts'
@@ -19,6 +22,7 @@ const conversation: ModuleQuery = async ({ q, userId, raw }) =>
 
 export default {
   name: 'ai',
+  search: queries,
   async closeAccount(q, _id, space) {
     check(!(await q.repo.rows(sql`SELECT 1 FROM tasks WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
       '还有进行中的任务，请完成后再删除账户',409)
@@ -36,7 +40,7 @@ export default {
   async prepare(q, name, input, id) {
     const item = text(input.id)
     if (['ai.create', 'ai.finish', 'ai.deleteWork', 'ai.chat', 'ai.deleteChat'].includes(name))
-      return q.wallet(id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
+      return loadWallet(q, id, { task: text(input.taskId), chat: item, deleteChat: name === 'ai.deleteChat' })
   },
   bind(s, unit) {
     unit.save('tasks', () => s.domain.tasks, 'replace')

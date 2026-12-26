@@ -15,12 +15,13 @@ test('51 份长投稿按页公开，首屏只带本人投稿摘要', { skip: !en
   const marker = '长简介末尾'
   const body = '山'.repeat(3950 - marker.length) + marker
   await write(db, async () => {}, s => {
-    s.domain.settings = { signupCredits: 17, signupDays: 7, submissionPrice: 820 }
+    s.domain.signupSettings = { signupCredits: 17, signupDays: 7 }
+    s.domain.showcaseSettings = { submissionPrice: 820 }
     for (let i = 0; i < 51; i++) {
       const id = String(i).padStart(2, '0')
       const item = { id, userId: member.user.id, createdAt: Math.floor(i / 2) + 1 }
       s.domain.orders.push({ ...item, planId: 'submission', interval: 'once', amount: 500, credits: 0, status: 'paid' })
-      s.domain.submissions.push({ ...item, orderId: id, title: '版画 ' + id, url: 'https://example.org/' + id,
+      s.domain.submissions.push({ ...item, reviewVersion: 1, orderId: id, title: '版画 ' + id, url: 'https://example.org/' + id,
         status: 'approved', body: i === 0 ? body + ' Ink!%_' : body })
     }
   })
@@ -64,7 +65,7 @@ test('51 份长投稿按页公开，首屏只带本人投稿摘要', { skip: !en
     const raw = JSON.stringify(data)
     assert(raw.length < 16 * 1024 && !raw.includes(marker), path)
     assert.equal(data.showcase, undefined)
-    assert.equal(data.state.data.plans.length, ['/pricing','/'].includes(path) ? 3 : 0)
+    assert.equal(data.state.data.plans!.length, ['/pricing','/'].includes(path) ? 3 : 0)
     if (path === '/pricing') assert.equal(data.state.data.signupCredits, 17)
   }
   const explore = await ssr('/showcase')
@@ -81,19 +82,26 @@ test('投稿管理仅限作者和管理员，公开投影排除修改意见；�
   const reader = await register({ ...other, email: 'another@example.org' })
   const call = (name: string, args: object, headers: Record<string, string> = {}) => execute('actions/' + name, args, headers)
   const fields = { title: '新刊', url: 'https://example.org/', body: '作品索引', cover: 'weave' }
-  const { id, orderId } = await (await call('submission.create', fields, author.headers)).json()
+  assert.equal((await call('submission.settings', {submissionPrice: 620}, reader.headers)).status, 403)
+  assert.equal((await call('submission.settings', {submissionPrice: 620}, admin.headers)).status, 200)
+  assert.equal((await call('billing.settings', {signupCredits: 20, signupDays: 10}, admin.headers)).status, 200)
+  assert.equal((await call('submission.create', {...fields, expectedPrice: 500}, author.headers)).status, 409)
+  const { id, orderId } = await (await call('submission.create', {...fields, expectedPrice: 620}, author.headers)).json()
+  assert.equal((await call('submission.settings', {submissionPrice: 730}, admin.headers)).status, 200)
+  assert.equal((await (await call('billing.order', {orderId}, author.headers)).json()).amount, 620)
   assert.equal((await call('billing.pay', { orderId }, author.headers)).status, 200)
   for (const headers of [{}, reader.headers, { authorization: 'Bearer unknown' }]) {
     assert((await call('submission.mine', { id }, headers)).status >= 400)
-    assert((await call('submission.review', { id, approve: true }, headers)).status >= 400)
+    assert((await call('submission.review', { id, revision: 0, approve: true }, headers)).status >= 400)
   }
   if (enabled('agents')) {
     const key = await (await call('agent.create', { name: '作者查询', scopes: ['submission.mine'] }, author.headers)).json()
     const headers = { authorization: 'Bearer ' + key.token }
     assert.equal((await call('submission.mine', { id }, headers)).status, 200)
-    assert.equal((await call('submission.review', { id, approve: true }, headers)).status, 403)
+    assert.equal((await call('submission.review', { id, revision: 0, approve: true }, headers)).status, 403)
   }
-  assert.equal((await call('submission.review', { id, approve: false, reason: '仅作者可见的修改说明' }, admin.headers)).status, 200)
+  assert.equal((await call('submission.review', { id, approve: true }, admin.headers)).status, 400)
+  assert.equal((await call('submission.review', { id, revision: 0, approve: false, reason: '仅作者可见的修改说明' }, admin.headers)).status, 200)
   assert.deepEqual(await (await execute('showcase')).json(), { total: 0, items: [] })
   const rev = { ...fields, id, revision: 1, title: '新刊修订版' }
   assert.equal((await call('submission.resubmit', rev, reader.headers)).status, 404)
@@ -124,7 +132,7 @@ test('恢复保留表时拒绝缺列，完整快照保留投稿订单和审核�
   }
   const { orderId, id } = await submit('submission.create', { title: '旧项目', url: 'https://example.org/', body: '旧简介' }, author.headers)
   await submit('billing.pay', { orderId }, author.headers)
-  await submit('submission.review', { id, approve: true }, admin.headers)
+  await submit('submission.review', { id, revision: 0, approve: true }, admin.headers)
   const password = 'local-fixture-archive-only'
   const archive = verify(await backup(db, password), password)
   // 旧表可随已移除的模块保存在 retained 中。
@@ -156,7 +164,7 @@ test('停用展示入口后仍能完成在途订单，已发布稿退款后不�
   product.features = features.filter(name => name !== 'showcase')
   await call('billing.pay',{orderId})
   product.features = features
-  await call('submission.review',{id,approve:true},admin.headers)
+  await call('submission.review',{id,revision:0,approve:true},admin.headers)
   assert.equal((await (await execute('showcase')).json()).total,1)
   product.features = features.filter(name => name !== 'showcase')
   await call('billing.refund',{orderId},admin.headers)

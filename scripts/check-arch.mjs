@@ -181,7 +181,23 @@ async function checkModules() {
   const { moduleStores } = await import('../src/platform/modules.ts')
   const { domainModules } = await import('../src/domain/modules.ts')
   for (const list of [domainModules, moduleStores]) compare(new Set(active), list.map(mod => mod.name), '模块')
+  const mediaPaths = new Set()
   for (const mod of moduleStores) {
+    for (const prefix of mod.mediaPaths ?? []) {
+      if (!mod.route || !/^\/api\/[a-z0-9-]+$/.test(prefix) ||
+        /^\/api\/(?:auth|account|admin|actions|identity|payments|session|state|mcp)$/.test(prefix) ||
+        mediaPaths.has(prefix)) issue(prefix, '文件入口缺少处理器、格式无效或重复')
+      mediaPaths.add(prefix)
+    }
+    for (const key of Object.keys(mod.search?.history ?? {})) {
+      if (owners.operations.get('my.'+key) !== mod.name) issue(key, '个人历史查询归属不符')
+    }
+    const lookups = [...Object.keys(mod.search?.lists ?? {}), ...Object.keys(mod.search?.reports ?? {})]
+    for (const key of lookups) {
+      if (owners.operations.get(key) !== mod.name || !operations.some(op => op.name === key && !op.write))
+        issue(key, '检索必须对应同一模块的只读操作')
+    }
+    if (new Set(lookups).size !== lookups.length) issue(mod.name, '检索重复登记')
     if (Object.hasOwn(projectModules, mod.name)) {
       const spec = projectModules[mod.name]
       const matches = name => operations.find(action => action.name === name && owners.operations.get(name) === mod.name)

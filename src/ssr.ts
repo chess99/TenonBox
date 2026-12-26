@@ -6,10 +6,12 @@ import { localized } from './locale.ts'
 import type { loadPage } from './platform/page.ts'
 import { runtime } from './platform/runtime.server.ts'
 import { visible } from './ui/routes.ts'
-import type { State } from './ui/common.tsx'
+import type { browserState } from './platform/session-state.ts'
 
 type Input = { pathname: string; signal: AbortSignal }
 type Page = Awaited<ReturnType<typeof loadPage>>
+// 类型推导以实际返回的白名单投影为准，不在浏览器中导入驱动或服务端实现。
+export type SessionState = Omit<Awaited<ReturnType<typeof browserState>>, 'product'>
 
 const loadRoute = createIsomorphicFn()
   .server(async ({ pathname }: Input) => {
@@ -41,7 +43,8 @@ export async function pageLoader({ location, params, abortController }: PageCont
     !info.available ||
     !visible(info.route) ||
     (info.route.startsWith('/blog/') && !info.article)
-  return { ...page, state: state as unknown as State, missing }
+  const session: SessionState = state
+  return { ...page, state: session, missing }
 }
 
 export async function requireAccount(context: PageContext) {

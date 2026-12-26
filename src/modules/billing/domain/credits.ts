@@ -1,7 +1,8 @@
 import { failure, message, type StoredMessage } from '../../../contracts/messages.ts'
 import type { Fulfillment } from "./fulfillment.ts"
 import { check, log, mine, owned, requireItem } from "../../../domain/model.ts"
-import type { Batch, DomainState } from "../../../domain/model.ts"
+import type { DomainState } from '../../../domain/model.ts'
+import type { Batch } from './model.ts'
 
 type Reservation = { id:string; userId:string; cost:number; holds:{batchId:string; amount:number}[] }
 

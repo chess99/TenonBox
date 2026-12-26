@@ -37,15 +37,9 @@ type History = {
   project?: (row: Row) => unknown
 }
 export type ShowcaseItem = Pick<DomainState['submissions'][number], 'id' | 'title' | 'url' | 'body' | 'cover' | 'createdAt'>
-export type Services = {
-  showcase(repo: Repo, filter: Filter): Promise<{ total: number; items: ShowcaseItem[] }>
-  article(repo: Repo, slug: string): Promise<(Row & { related: Row[] }) | undefined>
-}
-
 export type SearchModule = {
   lists?: Record<string, (context: SearchContext) => List>
   reports?: Record<string, (context: SearchContext) => Promise<Page>>
   history?: Partial<Record<HistoryKey, History>>
-  services?: Partial<Services>
   accountFields?: (context: SearchContext) => SQL
 }

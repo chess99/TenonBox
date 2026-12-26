@@ -72,7 +72,7 @@ export function settingsSummary(s: SelectedRecords, env: Settings, user: User | 
       id, service, label:bilingualLabels[label]?.[language==='en'?1:0]??label,
       source: env[id] !== undefined ? 'environment' : s.credentials?.[id] ? 'database' : 'unset',
       configured: env[id] !== undefined ? !!env[id] : !!s.credentials?.[id],
-    })),
+    } as const)),
   }
 }
 

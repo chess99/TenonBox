@@ -11,6 +11,7 @@ const history = {
   submissions: "投稿",
 }
 export type HistoryKey = keyof typeof history
+export type FirstPage = <T>(key: HistoryKey | 'conversations', rows: T[]) => T[]
 export const histories = history
 export const filters = { ...page, userId: str() }
 export const read = { read: true }

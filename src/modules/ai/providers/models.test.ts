@@ -1,3 +1,4 @@
+import { loadWallet } from '../../billing/platform/db/wallet.ts'
 import { message } from '../../../contracts/messages.ts'
 import { enabled } from "../../../product.ts"
 import test from "node:test"
@@ -8,7 +9,7 @@ import { snapshot } from "../../../platform/backup.ts"
 import { downloadWork, runModel } from "./models.ts"
 import type { Mutate } from "../../../providers/types.ts"
 import { enqueue, poll } from "./queue.ts"
-import type { Task } from "../../../domain/model.ts"
+import type { Task } from '../domain/model.ts'
 import { signedPut, storeMedia } from "./storage.ts"
 import { providers } from "../../../providers/index.ts"
 import { env, setup } from "../../billing/providers/fixtures.ts"
@@ -23,10 +24,13 @@ test("派发后回写中断不重复计费，维护按首次派发时间释放�
   t.mock.method(Date, "now", () => now)
   const { user: owner } = await register()
   const context = () => ({ user: owner, users: [owner], sandbox: false, now, providers: providers(settings) })
-  const mutate: Mutate = (fn, target) => write(db, q => q.provider(owner.id, target), s => fn(s.domain, context()))
+  const mutate: Mutate = (fn, target) => write(db, q => {
+    assert('taskId' in target && typeof target.taskId === 'string')
+    return loadWallet(q, owner.id, {task:target.taskId})
+  }, s => fn(s.domain, context()))
   const create = async (provider: string) => {
     const kind = provider === "openai" ? "text" : "image"
-    const { taskId } = await write(db, q => q.wallet(owner.id), s =>
+    const { taskId } = await write(db, q => loadWallet(q, owner.id), s =>
       execute(s.domain, context(), "ai.create", { kind, prompt: "山" }) as { taskId: string })
     return { taskId, provider }
   }
@@ -101,7 +105,7 @@ test("超时的首次领取和迟到的预测编号都不能延长预占", { ski
   assert.equal(mock.mock.callCount(), 1)
   assert.equal(state().balance, 30)
   assert.equal(state().reserved, 0)
-  assert.ok(state().tasks.every(task => task.status === "failed"))
+  assert.ok(state().tasks!.every(task => task.status === "failed"))
 })
 
 test("同步生成领取前和结果回写时超时均返回失败，只释放一次预占", { skip: !enabled("ai") || !enabled("billing") }, async t => {
@@ -118,8 +122,8 @@ test("同步生成领取前和结果回写时超时均返回失败，只释放�
     }
     assert.equal(state().balance, 30)
     assert.equal(state().reserved, 0)
-    assert.equal(state().tasks[0].output, undefined)
-    assert.equal(state().ledger.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
+    assert.equal(state().tasks![0].output, undefined)
+    assert.equal(state().ledger!.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
   }
   assert.equal(mock.mock.callCount(), 1)
 })
@@ -142,7 +146,7 @@ test("模型领取并发、密钥脱敏、失败恢复和图像持久化", { ski
   assert.equal(answers.filter(a => a.status === "fulfilled").length, 1)
   assert.deepEqual(await (await ask(task)).json(), { taskId: task.taskId, status: "succeeded", pending: false })
   assert.equal(mock.mock.callCount(), 1)
-  assert.equal(state().tasks[0].output, "早上好")
+  assert.equal(state().tasks![0].output, "早上好")
   const bad = create()
   assert.deepEqual(await (await ask(bad, "gemini")).json(),
     { taskId: bad.taskId, status: "failed", pending: false, error: "生成服务暂时不可用" })
@@ -150,7 +154,7 @@ test("模型领取并发、密钥脱敏、失败恢复和图像持久化", { ski
   assert.ok(!JSON.stringify(state()).includes("my-gemini"))
   assert.equal(state().reserved, 0)
   await ask(create("image"))
-  assert.match(state().tasks[0].output!, /^https:\/\/cdn\.invalid\/.+\.png$/)
+  assert.match(state().tasks![0].output!, /^https:\/\/cdn\.invalid\/.+\.png$/)
   assert.equal(state().balance, 25)
 })
 
@@ -186,7 +190,7 @@ test("多轮对话仅传递该会话已完成消息，支持切换至 Gemini", {
     { role: "model", parts: [{ text: "第一轮回复" }] },
     { role: "user", parts: [{ text: "继续" }] },
   ])
-  const chat = state().conversations[0]
+  const chat = state().conversations![0]
   assert(chat.turns)
   assert.equal(chat.turns.at(-1)!.output, "收到")
 })
@@ -234,9 +238,9 @@ test("异步生成轮询可恢复、上传仅一次、持久地址、拒绝外�
   assert.equal(launches, 1)
   assert.equal(downloads, 2)
   assert.equal(writes, 1)
-  assert.equal(state().ledger.filter(v => v.sourceId === task.taskId && v.type === "consume").length, 1)
+  assert.equal(state().ledger!.filter(v => v.sourceId === task.taskId && v.type === "consume").length, 1)
   assert.equal(state().balance, 20)
-  assert.match(state().tasks[0].output!, /^https:\/\/media\.invalid\/.+\.mp4$/)
+  assert.match(state().tasks![0].output!, /^https:\/\/media\.invalid\/.+\.mp4$/)
   invalid = true
   const bad = create()
   await poll(bad)
@@ -306,14 +310,14 @@ test("仅明确的媒体下载暂时故障可重查，且不延长任务期限",
       'unknown-read':'download_unconfirmed', oversized:'download_oversized', 'wrong-type':'download_format',
       'write-failed':'storage_unconfirmed',
     }
-    assert.equal(state().tasks.find(t => t.id === taskId)?.progress, reasons[scenario], scenario)
+    assert.equal(state().tasks!.find(t => t.id === taskId)?.progress, reasons[scenario], scenario)
     ctx.now = started + 3_600_001
     assert.deepEqual(await ask(), { taskId, status: "failed", pending: false,
       error: transient ? "等待生成超时" : "媒体生成未完成" }, scenario)
     assert.equal(downloads, before + 1)
     assert.equal(state().reserved, 0)
     assert.equal(state().balance, 30)
-    assert.equal(state().ledger.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
+    assert.equal(state().ledger!.filter(v => v.sourceId === taskId && v.type === "release").length, 1)
   }
   assert.equal(writes, 1)
 })
@@ -330,7 +334,7 @@ test("OpenRouter 使用 OpenAI 兼容聊天接口并禁用不兼容的图片端�
   }, false, extra)
   const { taskId } = run("ai.chat", { prompt: "你好" })
   await send("ai/run", { taskId, provider: "openai" })
-  const chat = state().conversations[0]
+  const chat = state().conversations![0]
   assert(chat.turns)
   assert.equal(chat.turns[0].output, "已生成")
   assert.throws(() => run("ai.create", { kind: "image", prompt: "图像" }))
@@ -389,7 +393,7 @@ for (const provider of ["fal", "kie"]) {
     assert.equal(polls, 3)
     assert.equal(calls.filter(u => u === cdn).length, 1)
     assert.equal(calls.filter(u => u.startsWith("https://store.invalid/")).length, 1)
-    assert.match(state().tasks[0].output!, /^https:\/\/cdn\.invalid\/.+\.png$/)
+    assert.match(state().tasks![0].output!, /^https:\/\/cdn\.invalid\/.+\.png$/)
     assert.equal(state().reserved, 0)
     assert.equal(state().balance, 26)
     assert.ok(!JSON.stringify(state()).includes("job123"))
@@ -420,7 +424,7 @@ for (const provider of ["fal", "kie"]) {
       if (scenario !== "rejected") await ask()
       assert.deepEqual(await (await ask()).json(),
         { taskId: task.taskId, status: "failed", pending: false, error: "媒体生成未完成" })
-      assert.equal(state().tasks[0].status, "failed")
+      assert.equal(state().tasks![0].status, "failed")
       assert.equal(state().balance, 30)
       assert.equal(state().reserved, 0)
     }

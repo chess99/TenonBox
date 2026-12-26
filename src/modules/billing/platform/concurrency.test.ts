@@ -71,7 +71,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
   }
   const admin = await register()
   const initial = await stamp()
-  await admin.ok('billing.settings', { signupCredits: 0, signupDays: 30, submissionPrice: 500 })
+  await admin.ok('billing.settings', { signupCredits: 0, signupDays: 30 })
   if (db.kind === 'd1') assert.notEqual(await stamp(), initial)
   const job = { kind: 'image', prompt: '星空' }
   async function reserve(t: TestContext, handles: ReturnType<typeof createApi>[]) {
@@ -291,7 +291,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
   })
 
   if (enabled('ai')) await t.test('30 个独立工作区并发生成，每个钱包仅预占一次', async t => {
-    await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30, submissionPrice: 500 })
+    await admin.ok('billing.settings', { signupCredits: 40, signupDays: 30 })
     const clients = []
     for (let i = 0; i < 30; i++) clients.push(await register())
     const meta = await stamp(), before = await versions()

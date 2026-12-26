@@ -35,7 +35,7 @@ export function Showcase() {
   const remote = useRemote<ShowcasePage>(initial ? '' : 'showcase?' + params, undefined, user && data, query.trim() ? 200 : 0)
   const result = initial ? { ...remote, value: initial } : remote
   const submissions = useHistoryPage('submissions', t('我的提交', 'My submissions'))
-  const { price } = paymentOptions(providers, sandbox, {
+  const { price } = data.submissionPrice === undefined ? {price:''} : paymentOptions(providers, sandbox, {
     id: 'submission', interval: 'once', price: data.submissionPrice, cnyPrice: providers.cnyPrices?.submission,
   })
   return (
@@ -77,7 +77,7 @@ export function Showcase() {
       )}
       <Pager label={t('公开项目', 'Public projects')} page={page} turn={turn} loading={!result.value}
         more={(page + 1) * size < (result.value?.total ?? 0)} />
-      {data.submissions.length > 0 && (
+      {!!data.submissions?.length && (
         <>
           <h2 className="text-xl font-bold">{t('我的提交', 'My submissions')}</h2>
           {submissions.items.map((s) => (
@@ -88,7 +88,7 @@ export function Showcase() {
               {['correction', 'withdrawn'].includes(s.status) && <Button variant="outline" onClick={() => { edit(s.id); set(true) }}>
                 {t('修改并送审', 'Revise and resubmit')}</Button>}
               {s.status === 'approved' && <Button variant="outline" onClick={async () => (await ask(t('下架后读者将看不到此项目。原订单保留。', 'Remove this listing from public view? The order is unchanged.'))) &&
-                run('submission.withdraw', { id: s.id, revision: s.reviewVersion ?? 0 })}>{t('下架项目', 'Take down listing')}</Button>}
+                run('submission.withdraw', { id: s.id, revision: s.reviewVersion })}>{t('下架项目', 'Take down listing')}</Button>}
               {s.status === 'unpaid' && <Button variant="outline" onClick={() => pay(s.orderId)}>{t('继续支付', 'Pay')}</Button>}
             </div>
           ))}
@@ -99,7 +99,10 @@ export function Showcase() {
         <Modal title={editing ? t('修改投稿', 'Revise listing') : t('提交项目', 'Submit project')} close={close}>
           {editing && !current ? detail.error ? <Retry {...detail} /> : <Busy /> : <form key={editing || 'new'} className="grid min-w-0 gap-4"
             onSubmit={(e) =>
-              run(editing ? 'submission.resubmit' : 'submission.create', { ...values(e), ...(current && { id: current.id, revision: current.reviewVersion ?? 0 }) }, (r) => {
+              run(editing ? 'submission.resubmit' : 'submission.create', { ...values(e),
+                ...(current ? { id: current.id, revision: current.reviewVersion } : {
+                  expectedPrice: data.submissionPrice, expectedCnyPrice: providers.cnyPrices?.submission ?? 0,
+                }) }, (r) => {
                 close()
                 submissions.first()
                 if (r.orderId) pay(r.orderId)

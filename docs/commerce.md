@@ -17,10 +17,10 @@
 
 商品与返佣模块通过结算钩子读取关联记录并处理回执。停用展示入口后，在途订单仍然完成支付或退款，退款会撤下已发布的投稿。已有佣金仍按原单处理。缺少必要履约能力的结算请求返回 409。履约处理器编号在所有模块间唯一。
 
-- data.plans 返回在售商品。data.admin.plans 包括下架商品。每项含 id、name、price、credits、interval、enabled、可选 cnyPrice。price 为美元分，cnyPrice 为人民币分。data.signupCredits、data.signupDays、data.submissionPrice 分别为注册积分、有效天数和展示申请价格。
+- data.plans 返回在售商品。data.admin.plans 包括下架商品。每项含 id、name、price、credits、interval、enabled、可选 cnyPrice。price 为美元分，cnyPrice 为人民币分。data.signupCredits 和 data.signupDays 为注册积分与有效天数。启用投稿后，data.submissionPrice 提供投稿审核费。
 - 页面按商品和收款渠道显示可支付的币种，切换语言不改变报价。Creem 只展示配置了对应商品的方案。促销、到期前预付续费和付费投稿都需要单次付款渠道。仅配置自动续费商品时，不提供该商品的促销入口。没有可用渠道时暂停新购，已付款的投稿仍可修改送审。
 - 管理员 billing.plan 接收 `{id,name,price,credits,interval,enabled,cnyPrice?}`。id 最长 32 个字符，仅用小写英文字母、数字、连字符，首字符须为字母。submission 为保留字。名字最长 80 个字符。interval 取 once、month、year，创建后不可变。价格在 1 至 100000000 之间。普通套餐的 credits 在 1 至 1000000 之间，cnyPrice 省略时保留原配置，0 表示取消人民币报价。买断站只能修改 `lifetime` 指定的单次商品，credits 固定为 0，人民币报价来自 `CNY_PRICES`，不能通过此操作另行定价。国内渠道另需满足 [商户配置](domestic.md)。
-- 管理员 billing.settings 接收 `{signupCredits,signupDays,submissionPrice}`。注册赠送可设为 0，至多 1000000，天数为 1 至 3650。缺省值为 30 点、30 天和 500 美元分。修改仅影响新用户和新申请。
+- 管理员在商品管理中通过 `billing.settings {signupCredits,signupDays}` 调整新用户赠点，范围为 0 至 1000000，天数为 1 至 3650。默认赠送 30 积分，有效期 30 天。投稿分区使用独立的 `submission.settings {submissionPrice}` 设置审核费，默认 500 美分。两项设置均保留已创建订单的报价。
 - billing.checkout 与 billing.renew 可额外传 expectedPrice、expectedCredits、expectedCnyPrice 校验页面报价，无人民币报价时传 0。服务端只按当前在售商品建单。订阅已有相同待支付订单时沿用该订单快照，如与传入预期不符则返回 409。账单中的 price 对应 order.amount，币种以 order.currency 为准，订单含 credits、interval、可选 planName。下架或改价不修改既有订单、已生成的兑换码或 Stripe 自动续费合约。手动续费按新报价创建下一单。
 - 未设置目录时继续提供原有的 spark、studio-month、studio-year。老订单保留原金额和积分，缺少币种的按 USD 处理。商品价格和积分只在服务器目录中维护，UI 从 data.plans 读取。无 CNY 单独配置时使用部署时的默认人民币价表。
 

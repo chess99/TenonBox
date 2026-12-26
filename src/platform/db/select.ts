@@ -1,31 +1,27 @@
+import { loadWallet } from '../../modules/billing/platform/db/wallet.ts'
 import { aliveAt } from '../identity/session.ts'
 import { safeFacts } from '../notification-text.ts'
 import { enabled } from '../../product.ts'
 import { sql, type SQL } from 'drizzle-orm'
-import type { Target } from '../../providers/types.ts'
-import type { WalletScope } from '../module.ts'
-import { historySize, type DomainState, type User } from '../../domain/model.ts'
+import { historySize, type User } from '../../domain/model.ts'
 import type { HistoryKey } from '../../domain/queries.ts'
-import { services } from '../../domain/modules.ts'
-import { operationOwners, settlementOwners } from '../../contracts/modules.ts'
-import { moduleStores } from '../modules.ts'
+import { expire } from '../../modules/billing/domain/credits.ts'
+import { operationOwners } from '../../contracts/modules.ts'
+import { holdStores, moduleStores } from '../modules.ts'
 import { check, day, emptyRecords, type Input, type SelectedRecords } from '../model.ts'
 import type { RelationalDb } from './runtime.ts'
 import { historyRows, historySource, roleFields } from './search.ts'
 import { access, readOnly, UnitOfWork, columns, primaryKey, decodeRow, insert, Repo, table, type Scope, type Table } from './repo.ts'
-
-import { eligibleReferral } from '../acquisition.ts'
 
 type Group = SelectedRecords['roles'][number]
 type Account = User & { passwordHash?: string; credentialId?: string; disabledAt?: number }
 const activePrincipal=sql`(credential_version IS NULL OR EXISTS (SELECT 1 FROM service_accounts p WHERE p.id=agent_tokens.service_account_id AND p.sponsor_id=agent_tokens.user_id))`
 type Identity = { session?: string; bearer?: string }
 type Load = (q: Selection) => Promise<unknown>
+const configKeys = ['signupSettings', 'affiliatePolicy', 'showcaseSettings'] as const
 const newest = sql`ORDER BY created_at DESC, id DESC`
 const text = (v: unknown) => typeof v === 'string' ? v.trim() : ''
 const unique = <T extends { id: string }>(rows: T[]) => [...new Map(rows.map(r => [r.id, r])).values()]
-// 已停用模块仍要为历史订单释放预占，只有卸载才会移除处理器。
-const holdStores = () => moduleStores.flatMap(m => m.creditHolds ? [m.creditHolds] : [])
 const personal = (id: string) => sql`SELECT w.id,w.version FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id
   WHERE w.kind='personal' AND w.owner_user_id=${id} AND m.user_id=w.owner_user_id AND m.role='owner'`
 
@@ -137,7 +133,7 @@ export class Selection {
     return this.s.receipts.length > 0
   }
 
-  async config(key: 'settings' | 'policy') {
+  async config(key: typeof configKeys[number]) {
     const [row] = await this.repo.rows(sql`SELECT value_json FROM app_config WHERE key=${key}`)
     this.repo.window?.guard(sql`(SELECT value_json FROM app_config WHERE key=${key}) IS ${row?.value_json ?? null}`)
     if (row) this.s.domain[key] = JSON.parse(String(row.value_json))
@@ -154,20 +150,7 @@ export class Selection {
       await this.repo.window?.global()
       this.repo.window?.guard(sql`NOT EXISTS (SELECT 1 FROM users WHERE email=${email} AND provisioned_at IS NOT NULL)`)
       await this.owner()
-      if (enabled('billing')) await this.config('settings')
-      if (enabled('affiliate')) {
-        const code = text(ref).toUpperCase()
-        if (code) {
-          const eligible=eligibleReferral(code)
-          const [row]=await this.repo.rows(eligible)
-          this.repo.window?.guard(sql`EXISTS(${eligible}) = ${row ? 1 : 0}`)
-          if (row) {
-            await this.space(String(row.user_id))
-            if (code.startsWith('CH-')) this.s.domain.channels = await this.repo.list('affiliateChannels', sql`WHERE id=${code} AND status='active'`)
-            else this.s.domain.referrals = await this.repo.list('referrals', sql`WHERE code=${code}`)
-          }
-        }
-      }
+      for (const module of moduleStores) if (enabled(module.name)) await module.prepareSignup?.(this, ref)
     }
   }
   async owner() {
@@ -198,69 +181,9 @@ export class Selection {
       agent_id IN (SELECT id FROM agent_tokens WHERE user_id IN (${affected}))`)
   }
 
-  async wallet(id: string, options: WalletScope = {}) {
-    const w = await this.space(id)
-    const d = this.s.domain
-    const held: SQL[] = []
-    for (const provider of holdStores()) {
-      const condition = await provider.load(this, id, w, options)
-      if (condition) held.push(sql`OR (${condition})`)
-    }
-    const order = options.order ? sql`OR order_id=${options.order}` : sql``
-    d.batches = await this.repo.list('creditBatches', sql`WHERE workspace_id=${w} AND (remaining>0 ${sql.join(held, sql` `)} ${order} ${options.batch ? sql`OR id=${options.batch}` : sql``})
-      ORDER BY expires_at ASC NULLS LAST, created_at ASC, id ASC`)
-    const [sum] = await this.repo.rows(sql`SELECT COALESCE((SELECT balance FROM credit_balances WHERE workspace_id=${w}),0) AS balance`)
-    d.openingBalance = Number(sum.balance)
-  }
-
-  async settlement(condition: SQL, invoice?: { invoiceId?: string; stripeId?: string }) {
-    const d = this.s.domain
-    // PostgreSQL 先锁定收款行，避免并发入账先插入批次再升级订单外键锁。
-    d.orders = await this.owned('orders', sql`WHERE ${condition} ${this.repo.pg ? sql`FOR UPDATE` : sql``}`)
-    const row = d.orders[0]
-    if (!row) return
-    const id = row.userId, w = await this.space(id)
-    if (row.credits) await this.wallet(id, row.status === 'paid' && !invoice?.invoiceId ? { order: row.id } : {})
-    if (row.interval !== 'once') {
-      d.subscriptions = await this.repo.list('subscriptions', sql`WHERE workspace_id=${w} AND
-        (id=${row.subscriptionId ?? null} OR stripe_id=${invoice?.stripeId ?? null} OR id IN
-          (SELECT id FROM subscriptions WHERE workspace_id=${w} ${newest} LIMIT 1)) ${newest}`)
-      if (row.subscriptionId || invoice?.invoiceId) {
-        const others = await this.repo.list<DomainState['orders'][number]>('orders',
-          sql`WHERE workspace_id=${w} AND (subscription_id=${row.subscriptionId ?? null} OR invoice_id=${invoice?.invoiceId ?? null})`)
-        d.orders = unique([...d.orders, ...others])
-      }
-    }
-    const required = settlementOwners(row)
-    for (const module of moduleStores) {
-      if (enabled(module.name) || required.includes(module.name))
-        await module.settlement?.(this, row, w, !!invoice?.invoiceId)
-    }
-  }
-
-  async provider(id: string | undefined, target: Target) {
-    const d = this.s.domain
-    if ('taskId' in target) return this.wallet(id!, { task: text(target.taskId) })
-    if ('orderId' in target) {
-      if (target.settlement) return this.settlement(sql`id=${text(target.orderId)}`, target)
-      d.orders = await this.repo.list('orders', sql`WHERE id=${text(target.orderId)} AND user_id=${id}`)
-    } else if ('reference' in target) await this.settlement(sql`reference=${target.reference}`)
-    else if ('checkoutKey' in target) await this.settlement(sql`${this.repo.json('checkout_json', 'key')}=${target.checkoutKey}`)
-    else if ('sessionId' in target) {
-      const match = sql`WHERE ${this.repo.json('checkout_json', 'sessionId')}=${target.sessionId}`
-      d.orders = await this.owned('orders', match)
-      // 过期回调可能没有对应订单，仅写系统审计。提交时再次确认仍未绑定。
-      if (!d.orders.length && this.repo.window) {
-        await this.repo.window.global()
-        this.repo.window.guard(sql`NOT EXISTS (SELECT 1 FROM orders ${match})`)
-      }
-    } else if ('stripeId' in target) d.subscriptions = await this.owned('subscriptions', sql`WHERE stripe_id=${target.stripeId}`)
-    else d.subscriptions = await this.repo.list('subscriptions', sql`WHERE user_id=${id} ${newest} LIMIT 1`)
-  }
-
   async action(id: string, name: string, input: Input) {
     const s = this.s, d = s.domain, repo = this.repo
-    const item = text(input.id), user = text(input.userId)
+    const item = text(input.id)
     // 审批会递归加载原操作，只有确实涉及全局写入时才扩展作用域。
     if (name.startsWith('role.') || name === 'user.update' || name === 'delivery.retry') await repo.window?.global()
     if (name.startsWith('role.')) return this.roleChange(name, input)
@@ -314,20 +237,8 @@ export class Selection {
     }
   }
 
-  async totals(workspace: string) {
-    const repo = this.repo, d = this.s.domain
-    const mine = sql`WHERE workspace_id=${workspace}`
-    const reserved = sql.join([sql`0`, ...holdStores().map(store => store.reserved(workspace))], sql` + `)
-    const [wallet] = await repo.rows(sql`SELECT
-      (SELECT COALESCE((SELECT balance FROM credit_balances ${mine}),0)) -
-      (SELECT COALESCE(SUM(remaining),0) FROM credit_batches ${mine} AND expires_at<=${this.now}) AS balance,
-      ${reserved} AS reserved`)
-    d.walletTotals = { balance: Number(wallet.balance), reserved: Number(wallet.reserved) }
-  }
-
   async publicView(route: string) {
     await this.repo.window?.global(false)
-    this.s.domain.catalog = []
     for (const module of moduleStores) {
       if (enabled(module.name)) await module.page?.(this, {route, publicOnly:true, admin:false, summaryOnly:false})
     }
@@ -338,7 +249,6 @@ export class Selection {
     const needs = (...paths: string[]) => route === undefined || paths.includes(route)
     const overview = admin && (!section || section === 'overview')
     await repo.window?.global(overview)
-    d.catalog = []
     for (const module of moduleStores) {
       if (enabled(module.name)) await module.page?.(this, {route, publicOnly:false, admin, summaryOnly:admin && !id})
     }
@@ -375,7 +285,7 @@ function bind(q: Selection, spaces: object[] = [], members: object[] = []) {
   unit.save('userRoles', () => s.roles.flatMap(role => role.memberIds.map(userId => ({roleId:role.id,userId}))), 'replace')
   unit.append('idempotencyReceipts', () => s.receipts)
   unit.save('credentials', () => Object.entries(s.credentials ?? {}).map(([id,value]) => ({id,...value,updatedAt:now})), 'replace')
-  unit.save('appConfig', () => (['settings','policy'] as const).flatMap(key =>
+  unit.save('appConfig', () => configKeys.flatMap(key =>
     s.domain[key] ? [{key,value:s.domain[key],updatedAt:now}] : []))
   for (const module of moduleStores) module.bind?.(s, unit, now)
   unit.append('timelineEvents', () => s.domain.timeline)
@@ -487,9 +397,9 @@ export async function maintain(db: RelationalDb) {
     return [...users]
   }, { global: true })
   for (const id of due) {
-    await write(db, q => q.wallet(id), s => {
+    await write(db, q => loadWallet(q, id), s => {
       const at = Date.now()
-      services.expire?.(s.domain, at)
+      expire(s.domain, at)
       for (const provider of holdStores()) provider.release(s.domain, at)
     }, { workspaces: [] })
   }

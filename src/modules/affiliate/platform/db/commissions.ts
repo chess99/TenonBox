@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import type { Order } from '../../../../domain/model.ts'
+import type { Order } from '../../../billing/domain/model.ts'
 import type { Selection } from '../../../../platform/db/select.ts'
 
 const newest = sql`ORDER BY created_at DESC, id DESC`
@@ -22,7 +22,7 @@ export async function commissionTotals(q: Selection, id: string, workspace: stri
 export async function commissions(q: Selection, id: string, refund?: Order) {
   const w = await q.space(id)
   await commissionTotals(q, id, w)
-  await q.config('policy')
+  await q.config('affiliatePolicy')
   if (!refund?.commission) return
   const totals = q.s.domain.affiliateTotals!
   const deficit = totals.pending + totals.paid - totals.earned +

@@ -74,8 +74,8 @@ for (const mode of ["pc", "h5"]) {
     const bill = JSON.parse(params.get("biz_content")!)
     assert.equal(bill.subject, product.brand + " spark")
     assert.equal(bill.total_amount, "60.01")
-    assert.equal(read().orders[0].currency, "CNY")
-    assert.equal(read().orders[0].paymentMode, mode)
+    assert.equal(read().orders![0].currency, "CNY")
+    assert.equal(read().orders![0].paymentMode, mode)
     assert.throws(() => run("system.pay", { currency: "USD", reference: "fraud", orderId, amount: 6001 }, null))
     const notify = (changes = {}, tamper = "") => {
       const data = new URLSearchParams({
@@ -106,7 +106,7 @@ for (const mode of ["pc", "h5"]) {
     await notify(refund)
     await notify()
     assert.equal(read().balance, 30)
-    assert.equal(read().orders[0].status, "refunded")
+    assert.equal(read().orders![0].status, "refunded")
   })
 }
 

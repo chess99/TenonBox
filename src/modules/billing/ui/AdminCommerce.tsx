@@ -6,7 +6,7 @@ import { Button, buttonVariants } from '../../../components/ui/button'
 import { Input, Textarea } from '../../../components/ui/input'
 import { useState } from 'react'
 import { Plus, Download, Pencil } from 'lucide-react'
-import { enabled, product } from '../../../product'
+import { product } from '../../../product'
 import { Copy, Modal, Send, date, money, useUi, values, type Plan, type RedeemCode } from '../../../ui/common'
 import { AdminList, Table } from '../../../ui/AdminList'
 
@@ -16,7 +16,7 @@ export function MemberFields() {
     state: { data },
     t,
   } = useUi()
-  const plans = data.plans.filter((p) => (p.interval !== 'once' || p.id === product.lifetime?.id) && p.enabled !== false)
+  const plans = (data.plans ?? []).filter((p) => (p.interval !== 'once' || p.id === product.lifetime?.id) && p.enabled !== false)
   return (
     <>
       <ChoiceField label={t('会员套餐', 'Membership plan')} name="planId" required placeholder={plans.length ? t('选择套餐', 'Choose plan') : t('当前无可用会员套餐', 'No membership plans available')} choices={plans.map(p => ({value:p.id,label:p.name+' · '+p.id+(p.credits?' · '+p.credits+' '+t('积分','credits'):'')}))} />
@@ -36,7 +36,7 @@ export function Catalog() {
     notify,
   } = useUi()
   const [editing, set] = useState<string>()
-  const plans = data.admin!.plans ?? data.plans
+  const plans = data.admin?.plans ?? data.plans ?? []
   const plan = plans.find((p) => p.id === editing)
   const intervals: Record<string, string> = {
     month: t('月付', 'Monthly'),
@@ -94,18 +94,17 @@ export function Catalog() {
       />
       {!product.lifetime && <form
         className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6"
-        key={[data.signupCredits, data.signupDays, data.submissionPrice].join('-')}
+        key={[data.signupCredits, data.signupDays].join('-')}
         onSubmit={(e) => {
-          const { signupCredits, signupDays, submissionPrice } = values(e)
+          const { signupCredits, signupDays } = values(e)
           void run('billing.settings', {
             signupCredits: +signupCredits,
             signupDays: +signupDays,
-            submissionPrice: submissionPrice ? cents(submissionPrice) : data.submissionPrice,
           })
         }}
       >
         <h2 className="text-xl leading-tight font-semibold tracking-tight">
-          {t('注册与投稿', 'Signup and submissions')}
+          {t('注册赠送', 'Signup bonus')}
         </h2>
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
@@ -123,19 +122,6 @@ export function Catalog() {
             {t('有效期（天）', 'Valid for (days)')}
             <Input type="number" name="signupDays" min="1" max="3650" required defaultValue={data.signupDays} />
           </label>
-          {enabled('showcase') && (
-            <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
-              {t('投稿费（美元）', 'Submission fee (USD)')}
-              <Input
-                type="number"
-                min="0.01"
-                step=".01"
-                name="submissionPrice"
-                required
-                defaultValue={data.submissionPrice / 100}
-              />
-            </label>
-          )}
         </div>
         <div>
           <Send operation="billing.settings" variant="dark">{t('保存设置', 'Save settings')}</Send>

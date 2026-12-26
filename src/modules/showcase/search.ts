@@ -16,7 +16,6 @@ export async function showcase(repo: Repo, { query, limit = 12, offset = 0 }: Fi
 }
 
 export default {
-  services: { showcase },
   lists: {
     'submission.list': () => list('submissions',
       sql`id,user_id,order_id,title,body,url,status,review_note,review_version,cover,created_at`,

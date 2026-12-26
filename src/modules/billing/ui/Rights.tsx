@@ -35,7 +35,7 @@ export function Rights({ userId }: { userId?: string }) {
   const { t, run, state } = useUi()
   const [inviting, set] = useState(false)
   const formId = useId()
-  const plans = (state.data.admin?.plans ?? state.data.plans).filter(
+  const plans = (state.data.admin?.plans ?? state.data.plans ?? []).filter(
     (p) => p.enabled !== false && (p.interval !== 'once' || p.id===product.lifetime?.id),
   )
   return (

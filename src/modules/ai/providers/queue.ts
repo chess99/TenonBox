@@ -1,4 +1,4 @@
-import type { Task } from "../../../domain/model.ts"
+import type { Task } from '../domain/model.ts'
 import { ensure, first, object, post, string } from "../../../providers/http.ts"
 import { queueModel } from '../config.ts'
 import type { ProviderEnv } from '../../../providers/types.ts'

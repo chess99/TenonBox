@@ -1,3 +1,4 @@
+import queries from './search.ts'
 import { historySize } from '../../domain/model.ts'
 import type { Filter } from '../../domain/query.ts'
 import { search } from '../../platform/db/search.ts'
@@ -59,6 +60,7 @@ export default {
     },
   },
   name: 'agents',
+  search: queries,
   async closeAccount(q, id) {
     q.s.agents = await q.repo.list('agentTokens', sql`WHERE user_id=${id} AND revoked_at IS NULL`)
     q.s.approvals = await q.repo.list('approvals', sql`WHERE user_id=${id} AND status='pending'`)

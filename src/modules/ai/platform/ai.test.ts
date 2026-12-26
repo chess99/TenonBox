@@ -1,3 +1,4 @@
+import { loadWallet } from '../../billing/platform/db/wallet.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled } from '../../../product.ts'
@@ -187,7 +188,7 @@ test('已用尽的积分批次随预占载入，两个超时边界均只在超�
   const { db, register, execute } = await fixture({ OPENAI_API_KEY: 'fake' })
   t.after(() => db.close())
   await write(db, async () => {}, s => {
-    s.domain.settings = { signupCredits: 2, signupDays: 30, submissionPrice: 500 }
+    s.domain.signupSettings = { signupCredits: 2, signupDays: 30 }
   })
   const { user, headers } = await register()
   const create = async () => {
@@ -201,7 +202,7 @@ test('已用尽的积分批次随预占载入，两个超时边界均只在超�
     { query: sql`UPDATE tasks SET dispatched_at=${start} WHERE id=${dispatched}`, expected: 1 },
     { query: sql`UPDATE tasks SET dispatched_at=${start}, prediction_id='job' WHERE id=${queued}`, expected: 1 },
   ])
-  const selected = await read(db, q => q.wallet(user.id, { task: dispatched }), { workspaces: [] })
+  const selected = await read(db, q => loadWallet(q, user.id, { task: dispatched }), { workspaces: [] })
   assert.equal(selected.domain.batches.length, 1)
   assert.equal(selected.domain.batches[0].remaining, 0)
   assert.deepEqual(selected.domain.tasks[0].holds, [{ batchId: selected.domain.batches[0].id, amount: 1 }])

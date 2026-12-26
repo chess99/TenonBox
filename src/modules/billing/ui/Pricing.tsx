@@ -22,7 +22,7 @@ export function PlanOptions({ benefits }: { benefits?: (plan: Plan) => ReactNode
   } = useUi('billing.checkout')
   const lifetime = product.lifetime
   const owned = !!lifetime && data.lifetimeOrder?.status === 'paid'
-  const plans = data.plans.filter(plan => !lifetime || plan.id === lifetime.id).map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
+  const plans = (data.plans ?? []).filter(plan => !lifetime || plan.id === lifetime.id).map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
   const enabled = plans.some(item => item.price)
   return (
     <div className="grid min-w-0 gap-6">

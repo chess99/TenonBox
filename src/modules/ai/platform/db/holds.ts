@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm'
-import type { Task } from '../../../../domain/model.ts'
+import type { Task } from '../../domain/model.ts'
 import type { Selection } from '../../../../platform/db/select.ts'
 import type { ModuleStore } from '../../../../platform/module.ts'
 import { dispatchTimeout, taskTimeout, taskTimedOut, timeout } from '../../domain/settlement.ts'

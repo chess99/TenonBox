@@ -58,7 +58,7 @@ test('TenonBox • 本机独立验收', async t => {
   await t.test('管理概要不含明细，分页总数和跨页边界一致', async () => {
     const state=await admin.state()
     const summary=state.data.admin
-    assert.deepEqual(Object.keys(summary).sort(),['funnel','overview','plans'])
+    assert.deepEqual(Object.keys(summary).sort(),enabled('billing') ? ['funnel','overview','plans'] : ['funnel','overview'])
     for(const key of ['users','orders','tickets','withdrawals','submissions','timeline','codes','deliveries','approvals','audit','agents']){
       assert(!(key in state.admin))
     }
@@ -110,7 +110,7 @@ test('TenonBox • 本机独立验收', async t => {
     await buyer.do('credits.grant', {userId:user.id,amount:10},reject)
     await admin.do('system.signup',{},reject)
     await buyer.do('billing.checkout',{planId:'spark'},{...reject,headers:{origin:'https://foreign.invalid'}})
-    assert.equal((await read()).balance, enabled('billing') ? 30 : 0)
+    assert.equal((await read()).balance, enabled('billing') ? 30 : undefined)
   })
   await t.test('服务端价格、跨账户隔离、重复支付及全额退款', requires('billing'), async () => {
     const key = randomUUID()
@@ -212,6 +212,8 @@ test('TenonBox • 本机独立验收', async t => {
     for(const key of ['orders','tickets','ledger','tasks','notifications','timeline','submissions','withdrawals']){
       const feature = operationOwners.get('my.'+key)
       if (feature && !enabled(feature)) {
+        assert(!Object.hasOwn(state,key),key)
+        assert(!Object.hasOwn(workspace,key),key)
         await buyer.do('my.'+key,{},reject)
         continue
       }
@@ -255,7 +257,7 @@ test('TenonBox • 本机独立验收', async t => {
     const page=await admin.do('submission.list',{status:'pending',query:'本地练习'})
     assert.equal(page.items[0].id,entry.id)
     assert.equal((await admin.state()).data.admin.overview.submissions,1)
-    await admin.do('submission.review',{id:entry.id,approve:false,reason:'补上项目简介'})
+    await admin.do('submission.review',{id:entry.id,revision:0,approve:false,reason:'补上项目简介'})
     const data=await read()
     assert.equal(data.orders.find(o=>o.id===entry.orderId).status,'paid')
     assert.equal(data.submissions.find(o=>o.id===entry.id).status,'correction')
@@ -264,7 +266,7 @@ test('TenonBox • 本机独立验收', async t => {
     const project={title:'公开练习',body:'已通过的作品',url:'https://example.org/approved'}
     const approved=await buyer.do('submission.create',project)
     await buyer.do('billing.pay',{orderId:approved.orderId})
-    await admin.do('submission.review',{id:approved.id,approve:true})
+    await admin.do('submission.review',{id:approved.id,revision:0,approve:true})
     const {total,items}=await visitor.request('showcase')
     assert.equal(total,1)
     assert.deepEqual(items,[{...project,id:approved.id,createdAt:items[0].createdAt}])
@@ -367,7 +369,7 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal((await client.do('my.conversations')).total,0)
   })
   await t.test('不同幂等键并发支付、跨批预占和退款负余额追缴', requires('ai', 'affiliate'), async () => {
-    await admin.do('billing.settings',{signupCredits:0,signupDays:30,submissionPrice:500})
+    await admin.do('billing.settings',{signupCredits:0,signupDays:30})
     const client=member()
     const {user:account}=await client.signup('wallet', (await admin.state()).data.referralCode)
     const state=async ()=>(await client.state()).data

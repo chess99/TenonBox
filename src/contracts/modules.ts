@@ -58,7 +58,7 @@ export const modules: Record<string, ModuleSpec> = {
     settlement: { plans: ['submission'] },
     deps: ['billing'],
     tables: ['submissions'],
-    operations: ['submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
+    operations: ['submission.settings', 'submission.create', 'submission.mine', 'submission.resubmit', 'submission.withdraw', 'submission.unpublish', 'submission.review', 'submission.list', 'my.submissions'],
     routes: ['/showcase'],
   },
   affiliate: {

@@ -72,9 +72,10 @@ test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放',
   try {
     product.features = original.filter(f => f !== 'billing')
     const state = await (await execute('state', undefined, owner.headers)).json()
-    assert.deepEqual(state.data.plans, [])
-    assert.deepEqual(state.data.admin.plans, [])
-    assert.equal(state.data.membership, null)
+    for (const key of ['plans','membership','balance','ledger','orders','lifetimeOrder','subscription'])
+      assert(!Object.hasOwn(state.data,key), key)
+    assert(!Object.hasOwn(state.data.admin,'plans'))
+    assert(!Object.hasOwn(state.providers,'payments'))
     assert.equal((await execute('actions/billing.gift',
       { userId: owner.user.id, planId: 'studio-month', memberDays: 7 }, owner.headers)).status, 403)
   } finally { product.features = original }

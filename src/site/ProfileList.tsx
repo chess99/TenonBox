@@ -15,7 +15,7 @@ export function ProfileList({value, apply}: {value: Output; apply: (settings: Ou
   const [adding, expand] = useState(false)
   const ask = useConfirmation()
   const price = profilePrice()
-  const locked = price > data.balance || (enabled('billing') && !!product.lifetime &&
+  const locked = price > (data.balance ?? 0) || (enabled('billing') && !!product.lifetime &&
     data.membership?.status !== 'active' && data.lifetimeOrder?.status !== 'paid')
   return <section aria-labelledby="exports-title" className="grid gap-3 border-t border-border pt-5">
     <div className="flex items-center justify-between gap-2">

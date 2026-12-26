@@ -1,12 +1,13 @@
 import { failure, message } from '../../../contracts/messages.ts'
-import { product } from '../../../product.ts'
+import { enabled, product } from '../../../product.ts'
 import { check, day, log, owned, requireItem } from "../../../domain/model.ts"
-import type { DomainState, Plan } from "../../../domain/model.ts"
+import type { DomainState } from '../../../domain/model.ts'
+import type { Plan } from './model.ts'
 import { bool, int, operation, str } from "../../../domain/operation.ts"
 import { grant } from "./credits.ts"
 import { defaults, plans } from '../../../site/catalog.ts'
 
-export const settings = (s: DomainState) => s.settings ?? { ...defaults, signupCredits: product.lifetime ? 0 : defaults.signupCredits }
+export const settings = (s: DomainState) => s.signupSettings ?? { ...defaults, signupCredits: product.lifetime ? 0 : defaults.signupCredits }
 export function catalog(s: DomainState, prices: Record<string, number> = {}): Plan[] {
   const single = product.lifetime
   const list: Plan[] = s.catalog ?? (single
@@ -20,7 +21,7 @@ export function effectivePrices(s: DomainState, prices: Record<string, number>) 
   for (const plan of catalog(s, prices)) {
     if (plan.enabled && plan.cnyPrice) result[plan.id] = plan.cnyPrice
   }
-  if (prices.submission) result.submission = prices.submission
+  if (enabled('showcase') && prices.submission) result.submission = prices.submission
   return result
 }
 
@@ -89,11 +90,11 @@ export const catalogActions = [
     log(s, user.id, now, { kind: 'plan.updated', resourceId: a.id }, { name: a.id })
     return { id: a.id }
   }),
-  operation("admin", "billing.settings", "调整注册赠送和展示申请价格", {
-    signupCredits: int(1_000_000, 0), signupDays: int(3650), submissionPrice: int(100_000_000),
+  operation("admin", "billing.settings", "调整注册赠送积分", {
+    signupCredits: int(1_000_000, 0), signupDays: int(3650),
   }, {}, (s, { user, now }, a) => {
     check(!product.lifetime || !a.signupCredits, failure('error.signup.lifetimeCredits'))
-    s.settings = a
+    s.signupSettings = a
     log(s, user.id, now, { kind: 'settings.billing' })
   }),
   operation("admin", "billing.gift", "赠送限时会员及方案积分", {

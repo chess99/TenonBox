@@ -1,3 +1,4 @@
+import { loadWallet } from '../modules/billing/platform/db/wallet.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from './module.ts'
 import { profilePrice, type ImageProfile } from '../site/profiles.ts'
@@ -26,7 +27,7 @@ export const projectStores: ModuleStore[] = [{
     q.s.domain.imageProfiles = await q.repo.list('imageProfiles',
       sql`WHERE workspace_id=${space} AND user_id=${userId}`)
     if (name !== 'imageProfile.save') return
-    if (profilePrice()) await q.wallet(userId)
+    if (profilePrice()) await loadWallet(q, userId)
     if (enabled('billing') && product.lifetime) await accessRights(q, space)
   },
   bind(s, unit) {

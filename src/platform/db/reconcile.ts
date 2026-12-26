@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { enabled } from '../../product.ts'
-import { services } from '../../domain/modules.ts'
+import { catalog } from '../../modules/billing/domain/catalog.ts'
 import { prepareCatalog } from '../../modules/billing/platform/db/catalog.ts'
 import { emptyRecords } from '../model.ts'
 import { access, readOnly, insert, Repo, UnitOfWork } from './repo.ts'
@@ -58,7 +58,7 @@ async function reconcileBatch(db: RelationalDb, size: number, pending?: number) 
         const unit = new UnitOfWork()
         const plans: object[] = []
         unit.append('plans', () => plans)
-        services.catalog!(emptyRecords().domain).forEach((plan, sortOrder) => plans.push({ ...plan, sortOrder }))
+        catalog(emptyRecords().domain).forEach((plan, sortOrder) => plans.push({ ...plan, sortOrder }))
         await unit.flush(repo, {space: id => new Selection(repo, db).space(id)})
       }
     }

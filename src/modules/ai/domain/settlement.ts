@@ -1,6 +1,7 @@
 import { failure, message } from '../../../contracts/messages.ts'
 import { settleCredits } from '../../billing/domain/credits.ts'
-import { check, log, mine, type DomainState, type Task } from '../../../domain/model.ts'
+import { check, log, mine, type DomainState } from '../../../domain/model.ts'
+import type { Task } from './model.ts'
 import type { TenonModule } from '../../../domain/module.ts'
 
 // 已派发但缺少可查询编号时，缩短等待时间且不再派发。

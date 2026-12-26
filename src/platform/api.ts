@@ -2,13 +2,13 @@ import { projectPages } from '../contracts/capabilities.ts'
 import { DomainError } from '../contracts/messages.ts'
 import { moduleStores } from './modules.ts'
 import { requestLanguage, errorText } from './request-locale.ts'
-import { article, search } from './db/search.ts'
-import { showcase as searchShowcase } from './db/search.ts'
 import { readOnly } from './db/repo.ts'
 import { checkOwner } from './identity/owner.ts'
 import { read, write } from './db/select.ts'
 import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
+import { loadPayment } from '../modules/billing/platform/db/settlement.ts'
+import { loadWallet } from '../modules/billing/platform/db/wallet.ts'
 import { provider } from '../providers/index.ts'
 import { action, identify, permitted } from './actions.ts'
 import { finishCredentialUsage } from './actions.ts'
@@ -53,22 +53,26 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     await checkOwner(store)
   }
   const origin = requestOrigin(env, url)
-  if (req.method === 'POST' && /^\/api\/(account\/avatar$|editorial(?:\/|$)|tickets\/)/.test(path)) {
+  const avatarPath = path === '/api/account/avatar' || path.startsWith('/api/account/avatar/')
+  const media = moduleStores.find(module => enabled(module.name) &&
+    module.mediaPaths?.some(prefix => path === prefix || path.startsWith(prefix + '/')))
+  if (req.method === 'POST' && (avatarPath || media)) {
     check(req.headers.get('origin') === origin,'拒绝跨站请求',403)
     await throttle(store,'file-route:'+address,180)
   }
-  if (settingsEnabled(deployment) && /^\/api\/(auth\/delete|account\/avatar|editorial|blog-images|tickets)(?:\/|$)/.test(path)) {
+  if (settingsEnabled(deployment) && (path === '/api/auth/delete' || avatarPath || media)) {
     const effective = await requestSettings(store,deployment)
     if (effective.connectedFiles) files = effective.connectedFiles
   }
-  if(path==='/api/account/avatar'||path.startsWith('/api/account/avatar/'))return avatar(store,req,files)
+  if (avatarPath) return avatar(store,req,files)
   const http = { store, env, req, path, url, files, defer }
-  for (const module of moduleStores) {
-    if (!enabled(module.name) || !module.route) continue
-    // 普通 JSON 写入统一在同源、限流与解析之后进入 post 钩子。
-    if (req.method !== 'GET' && !(req.method === 'POST' && /^\/api\/(editorial|tickets)(?:\/|$)/.test(path))) continue
-    const response = await module.route(http)
-    if (response) return response
+  if (req.method === 'GET' || (media && req.method === 'POST')) {
+    for (const module of media ? [media] : moduleStores) {
+      if (!enabled(module.name) || !module.route) continue
+      const response = await module.route(http)
+      if (response) return response
+    }
+    if (media) throw new HttpError(404, '接口不存在')
   }
   if (path === '/api/acquisition/preferences') return saveChoices(req,origin)
   if (path === '/api/events') return recordPublicEvent(store,req,origin,Date.now(),()=>throttle(store,'public-events:'+address,90))
@@ -124,37 +128,6 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       if (url.searchParams.get('describe') === 'site')
         return Response.json({siteName:(await readPresentation(store)).brand, operations})
       return Response.json(operations)
-    }
-    if (enabled('showcase') && path === '/api/showcase') {
-      check((await readPresentation(store)).showcaseVisible,'Not found',404)
-      const params = url.searchParams
-      const query = params.get('query')?.trim()
-      const limit = Number(params.get('limit') ?? 12), offset = Number(params.get('offset') ?? 0)
-      check(!query || query.length <= 254, '搜索词过长')
-      check(Number.isSafeInteger(limit) && limit > 0 && limit <= 50 && Number.isSafeInteger(offset) && offset >= 0,
-        '分页参数无效')
-      return Response.json(await readOnly(store, repo => searchShowcase(repo, { query, limit, offset }), { global: true }))
-    }
-    if (enabled('content') && path === '/api/posts') {
-      check((await readPresentation(store)).journalVisible,'Not found',404)
-      const params = url.searchParams
-      const query = params.get('query')?.trim(), category = params.get('category')?.trim()
-      const limit = Number(params.get('limit') ?? 25), offset = Number(params.get('offset') ?? 0)
-      check(!query || query.length <= 254, '搜索词过长')
-      check(!category || category.length <= 40, '分类过长')
-      check(Number.isSafeInteger(limit) && limit > 0 && limit <= 100 && Number.isSafeInteger(offset) && offset >= 0,
-        '分页参数无效')
-      return Response.json(await readOnly(store, repo => search(repo, 'post.list', { query, category, limit, offset }), { global: true }))
-    }
-    if (enabled('content') && path.startsWith('/api/posts/')) {
-      check((await readPresentation(store)).journalVisible,'Not found',404)
-      let slug: string
-      try { slug = decodeURIComponent(path.slice('/api/posts/'.length)) }
-      catch { throw new HttpError(400, '文章路径无效') }
-      check(slug && slug.length <= 120, '文章不存在', 404)
-      const post = await readOnly(store, repo => article(repo, slug), { global: true })
-      check(post, '文章不存在', 404)
-      return Response.json(post)
     }
     if (path === '/api/admin/site-presentation') {
       check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
@@ -219,7 +192,10 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       const user = webhook ? null : sessionUser(q.s, session)
       check(webhook || user, '请重新登录', 401)
       if (/^\/api\/payments\/(stripe|creem|paypal|alipay|wechat)\/refund$/.test(path)) check(user?.role === 'admin' && user.verified, '需要已验证的站点管理员', 403)
-      await q.provider(user?.id, target)
+      if ('taskId' in target) {
+        check(modelRequest && user && typeof target.taskId === 'string', '请求字段无效')
+        await loadWallet(q, user.id, {task:target.taskId.trim()})
+      } else await loadPayment(q, user?.id, target)
     }, s => {
       const user = webhook ? null : sessionUser(s, session)
       check(webhook || user, '请重新登录', 401)

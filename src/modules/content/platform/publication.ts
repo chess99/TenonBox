@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import type { Selection } from '../../../platform/db/select.ts'
-import type { Article } from '../../../domain/model.ts'
+import type { Article } from '../domain/model.ts'
 import { check, type Input } from '../../../platform/model.ts'
 import { work as findWork, saveRevision, archiveRevision } from './editorial.ts'
 

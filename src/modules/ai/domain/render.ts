@@ -1,5 +1,5 @@
 import { image } from "../../../domain/art.ts"
-import type { Task } from "../../../domain/model.ts"
+import type { Task } from './model.ts'
 
 function seedOf(prompt: string) {
   let seed = 7

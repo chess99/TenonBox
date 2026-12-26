@@ -74,6 +74,8 @@ npx wrangler d1 execute DB --remote --file ../private/d1-schema.sql
 
 每个账户注册时创建个人工作区和所有者成员关系。订单、订阅、积分、任务和审批等按工作区归属，用户编号用于审计。`db/select.ts` 根据操作选择记录，`db/repo.ts` 只写入新记录、删除的主键和有变化的列。账本变更通过触发器在同一事务中维护 `credit_balances` 的工作区余额，批次按有效期和发放时间使用。各模块的 `src/modules/<模块>/search.ts` 声明查询字段、身份信息可见范围、筛选条件、排序和历史记录投影。`db/search.ts` 统一处理分页和权限相关字段，未启用的模块不会执行查询。`GET /api/state` 限制工作区明细条数。余额、预占、邀请收益和管理概览由数据库对全部匹配记录聚合，明细截断不改变统计结果。
 
+计费模块的 [loadWallet](../src/modules/billing/platform/db/wallet.ts) 按工作区和操作选取积分批次、预占和账本，[loadSettlement](../src/modules/billing/platform/db/settlement.ts) 加载当前订单和履约需要的记录。扩展收费操作可以参考 [平台层示例](../src/platform/project.ts)。不要根据首屏的 20 行流水计算余额。业务配置分别使用 `signupSettings`、`affiliatePolicy` 和 `showcaseSettings`，调整赠点不会覆盖投稿费。
+
 `readOnly` 使用 SQLite 延迟事务、Turso 只读事务或 PostgreSQL 的可重复读只读快照。写入使用 SQLite 立即事务、Turso 写事务或 PostgreSQL 可串行化事务，支付前对订单加行锁。通知由 `UPDATE ... RETURNING` 按租约领取，确认时复核该条记录的租约，投递过程不阻塞工作区。D1 在首次读取归属记录时取得工作区版本，在同一原子批次内先校验版本，再写业务记录。每条写入均校验影响行数，失败时整批回滚。
 
 | D1 作用域 | 典型操作 | 一致性检查 |

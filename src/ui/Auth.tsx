@@ -80,7 +80,7 @@ export function Auth() {
           {t('第三方登录未完成。请重试，或用邮箱和密码登录。', 'Third-party sign-in didn’t complete. Try again or log in with your email and password.')}
         </Alert>
       )}
-      {register && enabled('billing') && !product.lifetime && data.signupCredits > 0 && (
+      {register && enabled('billing') && !product.lifetime && (data.signupCredits ?? 0) > 0 && (
         <p className="text-sm leading-relaxed text-muted-foreground">
           {t(
             `注册即送 ${data.signupCredits} 积分，有效期 ${data.signupDays} 天。`,

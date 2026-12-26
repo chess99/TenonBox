@@ -1,9 +1,13 @@
+import queries from './search.ts'
+import { loadWallet, walletTotals } from './platform/db/wallet.ts'
+import { loadSettlement } from './platform/db/settlement.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 import { check } from '../../platform/model.ts'
 import { decode } from '../../platform/db/repo.ts'
-import type { DomainState, Plan } from '../../domain/model.ts'
-import { enabled, product } from '../../product.ts'
+import type { DomainState } from '../../domain/model.ts'
+import type { Plan } from './domain/model.ts'
+import { product } from '../../product.ts'
 import { prepareCatalog } from './platform/db/catalog.ts'
 import { registerBillingWrites } from './platform/db/writes.ts'
 import { search } from '../../platform/db/search.ts'
@@ -18,24 +22,27 @@ const newest = sql`ORDER BY created_at DESC, id DESC`
 
 export default {
   name: 'billing',
+  search: queries,
   async closeAccount(q, _id, space) {
     const [open] = await q.repo.rows(sql`SELECT 1 FROM orders WHERE workspace_id=${space} AND status='pending'
       UNION ALL SELECT 1 FROM subscriptions WHERE workspace_id=${space} AND expires_at>${q.now} LIMIT 1`)
     check(!open, '请先处理待付款订单或有效订阅', 409)
   },
+  prepareSignup: q => q.config('signupSettings'),
   async firstAccount(q) {
     if (!q.s.domain.catalog && await prepareCatalog(q.repo, q.now)) q.s.domain.catalog = catalog(q.s.domain)
   },
   async workspace(q, { workspace, needs, first }) {
     const d = q.s.domain
     await accessRights(q, workspace)
-    await q.totals(workspace)
+    await walletTotals(q, workspace)
     if (needs('/settings/credits')) d.ledger = await first('ledger')
     if (needs('/settings/payments')) d.orders = await first('orders')
     d.subscriptions = await q.repo.list('subscriptions', sql`WHERE workspace_id=${workspace} ${newest} LIMIT 1`)
   },
   route: accessRoute,
   async page(q, { route, publicOnly, admin, summaryOnly }) {
+    q.s.domain.catalog = []
     if (publicOnly) {
       if (route === '/pricing') await catalogPreview(q)
       if (route === '/') {
@@ -43,14 +50,13 @@ export default {
           sql`id,name,price,cny_price,credits,"interval",enabled`)
         await catalogPage(q, items, true)
       }
-      if (route && (['/pricing','/help','/sign-up','/create','/'].includes(route) ||
-          route === '/showcase' && enabled('showcase'))) await q.config('settings')
+      if (route && ['/pricing','/help','/sign-up','/create','/'].includes(route)) await q.config('signupSettings')
       return
     }
     if (admin || route === undefined || ['/settings/billing','/pricing','/'].includes(route)) await catalogPreview(q)
     if (!summaryOnly && (admin || route === undefined ||
-        ['/create','/studio','/','/pricing','/sign-up','/help','/showcase','/settings/billing'].includes(route)))
-      await q.config('settings')
+        ['/create','/studio','/','/pricing','/sign-up','/help','/settings/billing'].includes(route)))
+      await q.config('signupSettings')
   },
   queries: {
     'billing.subscriptions': ({ q, raw }) => businessRegister(q.repo, 'billing.subscriptions', raw as Filter, q.now),
@@ -82,7 +88,7 @@ export default {
     if (name === 'billing.promoQuote' || name === 'billing.promoCreate' || name === 'billing.plan' || name === 'billing.gift' || name === 'trial.invite' || (name === 'redeem.create' && input.planId))
       await plan(q, name === 'billing.plan' ? item : text(input.planId))
     switch (name) {
-      case 'billing.settings': return q.config('settings')
+      case 'billing.settings': return q.config('signupSettings')
       case 'billing.checkout': case 'billing.renew': case 'billing.cancel': {
         const w = await q.space(id)
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} ${newest} LIMIT 1`)
@@ -102,8 +108,8 @@ export default {
       case 'billing.order':
         d.orders = await repo.list('orders', sql`WHERE id=${text(input.orderId)} AND workspace_id=${await q.space(id)} AND user_id=${id}`)
         break
-      case 'billing.pay': return q.settlement(sql`id=${text(input.orderId)} AND user_id=${id}`)
-      case 'billing.refund': return q.settlement(sql`id=${text(input.orderId)}`)
+      case 'billing.pay': return loadSettlement(q, sql`id=${text(input.orderId)} AND user_id=${id}`)
+      case 'billing.refund': return loadSettlement(q, sql`id=${text(input.orderId)}`)
       case 'trial.invite': case 'trial.accept': case 'trial.revoke': {
         const target = name === 'trial.accept' ? id : user
         if (name !== 'trial.accept' && !(await q.users(sql`WHERE id=${target}`)).length) break
@@ -113,13 +119,13 @@ export default {
           AND (id=${item} OR (status='invited' AND invite_until>${q.now}) OR (status='active' AND expires_at>${q.now}))`)
         d.subscriptions = await repo.list('subscriptions', sql`WHERE workspace_id=${w} AND expires_at>${q.now}`)
         d.memberships = await repo.list('memberships', sql`WHERE workspace_id=${w} AND expires_at>${q.now} AND (starts_at IS NULL OR expires_at>starts_at)`)
-        if (name !== 'trial.invite') await q.wallet(target, { batch: item })
+        if (name !== 'trial.invite') await loadWallet(q, target, { batch: item })
         break
       }
       case 'credits.grant': case 'credits.deduct': case 'billing.gift':
         if (!(await q.users(sql`WHERE id=${user}`)).length) break
         if (name === 'billing.gift') d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
-        return q.wallet(user)
+        return loadWallet(q, user)
       case 'redeem.campaignState':
         d.redeemCampaigns = await repo.list('redeemCampaigns', sql`WHERE id=${item}`)
         break
@@ -135,7 +141,7 @@ export default {
         if (!grantId || d.redeemClaims[0].rights?.revokedAt !== undefined) break
         d.memberships = await repo.list('memberships', sql`WHERE user_id=${user} AND workspace_id=${w}
           AND (id=${grantId} OR expires_at>${q.now})`)
-        return q.wallet(user, { batch: grantId })
+        return loadWallet(q, user, { batch: grantId })
       }
       case 'credits.redeem': {
         const code = text(input.code).toUpperCase()
@@ -149,7 +155,7 @@ export default {
         if ((await repo.rows(sql`SELECT 1 FROM redeem_claims WHERE code=${code} AND user_id=${id}`)).length)
           d.codes[0].usedBy.push(id)
         if (d.codes[0].planId) d.memberships = await repo.list('memberships', sql`WHERE user_id=${id} AND (starts_at IS NULL OR expires_at>starts_at) ORDER BY expires_at DESC, created_at DESC, id DESC LIMIT 1`)
-        return q.wallet(id)
+        return loadWallet(q, id)
       }
     }
   },

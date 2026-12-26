@@ -1,3 +1,4 @@
+import queries from './search.ts'
 import { ticketFiles } from './platform/ticket-files.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
@@ -5,6 +6,7 @@ const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'support',
+  search: queries,
   async workspace(q, { needs, first }) {
     if (needs('/settings/tickets')) q.s.domain.tickets = await first('tickets')
   },
@@ -26,6 +28,7 @@ export default {
   summary: [
     sql`(SELECT COUNT(*) FROM tickets WHERE status='open') AS tickets`,
   ],
+  mediaPaths: ['/api/tickets'],
   async route({ path, store, req, files }) {
     if (path.startsWith('/api/tickets/')) return ticketFiles(store, req, files)
   },

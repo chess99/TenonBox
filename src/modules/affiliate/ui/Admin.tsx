@@ -9,16 +9,9 @@ import type { PanelProps } from '../../../ui/module'
 
 const cents = (text: string) => Math.round(Number(text) * 100)
 function Commission() {
-  const {
-    state: {
-      data: {
-        affiliate: { policy },
-      },
-    },
-    run,
-    t,
-  } = useUi()
-  const [mode, set] = useState(policy?.mode ?? 'all')
+  const { state, run, t } = useUi()
+  const policy = state.data.affiliate?.policy
+  const [mode, set] = useState<string>(policy?.mode ?? 'all')
   if (!policy) return null
   return (
     <form

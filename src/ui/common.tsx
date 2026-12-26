@@ -1,5 +1,5 @@
 import { createContext, useContext, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { ConversationSummary } from '../domain/model'
+import type { ConversationSummary } from '../modules/ai/domain/model.ts'
 import { historySize } from '../contracts/pagination'
 import { Check, Clipboard, LoaderCircle } from 'lucide-react'
 import { Button } from '../components/ui/button'
@@ -58,9 +58,9 @@ export type Order = Entry & {
 }
 export type Ticket = Entry & { hasEarlier?: boolean; subject: string; messages: { userId: string; createdAt: number; body: string }[] }
 export type Agent = Entry & {serviceAccountId?:string; keyPrefix?:string; lastUsedAt?:number; credentialVersion?: number; name: string; scopes: string[]; expiresAt: number; revokedAt?: number }
-export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion?: number }
+export type Submission = Entry & { title: string; url: string; body: string; orderId: string; cover?: string; reviewNote?: string; reviewVersion: number }
 export type Withdrawal = Entry & { account: string; amount: number; transferReference?: string }
-export type Timeline = Entry & { body: string; context?: { kind:string; resourceId?:string } }
+export type Timeline = import('../domain/model').DomainState['timeline'][number] & { userName?: string }
 export type Post = { category?: string; id: string; title: string; slug: string; createdAt: number; updatedAt: number }
 export type Summary = Post & { excerpt: string; cover?: string }
 export type PostsPage = { items: Summary[]; categories: string[]; total: number }
@@ -76,7 +76,7 @@ type Lists = {
   tickets: Ticket[]
   submissions: Omit<Submission, 'body'>[]
   withdrawals: Withdrawal[]
-  timeline: Timeline[]
+  timeline: Omit<Timeline, 'userId'>[]
 }
 export type Delivery = {
   id: string
@@ -101,89 +101,7 @@ export type RedeemCode = {
   limit: number
   expiresAt: number
 }
-export type State = {
-  site: import('../contracts/site-presentation').PublicSite
-  permissions?: string[]
-  providers: {
-    cnyPrices?: Record<string, number>
-    payments: string[]
-    creemOneTimePlans?: string[]
-    creemAutoPlans?: string[]
-    stripeAuto: boolean
-    replicate?: string[]
-    chatModels?: string[]
-    models: string[]
-    imageProviders?: string[]
-    images: boolean
-  }
-  user: User | null
-  sandbox: boolean
-  account?: {hasPassword:boolean; providers:string[]}
-  accountMail: 'sandbox' | 'configured' | 'unavailable'
-  emailOtpEnabled?: boolean
-  oauth: string[]
-  registration?: 'open' | 'invite'
-  googleOneTapClient?: string
-  agents: Agent[]
-  admin?: {
-    listPageSize?: number
-    auth?: { invitations?: boolean; resetPassword?: boolean }
-    settings?: { fields: import('./SiteSettings').SiteField[] }
-    roles?: import('./Roles').Role[]
-  }
-  data: Lists & {
-    unread?: boolean
-    lifetimeOrder?: Order | null
-    plans: Plan[]
-    signupCredits: number
-    signupDays: number
-    membership: {
-      id: string
-      planId: string
-      name: string
-      credits: number
-      createdAt: number
-      expiresAt: number
-      status: string
-      source: 'gift' | 'code' | 'trial'
-    } | null
-    balance: number
-    reserved: number
-    subscription: {
-      planId: string
-      provider?: string
-      automatic: boolean
-      cancelRequested: boolean
-      status: string
-      expiresAt: number
-    } | null
-    hasMore: Record<keyof Lists, boolean>
-    costs: Record<Task['kind'], number>
-    referralCode: string
-    affiliate: {
-      frozen: number
-      policy: { basisPoints: number; mode: string; firstN: number; freezeDays: number; minimum: number }
-      invited: number
-      available: number
-      pending: number
-      paid: number
-    }
-    submissionPrice: number
-    showcase: ShowcaseItem[]
-    admin?: {
-      plans: Plan[]
-      overview: {
-        days: { date: string; accounts: number; orders: number }[]
-        tickets: number
-        approvals: number
-        submissions: number
-        withdrawals: number
-        deliveries: number
-      }
-      funnel: Record<string, number>
-    }
-  }
-}
+export type State = import('../ssr').SessionState
 export type Result = {
   evidence?: 'configuration'
   id?: string
@@ -434,15 +352,15 @@ export function Pager({ page, turn, more, label, loading }: {
 export function useHistoryPage<K extends keyof Lists>(key: K, label: string) {
   const { state } = useUi()
   const [page, turn] = useState(0)
-  const initial = state.data[key]
+  const initial: Partial<Lists> = state.data
   const fetchPage = page > 0 || key === 'notifications' || key === 'timeline' ||
-    (key === 'tickets' && state.data.tickets.some(t => t.hasEarlier))
+    (key === 'tickets' && state.data.tickets?.some(t => t.hasEarlier))
   const size = historySize
   const result = useRemote<{ items: Lists[K]; total: number }>(
     fetchPage ? 'actions/my.' + key : '', { limit: size, offset: page * size }, state,
   )
   // The inbox's activity summary is useful while its owner-scoped detail page is loading.
-  const items = result.value?.items ?? (!fetchPage || (!page && key === 'timeline') ? initial : undefined)
+  const items = result.value?.items ?? (!fetchPage || (!page && key === 'timeline') ? initial[key] : undefined)
   useEffect(() => {
     if (page && result.value && !result.value.items.length) turn(Math.max(0, Math.ceil(result.value.total / size) - 1))
   }, [page, result.value, size])
@@ -454,5 +372,5 @@ export function useHistoryPage<K extends keyof Lists>(key: K, label: string) {
       <Pager label={label} page={page} turn={turn} more={more} loading={!items && !result.error} />
     </>
   )
-  return { items: items ?? [] as Lists[K], pager, loading: !items, first: () => turn(0) }
+  return { items: items ?? [], pager, loading: !items, first: () => turn(0) }
 }

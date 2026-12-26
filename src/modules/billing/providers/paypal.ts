@@ -1,4 +1,4 @@
-import type { Order } from "../../../domain/model.ts"
+import type { Order } from '../domain/model.ts'
 import { ensure, first, object, post, string } from '../../../providers/http.ts'
 import type { Receipt } from "./payments.ts"
 import type { Mutate, ProviderEnv } from "../../../providers/types.ts"

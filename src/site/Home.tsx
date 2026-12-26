@@ -76,7 +76,7 @@ function Features() {
 
 function PricingPreview() {
   const {t,state:{sandbox,providers,data}} = useUi()
-  const plans = data.plans.filter(plan=>plan.enabled!==false && (!product.lifetime || plan.id === product.lifetime.id))
+  const plans = (data.plans ?? []).filter(plan=>plan.enabled!==false && (!product.lifetime || plan.id === product.lifetime.id))
     .map(plan=>({plan, price: paymentOptions(providers,sandbox,plan).price})).filter(row=>row.price).slice(0,3)
   if (!plans.length) return null
   return (

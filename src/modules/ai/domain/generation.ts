@@ -1,7 +1,8 @@
 import { failure } from '../../../contracts/messages.ts'
 import { reserve } from "../../billing/domain/credits.ts"
 import { check, log, mine, owned } from "../../../domain/model.ts"
-import type { Context, DomainState, Task, User } from "../../../domain/model.ts"
+import type { Context, DomainState, User } from '../../../domain/model.ts'
+import type { Task } from './model.ts'
 import { operation, str } from "../../../domain/operation.ts"
 import { render } from "./render.ts"
 

@@ -1,4 +1,6 @@
+import queries from './search.ts'
 import { sql } from 'drizzle-orm'
+import { eligibleReferral } from '../../platform/acquisition.ts'
 import { check } from '../../platform/model.ts'
 import type { ModuleQuery, ModuleStore } from '../../platform/module.ts'
 import { commissionTotals, commissions } from './platform/db/commissions.ts'
@@ -12,6 +14,20 @@ const lines: ModuleQuery = ({ q, raw }) => affiliateLines(q.repo, raw as Filter,
 
 export default {
   name: 'affiliate',
+  search: queries,
+  async prepareSignup(q, ref) {
+    const code = text(ref).toUpperCase()
+    if (code) {
+      const eligible=eligibleReferral(code)
+      const [row]=await q.repo.rows(eligible)
+      q.repo.window?.guard(sql`EXISTS(${eligible}) = ${row ? 1 : 0}`)
+      if (row) {
+        await q.space(String(row.user_id))
+        if (code.startsWith('CH-')) q.s.domain.channels = await q.repo.list('affiliateChannels', sql`WHERE id=${code} AND status='active'`)
+        else q.s.domain.referrals = await q.repo.list('referrals', sql`WHERE code=${code}`)
+      }
+    }
+  },
   async closeAccount(q, _id, space) {
     check(!(await q.repo.rows(sql`SELECT 1 FROM withdrawals WHERE workspace_id=${space} AND status='pending' LIMIT 1`)).length,
       '请先处理待结算的提现',409)
@@ -30,7 +46,7 @@ export default {
         // 同时锁定推广人的账户：付款、退款和线下打款不可基于不一致的余额。
         await q.space(d.referrals[0].invitedBy)
         d.sources = await q.repo.list('affiliateSources', sql`WHERE user_id=${id}`)
-        await q.config('policy')
+        await q.config('affiliatePolicy')
         const [count] = await q.repo.rows(sql`SELECT COUNT(*) AS n FROM orders WHERE workspace_id=${w}
           AND currency='USD' AND paid_at IS NOT NULL`)
         d.paidCount = Number(count.n)
@@ -51,7 +67,7 @@ export default {
     },
   },
   async page(q, { route, publicOnly, admin, summaryOnly }) {
-    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/settings/affiliates')) await q.config('policy')
+    if (!publicOnly && !summaryOnly && (admin || route === undefined || route === '/settings/affiliates')) await q.config('affiliatePolicy')
   },
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)
@@ -66,7 +82,7 @@ export default {
         break
       case 'affiliate.configure':
         await repo.window?.global()
-        return q.config('policy')
+        return q.config('affiliatePolicy')
       case 'affiliate.withdraw': return commissions(q, id)
       case 'affiliate.decide':
         d.withdrawals = await q.owned('withdrawals', sql`WHERE id=${item}`)

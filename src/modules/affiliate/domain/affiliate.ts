@@ -1,10 +1,11 @@
 import { failure } from '../../../contracts/messages.ts'
 import type { Fulfillment } from "../../billing/domain/fulfillment.ts"
-import { check, day, log, mine, owned, requireItem, type DomainState, type Policy } from "../../../domain/model.ts"
+import { check, day, log, mine, owned, requireItem, type DomainState } from '../../../domain/model.ts'
+import type { Policy } from './model.ts'
 
 import { bool, operation, str } from "../../../domain/operation.ts"
 
-const policy = (s: DomainState): Policy => s.policy ??
+const policy = (s: DomainState): Policy => s.affiliatePolicy ??
   { mode: "all", firstN: 1, basisPoints: 2000, freezeDays: 0, minimum: 100 }
 
 export const partnerOperations = [

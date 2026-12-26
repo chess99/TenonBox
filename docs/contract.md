@@ -11,6 +11,8 @@
 
 ## 选择入口
 
+仅启用的业务会提供操作、页面数据和分页信息。匿名首屏、已登录页面与 `GET /api/state` 共用同一套浏览器投影。停用 AI 时省略 `tasks`、`costs`、`conversations` 和对应的 `hasMore` 键。停用计费时省略商品、余额、赠点、订单、积分和支付渠道。停用机器访问时没有 `agents` 列表。`workspace.read` 同样只返回已启用业务的字段。
+
 | 入口 | 调用者 | 结果 |
 | --- | --- | --- |
 | `GET /api/session?page=/zh/settings` | 浏览器 | 当前页面需要的会话、站点配置和业务数据。管理概览统计仅在概览页读取 |
@@ -40,7 +42,7 @@
 
 `query` 去除首尾空白后最长 254 字符，按字面子串匹配名称或简介，留空表示不限。`limit` 默认为 12，允许 1 至 50 的整数。`offset` 默认为 0，须为非负整数。`total` 为匹配总数，跳过全部结果后 `items` 为空数组。
 
-`GET /api/state` 的 `data.showcase` 和 `workspace.read` 的 `showcase` 保留为空数组。浏览器首屏的 `data.submissions` 只含本人投稿摘要，省略简介。完整记录可通过 `my.submissions` 分页读取。
+启用投稿时，`GET /api/state` 的 `data.showcase` 和 `workspace.read` 的 `showcase` 保留为空数组。浏览器首屏的 `data.submissions` 只含本人投稿摘要，省略简介。完整记录可通过 `my.submissions` 分页读取。
 
 ## 订单和个人历史
 
@@ -82,7 +84,7 @@
 
 ## 读取工作区
 
-在个人中心创建仅含 workspace.read 的访问令牌，将令牌放入当前进程的 TENON_KEY 环境变量。以下示例不会写入业务数据。
+启用 `agents` 后，在个人中心创建仅含 workspace.read 的访问令牌，将令牌放入当前进程的 TENON_KEY 环境变量。以下示例不会写入业务数据。
 
 ```js
 const origin = 'http://127.0.0.1:5173'
@@ -127,11 +129,11 @@ console.log(result.balance)
 
 公开目录只展示已通过的项目。可选的 `cover` 是站内设计的封面编号（none / hills / weave / orbit），不加载外部图片、不接受文件或 HTML。只有项目链接接受 HTTPS 网址。读者不会收到修改意见、订单号、邮箱、作者编号。历史无封面项目继续显示文字。
 
-- 作者：`submission.create {title,url,body,cover?}` 建立一份未付投稿和一笔订单；确认支付后进入 pending。`submission.mine {id}` 只读本人完整记录；列表仍按页。
-- 管理员：`submission.review {id,revision,approve,reason?}`。只处理已付且待审的项目；通过即公开（approved）。退回必须说明原因（correction）。旧调用未提供 revision 时仅能处理版本为 0 的首稿；旧版仅传 approve:false 不会退款。
+- 作者使用 `submission.create {title,url,body,cover?,expectedPrice?,expectedCnyPrice?}` 创建未付投稿和订单。网页同时提交看到的美元与人民币报价，以分为单位，没有人民币报价时传 0。报价变化返回 409。付款后进入待审状态。用 `submission.mine {id}` 读取本人完整记录。
+- 管理员在投稿分区通过 `submission.settings {submissionPrice}` 设置新投稿审核费。审核用 `submission.review {id,revision,approve,reason?}`，只处理已付且待审的项目。通过即公开，退回须说明原因。退回修改不发起退款。
 - 作者：`submission.resubmit {id,revision,title,url,body,cover?}` 仅接受本人 correction / withdrawn 的项目，保留原订单、再次待审。变更后的版本未通过之前始终不公开。
 - 作者 `submission.withdraw {id,revision}` 或管理员 `submission.unpublish {id,revision,reason}` 可将已公开项目下架（withdrawn）。以上写操作都不触发退款。资金确认退款后，履约处理将项目置为 rejected，不得重新送审。
-- 版本由 `reviewVersion` 读取，未设置按 0；每次编辑决策、送审或下架均递增。陈旧页面收到 409 后需重新读取当前稿件。普通用户不能审核他人；管理操作不因有订单读取权限而开放。令牌仍需操作范围，所有投稿写入需本人或有权限管理员审批。
+- 版本从 `reviewVersion` 读取，首稿明确传 `revision: 0`，省略版本返回 400。每次编辑决策、送审或下架均递增。陈旧页面收到 409 后需重新读取当前稿件。普通用户不能审核他人；管理操作不因有订单读取权限而开放。令牌仍需操作范围，所有投稿写入需本人或有权限管理员审批。
 
 ## 多站运维和 IDE 连接
 

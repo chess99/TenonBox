@@ -3,15 +3,9 @@ import { check, historySize, type DomainState } from '../../domain/model.ts'
 import type { Filter, HistoryKey } from '../../domain/query.ts'
 import { enabled } from '../../product.ts'
 import { decode, decodeRow, type Repo } from './repo.ts'
-import { projectStores } from '../project.ts'
-import billing from '../../modules/billing/search.ts'
-import affiliate from '../../modules/affiliate/search.ts'
-import agents from '../../modules/agents/search.ts'
-import ai from '../../modules/ai/search.ts'
-import content from '../../modules/content/search.ts'
-import showcaseSearch from '../../modules/showcase/search.ts'
-import support from '../../modules/support/search.ts'
-import { likePattern, list, type SearchContext, type SearchModule, type Services } from './search-types.ts'
+import { moduleStores } from '../modules.ts'
+import { operationOwners } from '../../contracts/modules.ts'
+import { likePattern, list, type SearchContext, type SearchModule } from './search-types.ts'
 
 export const roleFields = sql`id,name,scopes_json,revision,created_at,COALESCE(updated_at,created_at) AS updated_at,
   CAST((SELECT COUNT(*) FROM user_roles WHERE role_id=roles.id) AS INTEGER) AS member_count`
@@ -43,23 +37,13 @@ function timeline({ repo, filter, adminSession }: SearchContext) {
   })
 }
 
-const modules: ReadonlyArray<readonly [string, SearchModule]> = [
-  ['billing', billing],
-  ['affiliate', affiliate],
-  ['agents', agents],
-  ['ai', ai],
-  ['content', content],
-  ['showcase', showcaseSearch],
-  ['support', support],
-  ...projectStores.flatMap(store => store.search ? [[store.name, store.search] as const] : []),
-]
-
 const core: SearchModule = {
   lists: {
     'admin.users': ctx => users(ctx, false),
     'admin.accounts': ctx => {
       if (!ctx.adminSession) return users(ctx, true)
-      const fields = modules.flatMap(([id, mod]) => enabled(id) && mod.accountFields ? [mod.accountFields(ctx)] : [])
+      const fields = moduleStores.flatMap(({name, search}) =>
+        enabled(name) && search?.accountFields ? [search.accountFields(ctx)] : [])
       return users(ctx, true, sql.join(fields, sql` `))
     },
     'admin.roles': () => list('roles', roleFields, ['id', 'name', 'scopes_json']),
@@ -76,37 +60,13 @@ const core: SearchModule = {
   },
 }
 
-type Slot = 'history' | 'services' | 'lists' | 'reports'
-const providers = new Map<string, { id: string; mod: SearchModule }>()
-function slot(type: Slot, name: string) {
-  return (type === 'lists' || type === 'reports' ? 'query' : type) + ':' + name
+// 操作归属由契约给出，检索实现和事务写入从同一个模块入口获取。
+function required(type: 'history' | 'lists', name: string) {
+  const owner = operationOwners.get(type === 'history' ? 'my.' + name : name)
+  const entry = owner ? moduleStores.find(store => store.name === owner && enabled(owner))?.search : core
+  check(entry, '操作不存在', 404)
+  return entry
 }
-function register(id: string, mod: SearchModule) {
-  for (const type of ['history','services','lists','reports'] as const) {
-    for (const name of Object.keys(mod[type] ?? {})) {
-      const key = slot(type, name)
-      if (providers.has(key)) throw new Error('重复注册检索 ' + key)
-      providers.set(key, { id, mod })
-    }
-  }
-}
-register('', core)
-for (const [id, mod] of modules) register(id, mod)
-
-function required(type: Slot, name: string) {
-  const entry = providers.get(slot(type, name))
-  check(entry && (!entry.id || enabled(entry.id)), '操作不存在', 404)
-  return entry.mod
-}
-
-function service<K extends keyof Services>(key: K): Services[K] {
-  const provider = required('services', key).services?.[key]
-  check(provider, '操作不存在', 404)
-  return provider
-}
-
-export const article: Services['article'] = (...args) => service('article')(...args)
-export const showcase: Services['showcase'] = (...args) => service('showcase')(...args)
 
 export async function search(repo: Repo, name: string, filter: Filter, adminSession = false, workspace?: string) {
   const ctx = { repo, filter, adminSession }

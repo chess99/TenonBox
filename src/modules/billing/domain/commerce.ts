@@ -3,7 +3,8 @@ import { product } from '../../../product.ts'
 import { check, log, mine, owned, requireItem } from "../../../domain/model.ts"
 import { applyPromotion, matchPromotion, type AcceptedPromotion } from "./promotions.ts"
 import { catalog, checkQuote } from "./catalog.ts"
-import type { DomainState, Order } from "../../../domain/model.ts"
+import type { DomainState } from '../../../domain/model.ts'
+import type { Order } from './model.ts'
 import type { RefundEffects } from "../../../domain/module.ts"
 import { expire } from "./credits.ts"
 import { fulfill, requireSettlement } from "./fulfillment.ts"

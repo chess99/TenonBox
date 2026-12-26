@@ -9,9 +9,9 @@ import { historyPage, search } from './db/search.ts'
 import { changeRole, permissions, roleScopes } from './roles.ts'
 import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
-import { available, featureFor, visible } from './features.ts'
+import { available, featureFor } from './features.ts'
 import { operations, type User } from '../domain/index.ts'
-import { services } from '../domain/modules.ts'
+import { approvalQuote } from '../modules/billing/domain/catalog.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
 import { HttpError, type RelationalDb } from './storage.ts'
@@ -87,7 +87,7 @@ function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
     }
     const started=Date.now()
     const result = run(s, actionContext(s, env, owner, agent), item.operation, item.input)
-    const quote = services.approvalQuote?.(s.domain, item.operation, item.input, result)
+    const quote = approvalQuote(s.domain, item.operation, item.input, result)
     // 在执行事务中比较，价格、积分或币种已变化时整笔回滚，旧版无快照申请须重新发起。
     check(canonical(quote) === canonical(item.quote), '报价已变更或缺失，请拒绝旧申请后重新提交', 409)
     let event = item.operation
@@ -163,7 +163,6 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
     check(permitted(q.s, user, agent).includes(operation), '无权执行该操作', 403)
     authorized({user,agent})
     await q.action(user.id, name, input)
-    if (!operation.write) q.s.domain = visible(q.s.domain)
     const ctx = actionContext(q.s, env, user, agent)
     const raw = run(q.s, ctx, name, input)
     let result: unknown = raw
@@ -179,7 +178,7 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
       result = await search(repo, name, raw as Filter, user.role === 'admin' && !agent)
     }
     return preview ? { preview: true, approval: !!agent && needsApproval(operation), result: name === 'redeem.create' ? {} : result,
-      quote: services.approvalQuote?.(q.s.domain, name, input, result),
+      quote: approvalQuote(q.s.domain, name, input, result),
     } : result
   }, name.startsWith('my.') ||
     name === 'billing.order' ||
@@ -245,7 +244,7 @@ async function perform(store:RelationalDb,env:Settings,req:Request,name:string,i
         // 在副本中执行校验，审批时再根据最新状态执行一次。
         const copy = { ...s, domain: structuredClone(s.domain) }
         const draft = run(copy, actionContext(copy, env, copy.users.find(v => v.id === user.id)!, agent), name, input)
-        const quote = services.approvalQuote?.(copy.domain, name, input, draft)
+        const quote = approvalQuote(copy.domain, name, input, draft)
         const id = crypto.randomUUID()
         s.approvals.unshift({ id, agentId: agent.id, operation: name, input,
           quote,

@@ -5,4 +5,4 @@ export const plans = [
   { id: 'studio-year', name: 'Studio', price: 19000, credits: 3600, interval: 'year' },
 ] as const
 
-export const defaults = { signupCredits: 30, signupDays: 30, submissionPrice: 500 }
+export const defaults = { signupCredits: 30, signupDays: 30 }

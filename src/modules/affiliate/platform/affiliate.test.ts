@@ -1,3 +1,4 @@
+import { loadSettlement } from '../../billing/platform/db/settlement.ts'
 import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -313,7 +314,7 @@ test('显式事件按渠道入队，审计、预演、幂等重放和回滚均�
   const { orderId } = await (await execute('actions/submission.create',
     { title: '展示', body: '简介', url: 'https://example.org' }, buyer.headers)).json()
   assert.ok(orderId)
-  const settle = (phase: 'paid' | 'refunded', abort = false) => write(store, q => q.settlement(sql`id=${orderId}`), s => {
+  const settle = (phase: 'paid' | 'refunded', abort = false) => write(store, q => loadSettlement(q, sql`id=${orderId}`), s => {
     const order = s.domain.orders[0]
     if (phase === 'paid') pay(s.domain, order, Date.now(), 'receipt')
     else refund(s.domain, order, Date.now())
@@ -385,7 +386,7 @@ test('截取个人历史后仍按所有记录计算余额、预占、返佣和�
       d.outbox.push({ ...item, read: false, title: '通知', body: '内容' })
       d.orders.push({ ...item, planId: 'spark', credits: 0, amount: 100, interval: 'once',
         status: 'paid', paidAt: now, commission: { amount: 10, userId: owner.user.id, availableAt: now - 1 } })
-      if (enabled('showcase')) d.submissions.push({ ...item, orderId: item.id, title: '项目', body: '简介', url: 'https://example.org', status: 'pending' })
+      if (enabled('showcase')) d.submissions.push({ ...item, reviewVersion: 0, orderId: item.id, title: '项目', body: '简介', url: 'https://example.org', status: 'pending' })
       d.tasks.push({ ...item, kind: 'image', cost: 4, prompt: '图', style: 'ink', holds: [],
         status: i === 109 ? 'pending' : 'failed' })
     }

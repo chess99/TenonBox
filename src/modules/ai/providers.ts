@@ -1,3 +1,4 @@
+import { loadWallet } from '../billing/platform/db/wallet.ts'
 import { errorText, requestLanguage } from '../../platform/request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { predict, pollLease, runModel } from './providers/models.ts'
@@ -30,7 +31,7 @@ export async function resume(db: RelationalDb, deployment: Settings) {
       await predict(env, fn => write(db, async q => {
         await q.users(sql`WHERE id=${userId}`)
         check(q.s.users.length === 1 && !q.s.disabled[userId], '账户不可用', 403)
-        await q.wallet(userId, { task: taskId })
+        await loadWallet(q, userId, { task: taskId })
       }, s => fn(s.domain, context(s, env, s.users[0])), { workspaces: [], queueKey: userId }),
       taskId, row.provider as Queue, true)
     } catch { console.error('异步作品进度暂未确认') }

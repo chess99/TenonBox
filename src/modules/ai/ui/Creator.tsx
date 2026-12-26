@@ -225,7 +225,7 @@ export function Creator() {
     const language = names[theme].indexOf(debounced.trim())
     return ratio === ratios[0] && language >= 0 ? posterSamplePath(theme, language) : url(image(debounced.trim(), style))
   }, [debounced, ratio, style, theme])
-  const task = data.tasks.find((x) => x.id === taskId)
+  const task = data.tasks?.find((x) => x.id === taskId)
   const poster = kind === 'image'
   const styleControls = poster || (kind === 'video' && !sandbox)
   const choose = (patch: Partial<Draft>) => {
@@ -241,9 +241,10 @@ export function Creator() {
   const models = mediaProviders(kind, providers)
   const [preferred, chooseProvider] = useState('')
   const provider = models.includes(preferred) ? preferred : models[0]
+  const cost = data.costs?.[kind]
+  if (cost === undefined || data.balance === undefined) return <Empty>{t('服务暂未开放', 'Unavailable')}</Empty>
   const enabled = sandbox || Boolean(provider)
-  const cost = data.costs[kind],
-    low = Boolean(user) && data.balance < cost
+  const low = !!user && data.balance < cost
   const generate = async () => {
     if (!user) {
       save({ kind, prompt, theme, ratio })
@@ -419,7 +420,7 @@ export function Creator() {
           <small className="text-xs text-muted-foreground">
             {user
               ? t('可用 ' + data.balance + ' 积分', data.balance + ' credits available')
-              : data.signupCredits > 0
+              : (data.signupCredits ?? 0) > 0
                 ? t(
                     '注册即送 ' + data.signupCredits + ' 积分',
                     'Get ' + data.signupCredits + ' credits when you sign up',

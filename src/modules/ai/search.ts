@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { check, historySize, type ConversationSummary, type Task } from '../../domain/model.ts'
+import { check, historySize } from '../../domain/model.ts'
+import type { ConversationSummary, Task } from './domain/model.ts'
 import { render } from './domain/render.ts'
 import type { Filter } from '../../domain/query.ts'
 import type { Repo } from '../../platform/db/repo.ts'

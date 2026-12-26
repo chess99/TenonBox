@@ -1,4 +1,5 @@
-import type { Context, DomainState, Order, RefundPeriod, StripeRefundRecord } from '../../../domain/model.ts'
+import type { Context, DomainState } from '../../../domain/model.ts'
+import type { Order, RefundPeriod, StripeRefundRecord } from '../domain/model.ts'
 import { confirmProviderRefund } from '../domain/commerce.ts'
 import { canSettle } from '../domain/fulfillment.ts'
 import { ensure } from '../../../providers/http.ts'

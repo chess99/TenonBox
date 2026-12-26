@@ -7,15 +7,6 @@ import { LockKeyhole } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { Send, useUi, values } from './common'
 
-export type SiteField = {
-  id: string
-  label: string
-  service: string
-  source: 'environment' | 'database' | 'unset'
-  enabled?: boolean
-  configured: boolean
-}
-
 export function SiteSettings() {
   const {
     state: { admin, emailOtpEnabled, accountMail },

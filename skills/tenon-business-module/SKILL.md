@@ -15,6 +15,6 @@ description: 为 TenonBox 新增业务模块或 Drizzle 表，设计权限、持
 
 ## 修改已有业务
 
-在 `src/modules/<模块名>/` 找到对应实现和单测。页面、领域规则、服务端读写和检索分别从 `ui.tsx`、`domain.ts`、`store.ts`、`search.ts` 接入。按需修改 `src/contracts/modules.ts` 的操作、表、路由及跨模块依赖。普通源码和测试直接增删。详见[模块边界](../../docs/product.md#模块边界)。
+在 `src/modules/<模块名>/` 找到对应实现和单测。页面、领域规则、服务端读写和检索分别从 `ui.tsx`、`domain.ts`、`store.ts`、`search.ts` 接入。模块内的 `domain/model.ts` 定义记录，`domain/view.ts` 仅投影允许公开的字段。检索通过 `ModuleStore.search` 接入，文件端点声明 `mediaPaths`。收费操作参考 `src/platform/project.ts` 与计费模块的 `loadWallet`。按需修改 `src/contracts/modules.ts` 的操作、表、路由及跨模块依赖。普通源码和测试直接增删。详见[模块边界](../../docs/product.md#模块边界)。
 
 运行 `npm run check:arch`、`npm run typecheck`、`npm test` 和两个目标的构建。自有业务入口的回归使用 `node tests/project-module.mjs`，同时核对开关变化前后的权限和历史记录。

@@ -24,6 +24,7 @@ export const timelineKinds = [
   'partner.rejected',
   'plan.updated',
   'settings.billing',
+  'settings.showcase',
   'settings.commission',
   'submission.created',
   'submission.queued',

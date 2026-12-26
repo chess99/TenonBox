@@ -50,7 +50,7 @@ test("新增付费兑换码与默认履约一起提交、回滚，重放不重�
   })
   t.after(remove)
   assert.throws(() => run(null, "system.pay", payment), /发码失败/)
-  assert.equal(state().orders[0].status, "pending")
+  assert.equal(state().orders![0].status, "pending")
   assert.equal(state().subscription, null)
   assert.equal(state().balance, 0)
   assert.deepEqual(records().codes, [])
@@ -63,7 +63,7 @@ test("新增付费兑换码与默认履约一起提交、回滚，重放不重�
   fail = true
   assert.throws(() => run(null, "system.refund", item), /撤码失败/)
   assert.equal(records().codes.length, 1)
-  assert.equal(state().orders[0].status, "paid")
+  assert.equal(state().orders![0].status, "paid")
   assert.equal(state().balance, 300)
   const paid = { eventType: "order.paid", userId: a.id, aggregateId: item.orderId, occurredAt: start,
     facts: { actorId: a.id, actorRole: "customer", amount: 1900, currency: "USD" } }
@@ -86,7 +86,7 @@ test("复用订单、工作区及单笔查询都排除支付会话和内部字�
   const detail = run(a, "billing.order", args)
   assert.equal(detail.paymentProvider, "test")
   assert.deepEqual(run(a, "billing.checkout", { planId: "studio-month" }).order, detail)
-  assert.deepEqual(state().orders[0], detail)
+  assert.deepEqual(state().orders![0], detail)
   assert(!JSON.stringify(detail).includes("secret"))
   assert(!("commission" in detail))
   assert.throws(() => run(b, "billing.order", args), { status: 404 })
@@ -128,7 +128,7 @@ test("付款筛选会规范查询词并校验状态", { skip: !enabled("billing"
 test("商品目录独立报价，服务端防改价、待付款快照、停卖与旧订单兼容", { skip: !enabled("billing") }, () => {
   const { run, state, ctx } = setup()
   ctx.providers = { images: false, models: [], cnyPrices: { spark: 6200 } }
-  assert.equal(state().plans[0].cnyPrice, 6200)
+  assert.equal(state().plans![0].cnyPrice, 6200)
   const plan = { id: "new-month", name: "标准", interval: "month", enabled: true,
     credits: 77, price: 1099, cnyPrice: 6900 }
   assert.throws(() => run(a, "billing.plan", plan))
@@ -144,21 +144,19 @@ test("商品目录独立报价，服务端防改价、待付款快照、停卖�
   assert.throws(() => run(a, "billing.checkout", { planId: plan.id, expectedPrice: 899 }))
   assert.throws(() => run(admin, "billing.plan", { ...plan, interval: "once" }))
   run(admin, "billing.plan", { ...plan, enabled: false })
-  assert.equal(state().plans.find(x => x.id === plan.id), undefined)
-  assert.equal(state(admin).admin!.plans.find(x => x.id === plan.id)?.enabled, false)
+  assert.equal(state().plans!.find(x => x.id === plan.id), undefined)
+  assert.equal(state(admin).admin!.plans!.find(x => x.id === plan.id)?.enabled, false)
   assert.throws(() => run(b, "billing.checkout", { planId: plan.id }))
   run(a, "billing.pay", { orderId: order.orderId })
   assert.equal(state().balance, 77)
-  assert.equal(state().orders[0].amount, 1099)
+  assert.equal(state().orders![0].amount, 1099)
   assert.throws(() => run(a, "billing.renew"))
-  run(admin, "billing.settings", { signupCredits: 5, signupDays: 2, submissionPrice: 890 })
+  run(admin, "billing.settings", { signupCredits: 5, signupDays: 2 })
   run(b, "system.signup")
   assert.equal(state(b).balance, 5)
   ctx.now += 2 * day
   assert.equal(state(b).balance, 0)
-  if (!enabled("showcase")) return
-  run(b, "submission.create", { title: "甲", body: "乙", url: "https://example.org" })
-  assert.equal(state(b).orders[0].amount, 890)
+
 })
 
 test("会员批次快照、兑换时限、失效边界和不影响付费会员", { skip: !enabled("billing") }, () => {
@@ -184,7 +182,7 @@ test("会员批次快照、兑换时限、失效边界和不影响付费会员",
   assert.equal(state().membership?.expiresAt, start + 3 * day)
   assert.equal(state().balance, 4200)
   assert.deepEqual(state().subscription, paid)
-  assert.equal(state().orders.length, 1)
+  assert.equal(state().orders!.length, 1)
   ctx.now += day
   assert.throws(() => redeem(b, codes[1]))
   assert.equal(state().balance, 3900)

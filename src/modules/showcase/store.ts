@@ -1,9 +1,29 @@
+import queries, { showcase } from './search.ts'
+import { check } from '../../platform/model.ts'
+import { readOnly } from '../../platform/db/repo.ts'
+import { readPresentation } from '../../platform/site-presentation.ts'
 import { sql } from 'drizzle-orm'
 import type { ModuleStore } from '../../platform/module.ts'
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 
 export default {
   name: 'showcase',
+  search: queries,
+  async route({ path, store, req, url }) {
+    if (req.method === 'GET' && path === '/api/showcase') {
+      check((await readPresentation(store)).showcaseVisible,'Not found',404)
+      const params = url.searchParams
+      const query = params.get('query')?.trim()
+      const limit = Number(params.get('limit') ?? 12), offset = Number(params.get('offset') ?? 0)
+      check(!query || query.length <= 254, '搜索词过长')
+      check(Number.isSafeInteger(limit) && limit > 0 && limit <= 50 && Number.isSafeInteger(offset) && offset >= 0,
+        '分页参数无效')
+      return Response.json(await readOnly(store, repo => showcase(repo, { query, limit, offset }), { global: true }))
+    }
+  },
+  async page(q, { route, admin }) {
+    if (admin || route === undefined || route === '/showcase') await q.config('showcaseSettings')
+  },
   async workspace(q, { needs, first }) {
     if (needs('/showcase')) q.s.domain.ownSubmissions = await first('submissions')
   },
@@ -14,7 +34,10 @@ export default {
   async prepare(q, name, input, id) {
     const { repo } = q, d = q.s.domain, item = text(input.id)
     switch (name) {
-      case 'submission.create': return q.config('settings')
+      case 'submission.settings':
+        await repo.window?.global()
+        return q.config('showcaseSettings')
+      case 'submission.create': return q.config('showcaseSettings')
       case 'submission.mine': case 'submission.resubmit': case 'submission.withdraw':
       case 'submission.review': case 'submission.unpublish': {
         const ownerOnly = !['submission.review', 'submission.unpublish'].includes(name)

@@ -7,10 +7,9 @@ import { Suspense, useEffect, useState } from 'react'
 import { AdminList, Table } from './AdminList'
 import { enabled, product } from '../product'
 import { uiModules } from './routes'
-import { siteFetch, Busy, Copy, Status, date, stamp, useUi, type User, type State } from './common'
+import { siteFetch, Busy, Copy, Status, date, stamp, useUi, type User, type Timeline } from './common'
 
 const userTabs = uiModules.flatMap(module => module.userTabs ?? [])
-type Event = State['data']['timeline'][number]
 type Person = User & { maskedEmail: string }
 function AccessLevel({level}:{level: User['accessLevel']}) {
   const {t} = useUi()
@@ -19,7 +18,7 @@ function AccessLevel({level}:{level: User['accessLevel']}) {
     : level==='member' ? t('限时会员','Member') : level==='trial' ? t('试用中','Trial')
     : level==='disabled' ? t('停用','Disabled') : t('免费版','Free')}</span>
 }
-export function History({ events, inspect }: { events: Event[]; inspect?: (id: string) => void }) {
+export function History({ events, inspect }: { events: Timeline[]; inspect?: (id: string) => void }) {
   const { t, state } = useUi()
   const admin = Boolean(state.admin)
   return (
@@ -152,7 +151,7 @@ function AccountPanel({ target, close }: { target: User; close: () => void }) {
         <TabsList aria-label={t('账户详情','Account details')}>
           {tabs.map(([id,label]) => <TabsTrigger key={id} value={id}>{label}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value="history">{tab === 'history' && <AdminList<Event>
+        <TabsContent value="history">{tab === 'history' && <AdminList<Timeline>
           operation="admin.timeline" placeholder={t('搜索事件类型、对象编号或正文','Search event, object ID or text')} userId={target.id} pageSize={5} render={items => <History events={items}/>}/>}</TabsContent>
         {userTabs.map(([id, , , Panel]) => (
           <TabsContent key={id} value={id}>{tab === id && <Panel userId={target.id} />}</TabsContent>

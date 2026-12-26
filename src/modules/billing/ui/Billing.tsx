@@ -223,7 +223,7 @@ export function Billing() {
     en,
     pay,
   } = useUi()
-  const renewing = plans.find((p) => p.id === s?.planId)
+  const renewing = plans?.find((p) => p.id === s?.planId)
   return (
     <Layout
       title={product.lifetime ? t('会员与账单','Membership & billing') : t('会员与账单', 'Billing')}

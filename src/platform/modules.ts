@@ -9,3 +9,6 @@ import showcase from '../modules/showcase/store.ts'
 import support from '../modules/support/store.ts'
 
 export const moduleStores: readonly ModuleStore[] = [billing, affiliate, agents, ai, content, showcase, support, ...projectStores]
+
+// 已停用模块仍要为历史订单释放预占。
+export const holdStores = () => moduleStores.flatMap(m => m.creditHolds ? [m.creditHolds] : [])

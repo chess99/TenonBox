@@ -62,8 +62,9 @@ export function Chat() {
   const feed = useRef<HTMLDivElement>(null)
   const pending = (user && id && !active) || active?.turns.at(-1)?.status === 'pending'
   const anchor = useRef<number | null>(null)
-  const enabled = !!provider
-  const low = user && data.balance < data.costs.text
+  const cost = data.costs?.text
+  const enabled = !!provider && cost !== undefined && data.balance !== undefined
+  const low = user && data.balance !== undefined && cost !== undefined && data.balance < cost
   const choose = (next: string) => {
     sessionStorage.setItem('chat-id', next)
     select(next)
@@ -248,9 +249,9 @@ export function Chat() {
               {sandbox ? <Badge>{t('本地演示 · 沙盒', 'Local sandbox')}</Badge> :
                 choices.length ? <ProviderSelect label={t('对话模型', 'Chat model')} providers={choices} value={provider} onChange={model} /> :
                   <small className="text-muted-foreground">{t('服务暂未开放', 'Unavailable')}</small>}
-              <small className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <Coins aria-hidden="true" className="size-3.5" />{data.costs.text} {t('积分', data.costs.text === 1 ? 'credit' : 'credits')}
-              </small>
+              {cost !== undefined && <small className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Coins aria-hidden="true" className="size-3.5" />{cost} {t('积分', cost === 1 ? 'credit' : 'credits')}
+              </small>}
             </div>
             {low ? (
               <Link className={buttonVariants({ variant:'outline', size:'sm' })} to="/pricing">{t('充值', 'Get credits')}</Link>

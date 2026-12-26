@@ -18,6 +18,7 @@ export function Rewards() {
     run,
   } = useUi()
   const withdrawals = useHistoryPage('withdrawals', t('提现记录', 'Payout history'))
+  if (!a) return null
   const { mode, basisPoints, firstN, minimum, freezeDays } = a.policy
   const eligible =
     mode === 'all'
@@ -25,7 +26,7 @@ export function Rewards() {
       : mode === 'first'
         ? t('首笔美元订单', 'the first USD order')
         : t('前 ' + firstN + ' 笔美元订单', 'the first ' + firstN + ' USD orders')
-  const invite = origin + (en ? '' : '/zh') + '/sign-up?ref=' + encodeURIComponent(referralCode)
+  const invite = referralCode && origin + (en ? '' : '/zh') + '/sign-up?ref=' + encodeURIComponent(referralCode)
   const metrics = [
     [t('已邀请', 'Invited'), a.invited], [t('可提现', 'Available'), money(a.available)],
     [t('冻结中', 'On hold'), money(a.frozen)], [t('处理中', 'Pending'), money(a.pending)], [t('已提现', 'Paid'), money(a.paid)],
@@ -42,12 +43,12 @@ export function Rewards() {
             )}
           </p>
         </div>
-        <div className="grid gap-1.5">
+        {invite && <div className="grid gap-1.5">
           <h3 className="text-sm font-semibold">{t('个人邀请链接', 'Your referral link')}</h3>
           <div className="flex min-w-0 items-center gap-3 rounded-control bg-muted pl-3 pr-1 py-1">
             <code className="min-w-0 grow break-all font-mono text-sm">{invite}</code><Copy value={invite} />
           </div>
-        </div>
+        </div>}
         <dl className="grid grid-cols-2 gap-x-5 gap-y-4 border-t border-border pt-4 sm:grid-cols-3 lg:grid-cols-5">
           {metrics.map(([label, value]) => <div key={label} className="min-w-0">
             <dt className="text-sm text-muted-foreground">{label}</dt>

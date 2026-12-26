@@ -1,8 +1,10 @@
 import { failure } from '../../../contracts/messages.ts'
 import type { Fulfillment } from "../../billing/domain/fulfillment.ts"
 import { bool, int, operation, str, webUrl } from "../../../domain/operation.ts"
-import { settings } from "../../billing/domain/catalog.ts"
-import type { DomainState, Order } from "../../../domain/model.ts"
+import { checkQuote, expected } from '../../billing/domain/catalog.ts'
+import { submissionFee } from './model.ts'
+import type { DomainState } from '../../../domain/model.ts'
+import type { Order } from '../../billing/domain/model.ts'
 import { check, owned, requireItem, log } from "../../../domain/model.ts"
 
 export const submission: Fulfillment = {
@@ -31,8 +33,8 @@ const id = str(), reason = str(500), revision = int(1_000_000, 0)
 const cover = str(12, ["none", "hills", "weave", "orbit"])
 type Entry = DomainState["submissions"][number]
 
-function eligible(s: DomainState, entry: Entry, expected?: number) {
-  check((entry.reviewVersion ?? 0) === (expected ?? 0), failure('error.submission.changed'), 409)
+function eligible(s: DomainState, entry: Entry, expected: number) {
+  check(entry.reviewVersion === expected, failure('error.submission.changed'), 409)
   check(s.orders.some(o => o.id === entry.orderId && o.userId === entry.userId &&
     o.planId === "submission" && o.status === "paid"), failure('error.submission.unpaid'), 409)
 }
@@ -46,11 +48,18 @@ function takeDown(s: DomainState, entry: Entry, now: number, expected: number, n
 }
 
 export const publishing = [
-  operation("user", "submission.create", "创建付费展示订单", fields, { cover },
-    (s, { user, now, providers }, a) => {
-      const order: Order = { ...owned(user.id, now), amount: settings(s).submissionPrice, currency: "USD",
+  operation("admin", "submission.settings", "调整投稿审核费，单位为美元分", { submissionPrice: int(100_000_000) }, {},
+    (s, { user, now }, input) => {
+      s.showcaseSettings = input
+      log(s, user.id, now, { kind: 'settings.showcase' })
+    }),
+  operation("user", "submission.create", "创建付费展示订单", fields, {
+    cover, expectedPrice: expected.expectedPrice, expectedCnyPrice: expected.expectedCnyPrice,
+  }, (s, { user, now, providers }, {expectedPrice, expectedCnyPrice, ...a}) => {
+      const order: Order = { ...owned(user.id, now), amount: submissionFee(s), currency: "USD",
         cnyPrice: providers?.cnyPrices?.submission, planId: "submission", credits: 0, interval: "once", status: "pending" }
-      const entry = { ...owned(user.id, now), ...a, url: webUrl(a.url), orderId: order.id, status: "unpaid" as const }
+      checkQuote(order, {expectedPrice, expectedCnyPrice})
+      const entry = { ...owned(user.id, now), ...a, url: webUrl(a.url), orderId: order.id, reviewVersion: 0, status: "unpaid" as const }
       s.orders.unshift(order)
       s.submissions.unshift(entry)
       log(s, user.id, now, { kind: 'submission.created', resourceId: entry.id })
@@ -60,13 +69,13 @@ export const publishing = [
     }, { approval: true }),
   operation("user", "submission.mine", "读取本人投稿详情", { id }, {}, (s, { user }, a) =>
     requireItem(s.submissions.find(e => e.id === a.id && e.userId === user.id)), { read: true }),
-  operation("admin", "submission.review", "发布投稿或退回修改，不变更订单", { id, approve: bool }, { reason, revision }, (s, ctx, a) => {
+  operation("admin", "submission.review", "发布投稿或退回修改，不变更订单", { id, revision, approve: bool }, { reason }, (s, ctx, a) => {
     const entry = requireItem(s.submissions.find(e => e.id === a.id))
     eligible(s, entry, a.revision)
     check(entry.status === "pending", failure('error.submission.notPending'), 409)
     check(a.approve || a.reason, failure('error.submission.feedbackRequired'))
     entry.status = a.approve ? "approved" : "correction"
-    entry.reviewVersion = (entry.reviewVersion ?? 0) + 1
+    entry.reviewVersion++
     entry.reviewNote = a.approve ? undefined : a.reason
     log(s, entry.userId, ctx.now, { kind: a.approve ? 'submission.approved' : 'submission.changesRequested', resourceId: entry.id }, undefined, 'title.review')
   }),

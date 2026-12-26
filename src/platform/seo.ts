@@ -4,19 +4,17 @@ import { isChinese, localized, unprefixed } from '../locale.ts'
 import { readOnly } from './db/repo.ts'
 import { enabled } from '../product.ts'
 import { home } from '../site/content.ts'
-import { article as findPost, search } from './db/search.ts'
-import { showcase as searchShowcase } from './db/search.ts'
+import { search } from './db/search.ts'
+import { article as findPost } from '../modules/content/search.ts'
+import { showcase as searchShowcase } from '../modules/showcase/search.ts'
 import { publicPresentation, readPresentation } from './site-presentation.ts'
 import type { PublicSite } from '../contracts/site-presentation.ts'
 import { read } from './db/select.ts'
-import { policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
-import { enabledEmailOtp } from './identity/otp.ts'
-import { accountMail } from './account-mail.ts'
 import { requestSettings, settingsEnabled } from './settings.ts'
-import type { Article as ArticleRecord } from '../domain/model.ts'
-import { view, type DomainState } from '../domain/index.ts'
-import { publicProviders, visible } from './features.ts'
-import { check, context, requestOrigin, oauthNames, sandbox, type Settings } from './model.ts'
+import type { Article as ArticleRecord } from '../modules/content/domain/model.ts'
+import type { DomainState } from '../domain/index.ts'
+import { browserView } from './browser-view.ts'
+import { check, requestOrigin, sandbox, type Settings } from './model.ts'
 import type { RelationalDb } from './storage.ts'
 
 const titles = new Map([
@@ -95,11 +93,9 @@ export async function publicPageData(url: URL, store: RelationalDb, env: Setting
     if (settingsEnabled(env)) await q.credentials()
   }, { workspaces: [] })
   const effectiveEnv = await requestSettings(store, env, records)
-  const domain = visible(records.domain)
   const state = {
-    site, user: null, permissions: [], agents: [], sandbox: sandbox(effectiveEnv), oauth: oauthNames(effectiveEnv), accountMail: accountMail(effectiveEnv).mode, emailOtpEnabled: enabledEmailOtp(effectiveEnv), registration:registrationPolicy(effectiveEnv), googleOneTapClient:enabledOneTap(effectiveEnv),
-    providers: publicProviders(domain, effectiveEnv),
-    data: view(domain, context(records, effectiveEnv, null)),
+    site, permissions: [], ...(enabled('agents') && {agents: []}),
+    ...browserView(records, effectiveEnv, null, info.route, info.zh ? 'zh' : 'en'),
   }
   return { info, state, ...await publicCollections(info, store) }
 }

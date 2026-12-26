@@ -26,7 +26,6 @@ export async function article(repo: Repo, slug: string) {
 }
 
 export default {
-  services: { article },
   lists: {
     'post.list': ({ filter }) => list('posts', summary, ['slug', 'title', 'body', 'category'], {
       where: filter.category ? sql`category=${filter.category}` : undefined,

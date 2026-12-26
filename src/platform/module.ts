@@ -1,7 +1,8 @@
 import type { History } from './db/search.ts'
 import type { SearchModule } from './db/search-types.ts'
 import type { HistoryKey } from '../domain/query.ts'
-import type { Context, DomainState, Order } from '../domain/model.ts'
+import type { Context, DomainState } from '../domain/model.ts'
+import type { Order } from '../modules/billing/domain/model.ts'
 import type { SQL } from 'drizzle-orm'
 import type { Selection } from './db/select.ts'
 import type { Repo, UnitOfWork } from './db/repo.ts'
@@ -33,6 +34,7 @@ export type ModuleQuery = (request: {
 }) => Promise<unknown>
 
 export interface ModuleStore {
+  prepareSignup?(q: Selection, ref?: unknown): Promise<void>
   firstAccount?(q: Selection): Promise<void>
   // 即使入口已关闭，也要处理已有账户的未结业务和用户数据。
   closeAccount?(q: Selection, userId: string, workspace: string): Promise<void>
@@ -44,7 +46,7 @@ export interface ModuleStore {
     due(repo: Repo, now: number): Promise<string[]>
     release(state: DomainState, now: number): void
   }
-  search?: Pick<SearchModule, 'reports' | 'lists' | 'accountFields'>
+  search?: SearchModule
   commands?: Record<string, PlatformCommand>
   name: string
   settlement?(q:Selection, order:Order, workspace:string, renewal:boolean): Promise<void>
@@ -53,6 +55,8 @@ export interface ModuleStore {
   bind?(s: SelectedRecords, unit: UnitOfWork, now: number): void
   summary?: SQL[]
   queries?: Record<string, ModuleQuery>
+  /** 文件端点按路径段匹配，POST 先做同源和限流校验，模块再校验身份、归属和正文。 */
+  mediaPaths?: readonly string[]
   route?(ctx: HttpContext): Promise<Response | undefined>
   post?(ctx: HttpContext, input: Input): Promise<Response | undefined>
   hasStorage?(env: Settings): boolean

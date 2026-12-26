@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Plus, ShieldCheck, Users } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { History } from './AdminPeople'
-import { Copy, Send, Status, date, useUi, values, type Ticket, type User, type State } from './common'
+import { Copy, Send, Status, date, useUi, values, type Ticket, type User, type Timeline } from './common'
 
 export type Role = {
   id: string
@@ -17,7 +17,6 @@ export type Role = {
   updatedAt: number
 }
 type Person = Pick<User, 'id' | 'name' | 'role' | 'verified' | 'createdAt'> & { maskedEmail: string }
-type Activity = State['data']['timeline'][number]
 
 const names = Object.fromEntries([...delegations].map(([scope,{label}]) => [scope,label]))
 
@@ -298,7 +297,7 @@ export function TeamHistory({ selected }: { selected?: string }) {
         </form>
       )}
       {id && (
-        <AdminList<State['data']['timeline'][number]>
+        <AdminList<Timeline>
           key={id}
           operation="admin.timeline"
           placeholder={t('搜索事件类型或正文','Search event type or text')}

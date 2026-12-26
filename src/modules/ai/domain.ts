@@ -1,6 +1,5 @@
 import { failure } from '../../contracts/messages.ts'
-import { conversations, costs, generation, sandboxChat } from './domain/generation.ts'
-import { render } from './domain/render.ts'
+import { generation, sandboxChat } from './domain/generation.ts'
 import { creditHolds, settle, taskResult, taskTimedOut, timeout } from './domain/settlement.ts'
 import { check, mine, requireItem } from '../../domain/model.ts'
 import { bool, operation, sandbox, str, webUrl } from '../../domain/operation.ts'
@@ -41,7 +40,6 @@ export default {
   name: 'ai',
   actions, queries,
   creditHolds,
-  services: { render, conversations, costs },
   beforeWrite(s, ctx, name, input) {
     if (ctx.sandbox) return
     for (const task of s.tasks) {

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { useConfirmation } from '../../../components/ui/confirmation'
-import { Textarea } from '../../../components/ui/input'
+import { Input, Textarea } from '../../../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog } from '../../../components/blocks/admin-controls'
 import { ListingCover } from './ListingCover'
 import { useLocalOrder } from '../../billing/ui/Records'
 import { PaymentRefund } from '../../billing/ui/StripeRefund'
 import { AdminList } from '../../../ui/AdminList'
-import { useUi, Status, stamp, type Submission } from '../../../ui/common'
+import { useUi, values, Send, Status, stamp, type Submission } from '../../../ui/common'
 import type { PanelProps } from '../../../ui/module'
 
 function SubmissionOrder({
@@ -101,7 +101,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
   } = useUi('submission.review', 'submission.unpublish')
   const [decision, decide] = useState<'correct' | 'hide'>()
   const [note, writeNote] = useState('')
-  const revision = s.reviewVersion ?? 0
+  const revision = s.reviewVersion
   const [open, setOpen] = useState(false)
   const [refundMode, setRefundMode] = useState(false)
   const canReadOrder = Boolean(s.orderId && s.userId && (admin || permissions.includes('billing.orders')))
@@ -236,8 +236,21 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
 }
 
 export default function Submissions({ initial }: PanelProps) {
-  const { t } = useUi()
-  return (
+  const { t, run, state: { admin, data } } = useUi()
+  return <>
+    {admin && data.submissionPrice !== undefined && (
+      <form className={ui.group} key={data.submissionPrice} onSubmit={event => {
+        const { price } = values(event)
+        void run('submission.settings', { submissionPrice: Math.round(Number(price) * 100) })
+      }}>
+        <label className="grid gap-1.5 text-sm font-semibold">
+          {t('新投稿审核费（美元）', 'Review fee for new listings (USD)')}
+          <Input type="number" name="price" required min="0.01" max="1000000" step=".01"
+            defaultValue={data.submissionPrice / 100} />
+        </label>
+        <Send operation="submission.settings" variant="dark">{t('保存投稿费', 'Save fee')}</Send>
+      </form>
+    )}
     <AdminList<Submission>
       operation="submission.list"
       initial={initial}
@@ -251,5 +264,5 @@ export default function Submissions({ initial }: PanelProps) {
         </div>
       )}
     />
-  )
+  </>
 }

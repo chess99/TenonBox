@@ -1,6 +1,7 @@
 import { failure } from '../../../contracts/messages.ts'
 import { catalog } from './catalog.ts'
-import { check, requireItem, type DomainState, type Order, type Promotion } from '../../../domain/model.ts'
+import { check, requireItem, type DomainState } from '../../../domain/model.ts'
+import type { Order, Promotion } from './model.ts'
 import { int, operation, str } from '../../../domain/operation.ts'
 
 export const promotionInput = { promoCode:str(32), expectedPromoPrice:int(100_000_000), expectedPromoCnyPrice:int(100_000_000,0) }

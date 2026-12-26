@@ -1,7 +1,8 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { product } from '../../../../product.ts'
 import { seedKey } from './catalog.ts'
-import type { DomainState, Plan, Order } from '../../../../domain/model.ts'
+import type { DomainState } from '../../../../domain/model.ts'
+import type { Plan, Order } from '../../domain/model.ts'
 import { decode } from '../../../../platform/db/repo.ts'
 import type { Selection } from '../../../../platform/db/select.ts'
 

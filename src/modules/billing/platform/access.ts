@@ -26,11 +26,11 @@ export async function accessRoute({path, req, store, env: deployment}: HttpConte
   const user = sessionUser(s,session)
   const env = await requestSettings(store,deployment,s)
   const data = view(s.domain,context(s,env,user))
-  const plan = data.plans.find(p => p.id === product.lifetime!.id)
+  const plan = data.plans?.find(p => p.id === product.lifetime!.id)
   const providers = publicProviders(s.domain,env)
   const sandboxMode = sandbox(env)
-  const checkouts = !plan ? [] : sandboxMode ? ['sandbox'] : providers.payments.filter(channel =>
-    channel === 'creem' ? providers.creemOneTimePlans.includes(plan.id)
+  const checkouts = !plan ? [] : sandboxMode ? ['sandbox'] : (providers.payments ?? []).filter(channel =>
+    channel === 'creem' ? providers.creemOneTimePlans?.includes(plan.id)
       : ['wechat','alipay'].includes(channel) ? !!plan.cnyPrice : true)
   return Response.json({
     user, operator:!!user && (user.role==='admin' || !!permissions(s,user)?.length),

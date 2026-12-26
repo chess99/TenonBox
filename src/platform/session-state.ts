@@ -1,21 +1,17 @@
 import { sql } from 'drizzle-orm'
 import { enabled, product } from '../product.ts'
-import { view } from '../domain/index.ts'
+import { browserView } from './browser-view.ts'
 import { read } from './db/select.ts'
 import { checkOwner } from './identity/owner.ts'
-import { publicProviders, visible } from './features.ts'
 import { publicAgent } from './actions.ts'
-import { accountMail } from './account-mail.ts'
 import { sessionDigest, sessionUser } from './auth.ts'
-import { requestLanguage, localizedResults } from './request-locale.ts'
+import { requestLanguage } from './request-locale.ts'
 import { permissions } from './roles.ts'
-import { check, context, oauthNames, sandbox, type Settings } from './model.ts'
+import { check, sandbox, type Settings } from './model.ts'
 import { requestSettings, settingsEnabled, settingsSummary } from './settings.ts'
 import { publicPresentation, readPresentation } from './site-presentation.ts'
 import { channels } from './outbox.ts'
-import { enabledEmailOtp } from './identity/otp.ts'
 import { installLookup } from './identity/bridge.ts'
-import { policy as registrationPolicy, enabledOneTap } from './identity/control.ts'
 import type { RelationalDb } from './storage.ts'
 
 // 沙盒允许本地预览找回链接，禁止两个环境复用同一份账户和会话。
@@ -61,28 +57,13 @@ export async function browserState(store: RelationalDb, deployment: Settings, re
   }, { workspaces: [] })
   const user = sessionUser(s, session)
   env = await requestSettings(store, deployment, s)
-  const agents = enabled('agents') ? s.agents : []
-  const data = view(visible(s.domain), context(s, env, user))
-  // 浏览器首屏已包含用户身份。逐项归属及流水关联编号由 my.* 分页查询提供。
-  const summary = {
-    tasks: data.tasks.map(({ userId, finishedAt, style, ...item }) =>
-      item.kind === 'image' || style !== 'alpine:3:4' ? { ...item, style } : item),
-    ledger: data.ledger.map(({ userId, sourceId, ...item }) => item),
-    submissions: data.submissions.map(({ body, ...item }) => item),
-    notifications: (full || route === '/settings/inbox' ? data.notifications : []).map(({ id, read, title, createdAt }) => ({ id, read, title, createdAt })),
-    timeline: data.timeline.map(({ id, body, createdAt }) => ({ id, body, createdAt })),
-  }
-  localizedResults('state',summary,requestLanguage(req))
   const presentation = await readPresentation(store)
   const site = publicPresentation(presentation)
   return {
-    site, product: { ...product, brand: site.brand, brandZh: site.brandZh }, user, ...(account && {account}), permissions: permissions(s, user), sandbox: sandbox(env), oauth: oauthNames(env), accountMail: accountMail(env).mode, emailOtpEnabled:enabledEmailOtp(env), registration:registrationPolicy(env), googleOneTapClient:enabledOneTap(env),
-    providers: publicProviders(s.domain, env),
-    data: {
-      ...data, ...summary,
-      ...(!enabled('billing') && { plans: [] }),
-    },
-    agents: agents.filter(v => v.userId === user?.id).map(publicAgent),
+    site, product: { ...product, brand: site.brand, brandZh: site.brandZh },
+    ...browserView(s, env, user, route, requestLanguage(req)),
+    ...(account && {account}), permissions: permissions(s, user),
+    ...(enabled('agents') && { agents: s.agents.filter(v => v.userId === user?.id).map(publicAgent) }),
     ...((full || adminPage) && user?.role === 'admin' && {
       admin: {
         ...(user.verified && (sandbox(env) || url.protocol === 'https:') && { listPageSize: presentation.listPageSize }),

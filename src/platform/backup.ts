@@ -188,7 +188,7 @@ function validateRow(table: string, row: Row) {
   if (table === 'workspaces') ensure(Number(row.version) >= 0, invalid)
   if (table === 'submissions') {
     ensure(row.cover === null || ['none', 'weave', 'hills', 'orbit'].includes(String(row.cover)), invalid)
-    ensure(row.review_version === null || Number(row.review_version) >= 0, invalid)
+    ensure(Number.isSafeInteger(row.review_version) && Number(row.review_version) >= 0, invalid)
     ensure(row.review_note === null || typeof row.review_note === 'string' && row.review_note.length <= 500, invalid)
     const url = new URL(String(row.url))
     ensure(url.protocol === 'https:' && !url.username && !url.password, invalid)

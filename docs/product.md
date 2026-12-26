@@ -33,7 +33,7 @@
 
 `features` 控制内置业务的导航、路由、操作和服务接入。`[]` 保留身份、账户、权限、通知与基础页面。`content` 提供文章，`support` 提供工单，`agents` 提供访问令牌和 MCP。`ai` 创作、`showcase` 付费投稿和 `affiliate` 推广均依赖 `billing`。移除 `billing` 时需一并停用这三项。
 
-开关只改变可用功能。停用后保留依赖、源码、表和历史数据。已有授权不会自动撤销。生产切换前请先处理在途订单、订阅和任务，按需撤销令牌。需要继续接收支付回调时保持 `billing` 和原渠道凭据可用。详见[交易规则](commerce.md)。
+停用模块后，浏览器会话、工作区查询和服务商清单会省略相应字段。以计费为例，已启用但没有在售商品时返回 `plans: []`，停用后没有 `plans` 和 `balance`。读价格前确认功能已启用且报价可用，缺少报价时禁用购买。源码、依赖、表和历史数据继续保留。已有授权不会自动撤销。生产切换前请先处理在途订单、订阅和任务，按需撤销令牌。需要继续接收支付回调时保持 `billing` 和原渠道凭据可用。详见[交易规则](commerce.md)。
 
 ## 模块边界
 
@@ -41,13 +41,20 @@
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/modules/<模块名>/` | `domain.ts` 注册操作和履约钩子，`store.ts` 接入读写、HTTP 和平台动作，`search.ts` 注册检索和分页，`ui.tsx` 注册菜单和页面。按需提供 `config.ts` 和 `providers.ts` |
+| `src/modules/<模块名>/` | `domain.ts` 注册操作和履约钩子，`store.ts` 接入读写、HTTP 和平台动作，`search.ts` 定义检索和分页，由同目录的 `store.ts` 引入，`ui.tsx` 注册菜单和页面。按需提供 `config.ts` 和 `providers.ts` |
 | 模块内的 `domain/`、`ui/`、`platform/`、`providers/`、`contracts/` | 分别存放业务规则、页面组件、服务端实现、服务商适配和专属契约。单测与对应实现同层，专用报表查询放在 `platform/db/` |
 | 模块根目录的 `schema.sqlite.ts`、`schema.pg.ts`、`migrations.ts` | 维护 SQLite 表定义，生成 PostgreSQL 方言，登记结构版本和迁移 |
 | `src/routes/`、`cli/`、`tests/` | 保留 Start 文件路由、命令行入口和浏览器验收 |
 | `src/domain/`、`src/ui/`、`src/platform/` 等公共目录 | 放置核心能力和多模块共用的实现。各层使用自己的 TypeScript 入口 |
 
 领域与存储入口在 `src/domain/modules.ts` 和 `src/platform/modules.ts`。导航和后台入口在 `src/ui/routes.ts`，查询在 `src/platform/db/search.ts`，外部服务在 `src/providers/index.ts`。浏览器和领域代码不能导入服务端驱动。事务选取的记录仅包含本次操作需要的部分，跨模块履约约定见[支付履约](commerce.md#支付履约)。
+
+### 数据和接口归属
+
+- 在模块的 `domain/model.ts` 定义本业务的记录和初始状态。需要提供首屏摘要时，在模块的 `domain/view.ts` 按可见字段组装，再由 [工作区视图](../src/domain/view.ts) 按开关组合。仅某一页需要的详情优先通过只读操作获取。
+- [浏览器投影](../src/platform/browser-view.ts) 供匿名 SSR、已登录首屏和浏览器刷新共用。前端的 `State` 类型由这份输出和会话字段推导。分页详情与摘要分开处理，订单、通知等敏感记录要验证拒绝访问和字段白名单。
+- `store.ts` 的 `search` 与操作名一同确定列表归属。自定义 JSON 或二进制入口分别使用 `post`、`route`。上传端点在 `mediaPaths` 声明前缀，由公共层先检查同源与频率，模块负责身份、归属、大小、格式和可见性。不得把文件交给常规 JSON 解析器。
+- 注册时只对已启用模块调用 `prepareSignup`。首个账户、注销、换主和显式回填是不同的生命周期。停用模块仍可能持有未结款项或个人信息，注销前也要检查这些记录。
 
 ## 自有业务模块
 

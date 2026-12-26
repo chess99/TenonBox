@@ -1,8 +1,9 @@
+import { loadWallet } from '../../billing/platform/db/wallet.ts'
 import { requestLanguage, errorText } from '../../../platform/request-locale.ts'
 import { sql } from 'drizzle-orm'
 import { history, sandboxChat } from '../domain/generation.ts'
 import { settle, taskTimedOut, timeout } from '../domain/settlement.ts'
-import type { Task } from '../../../domain/model.ts'
+import type { Task } from '../domain/model.ts'
 import { taskRows } from './db/holds.ts'
 import { streamAnswer } from '../providers/chat-stream.ts'
 import { chatModels } from '../config.ts'
@@ -72,7 +73,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
     await q.identity({session})
     const user = sessionUser(q.s, session)
     check(user, '请重新登录', 401)
-    if (wallet) await q.wallet(user.id, {task:id})
+    if (wallet) await loadWallet(q, user.id, {task:id})
     else await taskRows(q, sql`id=${id} AND workspace_id=${await q.space(user.id)} AND user_id=${user.id}`, false)
   }
   const owned = (s: Awaited<ReturnType<typeof read>>) => {
@@ -127,7 +128,7 @@ export async function chatStream(store: RelationalDb, env: Settings, req: Reques
           confirmed = Boolean(answer.trim())
         } catch { /* 不记录原始响应、提示词、用户信息或密钥。无完整结束帧则释放。 */ }
         finally { clearTimeout(timer); abort.abort() }
-        const terminal = await write(store, q => q.wallet(userId, { task:id }), s => {
+        const terminal = await write(store, q => loadWallet(q, userId, { task:id }), s => {
           const current = s.domain.tasks.find(item => item.id === id && item.userId === userId)
           check(current && current.kind === 'text' && current.chatModel === chatModel &&
             current.conversationId === conversationId && current.dispatchedAt === dispatchedAt, '对话任务不存在', 404)
