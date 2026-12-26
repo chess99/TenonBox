@@ -29,14 +29,14 @@ export async function accessRoute({path, req, store, env: deployment}: HttpConte
   const plan = data.plans?.find(p => p.id === product.lifetime!.id)
   const providers = publicProviders(s.domain,env)
   const sandboxMode = sandbox(env)
-  const checkouts = !plan ? [] : sandboxMode ? ['sandbox'] : (providers.payments ?? []).filter(channel =>
+  const checkouts = !plan || providers.salesPaused ? [] : sandboxMode ? ['sandbox'] : (providers.payments ?? []).filter(channel =>
     channel === 'creem' ? providers.creemOneTimePlans?.includes(plan.id)
       : ['wechat','alipay'].includes(channel) ? !!plan.cnyPrice : true)
   return Response.json({
     user, operator:!!user && (user.role==='admin' || !!permissions(s,user)?.length),
     oauth:oauthNames(env), emailOtp:enabledEmailOtp(env),
     sandbox:sandboxMode, plan:plan ?? null, order:data.lifetimeOrder, membership:data.membership,
-    checkout:checkouts[0] ?? null, checkouts,
+    salesPaused:providers.salesPaused, checkout:checkouts[0] ?? null, checkouts,
     site:publicPresentation(await readPresentation(store)),
   },{headers:{'cache-control':'private, no-store'}})
 }

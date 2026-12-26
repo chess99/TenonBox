@@ -4,7 +4,8 @@ import { adminNavigation, adminPath } from './admin-navigation'
 import { Suspense, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from './navigation'
 import { MissingPage } from './Content'
-import { useHydrated, useLocation } from '@tanstack/react-router'
+import { useLocation } from '@tanstack/react-router'
+import { ClientControls } from '../components/blocks/client-controls'
 import {
   ArrowRight,
   CircleDollarSign,
@@ -260,12 +261,6 @@ function Operations({ section, initial }: { section: string; initial?: string })
   }
 }
 
-// 必须位于分区自己的 Suspense 内。外壳已可用时，延迟加载的分区可能仍没有事件处理器。
-function PanelControls({ children }: {children: ReactNode}) {
-  const ready = useHydrated()
-  return <fieldset className="contents" disabled={!ready} aria-busy={!ready}>{children}</fieldset>
-}
-
 export function Admin() {
   const {
     t,
@@ -331,7 +326,7 @@ export function Admin() {
       const Panel = uiModules.find(module => module.menu?.some(([, section]) => section === id))?.Panel
       body = Panel ? (
         <Suspense fallback={<Busy />}>
-          <PanelControls><Panel section={id} initial={initial} /></PanelControls>
+          <ClientControls><Panel section={id} initial={initial} /></ClientControls>
         </Suspense>
       )
         : admin ? <Operations section={id} initial={initial} /> : null
@@ -367,7 +362,7 @@ export function Admin() {
           </AdminButton>
         </div>
         <div className={ui.stack} key={id + (initial ?? '')}>
-          {body}
+          <ClientControls>{body}</ClientControls>
         </div>
       </main>
       {menu && (

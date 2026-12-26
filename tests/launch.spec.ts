@@ -51,6 +51,16 @@ test('无脚本首页显示可核对的示例、当前报价和公开发现入�
       await expect(page.getByRole('contentinfo')).toBeVisible()
       await fit(page)
     }
+    await page.goto('/compress')
+    await expect(page.getByRole('button',{name:'Choose an image'})).toBeDisabled()
+    await expect(page.getByRole('spinbutton')).toBeDisabled()
+    await expect(page.locator('main noscript p')).toHaveText('Enable JavaScript to process images on this device.')
+    if (enabled('billing') && !product.lifetime) {
+      await page.goto('/pricing')
+      await expect(page.getByRole('button',{name:'Buy credits'}).first()).toBeDisabled()
+      await expect(page.locator('main noscript p')).toBeVisible()
+      await expect(page.locator('main noscript p')).toHaveText('Enable JavaScript to place an order.')
+    }
     for(const [url,size] of [[sample.original,sample.originalBytes],[sample.optimized,sample.optimizedBytes]] as const){
       const asset=await page.request.get(url)
       expect(asset.ok()).toBe(true)
@@ -138,4 +148,29 @@ test('工具入口、帮助主题与预设收费说明一致，手机可切换�
   await fit(page)
   await main.getByRole('link',{name:'Open Image compression'}).click()
   await expect(page).toHaveURL('/compress')
+})
+
+test('首屏脚本尚未就绪时不能丢掉第一次新建或购买操作', async ({page,baseURL})=>{
+  test.skip(!enabled('image-profiles') || !enabled('billing') || !!product.lifetime, '仅适用于按次付费的示例')
+  const auth = await page.request.post('/api/auth/register',{headers:{Origin:baseURL!},
+    data:{name:'Early click',email:randomUUID()+'@example.invalid',password:randomUUID()}})
+  expect(auth.ok()).toBe(true)
+  for (const [route, name] of [['/compress','New'],['/pricing','Buy credits']]) {
+    let resume!: () => void
+    const hold = new Promise<void>(resolve=>{ resume=resolve })
+    await page.route('**/*', async r => {
+      if (r.request().resourceType()==='script') await hold
+      await r.continue()
+    })
+    const button = page.getByRole('button',{name,exact:true}).first()
+    try {
+      await page.goto(route,{waitUntil:'commit'})
+      await expect(button).toBeVisible()
+      await expect(button).toBeDisabled()
+    } finally { resume() }
+    await button.click()
+    if (route==='/compress') await expect(page.getByLabel('Profile name')).toBeVisible()
+    else await expect(page.getByRole('dialog')).toContainText('Sandbox payment')
+    await page.unrouteAll({behavior:'wait'})
+  }
 })

@@ -5,6 +5,7 @@ import type { Context, DomainState } from '../../../domain/model.ts'
 import type { Plan } from './model.ts'
 import { bool, int, operation, str } from "../../../domain/operation.ts"
 import { grant } from "./credits.ts"
+import { validPlanId } from '../contracts/catalog.ts'
 import { defaults, plans } from '../../../site/catalog.ts'
 
 export const settings = (s: DomainState) => s.signupSettings ?? { ...defaults, signupCredits: product.lifetime ? 0 : defaults.signupCredits }
@@ -71,8 +72,7 @@ export const catalogActions = [
     id: str(32), name: str(80), price: int(100_000_000), credits: int(1_000_000, 0),
     interval: str(8, ["month", "year", "once"]), enabled: bool,
   }, { cnyPrice: int(100_000_000, 0) }, (s, { user, now }, a) => {
-    check(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(a.id) && a.id !== "submission" &&
-      !Object.hasOwn(Object.prototype, a.id), failure('error.plan.invalidId'))
+    check(validPlanId(a.id), failure('error.plan.invalidId'))
     if (product.lifetime) check(a.id === product.lifetime.id && a.interval === 'once' && !a.credits && !a.cnyPrice,
       failure('error.plan.lifetimeRestricted'), 409)
     else check(a.credits > 0, failure('error.credits.positive'))

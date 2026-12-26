@@ -1,5 +1,7 @@
 import { allModules, validateModules } from './contracts/modules.ts'
 import { projectModules, validateProjectDependencies } from './contracts/project.ts'
+import { validPlanId, validateInitialCatalog } from './modules/billing/contracts/catalog.ts'
+import { defaults, plans } from './site/catalog.ts'
 import config from './product.json' with { type: 'json' }
 
 // 仅放入前后端都允许公开的配置。
@@ -24,14 +26,17 @@ export function validateProduct(config: ProductConfig) {
   for (const field of ['emailOtp', 'selfServiceDeletion'] as const) {
     if (config[field] !== undefined && typeof config[field] !== 'boolean') throw Error(field + ' 必须是布尔值')
   }
+  if (config.supportEmail !== undefined && (typeof config.supportEmail !== 'string' || config.supportEmail.length > 254 ||
+      (config.supportEmail && !/^[^\s@,;<>?&#]+@[^\s@,;<>?&#]+\.[^\s@,;<>?&#]+$/.test(config.supportEmail)))) {
+    throw Error('请检查公开联系邮箱 supportEmail')
+  }
   if (config.lifetime !== undefined) {
     const item = config.lifetime
-    if (!config.features.includes('billing') || !item || typeof item.id !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(item.id) ||
-        item.id === 'submission' || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 60 ||
+    if (!config.features.includes('billing') || !item || !validPlanId(item.id) || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 60 ||
         !Number.isSafeInteger(item.price) || item.price < 1 || item.price > 100_000_000 ||
         item.regular !== undefined && (!Number.isSafeInteger(item.regular) || item.regular < item.price))
       throw Error('请检查买断商品编号、名称与价格，并启用 billing')
-  }
+  } else if (config.features.includes('billing')) validateInitialCatalog(plans,defaults)
   const channels = config.paymentChannels
   if (channels !== undefined && (!Array.isArray(channels) || new Set(channels).size !== channels.length ||
       channels.some(name => !['stripe','creem','paypal','alipay','wechat'].includes(name)))) throw Error('收款渠道无效或重复')

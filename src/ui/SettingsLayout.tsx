@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, ChevronDown, LayoutDashboard, PanelLeft, ShieldCheck, UserRound, type LucideIcon } from 'lucide-react'
 import { Button } from '../components/ui/button'
+import { ClientControls } from '../components/blocks/client-controls'
 import { titleStyle } from '../components/blocks/document-page'
 import { Link } from './navigation'
 import { uiModules } from './routes'
@@ -49,7 +50,7 @@ export function SettingsLayout({children, title, action}: {children: ReactNode; 
           <h1 className={titleStyle}>{title}</h1>
           {action}
         </div>
-        {children}
+        <ClientControls>{children}</ClientControls>
       </main>
       {open && <Modal title={label} close={() => setOpen(false)}>{links}</Modal>}
     </div>

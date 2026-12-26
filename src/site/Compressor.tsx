@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { ArrowLeftRight, Download, ImagePlus, LockKeyhole, SlidersHorizontal, X } from 'lucide-react'
+import { ClientControls } from '../components/blocks/client-controls'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Alert } from '../components/ui/feedback'
 import { Input } from '../components/ui/input'
@@ -108,9 +109,10 @@ export function Compressor() {
         {t('本机处理，图片不会上传','Processed on your device. No uploads.')}
       </p>
     </div>
-    <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={t('图片文件','Image file')}
-      onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file) void choose(file)}}/>
-    <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <noscript><p>{t('请启用 JavaScript 以在本机处理图片。','Enable JavaScript to process images on this device.')}</p></noscript>
+    <ClientControls className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <input ref={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={t('图片文件','Image file')}
+        onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file) void choose(file)}}/>
       <div className="grid min-w-0 gap-4" onDragOver={e=>{e.preventDefault(); setDragging(true)}}
         onDragLeave={e=>{if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false)}}
         onDrop={e=>{
@@ -191,6 +193,6 @@ export function Compressor() {
         </a> : <Button className="min-h-12 text-base" disabled><Download aria-hidden/>{t('下载图片','Download image')}</Button>}
         <ProfileList value={options} apply={update} />
       </aside>
-    </div>
+    </ClientControls>
   </main>
 }

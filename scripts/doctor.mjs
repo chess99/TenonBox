@@ -121,7 +121,7 @@ try {
   if (!result.ok) process.exitCode = 2
 } catch (error) {
   const args = error?.code?.startsWith('ERR_PARSE_ARGS') || error.message === usage
-  const message = args ? usage : '请检查 src/product.json、wrangler.jsonc 和本地依赖'
+  const message = args ? usage : '请检查 src/product.json、src/site/catalog.ts、wrangler.jsonc 和本地依赖'
   console.log(JSON.stringify({ ok: false, error: message }))
   process.exitCode = 1
 }

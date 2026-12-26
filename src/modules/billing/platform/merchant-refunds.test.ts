@@ -302,7 +302,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   await writeFile(join(root, 'src/product.json'), JSON.stringify({
     ...product, features:['billing','redeem'], lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,
   }))
-  const { fixture }: typeof import('../../../platform/fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
+  const { fixture, fixtureDb }: typeof import('../../../platform/fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
   const {db,execute,register}=await fixture({TENON_SANDBOX:'true',CNY_PRICES:JSON.stringify({[planId]:9900}),STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
   t.after(()=>db.close())
   const owner=await register(),buyer=await register(other)
@@ -315,6 +315,13 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   }
   assert.equal((await see()).operator,false)
   assert.equal((await see()).plan.price,1500)
+  const paused=fixtureDb(db,{TENON_SANDBOX:'true',TENON_SALES_PAUSED:'true'})
+  const duringPause=async()=>(await paused.execute('access',undefined,buyer.headers)).json()
+  const stopped=await duringPause()
+  assert.equal(stopped.salesPaused,true)
+  assert.equal(stopped.checkout,null)
+  assert.deepEqual(stopped.checkouts,[])
+  assert.equal((await paused.execute('actions/billing.checkout',{planId},buyer.headers)).status,409)
   assert.deepEqual((await(await execute('state')).json()).providers.payments,[])
   const updated={id:planId,interval:'once',name:'PRO',price:1700,enabled:true,credits:0}
   assert.equal((await execute('actions/billing.plan',updated,buyer.headers)).status,403)
@@ -336,6 +343,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   assert.notEqual(order.orderId,orderId)
   await call('billing.pay',{orderId:order.orderId})
   assert.equal((await see()).order.status,'paid')
+  assert.equal((await duringPause()).order.status,'paid')
   assert.equal((await execute('actions/billing.checkout',{planId},buyer.headers)).status,409)
   await call('billing.gift',{userId,planId,memberDays:2},owner.headers)
   await call('billing.refund',{orderId:order.orderId},owner.headers)

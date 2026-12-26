@@ -9,6 +9,7 @@ import { migrations } from './db/migrations.ts'
 import { operations } from '../domain/index.ts'
 import { queries } from '../domain/queries.ts'
 import { copyApp } from '../../tests/copy-app.mjs'
+import { validateInitialCatalog } from '../modules/billing/contracts/catalog.ts'
 import { validateProduct, product } from '../product.ts'
 
 function temporaryRoot(t: TestContext) {
@@ -84,9 +85,24 @@ test('产品配置校验功能依赖、品牌、收款与站内路径', () => {
   assert.throws(() => validateProduct({ ...product, features: ['billing', 'billing'] }), /不重复/)
   assert.throws(() => validateProduct({ ...product, features: ['unknown'] }), /有效/)
   assert.throws(() => validateProduct({ ...product, brand: ' ' }), /品牌/)
+  assert.throws(() => validateProduct({ ...product, supportEmail: 'bad@example.org?cc=other' }), /邮箱/)
+  assert.throws(() => validateProduct({ ...product, lifetime:{id:'BAD_ID',name:'A',price:100} }), /买断/)
   assert.throws(() => validateProduct({ ...product, paymentChannels:['unknown'] }), /收款/)
   assert.throws(() => validateProduct({ ...product, lifetime:{id:'submission',name:'A',price:100} }), /买断/)
   assert.throws(() => validateProduct({ ...product, externalApp:{home:['//outside','/'],pricing:[],terms:[],privacy:[]} }), /路径/)
+})
+
+test('新站商品和赠点在构建前校验，空目录或零赠点仍可用', () => {
+  const plan = {id:'studio-pro',name:'Pro',interval:'month',credits:70,price:1200}
+  const defaults = {signupCredits:0,signupDays:30}
+  assert.doesNotThrow(() => validateInitialCatalog([],defaults))
+  assert.doesNotThrow(() => validateInitialCatalog([plan],defaults))
+  assert.throws(() => validateInitialCatalog([plan,plan],defaults),/重复/)
+  for (const change of [{id:'submission'}, {id:'constructor'}, {id:'UPPER'}, {price:0},
+    {credits:-1}, {cnyPrice:1.4}, {name:' '}, {interval:'bad'}]) {
+    assert.throws(() => validateInitialCatalog([{...plan,...change}],defaults),/商品/)
+  }
+  assert.throws(() => validateInitialCatalog([],{...defaults,signupDays:0}),/有效天数/)
 })
 
 test('关闭全部业务后首页仍可用，接口、默认价格和索引随功能开关变化', async t => {

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { PromoBuyer } from './PromoBuyer'
 import { product } from '../../../product'
 import { Check, Coins } from 'lucide-react'
+import { ClientControls } from '../../../components/blocks/client-controls'
 import { Button } from '../../../components/ui/button'
 import { Alert } from '../../../components/ui/feedback'
 import { paperStyle } from '../../../components/blocks/document-page'
@@ -28,7 +29,8 @@ export function PlanOptions({ benefits }: { benefits?: (plan: Plan) => ReactNode
   const plans = (data.plans ?? []).filter(plan => !lifetime || plan.id === lifetime.id).map(plan => ({ plan, ...paymentOptions(providers, sandbox, plan) }))
   const enabled = plans.some(item => item.price)
   return (
-    <div className="grid min-w-0 gap-6">
+    <ClientControls className="grid min-w-0 gap-6">
+      <noscript><p>{t('请启用 JavaScript 后下单。','Enable JavaScript to place an order.')}</p></noscript>
       {!enabled && !owned && <Alert>{t('在线支付尚未开放。', 'Payments are currently unavailable.')}</Alert>}
       {!plans.length && <Empty>{t('暂无可用套餐', 'No plans are currently available')}</Empty>}
       <div className={lifetime ? 'mx-auto w-full max-w-md' : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-5'}>
@@ -96,6 +98,6 @@ export function PlanOptions({ benefits }: { benefits?: (plan: Plan) => ReactNode
           </section>
         ))}
       </div>
-    </div>
+    </ClientControls>
   )
 }
