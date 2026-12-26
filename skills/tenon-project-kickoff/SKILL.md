@@ -19,7 +19,7 @@ npm run dev
 
 ## 定制
 
-1. 修改 `src/product.json` 的 `brand` 和 `brandZh`。从 `src/site/Home.tsx` 和 `src/site/content.ts` 直接改首页。检查 `src/site/catalog.ts` 的默认价格与赠点，替换 `public/` 中的图标和分享图。后台已保存的名称可以覆盖默认值。
+1. 修改 `src/product.json` 的 `brand` 和 `brandZh`。从 `src/site/Home.tsx` 和 `src/site/content.ts` 直接改首页。检查 `src/site/catalog.ts` 的默认价格与赠点，替换 `public/` 中的图标和分享图。后台已保存的名称可以覆盖默认值。按[替换清单](../../docs/product.md#换掉图片工具)检查自有导航、帮助、路由和页面测试。
 2. 按业务保留 `features`。只做会员与客服可使用 `["billing","support"]`。创作、付费投稿和推广都需要计费。修改开关会保留数据库表及历史记录。上线前核对原订单、订阅、授权与未完成的任务。
 3. 页面路由放在 `src/routes/`，现有业务直接在 `src/modules/` 迭代。新增业务可参考[评价模块](../../docs/product.md#自有业务模块)。密钥只放在服务端。
 4. 重启开发服务，检查英文 `/`、中文 `/zh/` 和实际业务入口。用合成账户验证注册、登录、首个业务动作和管理员操作。在桌面和手机宽度切换语言与明暗主题。

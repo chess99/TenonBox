@@ -26,7 +26,7 @@ npm run dev
 
 ## 定制产品
 
-先从 [src/site](src/site) 改起。这里放可直接替换的首页、定价、示例工具和产品文案。首个业务写入可以对照[云端导出预设](docs/product.md#示例业务)和[配套测试](src/platform/project.test.ts)。
+先从 [src/site](src/site) 改起。这里放可直接替换的首页、定价、示例工具和产品文案。先看[替换示例的文件清单](docs/product.md#换掉图片工具)，首个业务写入可以对照[云端导出预设](docs/product.md#示例业务)和[配套测试](src/platform/project.test.ts)。
 
 | 想改什么 | 从哪里开始 |
 | --- | --- |
@@ -34,7 +34,7 @@ npm run dev
 | 图标与分享图 | 替换 [tenon.svg](public/tenon.svg) 和 [social.svg](public/social.svg)，参见[品牌素材](docs/ui.md#品牌素材) |
 | 定价与赠点 | [catalog.ts](src/site/catalog.ts) 提供新站初始报价和注册赠点，[Pricing.tsx](src/site/Pricing.tsx) 负责展示。已有站点在后台调整 |
 | 业务开关 | 编辑 `features`。例如只做付费会员和客服，保留 `["billing", "support"]`。运行 `npm run doctor` 检查依赖 |
-| 页面与内容 | [src/routes](src/routes) 是文件路由，[src/documents](src/documents) 放双语文档，[site.json](src/ui/site.json) 提供示例内容 |
+| 页面与内容 | [src/routes](src/routes) 是文件路由，[src/documents](src/documents) 放双语文档，[journal.json](src/site/journal.json) 提供博客的营销区块和案例内容 |
 | 业务与数据 | 在 [src/modules](src/modules) 直接改业务。新增操作、表和权限可参照[评价模块示例](docs/product.md#自有业务模块) |
 | 样式 | 编辑 [globals.css](src/styles/globals.css)，复用 [UI 组件](src/components/ui) |
 

@@ -100,7 +100,7 @@ import type { InstalledUi } from './module.ts'
 import { AdminList, projectList } from './AdminList.tsx'
 
 export const projectUi: InstalledUi[] = [{
-  feature: 'reviews', routes: ['/reviews'],
+  feature: 'reviews', navigation:[[0,'/reviews','评价','Reviews']],
   menu: [['content', 'reviews', '评价', 'Reviews', Star]],
   Panel: () => createElement(AdminList<{id:string; body:string}>, {
     operation:projectList('review.list'), filters:{pinned:true}, placeholder:'Search reviews',

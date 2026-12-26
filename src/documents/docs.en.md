@@ -1,10 +1,12 @@
 # Documentation
 
 ## Start here
+<!-- module: image-profiles -->
 Drop or paste a JPG, PNG, or WebP in the [image compressor](/compress). Set the quality and maximum side length, compare the results, and download the new file. Images stay in your browser. JPEG uses white for transparent areas.
 
 [Create an account](/sign-up) or [log in](/sign-in) to sync export profiles. In the compressor, select New, name the profile and confirm the save. Reuse it on any device.
 
+## Account settings
 Edit your [profile](/settings/profile), verify your email or update your [sign-in methods](/settings/security). For step-by-step answers, see the [help center](/help).
 
 ## Publishing

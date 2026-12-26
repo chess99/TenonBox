@@ -11,7 +11,7 @@ import { Busy, Empty, Pager, Retry, useRemote, useUi, type ArticleData, type Pos
 import { EditorialDesk } from './EditorialDesk'
 import { image, styles } from '../../../domain/art'
 import { visible } from '../../../ui/routes'
-import site from '../../../ui/site.json'
+import site from '../../../site/journal.json'
 
 const links = ['/', '/docs', '/help', '/pricing', '/sign-up', '/blog', '/showcase', '/cases', '/api-explorer', '/changelog', '/settings/tickets']
 const textLink = 'inline-flex w-fit items-center gap-2 font-semibold text-accent-foreground underline-offset-4 hover:underline'

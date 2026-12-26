@@ -10,12 +10,13 @@ export type UserToolProps = { target: User; tab: string; select: (key: string) =
 export type ModuleUi = {
   navigation?: Link[]
   account?: (readonly [...Link, icon: LucideIcon])[]
-  menu: Menu[]
-  Panel: ComponentType<PanelProps>
   Overview?: ComponentType
   Checkout?: ComponentType<{ id: string; initial?: Order }>
   UserTools?: ComponentType<UserToolProps>
   UserActions?: ComponentType<UserToolProps>
   userTabs?: [id: string, zh: string, en: string, panel: ComponentType<{ userId: string }>][]
-}
-export type InstalledUi = ModuleUi & { feature: string; routes: string[] }
+} & (
+  | { menu: Menu[]; Panel: ComponentType<PanelProps> }
+  | { menu?: never; Panel?: never }
+)
+export type InstalledUi = ModuleUi & { feature: string }

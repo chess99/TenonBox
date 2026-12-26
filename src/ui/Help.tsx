@@ -1,3 +1,4 @@
+import { productHelp } from '../site/help'
 import { surfaceVisible } from '../contracts/site-presentation'
 import { PreferenceRadios } from '../components/ui/preference-radios'
 import { useState } from 'react'
@@ -5,6 +6,7 @@ import { Link } from './navigation'
 import { ArrowRight, Search } from 'lucide-react'
 import { enabled, product } from '../product'
 import { Empty, useUi } from './common'
+import { ChoiceField } from '../components/blocks/editorial-fields'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -12,11 +14,12 @@ import { Input } from '../components/ui/input'
 export function Help() {
   const {
     t,
-    state: { sandbox, data, site },
+    state: { sandbox, data, site, accountMail },
   } = useUi()
   const [query, search] = useState(''),
     [active, select] = useState('')
   const articles = [
+    ...productHelp(t),
     {
       enabled: true,
       name: t('账户与安全', 'Account and security'),
@@ -24,14 +27,18 @@ export function Help() {
       questions: [
         [
           t('如何验证邮箱？', 'How do I verify my email?'),
-          t(
+          sandbox ? t('前往个人资料，点击发送验证链接，再打开页面上显示的本地链接。沙盒不会发送邮件。','In Profile, request a verification link and open the local link on screen. The sandbox does not send email.')
+            : accountMail === 'unavailable' ? t('当前暂时无法发送验证邮件。请稍后重试。','Verification email is unavailable. Please try again later.')
+            : t(
             '注册后打开验证邮件中的链接，在验证页确认。邮件过期时，前往账户设置重新发送。',
             'Open the link in your verification email and confirm it. If it expires, request a fresh link in Account settings.',
           ),
         ],
         [
           t('忘记密码怎么办？', 'I forgot my password'),
-          t(
+          accountMail === 'unavailable' ? t('当前暂时无法发送重置邮件。请稍后重试。','Reset email is unavailable. Please try again later.')
+            : sandbox ? t('在登录页选择找回密码，填写注册邮箱，使用返回的本地链接重设密码。','Choose Forgot password, enter your email and open the local reset link.')
+            : t(
             '在登录页选择找回密码，输入注册邮箱，再通过邮件链接设置至少 10 个字符的新密码。请勿把重置链接转发给他人。',
             'Choose Forgot password at login and enter your email. Follow the reset link to set a password of at least 10 characters. Keep the link private.',
           ),
@@ -85,7 +92,7 @@ export function Help() {
       questions: [
         ...(product.lifetime ? [[t('永久版需要续费吗？', 'Do I need to renew?'), t('一次购买，永久使用。你可在会员与账单页面核对购买记录。', 'No renewal is needed. Review your purchase in Membership & billing.')]] : [[
           t('积分有有效期吗？', 'Do credits expire?'),
-          t(
+          (data.signupCredits ?? 0) === 0 ? t('单次购买的积分长期有效。订阅积分按已支付周期计算。', 'One-time packs do not expire. Subscription credits follow the paid period.') : t(
             '注册赠送的积分有效期为 ' +
               data.signupDays +
               ' 天，单次购买的积分长期有效。订阅积分按已支付周期计算。在账户的「积分明细」里查看余额和流水。',
@@ -157,8 +164,8 @@ export function Help() {
         [
           t('如何使用 Markdown？', 'How do I use Markdown?'),
           t(
-            '管理员在博客管理页新建文章，可用井号标记标题、双星号加粗，或使用反引号标记代码。仅支持 HTTPS 和站内链接，嵌入图片显示替代文字。',
-            'Admins can create posts with # headings, **bold text** and backticks for code. Use HTTPS or internal links. Embedded images display their alt text.',
+            '在文章编辑器中用井号标记标题、双星号加粗，或使用反引号标记代码。可插入上传的图片并预览。',
+            'Use # for headings, ** for bold text, and backticks for code. Insert uploaded images and preview the result before publishing.',
           ),
         ],
         [
@@ -214,12 +221,12 @@ export function Help() {
     },
   ].filter((item) => item.enabled !== false && surfaceVisible(item.path,site))
   const searchText = query.trim().toLowerCase()
-  const current = active || articles[0].name
+  const current = articles.find(item=>item.path===active)?.path ?? articles[0].path
   const results = articles
     .map((item) => ({
       ...item,
       questions: item.questions.filter((pair) =>
-        searchText ? [item.name, ...pair].join(' ').toLowerCase().includes(searchText) : item.name === current,
+        searchText ? [item.name, ...pair].join(' ').toLowerCase().includes(searchText) : item.path === current,
       ),
     }))
     .filter((item) => item.questions.length)
@@ -244,14 +251,20 @@ export function Help() {
         />
       </label>
       <div className="grid min-w-0 gap-5 min-[721px]:grid-cols-[215px_minmax(0,1fr)] min-[721px]:gap-8">
-        <nav aria-label={t('帮助主题', 'Help topics')} className="flex max-w-full items-start gap-1 overflow-x-auto p-1 min-[721px]:flex-col">
+        <div className="min-[721px]:hidden">
+          <ChoiceField label={t('帮助主题','Help topics')} hideLabel
+            choices={articles.map(item=>({value:item.path,label:item.name}))}
+            value={searchText ? '' : current} placeholder={t('选择主题','Select a topic')}
+            change={path => {search(''); select(path)}} />
+        </div>
+        <nav aria-label={t('帮助主题', 'Help topics')} className="hidden min-[721px]:flex flex-col items-start gap-1 p-1">
           {articles.map((item) => (
             <Button variant="ghost" className="shrink-0 justify-start aria-pressed:bg-card aria-pressed:text-accent-foreground aria-pressed:shadow-paper"
               key={item.path}
-              aria-pressed={!searchText && item.name === current}
+              aria-pressed={!searchText && item.path === current}
               onClick={() => {
                 search('')
-                select(item.name)
+                select(item.path)
               }}
             >
               {item.name}

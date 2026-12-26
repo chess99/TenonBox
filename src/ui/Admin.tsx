@@ -328,7 +328,7 @@ export function Admin() {
       body = <Roles />
       break
     default: {
-      const Panel = uiModules.find(module => module.menu.some(([, section]) => section === id))?.Panel
+      const Panel = uiModules.find(module => module.menu?.some(([, section]) => section === id))?.Panel
       body = Panel ? (
         <Suspense fallback={<Busy />}>
           <PanelControls><Panel section={id} initial={initial} /></PanelControls>

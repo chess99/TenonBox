@@ -1,7 +1,7 @@
 # Terms of service
 
 ## Account use
-Protect your login details and keys. If you notice unusual access, change your password and revoke suspicious authorizations.
+Protect your sign-in details. If you notice unusual access, change your password and revoke suspicious authorizations.
 
 ## Content and permissions
 Only submit material you have permission to use. Respect others’ rights and access controls. Do not disrupt services or distribute unlawful material.

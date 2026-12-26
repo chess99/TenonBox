@@ -75,7 +75,7 @@ export function routeHead(data?: RouteData) {
   const { info, schema } = data
   if (data.missing) return {
     meta: [
-      { title: (info.zh ? '页面未找到' : 'Page not found') + ' · ' + data.state.site.brand },
+      { title: (info.zh ? '找不到页面' : 'Page not found') + ' · ' + data.state.site.brand },
       { name: 'robots', content: 'noindex,nofollow' },
     ],
   }

@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useConfirmation } from '../components/ui/confirmation'
-import { Check } from 'lucide-react'
+import { ArrowUpRight, Bell, Check, CircleDollarSign, ShieldCheck } from 'lucide-react'
 import { enabled, product } from '../product'
-import { Button } from '../components/ui/button'
+import { Button, buttonVariants } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Alert, Badge } from '../components/ui/feedback'
 import { paperStyle } from '../components/blocks/document-page'
 import { AvatarEditor } from './AvatarEditor'
 import { SettingsLayout as Layout } from './SettingsLayout'
-import { useHistoryPage, Empty, Send, stamp, useUi, values } from './common'
+import { useHistoryPage, date, Empty, Send, stamp, useUi, values } from './common'
 import { Link } from './navigation'
 import { field, textLink, sandboxZh, sandboxEn, unavailableZh, unavailableEn } from './identity-copy'
 
@@ -76,17 +76,25 @@ export function AccountSettings() {
   )
 }
 
+function useSignInMethods() {
+  const { state: { account, accountMail, emailOtpEnabled }, t } = useUi()
+  return [
+    ...(account?.hasPassword ? [t('邮箱与密码', 'Email and password')] : []),
+    ...(emailOtpEnabled && accountMail !== 'unavailable' ? [t('邮箱验证码','Email code')] : []),
+    ...(account?.providers ?? []).map(provider => provider === 'github' ? 'GitHub' : 'Google'),
+  ]
+}
+
 export function Security() {
-  const { state: {account, accountMail, emailOtpEnabled}, t, run, notify } = useUi()
+  const { state: {account, accountMail}, t, run, notify } = useUi()
+  const methods = useSignInMethods()
   return (
     <Layout title={t('登录与安全','Security')}>
       <div className="grid max-w-2xl gap-5">
         <section className={panel}>
           <h2 className={heading}>{t('已绑定的登录方式', 'Connected sign-in methods')}</h2>
           <ul className="grid gap-2">
-            {account?.hasPassword && <li>{t('邮箱与密码', 'Email and password')}</li>}
-            {emailOtpEnabled && accountMail !== 'unavailable' && <li>{t('邮箱验证码', 'Email code')}</li>}
-            {account?.providers.map(provider => <li key={provider}>{provider === 'github' ? 'GitHub' : 'Google'}</li>)}
+            {methods.map(method => <li key={method}>{method}</li>)}
           </ul>
         </section>
         {account?.hasPassword ? <form
@@ -155,28 +163,71 @@ function DeleteAccount() {
 }
 
 export function AccountOverview() {
-  const { state:{user, data, account, emailOtpEnabled, accountMail}, t } = useUi()
-  const u = user!
-  const count = (account?.providers.length ?? 0) + Number(!!account?.hasPassword) + Number(!!emailOtpEnabled && accountMail !== 'unavailable')
+  const { state:{user, data}, t } = useUi()
+  const methods = useSignInMethods()
+  if (!user) return null
+  const lifetime = product.lifetime && data.lifetimeOrder?.status === 'paid'
+  const active = data.subscription?.status === 'active' || data.subscription?.status === 'canceled'
+    ? data.subscription : undefined
+  const member = data.membership?.status === 'active' ? data.membership : undefined
+  const item = paperStyle + ' flex flex-col items-start gap-4'
+  const icon = 'size-5 shrink-0 text-accent-foreground'
+  const more = 'inline-flex items-center gap-1.5 text-sm font-semibold text-accent-foreground hover:underline'
   return <Layout title={t('账户概览','Account overview')}>
-    <section className={panel}>
-      <h2 className={heading}>{u.name}</h2>
-      <p className="break-all">{u.email}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-        <dt>{t('邮箱状态','Email status')}</dt><dd>{u.verified ? t('已验证','Verified') : t('未验证','Unverified')}</dd>
-        <dt>{t('登录方式','Sign-in methods')}</dt><dd>{count}</dd>
-      </dl>
-      <Link className={textLink} to="/settings/profile">{t('编辑个人资料','Edit profile')}</Link>
-      <Link className={textLink} to="/settings/security">{t('管理登录方式和密码','Manage sign-in methods and password')}</Link>
+    <section className={paperStyle + ' flex flex-wrap items-center justify-between gap-5'}>
+      <div className="flex min-w-0 items-center gap-4">
+        {user.avatarId ? <img src={'/api/account/avatar/'+user.avatarId} alt="" className="size-14 shrink-0 rounded-full object-cover" />
+          : <span className="grid size-14 shrink-0 place-items-center rounded-full bg-foreground text-2xl font-bold text-card" aria-hidden>
+            {Array.from(user.name)[0]?.toUpperCase()}
+          </span>}
+        <div className="grid min-w-0 gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className={heading+' break-all'}>{user.name}</h2>
+            <Badge tone={user.verified ? 'success' : 'neutral'}>{user.verified ? t('邮箱已验证','Verified email') : t('邮箱未验证','Unverified email')}</Badge>
+          </div>
+          <p className="text-sm break-all text-muted-foreground">{user.email}</p>
+        </div>
+      </div>
+      <Link className={buttonVariants({variant:'outline'})} to="/settings/profile">{t('编辑个人资料','Edit profile')}</Link>
     </section>
-    {enabled('billing') && <section className={panel}>
-      <h2 className={heading}>{product.lifetime ? t('会员权益','Membership') : t('账单与积分','Billing and credits')}</h2>
-      {product.lifetime
-        ? <p>{data.lifetimeOrder?.status==='paid' ? t('永久版已开通','Lifetime access') : data.membership?.status==='active' ? data.membership.name : t('免费版','Free')}</p>
-        : <p>{t('可用积分','Available credits')}: {data.balance}</p>}
-      <Link className={textLink} to="/settings/billing">{t('查看账单','View billing')}</Link>
-    </section>}
-    <Link className={textLink} to="/settings/inbox">{t('查看通知与近期活动','View notifications and recent activity')}</Link>
+    <div className="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-5">
+      <section className={item}>
+        <h2 className={heading+' flex items-center gap-2'}><ShieldCheck aria-hidden className={icon} />{t('登录方式','Sign-in methods')}</h2>
+        <ul className="grid gap-1.5 text-sm">
+          {methods.map(method=><li key={method} className="flex items-center gap-2">
+            <Check aria-hidden className="size-4 text-success" />{method}
+          </li>)}
+        </ul>
+        <Link className={more+' mt-auto'} to="/settings/security">{t('管理登录方式和密码','Manage sign-in methods and password')}<ArrowUpRight className="size-4" aria-hidden /></Link>
+      </section>
+      {enabled('billing') && <section className={item}>
+        <h2 className={heading+' flex items-center gap-2'}><CircleDollarSign className={icon} aria-hidden />
+          {product.lifetime ? t('会员权益','Membership') : t('账单与积分','Billing and credits')}
+        </h2>
+        {product.lifetime ? <strong className="text-2xl font-bold">
+          {lifetime ? t('永久版已开通','Lifetime access') : member?.name ?? t('免费版','Free')}
+        </strong> : <p className="flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
+          <strong className="text-3xl font-bold tabular-nums text-foreground">{data.balance}</strong>
+          {t('可用积分','Available credits')}
+        </p>}
+        {!lifetime && active && <p className="text-sm text-muted-foreground">
+          {t('订阅有效期至','Subscription valid until')} {date(active.expiresAt)}
+        </p>}
+        {!lifetime && member && <p className="text-sm text-muted-foreground">
+          {member.name} · {t('有效期至','Valid until')} {date(member.expiresAt)}
+        </p>}
+        <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2">
+          <Link className={more} to="/settings/billing">{t('查看账单','View billing')}<ArrowUpRight className="size-4" aria-hidden /></Link>
+          {!product.lifetime && <Link className={more} to="/settings/credits">{t('查看积分明细','View credit history')}</Link>}
+        </div>
+      </section>}
+    </div>
+    <Link className={paperStyle+' flex items-center gap-3 hover:border-mark'} to="/settings/inbox">
+      <Bell className={icon} aria-hidden />
+      <span className="grow font-semibold">{t('查看通知与近期活动','View notifications and recent activity')}</span>
+      {data.unread && <Badge tone="accent" className="shrink-0 whitespace-nowrap">{t('有未读通知','Unread')}</Badge>}
+      <ArrowUpRight className="size-4" aria-hidden />
+    </Link>
   </Layout>
 }
 

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { enabled } from '../src/product.ts'
-import { profilePrice } from '../src/site/profiles.ts'
 import { operationOwners } from '../src/contracts/modules.ts'
 
 const requires = (...features) => ({ skip: !features.every(enabled) })
@@ -167,6 +166,7 @@ test('TenonBox • 本机独立验收', async t => {
     assert.equal((await read()).balance,before+300)
   })
   await t.test('站点自有导出预设使用相同的账户、交易和幂等约束',requires('image-profiles'),async () => {
+    const {profilePrice} = await import('../src/site/profiles.ts')
     const before=(await read()).balance
     const input={name:'Article banner',maxEdge:1200,quality:72,format:'webp'}
     const key=randomUUID(), payload={...input,expectedCost:profilePrice()}

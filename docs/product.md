@@ -20,6 +20,7 @@
 
 | 用户动作 | 代码入口 | 约束 |
 | --- | --- | --- |
+| 导航和帮助 | [project.ts](../src/ui/project.ts)、[help.ts](../src/site/help.ts) | 导航只登记入口名称和顺序。帮助与首页共用常见问题，实际扣费规则从产品配置读取 |
 | 查看首页 | [Home.tsx](../src/site/Home.tsx)、[Comparison.tsx](../src/site/Comparison.tsx) | 两张示例图片在 `public/sample`，大小按实际字节计算，更换时同步 [content.ts](../src/site/content.ts) |
 | 处理图片 | [Compressor.tsx](../src/site/Compressor.tsx)、[optimizer.ts](../src/site/optimizer.ts) | 仅在浏览器内解码和导出，原图、处理结果和文件名不提交给业务接口 |
 | 保存参数 | [ProfileList.tsx](../src/site/ProfileList.tsx)、[profiles.ts](../src/site/profiles.ts) | 客户端发送格式、画质、最长边、预设名称和预期费用，服务器重新核价 |
@@ -27,7 +28,23 @@
 | 购买和消耗 | [初始套餐](../src/site/catalog.ts)、[定价页](../src/site/Pricing.tsx) | 价格以分计。新站首次开户播种，已有站点通过管理后台修改。关闭计费时保存免费，买断站按会员权益校验 |
 | 验收 | [单测](../src/platform/project.test.ts)、[浏览器流程](../tests/launch.spec.ts) | 覆盖访客下载、数据隔离、幂等、并发、恢复和删除 |
 
-要换成自己的工具，先改首页、导航和对应路由。将图片业务的三项操作及表登记替换为自己的 [project.json](../src/contracts/project.json)，同步调整 `projectDomain`、`ProjectState`、`projectStores`、表定义和测试。若只做静态页，可把项目清单设为 `{}`，项目状态设为 `Record<never, never>`，两个注册数组设为空数组，项目表文件保留 `export {}`。运行 `npm run db:generate` 和 `npm run check:arch`。新库按当前结构初始化，已有业务数据须先导出并安排显式迁移。
+### 换掉图片工具
+
+直接在当前仓库改源文件。新站还没有业务数据时，可以一并换掉示例表和操作。已上线的应用先备份，按[版本化迁移](databases.md#版本化迁移)处理存量数据。
+
+| 调整 | 需要改的文件 |
+| --- | --- |
+| 品牌和主流程 | 修改 `src/product.json`、`src/site/Home.tsx` 与 `src/site/content.ts`。保留首页元数据的 `home.title` 和 `home.description` 两组双语文本 |
+| 工具入口 | 替换或删除 `src/routes/{-$locale}.compress.tsx`，调整 `src/ui/project.ts`。只提供公开页面时可省略后台菜单和管理面板 |
+| 示例组件 | 替换 `src/site/Compressor.tsx`、`Comparison.tsx`、`ProfileList.tsx`、`optimizer.ts`、`profiles.ts` 和 `public/sample/`。删除前检查还有没有页面引用 |
+| 收费和帮助 | 编辑 `src/site/catalog.ts`、`Pricing.tsx`、`help.ts`。保留通用购买功能时，定价页可直接渲染 `PlanOptions`。开通博客时替换 `journal.json` 的文章入口和案例 |
+| 站点业务 | 登记自己的 [project.json](../src/contracts/project.json)，同步更新 `src/domain/project.ts`、`src/platform/project.ts` 和 `src/platform/db/project.sqlite.ts`。独立示例参考下方的评价模块 |
+| 公开内容 | `src/documents/` 中以 `<!-- module: image-profiles -->` 标记的小节会随业务移除而隐藏。发布前将中英文使用说明、隐私条款、服务约定和更新日志换成真实产品内容 |
+| 验收 | 将 `src/site/optimizer.test.ts`、`src/platform/project.test.ts`、`tests/launch.spec.ts` 换成新业务的测试。用访客、普通用户和管理员验证一次主流程，核对手机布局和数据归属 |
+
+以纯前端字数统计工具为例，把输入和计数放在 `Home.tsx`。无需业务表时，`src/contracts/project.json` 填 `{}`，`ProjectState` 改为 `Record<never, never>`。保留 `projectDomain`、`projectStores`、`projectUi` 的类型，值设为空数组，项目表文件保留 `export {}`。在 `help.ts` 提供新主题或让 `productHelp` 返回空数组。免费站点将 `features` 设为 `[]`，账户、权限和管理后台仍然可用。
+
+替换后运行 `npm run db:generate`、`npm run check:arch`、`npm run build`。检查首页、帮助、两种语言的文档、`/sitemap.xml` 和 `/api/openapi.json`，确认不再出现旧入口。原图片工具 URL 应返回 404。更改品牌后还应替换 `public/tenon.svg` 与 `public/social.svg`。
 
 ## 功能开关
 
@@ -93,7 +110,7 @@
 | --- | --- |
 | `src/domain/project.ts` | 在 `ProjectState` 声明本业务需要的记录，在 `projectDomain` 加入 `TenonModule`，用 `operation` 明确角色、输入、可否授权给令牌及是否须审批 |
 | `src/platform/project.ts` | 在 `projectStores` 注册同名 `ModuleStore`。`prepare` 按授权主体选取所需记录，`bind` 声明保存规则，`persist` 可提交显式 SQL |
-| `src/ui/project.ts` | 有页面时加入 `projectUi`，在 `src/routes` 增加对应的双语文件路由 |
+| `src/ui/project.ts` | 需要在界面中提供导航时加入 `projectUi`。路径归属来自项目声明，双语文件路由放在 `src/routes` |
 | `src/platform/db/project.sqlite.ts` | 使用 `columns.sqlite.ts` 定义 Drizzle 表和约束 |
 | `src/platform/db/project.pg.ts` | 由 `npm run db:generate` 递归生成并随项目提交 |
 | `src/platform/db/project.migrations.ts` | 按版本保存自有表变更前的列名和增量 SQL，详见[版本化迁移](databases.md#版本化迁移) |

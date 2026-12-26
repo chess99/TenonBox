@@ -12,7 +12,7 @@ export function adminNavigation(state: State, path: string, t: (zh:string,en:str
   const {sandbox, admin, permissions = []} = state
   const selected = path.slice('/admin/'.length)
   const items = (group: string): MenuItem[] =>
-    uiModules.flatMap(module => module.menu.filter(([slot]) => slot === group)
+    uiModules.flatMap(module => (module.menu ?? []).filter(([slot]) => slot === group)
       .map(([, key, zh, en, icon]): MenuItem => [key, t(zh, en), icon]))
   const sections: [string, MenuItem[]][] = [
     [

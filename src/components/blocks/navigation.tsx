@@ -40,7 +40,6 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
     }
   }, [])
   const links = [
-    ...(!product.externalApp ? [['/compress', t('图片压缩', 'Compress')]] : []),
     ...navigation(t),
     ['/docs', t('文档', 'Docs')],
   ]

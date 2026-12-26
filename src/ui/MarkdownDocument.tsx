@@ -6,7 +6,7 @@ import { useUi } from './common'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
-import { enabled, type Feature } from '../product'
+import { enabled } from '../product'
 import docsEn from '../documents/docs.en.md?raw'
 import docsZh from '../documents/docs.zh.md?raw'
 import termsEn from '../documents/terms.en.md?raw'
@@ -40,9 +40,9 @@ function parse(raw:string){
     }else if(section)section.body+=line+'\n'
   }
   const sections=result.filter(section=>{
-    const feature=/^\s*<!-- module: (\w+) -->/.exec(section.body)?.[1]
-    return !feature||enabled(feature as Feature)
-  }).map(section=>({...section,body:section.body.replace(/^\s*<!-- module: \w+ -->/,'').trim()}))
+    const feature=/^\s*<!-- module: ([\w-]+) -->/.exec(section.body)?.[1]
+    return !feature||enabled(feature)
+  }).map(section=>({...section,body:section.body.replace(/^\s*<!-- module: [\w-]+ -->/,'').trim()}))
   return {title:title.replace(/^#\s+/,''),sections}
 }
 

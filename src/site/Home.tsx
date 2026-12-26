@@ -5,6 +5,7 @@ import { paymentOptions, useUi } from '../ui/common'
 import { buttonVariants } from '../components/ui/button'
 import { Comparison, fileSize } from './Comparison'
 import { home, sample } from './content'
+import { commonQuestions } from './help'
 import { profilePrice } from './profiles'
 
 const cta = buttonVariants({ variant:'secondary', className:'min-h-[52px] gap-3 rounded-xl px-4 text-base sm:px-6' })
@@ -109,11 +110,7 @@ function PricingPreview() {
 
 function Questions() {
   const {t} = useUi()
-  const items = [
-    [t('我的图片会上传吗？','Are my images uploaded?'), t('不会。原图和处理后的文件都留在浏览器里。保存预设时，仅同步名称、格式、画质和尺寸上限。','No. Images never leave your browser. Saving a profile syncs just its name, format, quality and size limit.')],
-    [t('怎样选择输出格式？','Which format should I choose?'),t('网页图片可优先使用 WebP。需要兼容老设备时选择 JPEG，透明区域会填充为白色。','Try WebP for the web. Choose JPEG for older devices, with white in place of transparency.')],
-    [t('能恢复原图吗？','Does this replace the original?'),t('下载时会另存为新文件。压缩可能丢失细节和附加信息，请保留原始文件。','The download is a separate file. Keep the original for its full detail and metadata.')],
-  ]
+  const items = commonQuestions(t)
   return <section data-block="faq" className="grid gap-8 py-14 md:grid-cols-[1fr_1.1fr] lg:gap-16 lg:py-20">
     <h2 className={heading}>{t('常见问题','Questions')}</h2>
     <div>{items.map(([q,a])=><details key={q} className="group border-b border-border py-5 first:pt-1">

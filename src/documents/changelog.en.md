@@ -1,6 +1,7 @@
 # Changelog
 
 ## Image compression and export profiles
+<!-- module: image-profiles -->
 Resize images, adjust quality, and compare the results in your browser. Sign in to reuse saved settings on another device.
 
 ## Account center
