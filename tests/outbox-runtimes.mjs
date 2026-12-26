@@ -4,7 +4,7 @@ import { bootstrapD1 } from '../src/platform/db/bootstrap.ts'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -26,41 +26,42 @@ async function nodeTest() {
   const probe=createServer(); probe.listen(0,'127.0.0.1'); await once(probe,'listening')
   const port=probe.address().port; await new Promise(resolve=>probe.close(resolve))
   const url='http://127.0.0.1:'+port
-  const preload=join(dir,'intercept.mjs'), log=join(dir,'accepted.jsonl'), release=join(dir,'allow-ack')
-  writeFileSync(preload,`import {appendFileSync,existsSync} from 'node:fs';import {setTimeout as delay} from 'node:timers/promises';
+  const preload=join(dir,'intercept.mjs'), bodies=[]
+  // 子进程只在完整解析一条通知后，通过 IPC 将对象交给测试接收端。
+  writeFileSync(preload,`
   globalThis.fetch=async(url,opts)=>{
     if(String(url)!==${JSON.stringify(hook)})throw Error('Blocked non-fixture egress');
-    appendFileSync(${JSON.stringify(log)},opts.body+'\\n');
-    while(!existsSync(${JSON.stringify(release)}))await delay(20);
+    process.send(JSON.parse(opts.body));
+    if(process.env.FIXTURE_ACK!=='yes')await new Promise(()=>{});
     return new Response(null,{status:204});
   }`)
   let child, sqlite
-  const start=async()=>{
+  const start=async(ack=false)=>{
     await (await sqliteStore(dir,'production','migrate')).close()
     child=spawn(process.execPath,['--import',pathToFileURL(preload).href,'.output/server/index.mjs'],{
-      env:{...cfg, PATH:process.env.PATH, SystemRoot:process.env.SystemRoot, TENON_DATA_DIR:dir, PORT:String(port), HOST:'127.0.0.1'},
-      stdio:['ignore','ignore','pipe'], windowsHide:true })
+      env:{...cfg, FIXTURE_ACK:ack?'yes':'no', PATH:process.env.PATH, SystemRoot:process.env.SystemRoot, TENON_DATA_DIR:dir, PORT:String(port), HOST:'127.0.0.1'},
+      stdio:['ignore','ignore','pipe','ipc'], windowsHide:true })
+    child.on('message',message=>bodies.push(message))
     let errors=''; child.stderr.on('data',v=>{errors+=v})
     await until(async()=>{ if(child.exitCode!==null) throw Error('Node startup: '+errors)
       try{return (await fetch(url+'/api/state')).ok}catch{return false} })
   }
   const stop=async()=>{ if(child && child.exitCode===null && !child.signalCode){ const gone=once(child,'exit'); child.kill('SIGKILL'); await gone } }
-  const bodies=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
   try {
     await start()
     const reply=await fetch(url+'/api/auth/register',post); assert.equal(reply.status,200)
-    await until(()=>bodies().length===1,4000)
+    await until(()=>bodies.length===1,4000)
     sqlite=new DatabaseSync(join(dir,'tenon.sqlite'))
     const row=()=>sqlite.prepare('SELECT id,status,lease,attempts,next_at FROM outbox_deliveries').get()
     const claimed=row()
     assert.equal(claimed.status,'pending'); assert.ok(claimed.lease); assert.equal(claimed.attempts,0)
-    assert.equal(bodies()[0].aggregateId,(await reply.json()).user.id)
+    assert.equal(bodies[0].aggregateId,(await reply.json()).user.id)
     await stop() // Receiver already has the body; the sender cannot commit the acknowledgement.
     sqlite.prepare('UPDATE outbox_deliveries SET next_at=0 WHERE id=?').run(claimed.id)
-    writeFileSync(release,''); await start()
-    await until(()=>row().status==='sent',23_000)
+    await start(true)
+    await until(()=>row().status==='sent' && bodies.length>=2,23_000)
     assert.equal(row().id,claimed.id); assert.equal(row().attempts,1)
-    assert.deepEqual(bodies(),[bodies()[0],bodies()[0]])
+    assert.deepEqual(bodies,[bodies[0],bodies[0]])
     console.log('PASS Node: HTTP commit while receiver blocked; actual process termination; timer reclaimed identical event after restart')
   } finally { await stop(); sqlite?.close() }
 }
