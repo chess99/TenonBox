@@ -2,6 +2,12 @@
 
 复制模板后，业务仓库独立演进。保留所用的模板提交或版本号，按需采用修复。先读发布说明，确认涉及的模块、运行环境、配置项、迁移和验证方法。
 
+## 使用 0.5.0
+
+从新仓库和空数据库开始，直接修改应用源码。早期生成项目可对照业务改动迁入新目录。旧版分发清单、基线和原地升级命令已移除。0.5.0 没有为早期实验库提供自动转换，勿把未验证的旧库绑定到新站。
+
+从候选版更新的站点如果使用了后台 Cloudflare 连接，请在切换前按[授权指南](docs/cloudflare-connect.md)配置专用开关。独立前台改为读取 [AccessSnapshot](src/modules/billing/contracts/access.ts) 中的 `checkouts` 数组和 `entitlement`。收银台回跳只接受配置中的本站路径。
+
 ## 选择修复
 
 首次设置上游时，先用 `git remote -v` 核对远程仓库。直接克隆原仓库且还没有自己远端时，可把现有 `origin` 改名为 `upstream`，再添加自己的 `origin`。已 Fork 或使用 GitHub Template 的项目可以直接添加 `upstream`。

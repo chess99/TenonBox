@@ -26,7 +26,7 @@ npm run dev
 
 打开[中文首页](http://127.0.0.1:5173/zh/)或[英文首页](http://127.0.0.1:5173/)。默认沙盒使用本机 SQLite，数据在 `.data/sandbox`。首位注册用户拥有[后台管理权限](http://127.0.0.1:5173/zh/admin)。沙盒模拟邮件、付款和模型服务，无需外部账号。开发服务器只供本机使用。
 
-如果打算公开部署自己的产品，先阅读[安全说明](SECURITY.md)。本仓库的候选版本和破坏性变更见[变更记录](CHANGELOG.md)。
+如果打算公开部署自己的产品，先阅读[安全说明](SECURITY.md)。当前稳定版为 [v0.5.0](https://github.com/chess99/TenonBox/releases/tag/v0.5.0)。版本变化见[变更记录](CHANGELOG.md)。
 
 ## 定制产品
 
