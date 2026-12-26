@@ -1,6 +1,6 @@
 # TenonBox 开发约定
 
-从项目根目录工作，使用 Node.js 22.22+（22 LTS）或 24.12+ 和根锁文件。直接在仓库里开发。先看 `src/product.json` 的品牌和 `features`。产品首页在 `src/site/Home.tsx`，新站报价和赠点在 `src/site/catalog.ts`，工具在 `src/site/Compressor.tsx`。关闭功能保留源码和历史表，改动入口时核对权限与数据边界。
+先读[架构导览](ARCHITECTURE.md)。从项目根目录工作，使用 Node.js 22.22+（22 LTS）或 24.12+ 和根锁文件。直接在仓库里开发。先看 `src/product.json` 的品牌和 `features`。产品首页在 `src/site/Home.tsx`，新站报价和赠点在 `src/site/catalog.ts`，工具在 `src/site/Compressor.tsx`。关闭功能保留源码和历史表，改动入口时核对权限与数据边界。
 
 ## 按任务选指南
 
@@ -25,7 +25,7 @@
 
 ## 提交前
 
-本机 `npm ci` 后用 `npm run dev` 开发，不对外开放沙盒。改动先跑相关用例。合入前执行 `npm run check:arch`、`npm test`、`npm run build`，核对 Worker 构建与实际运行的范围见发布核验。界面要在桌面和手机宽度，用中英文和明暗主题走一遍主要动作。只在独立的、本机可丢弃数据上运行写入式验收；不用生产凭据、真实客户文件或外部通知地址。
+本机 `npm ci` 后用 `npm run dev` 开发，不对外开放沙盒。改动先跑相关用例。编辑仓库文档后执行 `npm run check:docs`。合入前执行 `npm run check:arch`、`npm test`、`npm run build`，核对 Worker 构建与实际运行的范围见发布核验。界面要在桌面和手机宽度，用中英文和明暗主题走一遍主要动作。只在独立的、本机可丢弃数据上运行写入式验收；不用生产凭据、真实客户文件或外部通知地址。
 
 默认用当前分支。提交前查看 `git diff --staged`，只提交本次已验证的改动。使用项目原创内容或许可明确的材料。数据库、密钥、构建输出和测试账户不进版本库。
 

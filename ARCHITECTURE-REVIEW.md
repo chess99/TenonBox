@@ -1,6 +1,6 @@
 # TenonBox 架构评审与首个稳定版取舍
 
-> 历史评审。当前项目已改为直接克隆开发，交付方式与功能配置见 [README](README.md) 和[产品配置](docs/product.md)。下文中的实验、文件路径和行号对应评审时的提交，可用 `git show 3ddda23:<路径>` 复查。
+> **历史快照** · 当前实现请阅读[架构导览](ARCHITECTURE.md)与[变更记录](CHANGELOG.md)。当前项目已改为直接克隆开发，交付方式与功能配置见 [README](README.md) 和[产品配置](docs/product.md)。下文中的实验、文件路径和行号对应评审时的提交，可用 `git show 3ddda23:<路径>` 复查。
 
 评审基于 `main@3ddda23`（0.4.0）。面向独立开发者从模板创建、定制并长期持有源码的场景。当前没有存量项目需要迁移。文中的目标架构、支持等级和验收标准为建议，当前功能以代码和使用手册为准。
 
@@ -173,7 +173,7 @@ P0 表示冻结稳定版边界前先做，P1 表示在扩充功能前做，P2 �
 | --- | --- | --- |
 | 旧生成任务 `legacy_inflight` | `git show 8e5f653 -- src/platform/db` 可见旧写入迁移已删除。[轮询](src/modules/ai/providers.ts#L22)、[领取](src/modules/ai/providers/models.ts#L220)、[结算](src/modules/ai/domain/settlement.ts#L23)和[展示](src/modules/ai/ui/Creator.tsx#L136)仍消费此值 | 确认新建、重试、导入均不再产生后，一并删除。保留当前实际会出现的提交失联、存储结果未知等状态 |
 | 旧队列空载荷 | [Webhook 投递](src/platform/outbox.ts#L57)明确保留旧协议，[测试](src/platform/core.test.ts#L184)专门验证 | 以当前版本事件为首个稳定格式，未知版本隔离并告警，保留重投、签名和幂等 |
-| 首稿缺省修订号 | [投稿审核](src/modules/showcase/domain/showcase.ts#L34)把未提供版本视为 0，[接口手册](docs/contract.md#L131)注明兼容旧调用 | 要求调用者始终带 `revision`，首稿显式传 0。旧页提交仍应得到冲突提示 |
+| 首稿缺省修订号 | [投稿审核](src/modules/showcase/domain/showcase.ts#L34)把未提供版本视为 0，接口手册（`docs/contract.md#L131`）注明兼容旧调用 | 要求调用者始终带 `revision`，首稿显式传 0。旧页提交仍应得到冲突提示 |
 | 原 CLI 别名、框架选项和版本绕行 | 命令解析（`cli/tenonbox.mjs#L272`）保留单选框架及 `check/update`，还有旧框架回退字段。锁文件处理（`cli/assemble.mjs#L219`）专门绕开 npm 11.6.2 | 退役升级器时一起清理别名。锁文件问题属于真实工具链差异，先明确支持的 npm 版本并验证跨平台安装，再删特判 |
 | 兑换历史、旧退款明细 | [兑换查询](src/modules/billing/search.ts#L95)区分缺少权益快照的行，[退款面板](src/modules/billing/ui/StripeRefund.tsx#L241)允许缺少明细 | 先检查当代所有写入方和支付商能否提供该数据。仅能由旧库产生的分支才删除，正常业务的部分回执、迟到退款与对账差异继续支持 |
 

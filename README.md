@@ -7,9 +7,11 @@
 
 克隆后即可运行一套双语应用。首页演示图片压缩，访客在浏览器里免费处理图片，登录后可用积分保存跨设备预设。把示例换成自己的业务，继续使用账户、支付、订阅、积分和管理后台。项目基于 TanStack Start、React 和 TypeScript，采用 [Apache-2.0 许可](LICENSE)。
 
-[本机启动](#本机启动) · [定制产品](#定制产品) · [验证与部署](#验证与部署) · [接收上游修复](#接收上游修复) · [设计哲学与上线目标](DESIGN-PHILOSOPHY.md)
+[本机启动](#本机启动) · [定制产品](#定制产品) · [验证与部署](#验证与部署) · [接收上游修复](#接收上游修复) · [架构导览](ARCHITECTURE.md) · [参与贡献](CONTRIBUTING.md)
 
 ![TenonBox 默认示例的中文首页，支持拖动比较压缩前后的图片](docs/images/home.webp)
+
+更多界面请看[手机压缩工具](docs/images/compress.png)、[英文暗色账户页](docs/images/account.png)和[管理后台](docs/images/admin.png)。截图来自本机沙盒，后台数据为合成示例。
 
 ## 本机启动
 
@@ -23,6 +25,8 @@ npm run dev
 ```
 
 打开[中文首页](http://127.0.0.1:5173/zh/)或[英文首页](http://127.0.0.1:5173/)。默认沙盒使用本机 SQLite，数据在 `.data/sandbox`。首位注册用户拥有[后台管理权限](http://127.0.0.1:5173/zh/admin)。沙盒模拟邮件、付款和模型服务，无需外部账号。开发服务器只供本机使用。
+
+如果打算公开部署自己的产品，先阅读[安全说明](SECURITY.md)。本仓库的候选版本和破坏性变更见[变更记录](CHANGELOG.md)。
 
 ## 定制产品
 
@@ -51,6 +55,7 @@ npm run dev
 运行自动化验收前，先用 `npx playwright install chromium` 安装浏览器，或按[验证手册](docs/testing.md#本机验收)指定本机 Chrome。
 
 ```sh
+npm run check:docs
 npm run check:arch
 npm run typecheck
 npm test
@@ -73,7 +78,7 @@ Node 还支持单机持久化 SQLite 与 Turso。已有 PostgreSQL 的站点可�
 
 ## 接收上游修复
 
-用自己的 Git 仓库管理业务。需要同步修复时，可以把原仓库设为 `upstream`，查看提交后拣选需要的改动。直接克隆的项目可先用 `git remote rename origin upstream`，再把自己的仓库设为 `origin`。Fork 项目可用 `git remote add upstream https://github.com/chess99/TenonBox.git`。
+详细流程见[升级与回退](UPGRADING.md)。用自己的 Git 仓库管理业务。需要同步修复时，可以把原仓库设为 `upstream`，查看提交后拣选需要的改动。直接克隆的项目可先用 `git remote rename origin upstream`，再把自己的仓库设为 `origin`。Fork 项目可用 `git remote add upstream https://github.com/chess99/TenonBox.git`。
 
 ```sh
 git fetch upstream
@@ -104,4 +109,5 @@ git log --oneline HEAD..upstream/main
 | 构建、备份及部署 | [部署指南](docs/deployment.md)、[数据库与加密快照](docs/databases.md) |
 | 本地自动验收与 CI | [验证手册](docs/testing.md) |
 | 使用编程助手扩展项目 | [开发约定](AGENTS.md) |
+| 发布开源版本 | [发布核对清单](docs/release.md)、[安全报告](SECURITY.md)、[贡献指南](CONTRIBUTING.md) |
 | 评估新功能是否适合模板 | [功能取舍标准](DESIGN-PHILOSOPHY.md#如何决定下一项功能) |
