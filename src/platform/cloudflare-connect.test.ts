@@ -1,3 +1,4 @@
+import { localD1 } from '../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { createHash, randomUUID } from 'node:crypto'
@@ -457,8 +458,7 @@ test('部署凭据覆盖数据库连接，站点密钥不匹配或旧凭据回�
 })
 
 test('本地 D1 跨实例保存和消费授权，签发凭据按服务隔离', async (t) => {
-  const { getPlatformProxy } = await import('wrangler')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   const { db, env, call, start, submit, summary, tokens } = await fixture(t, {}, proxy.env.DB)
   const flow = await start('email')

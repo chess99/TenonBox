@@ -1,3 +1,4 @@
+import { localD1 } from '../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
@@ -9,8 +10,6 @@ import { resolve, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
-import { getPlatformProxy } from 'wrangler'
-import type { D1Database } from '@cloudflare/workers-types'
 import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
 import { scheduled } from './runtime.worker.server.ts'
@@ -116,7 +115,7 @@ test('常驻 Node 重启后关掉所有页面，原预测在真实定时器中�
 })
 
 test('Workers 定时事件复查已绑定 D1 的原任务；并发、短暂下载失败及写入不确定时不重复生成或记账', {skip:!enabled('ai')}, async t => {
-  const proxy = await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})
+  const proxy = await localD1()
   t.after(()=>proxy.dispose())
   const origin='https://test.invalid'
   const env = {APP_URL:origin, BETTER_AUTH_SECRET:crypto.randomUUID()+crypto.randomUUID(), ...synthetic, DB:proxy.env.DB, ASSETS:{fetch:async()=>new Response(null,{status:404})} }

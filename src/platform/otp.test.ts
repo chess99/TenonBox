@@ -1,6 +1,6 @@
+import { localD1 } from '../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { D1Database } from '@cloudflare/workers-types'
 import { sql } from 'drizzle-orm'
 import { enabled } from '../product.ts'
 import { enabledEmailOtp, otpLimitId } from './identity/otp.ts'
@@ -73,8 +73,7 @@ test('SQLite 并发发送与重复核销只有一次成功',async t=>{
   await race(db)
 })
 test('本地 D1 的不同请求共用冷却和一次性核销记录',async t=>{
-  const {getPlatformProxy}=await import('wrangler')
-  const proxy=await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})
+  const proxy=await localD1()
   t.after(()=>proxy.dispose())
   await race(await openD1(proxy.env.DB,'sandbox'))
 })

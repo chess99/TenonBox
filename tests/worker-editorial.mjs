@@ -2,12 +2,11 @@
 import assert from 'node:assert/strict'
 import {encode as jpeg} from 'jpeg-js'
 import {encode as webp} from '@stacksjs/ts-webp'
-import { createRequire } from 'node:module'
 import { mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { deflateSync, crc32 } from 'node:zlib'
-const { Miniflare, convertV4MiniflareOptions }=createRequire(import.meta.resolve('wrangler'))('miniflare')
+const { Miniflare, convertV4MiniflareOptions }=await import('miniflare')
 const server=resolve('.output-worker/server'), config=JSON.parse(readFileSync(join(server,'wrangler.json'),'utf8'))
 const modules=[config.main,...readdirSync(server,{recursive:true}).filter(s=>!s.startsWith('.')&&s.endsWith('.mjs')&&s!==config.main)].map(s=>({
   type:'ESModule',path:join(server,s),contents:readFileSync(join(server,s),'utf8')}))

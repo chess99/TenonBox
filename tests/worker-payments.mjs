@@ -5,15 +5,13 @@ import assert from 'node:assert/strict'
 import { createHmac, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
-import { createRequire } from 'node:module'
 
 if (!enabled('billing')) {
   console.log('SKIP 未启用计费，跳过 Worker 支付与退款专项')
   process.exit(0)
 }
 
-const fromWrangler = createRequire(import.meta.resolve('wrangler'))
-const { Miniflare, convertV4MiniflareOptions } = fromWrangler('miniflare')
+const { Miniflare, convertV4MiniflareOptions } = await import('miniflare')
 
 const site = 'https://shop.example.invalid'
 const data = resolve('.data')

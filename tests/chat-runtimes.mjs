@@ -7,7 +7,6 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { createRequire } from 'node:module'
 import { resolve,join,dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -42,7 +41,7 @@ async function open(){
   if(target==='d1'){
     const server=resolve(entry ?? '.output-worker/server'),cfg=JSON.parse(await readFile(join(server,'wrangler.json'),'utf8'))
     const modules=await Promise.all([cfg.main,...(await readdir(server,{recursive:true})).filter(n=>n!==cfg.main&&n.endsWith('.mjs'))].map(async file=>({type:'ESModule',path:join(server,file),contents:await readFile(join(server,file),'utf8')})))
-    const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
+    const {Miniflare,convertV4MiniflareOptions}=await import('miniflare')
     mf=new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,compatibilityDate:cfg.compatibility_date,compatibilityFlags:cfg.compatibility_flags,bindings,
       cf:false,host:'127.0.0.1',d1Databases:{DB:'fixture-chat'},resourcePersistencePath:dir,outboundService:fixture}))
     await mf.ready

@@ -5,7 +5,6 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -66,7 +65,7 @@ async function nodeTest() {
   } finally { await stop(); sqlite?.close() }
 }
 async function workerTest() {
-  const { Miniflare,convertV4MiniflareOptions }=createRequire(import.meta.resolve('wrangler'))('miniflare')
+  const { Miniflare,convertV4MiniflareOptions }=await import('miniflare')
   const root=resolve('.output-worker/server')
   const config=JSON.parse(readFileSync(join(root,'wrangler.json'),'utf8'))
   const probe={type:'ESModule',path:join(root,'outbox-test-entry.mjs'),contents:

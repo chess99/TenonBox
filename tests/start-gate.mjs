@@ -8,7 +8,6 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { resolve, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -66,7 +65,7 @@ async function start() {
   assert(main && /\.[mc]?js$/.test(main), 'Expected a built JavaScript Worker entry')
   assert(w.d1Databases?.DB && !w.d1Databases.DB.remoteProxyConnectionString, 'Expected a local D1 binding')
   assert.equal(externalWorkers.length, 0, 'Unexpected external Worker dependency')
-  const { Miniflare, convertV4MiniflareOptions } = createRequire(import.meta.resolve('wrangler'))('miniflare')
+  const { Miniflare, convertV4MiniflareOptions } = await import('miniflare')
   // Nitro 已分块输出，无须重新打包。按平台模块类型向 workerd 提供原始编译产物。
   const root=dirname(main), modules=[{type:'ESModule',path:main}]
   for (const file of await readdir(root,{recursive:true,withFileTypes:true})) {

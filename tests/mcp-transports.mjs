@@ -172,10 +172,9 @@ test('HTTP/stdio: one service account, current scopes, previews, human approval,
 // Opt in after building the Worker. Default tests do not use an old/unbuilt artifact.
 test('built workerd/D1: official HTTP client, durable rotated service credential and human approval',
   {skip:process.env.TENON_MCP_WORKER !== '1' || !enabled('agents') || !enabled('content')}, async t=>{
-    const {createRequire}=await import('node:module')
     const {readdirSync,readFileSync}=await import('node:fs')
     const {join,resolve}=await import('node:path')
-    const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
+    const {Miniflare,convertV4MiniflareOptions}=await import('miniflare')
     const dir=resolve('.output-worker/server')
     const config=JSON.parse(readFileSync(join(dir,'wrangler.json'),'utf8'))
     const modules=[config.main,...readdirSync(dir,{recursive:true}).filter(s=>!s.startsWith('.')&&s.endsWith('.mjs')&&s!==config.main)].map(s=>({

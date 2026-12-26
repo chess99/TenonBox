@@ -7,6 +7,20 @@
 
 验证目标是判断同一用户动作在不同入口和运行环境下是否产生同样的业务结果。所有测试都使用合成数据。不要在测试进程里配置商户凭据、生产数据库或真实通知地址。
 
+## 按修改范围选择测试
+
+| 改动 | 命令 | 范围 |
+| --- | --- | --- |
+| 只改纯业务规则 | `npm run test:domain` | 核心和业务目录内的领域测试 |
+| 调整自己站点的功能和页面 | `npm test`、`npm run build`、`npm run test:e2e` | 当前产品配置 |
+| 维护模板或跨模块改动 | `npm run verify:all` | 隔离副本启用全部功能，运行架构、单测、双构建、浏览器和真实运行时专项，不修改工作区配置 |
+
+完整验收需要 Chromium 或下方指定的浏览器和本机可用的回环端口。若要验证 PostgreSQL，提供专用的 `TEST_POSTGRES_URL` 和 `TEST_AUTH_POSTGRES`。验收不应传入生产凭据。
+
+## 隔离运行环境
+
+D1 单测通过 [localD1](../tests/local-d1.ts) 给每个场景创建独立的 Miniflare 实例。它只在回环地址运行，使用临时存储，无需 Wrangler 账号，也不会读取开发机上的绑定或远程数据库。构建后的 Worker 另用真实 HTTP 入口验收。
+
 ## 本地开发自测
 
 首次运行执行 `npm ci` 和 `npx playwright install chromium`。随后依次执行 `npm run check:arch`、`npm test`、`npm run build` 和 `npm run test:e2e`。只验证核心流程可执行 `npm run test:e2e -- tests/core.spec.ts`。测试服务每次使用新的本机沙盒目录。各浏览器文件可单独运行，共用测试管理员，可用 `TENON_E2E_ADMIN_PASS` 设置本次运行的沙盒口令。

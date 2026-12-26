@@ -1,7 +1,7 @@
+import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sql } from 'drizzle-orm'
-import type { D1Database } from '@cloudflare/workers-types'
 import { createApi } from '../../../platform/api.ts'
 import { openD1 } from '../../../platform/db/runtime.ts'
 import { fixture, origin, other, person } from '../../../platform/fixtures.ts'
@@ -96,8 +96,7 @@ test('邀请不预先发放权益，过期或领前开通会员均不能激活�
 })
 
 test('本地 D1 权益分页：八种来源、稳定顺序、空页计数、账户隔离', { skip: !enabled('billing') }, async t => {
-  const { getPlatformProxy } = await import('wrangler')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   const handle = createApi(await openD1(proxy.env.DB, 'sandbox'), { TENON_SANDBOX: 'true' })
   const call = (path: string, args: object, cookie = '') => handle(new Request(origin + '/api/' + path, {

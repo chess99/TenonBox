@@ -1,3 +1,4 @@
+import { localD1 } from '../../../../tests/local-d1.ts'
 import { createCipheriv, createHmac, generateKeyPairSync, sign, verify } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -7,7 +8,6 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
-import type { D1Database } from '@cloudflare/workers-types'
 import { enabled } from '../../../product.ts'
 import { createApi } from '../../../platform/api.ts'
 import { openD1, type RelationalDb } from '../../../platform/db/runtime.ts'
@@ -16,7 +16,7 @@ import { origin, person, other } from '../../../platform/fixtures.ts'
 
 for (const [provider,backend] of [['creem','sqlite'],['paypal','local-d1']]) test(backend+'：'+provider+' 支付回跳与全额退款跨重启只发起一次',{ skip:!enabled('billing') },async t=>{
   const dir=mkdtempSync(join(tmpdir(),'tenon-merchant-refund-'))
-  const proxy=backend==='local-d1'?await(await import('wrangler')).getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]}):undefined
+  const proxy=backend==='local-d1'?await localD1():undefined
   const open=async()=>proxy?openD1(proxy.env.DB,'production'):sqliteStore(dir,'production', 'migrate')
   const close=async(db:RelationalDb)=>{if ('close' in db) await(db as Awaited<ReturnType<typeof sqliteStore>>).close()}
   let db=await open()

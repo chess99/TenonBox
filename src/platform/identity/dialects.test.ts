@@ -1,6 +1,6 @@
+import { localD1 } from '../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { D1Database } from '@cloudflare/workers-types'
 import { Pool } from 'pg'
 import { fixtureDb, origin as fixtureOrigin, other } from '../fixtures.ts'
 import type { RelationalDb } from '../storage.ts'
@@ -52,8 +52,7 @@ async function contendInvites(db:RelationalDb){
 }
 
 test('真实 D1 绑定上的 Better Auth 不依赖交互事务', async t => {
-  const { getPlatformProxy } = await import('wrangler')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   const db = await openD1(proxy.env.DB, 'sandbox')
   await roundtrip(config(db.orm, 'sqlite'))

@@ -48,12 +48,9 @@ jobs:
       - run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
-      - run: node --import tsx --test tests/mcp-transports.mjs
-        env:
-          TENON_MCP_WORKER: '1'
+          TEST_AUTH_POSTGRES: postgresql://postgres:local-ci-only@127.0.0.1:5432/acceptance
       - run: node scripts/generate-schema.mjs --check
       - run: node tests/project-module.mjs
-      - run: node tests/worker-payments.mjs
       - name: Local Hyperdrive → PostgreSQL
         run: |
           psql "$PGADMIN" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tenon_gate_worker'
@@ -69,3 +66,32 @@ jobs:
       - run: node tests/start-gate.mjs node .output/server/index.mjs
       - run: node tests/start-gate.mjs d1 .output-worker/server/wrangler.json
       - run: npx wrangler deploy --dry-run --config .output-worker/server/wrangler.json --outdir .data/worker
+
+  optional-features:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: optional
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d optional"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run verify:all
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/optional
+          TEST_AUTH_POSTGRES: postgresql://postgres:local-ci-only@127.0.0.1:5432/optional

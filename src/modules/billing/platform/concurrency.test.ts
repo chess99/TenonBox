@@ -1,6 +1,6 @@
+import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { D1Database } from '@cloudflare/workers-types'
 import { sql, type SQL } from 'drizzle-orm'
 import { Pool } from 'pg'
 import { enabled } from '../../../product.ts'
@@ -355,8 +355,7 @@ test('SQLite 高并发一致性', { skip }, async t => {
   await stress(t, db)
 })
 test('本地 D1 高并发一致性', { skip }, async t => {
-  const { getPlatformProxy } = await import('wrangler')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   // 每次 openD1 都构造独立的 atomic 函数，避免实例间共用进程内队列。
   const stores = []

@@ -1,5 +1,5 @@
+import { localD1 } from '../../tests/local-d1.ts'
 import {sql} from 'drizzle-orm'
-import type { D1Database } from '@cloudflare/workers-types'
 import { BatchConflict, openD1, sqliteQuery } from './db/runtime.ts'
 import { enabled } from '../product.ts'
 import assert from 'node:assert/strict'
@@ -116,8 +116,7 @@ test('JPEG 保留旋转与镜像方向，清除其他 EXIF 字段和尾随信息
 })
 
 test('D1 上传只保护相关记录，确认回滚可回收文件，提交回包丢失保留引用', async t => {
-  const {getPlatformProxy} = await import('wrangler')
-  const proxy = await getPlatformProxy<{DB:D1Database}>({ persist:false, remoteBindings:false, envFiles:[] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   const db = await openD1(proxy.env.DB, 'sandbox')
   const env = {...identityTestConfig,TENON_SANDBOX:'true'}

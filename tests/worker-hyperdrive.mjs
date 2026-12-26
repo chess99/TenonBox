@@ -1,6 +1,5 @@
 // Built worker + local Hyperdrive binding + a dedicated loopback PostgreSQL database.
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { readFileSync, readdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { resolve, join } from 'node:path'
@@ -13,7 +12,7 @@ const pool = new Pool({ connectionString:url.href, connectionTimeoutMillis:5000 
 const server = resolve('.output-worker/server'), config=JSON.parse(readFileSync(join(server,'wrangler.json'),'utf8'))
 const modules=[config.main,...readdirSync(server,{recursive:true}).filter(s=>!s.startsWith('.')&&s.endsWith('.mjs')&&s!==config.main)]
   .map(s=>({type:'ESModule',path:join(server,s),contents:readFileSync(join(server,s),'utf8')}))
-const {Miniflare,convertV4MiniflareOptions}=createRequire(import.meta.resolve('wrangler'))('miniflare')
+const {Miniflare,convertV4MiniflareOptions}=await import('miniflare')
 const site='http://127.0.0.1', testAuthSecret=randomUUID()+randomUUID()
 function worker() {
   return new Miniflare(convertV4MiniflareOptions({modulesRoot:server,modules,host:'127.0.0.1',cf:false,

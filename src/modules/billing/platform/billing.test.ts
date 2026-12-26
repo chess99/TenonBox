@@ -1,3 +1,4 @@
+import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sql } from 'drizzle-orm'
@@ -8,7 +9,6 @@ import { access } from '../../../platform/db/repo.ts'
 import { search } from '../../../platform/db/search.ts'
 import { write } from '../../../platform/db/select.ts'
 import { available } from '../../../platform/features.ts'
-import type { D1Database } from '@cloudflare/workers-types'
 import { openD1 } from '../../../platform/db/runtime.ts'
 import { checkDisabled, fixtureDb, fixture, other } from '../../../platform/fixtures.ts'
 
@@ -236,7 +236,7 @@ test('exact local order reads keep scopes, projection and persisted state unchan
 })
 
 for (const engine of ['sqlite','d1']) test(engine+' 促销折价按商品和订单冻结、拒绝叠加及旧报价，暂停不影响已有订单', {skip:!enabled('billing')},async t=>{
-  const proxy=engine==='d1' ? await(await import('wrangler')).getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]}) : undefined
+  const proxy=engine==='d1' ? await localD1() : undefined
   const sqlite=proxy ? undefined : await sqliteStore(':memory:')
   const db=sqlite ?? await openD1(proxy!.env.DB,'sandbox')
   t.after(async()=>{await sqlite?.close();await proxy?.dispose()})

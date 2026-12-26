@@ -1,3 +1,4 @@
+import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { enabled, product } from '../../../product.ts'
@@ -10,7 +11,6 @@ import { maintain, write } from '../../../platform/db/select.ts'
 import { backup, restore, snapshot, verify } from '../../../platform/backup.ts'
 import { openPostgres } from '../../../platform/db/runtime.node.ts'
 import { openD1 } from '../../../platform/db/runtime.ts'
-import type { D1Database } from '@cloudflare/workers-types'
 import { checkDisabled, fixture, fixtureDb, read, other } from '../../../platform/fixtures.ts'
 
 test('停用 affiliate 后拒绝操作、隐藏接口并保留数据表', { skip: enabled('affiliate') }, () =>
@@ -40,8 +40,7 @@ for (const kind of ['sqlite','d1','postgres']) test(kind+' 渠道申请、注册
       assert.equal((await pool.query('SELECT current_schema() AS name')).rows[0].name, namespace)
       return fixtureDb(await openPostgres(pool, 'sandbox'), { TENON_SANDBOX: 'true' })
     }
-    const {getPlatformProxy}=await import('wrangler')
-    const proxy=await getPlatformProxy<{DB:D1Database}>({persist:false,remoteBindings:false,envFiles:[]})
+    const proxy=await localD1()
     t.after(()=>proxy.dispose())
     return fixtureDb(await openD1(proxy.env.DB,'sandbox'),{TENON_SANDBOX:'true'})
   }

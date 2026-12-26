@@ -1,3 +1,4 @@
+import { localD1 } from '../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { projectModules } from '../../contracts/project.ts'
 import { allModules, core, modules } from '../../contracts/modules.ts'
@@ -243,8 +244,7 @@ test('SQLite 串行交互事务、失败回滚、限流和条件写入', async t
 })
 
 test('D1 本地绑定幂等建表、环境隔离和批内行数断言回滚', async t => {
-  const { getPlatformProxy } = await import('wrangler')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false, remoteBindings: false, envFiles: [] })
+  const proxy = await localD1()
   t.after(() => proxy.dispose())
   const { DB } = proxy.env
   await assert.rejects(connectD1(DB, 'production'), status(503))
