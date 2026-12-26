@@ -3,6 +3,7 @@ import { modules } from '../contracts/modules.ts'
 import { projectUi } from './project.ts'
 import type { InstalledUi } from './module.ts'
 import ai from '../modules/ai/ui.tsx'
+import redeem from '../modules/redeem/ui.tsx'
 import billing from '../modules/billing/ui.tsx'
 import content from '../modules/content/ui.tsx'
 import showcase from '../modules/showcase/ui.tsx'
@@ -10,7 +11,7 @@ import affiliate from '../modules/affiliate/ui.tsx'
 import support from '../modules/support/ui.tsx'
 import agents from '../modules/agents/ui.tsx'
 
-const builtins = { ai, billing, content, showcase, affiliate, support, agents }
+const builtins = { ai, billing, redeem, content, showcase, affiliate, support, agents }
 const installedUi: readonly InstalledUi[] = [
   ...Object.entries(builtins).map(([feature, ui]) => ({ feature, routes: modules[feature].routes, ...ui })),
   ...projectUi,

@@ -37,7 +37,7 @@ test('管理员发布套餐，定价页同步，移动后台不溢出',async({pa
   await expect(page.getByText('小批量印刷',{exact:true})).toBeVisible()
   await expect(page.getByText('$2.99',{exact:true})).toBeVisible()
   await page.setViewportSize({width:360,height:780})
-  for(const tab of ['overview','catalog','users','orders','codes',...(enabled('ai')?['tasks']:[]),...(enabled('agents')?['approvals']:[])]){
+  for(const tab of ['overview','catalog','users','orders',...(enabled('redeem')?['codes']:[]),...(enabled('ai')?['tasks']:[]),...(enabled('agents')?['approvals']:[])]){
     await page.goto('/zh/admin/'+tab)
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
@@ -52,7 +52,7 @@ test('后台发放积分、筛选订单和移动端兑换码翻页',async({page,
   const post=(op:string,data:object)=>page.request.post('/api/actions/'+op,{
     headers:{...headers,'Idempotency-Key':randomUUID()},data})
   await ensureAdmin(page.request, baseURL, page.context())
-  expect((await post('redeem.create',{amount:12,limit:2,count:12,days:7})).ok()).toBeTruthy()
+  if (enabled('redeem')) expect((await post('redeem.create',{amount:12,limit:2,count:12,days:7})).ok()).toBeTruthy()
   await page.goto('/zh/admin')
   await expect(page.getByRole('list',{name:'每日注册和订单'}).getByRole('listitem')).toHaveCount(7)
   await page.goto('/zh/admin/users')
@@ -77,6 +77,21 @@ test('后台发放积分、筛选订单和移动端兑换码翻页',async({page,
   await page.getByTitle('English').click()
   await expect(page.locator('html')).toHaveAttribute('lang','en')
   await page.setViewportSize({width:360,height:780})
+  if (!enabled('redeem')) {
+    await page.goto('/settings/billing')
+    await expect(page.locator('a[href*="/settings/redeem"]')).toHaveCount(0)
+    await expect(page.getByRole('heading', {level:1})).toBeVisible()
+    for (const url of ['/settings/redeem','/admin/codes']) {
+      const response = await page.goto(url)
+      expect(response?.status()).toBe(404)
+      await expect(page).toHaveTitle(/^Page not found/)
+      await expect(page.getByRole('heading',{name:'Page not found'})).toBeVisible()
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content','noindex,nofollow')
+    }
+    await page.goto('/admin')
+    await expect(page.locator('a[href*="/admin/codes"]')).toHaveCount(0)
+    return
+  }
   await page.goto('/admin/codes')
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
   const inventory=page.getByRole('region',{name:'Redemption codes'})
@@ -284,6 +299,7 @@ test('手机英文暗色：键盘下单携带三个报价字段，人民币价�
 })
 
 test('单码停用不影响已兑权益，管理员只撤销选中的一笔',async({page,request,baseURL})=>{
+  test.skip(!enabled('redeem'),'兑换码模块未启用')
   const origin={Origin:baseURL!}
   const signup=await request.post('/api/auth/register',{headers:origin,
     data:{name:'兑换验收',email:randomUUID()+'@example.org',password:randomUUID()}})

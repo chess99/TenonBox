@@ -38,7 +38,7 @@ npm run dev
 | 业务与数据 | 在 [src/modules](src/modules) 直接改业务。新增操作、表和权限可参照[评价模块示例](docs/product.md#自有业务模块) |
 | 样式 | 编辑 [globals.css](src/styles/globals.css)，复用 [UI 组件](src/components/ui) |
 
-仓库默认只启用内置计费。选择博客、客服、AI、推广、投稿或机器访问时，按[功能开关](docs/product.md#功能开关)添加对应项。修改 `features` 后重启开发服务或重新构建。停用功能会保留源码、依赖和历史数据。`src/product.json` 随前端公开，密钥请放在服务端。详见[产品配置与业务开发](docs/product.md)。
+仓库默认只启用内置计费。选择博客、客服、AI、推广、投稿、兑换码或机器访问时，按[功能开关](docs/product.md#功能开关)添加对应项。修改 `features` 后重启开发服务或重新构建。停用功能会保留源码、依赖和历史数据。`src/product.json` 随前端公开，密钥请放在服务端。详见[产品配置与业务开发](docs/product.md)。
 
 使用 AI 编程时，可以从[立项和首跑指南](skills/tenon-project-kickoff/SKILL.md)开始，结合[开发约定](AGENTS.md)实现和验证自己的业务。
 
@@ -78,7 +78,7 @@ git log --oneline HEAD..upstream/main
 
 | 能力 | 使用方式 |
 | --- | --- |
-| 交易与积分 | 服务端确定价格。任务先预占积分，成功后结算，失败后按原批次释放。支持退款追缴、积分到期、订阅续费和兑换码 |
+| 交易与积分 | 服务端确定价格。任务先预占积分，成功后结算，失败后按原批次释放。支持退款追缴、积分到期和订阅续费。需要签发兑换码时增加 `redeem` |
 | 站点运营 | 在后台管理用户、处理工单、发布文章、审核投稿和查看转化统计。推广提现由管理员在线下打款后确认 |
 | API 与 MCP | 为令牌选择操作范围，通过 `/api/operations` 查询可用操作。REST、OpenAPI 和 MCP 共用操作定义。敏感操作可预览，需要审批的请求由人复核后按当前权限执行 |
 

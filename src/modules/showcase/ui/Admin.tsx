@@ -236,7 +236,7 @@ function SubmissionReviewRow({ submission: s }: { submission: Submission }) {
 }
 
 export default function Submissions({ initial }: PanelProps) {
-  const { t, run, state: { admin, data } } = useUi()
+  const { t, run, busy, state: { admin, data } } = useUi('submission.settings')
   return <>
     {admin && data.submissionPrice !== undefined && (
       <form className={ui.group} key={data.submissionPrice} onSubmit={event => {
@@ -245,7 +245,7 @@ export default function Submissions({ initial }: PanelProps) {
       }}>
         <label className="grid gap-1.5 text-sm font-semibold">
           {t('新投稿审核费（美元）', 'Review fee for new listings (USD)')}
-          <Input type="number" name="price" required min="0.01" max="1000000" step=".01"
+          <Input type="number" name="price" disabled={busy} required min="0.01" max="1000000" step=".01"
             defaultValue={data.submissionPrice / 100} />
         </label>
         <Send operation="submission.settings" variant="dark">{t('保存投稿费', 'Save fee')}</Send>

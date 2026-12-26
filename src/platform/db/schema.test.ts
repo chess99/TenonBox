@@ -190,7 +190,7 @@ test('用户邮箱、订单支付凭证和每人每码的领取记录不能重�
   order.run('three', 'receipt')
   assert.throws(() => order.run('four', 'receipt'), /orders.reference/)
   db.exec("INSERT INTO redeem_codes (code,amount,limit_count,used_count,expires_at) VALUES ('abc',10,2,0,100)")
-  const claim = db.prepare("INSERT INTO redeem_claims (code,user_id,workspace_id,claimed_at) VALUES ('abc','u','w',1)")
+  const claim = db.prepare("INSERT INTO redeem_claims (code,user_id,workspace_id,claimed_at,rights_json) VALUES ('abc','u','w',1,'{\"grantId\":\"first\"}')")
   claim.run()
   assert.throws(() => claim.run(), /redeem_claims.code, redeem_claims.user_id/)
 })

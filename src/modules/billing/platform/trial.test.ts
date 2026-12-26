@@ -60,21 +60,6 @@ test('试用按账户领取，撤销不追回已用或已预占积分，不扰�
   assert.deepEqual(audit.map(a => a.operation).sort(), ['trial.accept.', 'trial.invite.', 'trial.revoke.'].map(a => a + id).sort())
 })
 
-test('兑换批次预览只返回安全额度、上限不按去重账户折减', { skip: !enabled('billing') }, async t => {
-  const { db, register, execute } = await fixture()
-  t.after(() => db.close())
-  const admin = await register(), args = { amount: 20, count: 10, limit: 50, days: 1 }
-  const call = (x: object, preview = false) => execute('actions/redeem.create', x, { ...admin.headers, ...(preview && { 'x-preview': 'true' }) })
-  const preview = await (await call(args, true)).json()
-  assert.deepEqual(preview.result, {})
-  assert.deepEqual(preview.quote.gross, { claims: 500, credits: 10000, memberDays: 0, cap: 1000000, daysCap: 36500 })
-  assert.equal((await call({ ...args, amount: 2001 })).status, 400)
-  assert.equal((await call({ ...args, expectedCredits: 21 })).status, 409)
-  assert.equal((await call({ planId: 'studio-month', memberDays: 367, count: 100, limit: 1, days: 5 })).status, 400)
-  const rows = await db.unit(tx => tx.rows(sql`SELECT count(*) AS n FROM redeem_codes`))
-  assert.equal(rows[0].n, 0)
-})
-
 test('邀请不预先发放权益，过期或领前开通会员均不能激活，撤销待领取邀请不影响钱包', { skip: !enabled('billing') }, async t => {
   const { db, execute, register } = await fixture()
   t.after(() => db.close())

@@ -1,7 +1,6 @@
-import { sql, type SQL } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { product } from '../../../../product.ts'
 import { seedKey } from './catalog.ts'
-import type { DomainState } from '../../../../domain/model.ts'
 import type { Plan, Order } from '../../domain/model.ts'
 import { decode } from '../../../../platform/db/repo.ts'
 import type { Selection } from '../../../../platform/db/select.ts'
@@ -42,9 +41,4 @@ export async function plan(q: Selection, id: string) {
   q.repo.window?.guard(row
     ? sql`EXISTS (SELECT 1 FROM plans WHERE ${sql.join(Object.entries(row).map(([k, v]) => sql`${sql.identifier(k)} IS ${v}`), sql` AND `)})`
     : sql`NOT EXISTS (SELECT 1 FROM plans WHERE id=${id})`)
-}
-
-export async function codes(q: Selection, tail: SQL) {
-  const rows = await q.repo.list<DomainState['codes'][number] & { limitCount: number }>('redeemCodes', tail)
-  q.s.domain.codes = rows.map(({ limitCount, ...row }) => ({ ...row, limit: limitCount, usedBy: [] }))
 }

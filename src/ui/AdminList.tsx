@@ -212,7 +212,7 @@ export function AdminList<T>(props: Table<T>) {
       )}
       {total !== undefined && (
         <div className="pager flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2 text-sm">
-          <small className={ui.note}>{t('共 ' + total + ' 条', total + ' records')}</small>
+          <small className={ui.note}>{t('共 ' + total + ' 条', total === 1 ? '1 record' : total + ' records')}</small>
           <div className={ui.group}>
             <AdminButton
               variant="ghost" size="icon"

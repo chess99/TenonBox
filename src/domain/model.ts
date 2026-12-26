@@ -1,6 +1,7 @@
 import type { ProjectState } from './project.ts'
 import { DomainError, failure, message, type Failure, type MessageParams, type NotificationTitle } from '../contracts/messages.ts'
 import type { TimelineContext } from '../contracts/timeline.ts'
+import { initialRedeem, type RedeemState } from '../modules/redeem/domain/model.ts'
 import { initialBilling, type BillingState } from '../modules/billing/domain/model.ts'
 import { initialAi, type AiState } from '../modules/ai/domain/model.ts'
 import type { ContentState } from '../modules/content/domain/model.ts'
@@ -36,7 +37,7 @@ export type DomainEvent = {
 }
 
 // 这里只组合工作区记录类型。字段、默认值和业务操作归对应模块所有。
-export type DomainState = ProjectState & BillingState & AiState & ContentState & AffiliateState & SupportState & ShowcaseState & {
+export type DomainState = ProjectState & BillingState & RedeemState & AiState & ContentState & AffiliateState & SupportState & ShowcaseState & {
   // 每次写事务单独收集，提交时转换为各渠道的投递记录。
   events: DomainEvent[]
   // 只读视图的汇总覆盖整个工作区，明细只保留最近一页。
@@ -54,6 +55,7 @@ export type DomainState = ProjectState & BillingState & AiState & ContentState &
 export function initial(): DomainState {
   return {
     ...initialBilling(),
+    ...initialRedeem(),
     ...initialAi(),
     ...initialAffiliate(),
     ...initialSupport(),

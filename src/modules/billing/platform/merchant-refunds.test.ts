@@ -300,7 +300,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   await cp('package.json', join(root, 'package.json'))
   await cp('src', join(root, 'src'), { recursive:true, filter: path => !path.endsWith('.test.ts') })
   await writeFile(join(root, 'src/product.json'), JSON.stringify({
-    ...product, lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,
+    ...product, features:['billing','redeem'], lifetime:{id:planId,name:'PRO',price:1500}, paymentChannels:['creem'], selfServiceDeletion:true,
   }))
   const { fixture }: typeof import('../../../platform/fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
   const {db,execute,register}=await fixture({TENON_SANDBOX:'true',CNY_PRICES:JSON.stringify({[planId]:9900}),STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})

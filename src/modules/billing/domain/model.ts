@@ -68,11 +68,6 @@ type Membership = Owned & {
   planId: string; name: string; credits: number; expiresAt: number; startsAt?: number; source: "gift" | "code"
 }
 
-export type RedemptionClaim = {
-  code: string; userId: string; claimedAt: number
-  rights?: { grantId: string; revokedAt?: number; revokedBy?: string; recovered?: number; removedMs?: number }
-}
-
 export type BillingState = {
   // 写事务只加载当前工作区的账本合计，当次流水在此基础上累加。
   openingBalance?: number
@@ -87,15 +82,8 @@ export type BillingState = {
   subscriptions: (Owned & { planId: string; expiresAt: number; canceledAt?: number; stripeId?: string; providerBinding?: { provider: "creem"; id: string; orderId: string } })[]
   batches: Batch[]
   ledger: Entry[]
-  redeemCampaigns?: { id: string; name: string; policy: string; status: string; createdAt: number }[]
-  redeemCampaignClaims?: { campaignId: string; userId: string; code: string }[]
-  redeemClaims?: RedemptionClaim[]
-  codes: {
-    code: string; amount: number; limit: number; expiresAt: number; usedBy: string[]; usedCount?: number
-    planId?: string; planName?: string; memberDays?: number; campaignId?: string; creditDays?: number; disabledAt?: number
-  }[]
 }
 
 export function initialBilling(): BillingState {
-  return { orders: [], subscriptions: [], batches: [], ledger: [], codes: [] }
+  return { orders: [], subscriptions: [], batches: [], ledger: [] }
 }

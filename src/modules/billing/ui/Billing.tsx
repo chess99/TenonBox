@@ -1,9 +1,8 @@
 import { SettingsLayout as Layout } from '../../../ui/SettingsLayout'
 import { useConfirmation } from '../../../components/ui/confirmation'
 import { Button, buttonVariants } from '../../../components/ui/button'
-import { Input } from '../../../components/ui/input'
 import { useEffect, useState } from 'react'
-import { product } from '../../../product'
+import { enabled, product } from '../../../product'
 import { expected } from './Pricing'
 import { Link } from '../../../ui/navigation'
 import { useLocation } from '@tanstack/react-router'
@@ -18,7 +17,6 @@ import {
   type Order,
   Empty,
   Modal,
-  Send,
   Status,
   date,
   money,
@@ -26,7 +24,6 @@ import {
   paymentOptions,
   stamp,
   useUi,
-  values,
 } from '../../../ui/common'
 
 export function Checkout({ id, initial }: { id: string; initial?: Order }) {
@@ -252,13 +249,13 @@ export function Billing() {
             <div className="flex flex-wrap gap-4 font-semibold text-accent-foreground">
               {!product.lifetime && <Link to="/settings/credits">{t('查看明细','Credit history')}</Link>}
               <Link to="/settings/payments">{t('订单记录','Payments')}</Link>
-              <Link to="/settings/redeem">{t('使用兑换码','Redeem a code')}</Link>
+              {enabled('redeem') && <Link to="/settings/redeem">{t('使用兑换码','Redeem a code')}</Link>}
             </div>
           </div>
           <div className="flex min-w-0 flex-col gap-5 rounded-card border border-border bg-card p-5 sm:p-6">
             {product.lifetime ? <>
-              <h2 className="text-xl font-semibold">{t('会员兑换','Membership codes')}</h2>
-              <p>{t('输入兑换码开通限时会员。一次性购买的永久版不会自动续费。','Redeem a code for temporary access. Lifetime purchases never renew.')}</p>
+              <h2 className="text-xl font-semibold">{t('永久会员','Lifetime membership')}</h2>
+              <p>{t('永久版只需一次付款，不会自动续费。','Lifetime access is a one-time purchase with no automatic renewal.')}</p>
             </> : <><h2 className="text-xl leading-tight font-semibold tracking-tight">{t('订阅', 'Subscription')}</h2>
             {s ? (
               <>
@@ -471,31 +468,6 @@ export function Credits() {
         ))}
       </ul>
       {ledgerPager}
-    </Layout>
-  )
-}
-
-export function Redeem() {
-  const {t, run} = useUi()
-  return (
-    <Layout title={t('兑换码','Redeem a code')}>
-      <section className="grid max-w-xl gap-4 rounded-card border border-border bg-card p-6">
-        <p>{t('输入收到的兑换码，确认后权益会发放到当前账户。','Enter your code to add its benefits to this account.')}</p>
-        <form
-          className="flex min-w-0 flex-wrap items-center gap-2"
-          onSubmit={(e) => run('credits.redeem', values(e))}
-        >
-          <Input
-            className="min-w-32 flex-1"
-            aria-label={t('兑换码', 'Redemption code')}
-            name="code"
-            placeholder={t('兑换码', 'Redemption code')}
-            required
-          />
-          <Send operation="credits.redeem" variant="dark">{t('兑换', 'Redeem')}</Send>
-        </form>
-        <Link className="font-medium text-accent-foreground" to="/settings/billing">{t('查看会员权益','View benefits')}</Link>
-      </section>
     </Layout>
   )
 }

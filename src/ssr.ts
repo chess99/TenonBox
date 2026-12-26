@@ -73,6 +73,12 @@ export type RouteData = Awaited<ReturnType<typeof pageLoader>>
 export function routeHead(data?: RouteData) {
   if (!data) return {}
   const { info, schema } = data
+  if (data.missing) return {
+    meta: [
+      { title: (info.zh ? '页面未找到' : 'Page not found') + ' · ' + data.state.site.brand },
+      { name: 'robots', content: 'noindex,nofollow' },
+    ],
+  }
   return {
     meta: [
       { title: info.heading },

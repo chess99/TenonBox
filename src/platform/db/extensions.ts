@@ -3,6 +3,7 @@ import { projectModules } from '../../contracts/project.ts'
 import affiliate from '../../modules/affiliate/migrations.ts'
 import agents from '../../modules/agents/migrations.ts'
 import ai from '../../modules/ai/migrations.ts'
+import redeem from '../../modules/redeem/migrations.ts'
 import billing from '../../modules/billing/migrations.ts'
 import content from '../../modules/content/migrations.ts'
 import showcase from '../../modules/showcase/migrations.ts'
@@ -13,6 +14,7 @@ export const extensions: Extension[] = [
   agents,
   ai,
   billing,
+  redeem,
   content,
   showcase,
   support,

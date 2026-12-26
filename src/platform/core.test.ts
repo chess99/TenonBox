@@ -265,7 +265,7 @@ test('管理列表独立授权、分页、搜索转义和敏感列隔离', async
     const page = await list(op, { limit: 1 })
     assert.equal(page.items.length, Math.min(1, page.total))
   }
-  if (enabled('billing')) {
+  if (enabled('redeem')) {
     const { codes } = await list('redeem.create', { limit: 3, amount: 15, days: 1, count: 12 })
     const first = await list('redeem.list', { limit: 7 })
     const second = await list('redeem.list', { limit: 7, offset: 7 })

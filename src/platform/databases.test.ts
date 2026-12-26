@@ -223,15 +223,15 @@ test('已安装和保留的订单均要求完整退款列，不允许凭空补�
   }
 })
 
-test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照拒绝导入', { skip: !enabled('billing') }, async t => {
+test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照拒绝导入', { skip: !enabled('redeem') }, async t => {
   const source = await sqliteStore(':memory:')
   const target = await sqliteStore(':memory:')
   const older = await sqliteStore(':memory:')
   t.after(async () => { await source.close(); await target.close(); await older.close() })
   await seed(source)
   const now = Date.now()
-  const legacy = { code: 'UNNAMED', amount: 3, limit: 4, expiresAt: now + 60_000, usedBy: ['u'] }
-  await write(source, async () => {}, s => { s.domain.codes.push(legacy) })
+  const unused = { code: 'UNNAMED', amount: 3, limit: 4, expiresAt: now + 60_000, usedCount: 0 }
+  await write(source, async () => {}, s => { s.domain.codes.push(unused) })
   const password = crypto.randomUUID()
   const oldArchive = verify(await backup(source, password), password)
   const damagedTrial = structuredClone(oldArchive)
@@ -250,20 +250,23 @@ test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照�
   assert.equal((await snapshot(older)).users.length, 0)
   await write(source, async () => {}, s => {
     s.domain.redeemCampaigns = [{ id: 'campaign', name: 'Synth', status: 'paused', policy: 'once', createdAt: now }]
-    s.domain.codes.push({ ...legacy, code: 'NAMED', campaignId: 'campaign' })
+    s.domain.codes.push({ ...unused, usedCount: 1, code: 'NAMED', campaignId: 'campaign' })
     s.domain.redeemCampaignClaims = [{ campaignId: 'campaign', userId: 'u', code: 'NAMED' }]
-    s.domain.batches.push({ id: 'named-grant', userId: 'u', createdAt: now, remaining: legacy.amount, spent: 0 })
+    s.domain.batches.push({ id: 'named-grant', userId: 'u', createdAt: now, remaining: unused.amount, spent: 0 })
     s.domain.redeemClaims = [{ code: 'NAMED', userId: 'u', claimedAt: now, rights: { grantId: 'named-grant' } }]
   })
   const archive = verify(await backup(source, password), password)
   const installed = verify(await backup(source, password, { scope: 'installed' }), password)
   assert.deepEqual(installed.tables.redeem_claims, archive.tables.redeem_claims)
-  assert.equal(archive.tables.redeem_claims.find(row => row.code === legacy.code)?.rights_json, null)
+  assert(!archive.tables.redeem_claims.some(row => row.code === unused.code))
+  const missingGrant = structuredClone(archive)
+  missingGrant.tables.redeem_claims[0].rights_json = null
+  await assert.rejects(restore(older,missingGrant,true))
   const named = archive.tables.redeem_claims.find(row => row.code === 'NAMED')!
   assert.equal(named.claimed_at, now)
   assert.deepEqual(JSON.parse(String(named.rights_json)), { grantId: 'named-grant' })
   const broken = structuredClone(archive)
-  broken.tables.redeem_campaign_claims[0].code = legacy.code
+  broken.tables.redeem_campaign_claims[0].code = unused.code
   await assert.rejects(restore(target, broken, true))
   const badRights = structuredClone(installed)
   badRights.tables.credit_batches = badRights.tables.credit_batches.filter(row => row.id !== 'named-grant')
@@ -273,7 +276,7 @@ test('兑换活动恢复暂停状态和领取凭据，缺少业务表的快照�
   assert.deepEqual(result.redeem_claims.map(row=>({...row})), archive.tables.redeem_claims)
   assert.equal(result.redeem_campaigns[0].status, 'paused')
   assert.deepEqual(result.redeem_campaign_claims.map(row => ({ ...row })), archive.tables.redeem_campaign_claims)
-  assert.equal(result.redeem_codes.find(row => row.code === 'NAMED')?.expires_at, legacy.expiresAt)
+  assert.equal(result.redeem_codes.find(row => row.code === 'NAMED')?.expires_at, unused.expiresAt)
 })
 
 test('原生 Node 备份命令只创建新文件，离线校验不连接数据库', async t => {

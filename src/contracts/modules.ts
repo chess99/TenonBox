@@ -36,16 +36,25 @@ export const modules: Record<string, ModuleSpec> = {
     deps: [],
     tables: [
       'promotions', 'plans', 'memberships', 'subscriptions', 'orders', 'credit_batches', 'credit_ledger', 'credit_balances',
-      'trial_invitations', 'redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims',
+      'trial_invitations',
     ],
     operations: [
       'billing.checkout', 'billing.order', 'billing.pay', 'billing.cancel', 'billing.renew', 'billing.refund',
       'billing.promoQuote', 'billing.promoCreate', 'billing.promoState', 'billing.promotions', 'system.pay', 'system.refund', 'billing.plan', 'billing.settings', 'billing.gift', 'billing.plans',
       'billing.subscriptions', 'billing.creditLedger', 'billing.signupCohorts', 'billing.periodReport', 'billing.orders', 'billing.payments', 'billing.refunds', 'my.orders', 'my.ledger',
       'trial.invite', 'trial.accept', 'trial.revoke', 'my.rights', 'billing.rights',
-      'credits.grant','credits.deduct', 'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims', 'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
+      'credits.grant','credits.deduct',
     ],
-    routes: ['/settings/billing', '/settings/payments', '/settings/credits', '/settings/redeem', '/pricing'],
+    routes: ['/settings/billing', '/settings/payments', '/settings/credits', '/pricing'],
+  },
+  redeem: {
+    deps: ['billing'],
+    tables: ['redeem_campaigns', 'redeem_codes', 'redeem_claims', 'redeem_campaign_claims'],
+    operations: [
+      'credits.redeem', 'redeem.create', 'redeem.list', 'redeem.campaigns', 'redeem.campaignClaims',
+      'redeem.campaignState', 'redeem.codeState', 'redeem.codeClaims', 'redeem.revoke',
+    ],
+    routes: ['/settings/redeem'],
   },
   content: {
     deps: [],

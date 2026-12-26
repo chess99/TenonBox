@@ -155,7 +155,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     if (enabled('affiliate')) assert.equal((await admin.state()).affiliate.available, 0)
   })
 
-  await t.test('30 个账户争抢 5 次兑换名额', async () => {
+  await t.test('30 个账户争抢 5 次兑换名额', {skip:!enabled('redeem')}, async () => {
     const code = await admin.ok('redeem.create', { limit: 5, amount: 17, days: 1 })
     const accounts = []
     for (let i = 0; i < 30; i++) accounts.push(await register())
@@ -181,13 +181,18 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     }
   })
 
-  await t.test('未命名新批次默认按账户限领，试用接受并发仅入账一次', async () => {
-    const a = await register(), b = await register()
+  await t.test('未命名新批次默认按账户限领', {skip:!enabled('redeem')}, async () => {
+    const a = await register()
     const { codes } = await admin.ok('redeem.create', { amount: 4, count: 2, limit: 2, days: 7 })
     const handles = instances ?? [api]
     const claims = await Promise.all(codes.map((code: string, i: number) =>
       a.send('credits.redeem', { code }, handles[i % handles.length])))
     assert.deepEqual(claims.map(r => r.status).sort(), [200, 409])
+  })
+
+  await t.test('试用接受并发仅入账一次', async () => {
+    const b = await register()
+    const handles = instances ?? [api]
     const grant = await admin.ok('trial.invite', { userId: b.id, planId: 'studio-month', memberDays: 3 })
     const accept = { id: grant.trialId }
     const outcomes = await Promise.all([0, 1].map(i => b.send('trial.accept', accept, handles[i % handles.length])))
@@ -198,7 +203,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     assert.equal((await b.state()).balance, 0)
   })
 
-  await t.test('named campaign: cross-code race, scoped history, pause/resume and per-code opt-out', async () => {
+  await t.test('named campaign: cross-code race, scoped history, pause/resume and per-code opt-out', {skip:!enabled('redeem')}, async () => {
     const client = await register()
     const other = await register()
     const issue = { limit: 4, amount: 17, days: 1, count: 4, campaignName: 'Audit test' }
@@ -263,7 +268,7 @@ async function stress(t: TestContext, db: RelationalDb, instances?: ReturnType<t
     ])
   })
 
-  await t.test('single code state, paused-claim race and idempotent scoped revocation', async () => {
+  await t.test('single code state, paused-claim race and idempotent scoped revocation', {skip:!enabled('redeem')}, async () => {
     const client = await register(), other = await register()
     const issued = await admin.ok('redeem.create', { limit: 2, amount: 29, days: 5, creditDays: 2, count: 2 })
     const [code, sibling] = issued.codes as string[]

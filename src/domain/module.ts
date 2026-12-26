@@ -14,6 +14,7 @@ export type TenonModule = {
   name: string
   actions: Action[]
   queries: Action[]
+  approvalQuote?(s: DomainState, name: string, input: Record<string, unknown>, result: unknown): Record<string, unknown> | undefined
   fulfillment?: Fulfillment[]
   creditHolds?: {
     reserved(s: DomainState, userId: string): number

@@ -1,7 +1,7 @@
 import { failure, message } from '../../contracts/messages.ts'
 import { credits, expire, grant, deduct } from './domain/credits.ts'
 import { subscription as renew } from './domain/subscription.ts'
-import { catalogActions, expected, settings } from './domain/catalog.ts'
+import { approvalQuote, catalogActions, expected, settings } from './domain/catalog.ts'
 import { promotionActions, promotionInput } from "./domain/promotions.ts"
 import { trialActions } from "./domain/trial.ts"
 import { checkout, pay, refund, subscription } from "./domain/commerce.ts"
@@ -74,15 +74,9 @@ const actions = [
 ]
 const queries = [
   operation("admin", "billing.plans", "查询商品目录", {}, page, (_s, _ctx, a) => a, read),
-  operation("admin", "redeem.list", "查询兑换码及使用次数", {}, { ...page, campaignId: str() }, (_s, _ctx, a) => a, read),
   operation("user", "my.rights", "查询本人的权益变动", {}, page, (_s, { user }, a) => ({ ...a, userId: user.id }), read),
   operation("admin", "billing.rights", "按账户查询权益变动", { userId: str() }, page, (_s, _ctx, a) => a, read),
   operation("admin","billing.promotions","查询商品促销码",{},page,(_s,_ctx,a)=>a,read),
-  operation("admin", "redeem.campaigns", "查询兑换活动", {}, page, (_s, _ctx, a) => a, read),
-  operation("admin", "redeem.codeClaims", "查询一枚兑换码的领取记录及撤销状态", { code: str() }, page,
-    (_s, _ctx, a) => a, { ...read, browserOnly: true }),
-  operation("admin", "redeem.campaignClaims", "查询指定兑换活动的领取记录", { campaignId: str() }, page,
-    (_s, _ctx, a) => a, read),
   operation("admin", "billing.orders", "查询订单状态和金额，支持按订单 ID 精确筛选", {},
     { ...filters, status: str(10, ["pending", "paid", "refunded"]), orderId: str() }, (_s, _ctx, a) => a, read),
   operation("admin", "billing.periodReport", "按入账事件日期及币种比较两个等长期间",
@@ -101,7 +95,7 @@ const queries = [
 
 export default {
   name: 'billing',
-  actions, queries,
+  actions, queries, approvalQuote,
   fulfillment: [renew, credits],
   signup(s, user, now) {
     const { signupCredits, signupDays } = settings(s)

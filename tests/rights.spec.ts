@@ -49,6 +49,7 @@ test('管理员邀请、本人领取、管理员收回：桌面中文及手机�
 })
 
 test('未命名兑换批次先核对整批额度再签发', async ({ page, baseURL }) => {
+  test.skip(!enabled('redeem'),'兑换码模块未启用')
   await ensureAdmin(page.request, baseURL, page.context())
   await page.goto('/zh/admin/codes')
   await page.getByRole('button', { name: '生成兑换码' }).click()

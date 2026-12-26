@@ -90,17 +90,6 @@ export type Delivery = {
 }
 export type Approval = Entry & { agentId: string; agentName: string; operation: string; input: unknown; quote?: object }
 export type Audit = Entry & { targetId?:string;status?:string;durationMs?:number; operation: string; agentId?: string }
-export type RedeemCode = {
-  disabledAt?: number
-  creditDays?: number
-  planId?: string
-  memberDays?: number
-  code: string
-  amount: number
-  used: number
-  limit: number
-  expiresAt: number
-}
 export type State = import('../ssr').SessionState
 export type Result = {
   evidence?: 'configuration'

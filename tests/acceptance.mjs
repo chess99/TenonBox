@@ -274,7 +274,7 @@ test('TenonBox • 本机独立验收', async t => {
     assert.deepEqual((await visitor.state()).data.showcase,[])
     assert.deepEqual((await read()).showcase,[])
   })
-  await t.test('限用一次的兑换码在两个账户之间只有一次生效', requires('billing'), async () => {
+  await t.test('限用一次的兑换码在两个账户之间只有一次生效', requires('redeem'), async () => {
     const previous=(await read()).balance+(await admin.state()).data.balance
     const {code}=await admin.do('redeem.create',{amount:15,days:1,limit:1})
     const redeem=async actor=>actor.do('credits.redeem',{code})
@@ -310,7 +310,7 @@ test('TenonBox • 本机独立验收', async t => {
     await admin.do('approval.decide',{id:proposal.approvalId,approve:true},reject)
     assert.equal((await read()).balance,paid.balance)
   })
-  await t.test('批量会员兑换不会生成付款或佣金', requires('billing'), async()=>{
+  await t.test('批量会员兑换不会生成付款或佣金', requires('redeem'), async()=>{
     const before=await read()
     const {codes}=await admin.do('redeem.create',{limit:1,days:2,count:3,planId:'studio-month',memberDays:7})
     assert.equal(new Set(codes).size,3)

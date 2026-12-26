@@ -13,7 +13,7 @@ export type ProductConfig = { brand: string; brandZh: string; supportEmail?: str
   features: string[]
 }
 export const product: ProductConfig = config
-export type Feature = 'ai' | 'billing' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
+export type Feature = 'ai' | 'billing' | 'redeem' | 'content' | 'showcase' | 'affiliate' | 'support' | 'agents'
 export const enabled = (feature: string) => Object.hasOwn(projectModules, feature) || product.features.includes(feature)
 
 export function validateProduct(config: ProductConfig) {

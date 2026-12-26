@@ -61,7 +61,7 @@ test('新站预览默认商品，初始化后清空目录不会展示或售卖�
   assert.equal((await call('billing.checkout', { planId: 'spark' })).status, 404)
   const gift = { planId: 'studio-month', memberDays: 7 }
   assert.equal((await call('billing.gift', { ...gift, userId: user.id })).status, 404)
-  assert.equal((await call('redeem.create', { ...gift, days: 2, limit: 1 })).status, 404)
+  if (enabled('redeem')) assert.equal((await call('redeem.create', { ...gift, days: 2, limit: 1 })).status, 404)
 })
 
 test('关闭计费模块会隐藏目录与会员，同时拒绝管理员发放', async () => {

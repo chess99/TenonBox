@@ -11,7 +11,7 @@ import { testService, updateUser } from './admin.ts'
 import { enabled } from '../product.ts'
 import { available, featureFor } from './features.ts'
 import { operations, type User } from '../domain/index.ts'
-import { approvalQuote } from '../modules/billing/domain/catalog.ts'
+import { domainModules } from '../domain/modules.ts'
 import { derive, newPassword, sessionDigest, sessionUser, verifyPassword } from './auth.ts'
 import { check, context, day, nameOf, record, run, secret, sha, type Agent, type Input, type Settings, type SelectedRecords } from './model.ts'
 import { HttpError, type RelationalDb } from './storage.ts'
@@ -71,6 +71,11 @@ export async function identify(req: Request, bearerOnly = false) {
   }, { session: digest })
 }
 export function publicAgent({ digest, ...rest }: Agent) { return rest }
+
+// 预览、提交和执行审批共用操作所属模块的报价规则。
+function approvalQuote(s: SelectedRecords['domain'], name: string, input: Input, result: unknown) {
+  return domainModules.find(m => m.name === featureFor(name))?.approvalQuote?.(s, name, input, result)
+}
 
 function decide(s: SelectedRecords, env: Settings, input: Input, user: User) {
   check(user.role === 'admin', '需要管理员权限', 403)

@@ -1,7 +1,7 @@
 import type { PanelProps } from '../../../ui/module'
 import { BusinessInsights } from './BusinessInsights'
 import { PeriodReport } from './PeriodReport'
-import { Catalog, Codes } from './AdminCommerce'
+import { Catalog } from './AdminCommerce'
 import { Records } from './Records'
 
 export function UserOrders({ userId }: { userId: string }) {
@@ -20,8 +20,6 @@ export default function Commerce({ section }: PanelProps) {
       return <BusinessInsights key={section} section={section} />
     case 'period':
       return <PeriodReport />
-    case 'codes':
-      return <Codes />
     case 'catalog':
       return <Catalog />
     default:
