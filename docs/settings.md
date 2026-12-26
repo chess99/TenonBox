@@ -12,7 +12,7 @@
 
 ## Cloudflare 快速连接
 
-在「服务配置」可分别连接 Cloudflare Email 和 R2。支持自有 OAuth 客户端、受信任的授权服务和手动配置。发信测试只发给已验证的所有者，存储测试在桶内写入、核对并清理临时文件。详见[授权、权限与迁移](cloudflare-connect.md)。
+另行设置 `TENON_CLOUDFLARE_ADMIN=true` 后，在「服务配置」可分别连接 Cloudflare Email 和 R2。支持自有 OAuth 客户端、受信任的授权服务和手动配置。发信测试只发给已验证的所有者，存储测试在桶内写入、核对并清理临时文件。详见[授权、权限与迁移](cloudflare-connect.md)。
 
 ## 后台凭据管理
 

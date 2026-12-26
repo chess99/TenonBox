@@ -28,7 +28,7 @@ async function prepare(page: Page, baseURL: string | undefined, profiles: object
     expect(state.user?.role).toBe('admin')
     await route.fulfill({
       response,
-      json: { ...state, sandbox: false, admin: { ...state.admin, settings: { fields: [] } } },
+      json: { ...state, sandbox: false, admin: { ...state.admin, settings: { cloudflare: true, fields: [] } } },
     })
   })
   await page.route('**/api/admin/cloudflare', async (route) => {

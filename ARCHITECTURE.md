@@ -12,6 +12,7 @@ TenonBox 是面向个人账户的模块化单体。克隆仓库即可启动。�
 | 自有业务 | [项目声明](src/contracts/project.json)、[领域入口](src/domain/project.ts)、[存储入口](src/platform/project.ts) | 普通页面无需创建后台。涉及权益的写入在一个事务中核价、扣费并保存 |
 | 内置业务 | [模块目录](src/modules)、[依赖和归属](src/contracts/modules.ts) | 模块定义自己的记录、操作、查询、页面和结算规则。跨模块依赖显式声明 |
 | 订单、会员与账本 | [计费模块](src/modules/billing)、[订单可见字段](src/modules/billing/domain/view.ts) | 只信任已核验的渠道回执。退款按来源批次回退，重复通知不重复发放 |
+| 授权扩展 | [Cloudflare 服务管理](src/integrations/cloudflare) | 所有者按需连接 Email 和 R2。管理入口、授权回调和资源选择按需加载，部署绑定独立使用 |
 | 对外访问 | [HTTP 入口](src/platform/api.ts)、[操作执行](src/platform/actions.ts)、[OpenAPI](src/platform/protocol.ts) | 浏览器、令牌、MCP 复用授权和业务规则。系统回执不进入公开操作目录 |
 | 数据与部署 | [数据库代码](src/platform/db)、[部署指南](docs/deployment.md)、[迁移说明](docs/databases.md) | 生产只读校验结构。迁移、历史数据补齐、管理员轮换独立执行 |
 

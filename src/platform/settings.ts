@@ -1,5 +1,5 @@
 import { derive, open, seal, type Sealed } from './credential-seal.ts'
-import { resolveCloudflare, type ConnectionKey } from './cloudflare-connect.ts'
+import type { ConnectionKey } from '../integrations/cloudflare/server/connect.ts'
 import { testService } from './admin.ts'
 import { botEndpoint } from './service-probes.ts'
 import { read, write } from './db/select.ts'
@@ -46,6 +46,9 @@ export type CredentialVault = Partial<Record<Field | ConnectionKey, Sealed>>
 export function settingsEnabled(env: Settings) {
   return !sandbox(env) && env.TENON_SETTINGS_ENABLED === 'true'
 }
+export function cloudflareAdminEnabled(env: Settings) {
+  return settingsEnabled(env) && env.TENON_CLOUDFLARE_ADMIN === 'true'
+}
 function active(env: Settings) {
   return fields.filter(([id, , , module]) =>
     (module === 'notify' || module === 'email' || module === 'identity' || enabled(module)) && !(String(id) === 'OPENAI_API_KEY' && env.OPENAI_BASE_URL))
@@ -66,6 +69,7 @@ const bilingualLabels:Record<string,[string,string]>={
 export function settingsSummary(s: SelectedRecords, env: Settings, user: User | null,language:'en'|'zh'='zh',effective:Settings=env) {
   if (!settingsEnabled(env) || !isOwner(s, env, user)) return undefined
   return {
+    cloudflare: cloudflareAdminEnabled(env),
     fields: active(env).map(([id, service, label]) => ({
       ...(id==='EMAIL_OTP_ENABLED' && {enabled:effective.EMAIL_OTP_ENABLED===undefined?!!product.emailOtp:effective.EMAIL_OTP_ENABLED==='true'}),
       ...(id==='GOOGLE_ONE_TAP' && {enabled:effective.GOOGLE_ONE_TAP==='true'}),
@@ -88,7 +92,10 @@ export async function requestSettings(store: RelationalDb, deployment: Settings,
       if (deployment[id] !== undefined || !Object.hasOwn(credentials, id)) continue
       resolved[id] = await open(key, id, credentials[id]!)
     }
-    await resolveCloudflare(store, resolved, credentials, key)
+    if (cloudflareAdminEnabled(deployment) && (credentials['cf:email'] || credentials['cf:r2'])) {
+      const { resolveCloudflare } = await import('../integrations/cloudflare/server/connect.ts')
+      await resolveCloudflare(store, resolved, credentials, key)
+    }
   } catch { throw new HttpError(503, '服务凭据无法解密，请检查部署配置') }
   return resolved
 }

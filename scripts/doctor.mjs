@@ -89,6 +89,8 @@ function doctor(target, production) {
     }
     const managed = env.TENON_SETTINGS_ENABLED === 'true'
     check('凭据管理开关', [undefined, 'true', 'false'].includes(env.TENON_SETTINGS_ENABLED))
+    check('Cloudflare 授权管理开关', [undefined,'true','false'].includes(env.TENON_CLOUDFLARE_ADMIN) &&
+      (env.TENON_CLOUDFLARE_ADMIN !== 'true' || managed), '启用 Cloudflare 授权管理需要 TENON_SETTINGS_ENABLED=true')
     if (managed) check('凭据主密钥格式', /^[0-9a-f]{64}$/i.test(env.TENON_SETTINGS_KEY ?? ''), '需要 32 字节的十六进制密钥')
     const serviceCheck = (name, ok, note) => check(name, ok, managed ? '环境配置不完整，数据库中的凭据尚未验证' : note)
     // 只根据绑定声明检查发送配置，不创建可发送邮件的客户端。

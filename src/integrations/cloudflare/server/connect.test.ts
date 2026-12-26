@@ -1,16 +1,16 @@
-import { localD1 } from '../../tests/local-d1.ts'
+import { localD1 } from '../../../../tests/local-d1.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { encode as jpeg } from 'jpeg-js'
-import { createApi, type Settings } from './api.ts'
-import { openD1 } from './db/runtime.ts'
+import { createApi, type Settings } from '../../../platform/api.ts'
+import { openD1 } from '../../../platform/db/runtime.ts'
 import type { D1Database } from '@cloudflare/workers-types'
-import { sqliteStore } from './local.ts'
-import { requestSettings } from './settings.ts'
-import { snapshot } from './backup.ts'
-import type { Service } from './cloudflare-connect.ts'
+import { sqliteStore } from '../../../platform/local.ts'
+import { requestSettings } from '../../../platform/settings.ts'
+import { snapshot } from '../../../platform/backup.ts'
+import type { Service } from './connect.ts'
 
 const site = 'https://www.example.org',
   route = '/api/admin/cloudflare'
@@ -47,6 +47,7 @@ async function fixture(t: TestContext, overrides: Settings = {}, d1?: D1Database
     BETTER_AUTH_SECRET: randomUUID() + randomUUID(),
     ADMIN_EMAIL: owner,
     TENON_SETTINGS_ENABLED: 'true',
+    TENON_CLOUDFLARE_ADMIN: 'true',
     TENON_SETTINGS_KEY: (randomUUID() + randomUUID()).replaceAll('-', ''),
     CLOUDFLARE_OAUTH_CLIENT_ID: 'synthetic-client',
     CLOUDFLARE_OAUTH_CLIENT_SECRET: randomUUID(),
@@ -226,6 +227,20 @@ async function fixture(t: TestContext, overrides: Settings = {}, d1?: D1Database
     s3,
   }
 }
+
+test('默认不开启授权面板，所有者仍可使用常规设置和环境提供的发信配置', async t => {
+  const { db, env, call, submit, calls } = await fixture(t, {
+    TENON_CLOUDFLARE_ADMIN: undefined, RESEND_API_KEY:randomUUID(), EMAIL_FROM:sender,
+  })
+  const state = await json(call('/api/state'))
+  assert.equal(state.admin.settings.cloudflare, false)
+  assert.ok(state.admin.settings.fields.length)
+  assert.equal((await call(route)).status, 403)
+  assert.equal((await call(route + '-r2/callback')).status, 403)
+  assert.equal((await submit('email','start',{password})).status, 403)
+  assert.equal((await requestSettings(db, env)).EMAIL_FROM, sender)
+  assert.deepEqual(calls, [])
+})
 
 test('Cloudflare 连接仅允许站点所有者，状态和回调绑定当前登录会话，拒绝改写、跨会话与重放', async (t) => {
   const { db, env, session, register, call, start, submit, tokens } = await fixture(t)
@@ -453,6 +468,12 @@ test('部署凭据覆盖数据库连接，站点密钥不匹配或旧凭据回�
   assert.equal(calls.length, 0)
   await json(submit('r2', 'manual', { ...bucket, password }))
   const { version } = (await summary()).r2.connection
+  const off = { ...env, TENON_CLOUDFLARE_ADMIN:'false' }
+  const disabled = await requestSettings(db, off)
+  assert.equal(disabled.CLOUDFLARE_EMAIL_API_TOKEN, undefined)
+  assert.equal(disabled.testR2, undefined)
+  assert.equal((await call(route, action, {}, createApi(db, off))).status, 403)
+  assert.equal((await requestSettings(db, env)).CLOUDFLARE_EMAIL_API_TOKEN, email.api_token)
   await json(submit('r2', 'test', { version, password }))
   assert.deepEqual(calls, ['S3 PUT', 'S3 GET', 'S3 DELETE'])
 })

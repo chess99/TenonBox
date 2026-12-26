@@ -25,6 +25,7 @@ export type Settings = import('./media-s3.ts').MediaS3Config & ProviderEnv & {
   fileReadChecks?: Partial<Record<'blog'|'tickets'|'avatars',()=>Promise<void>>>
   CLOUDFLARE_OAUTH_CLIENT_ID?: string; CLOUDFLARE_OAUTH_CLIENT_SECRET?: string
   CLOUDFLARE_OAUTH_AUTH_METHOD?: string; CLOUDFLARE_EMAIL_SCOPES?: string; CLOUDFLARE_R2_SCOPES?: string
+  TENON_CLOUDFLARE_ADMIN?: string
   TENON_CLOUDFLARE_CONNECT_URL?: string
   CLOUDFLARE_EMAIL_ACCOUNT_ID?: string; CLOUDFLARE_EMAIL_API_TOKEN?: string
   cloudflareAccess?: (service: 'email' | 'r2') => Promise<string>

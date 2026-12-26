@@ -1,7 +1,7 @@
 import { AwsClient } from 'aws4fetch'
-import { check, type Settings } from './model.ts'
-import { uid, imageLimit, imageMime, type ObjectStore } from './media-files.ts'
-import { cloudflareBucketDomains, cloudflareR2Request } from './cloudflare-resources.ts'
+import { check, type Settings } from '../../../platform/model.ts'
+import { uid, imageLimit, imageMime, type ObjectStore } from '../../../platform/media-files.ts'
+import { cloudflareBucketDomains, cloudflareR2Request } from './resources.ts'
 
 export type Bucket = {
   accountId: string

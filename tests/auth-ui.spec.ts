@@ -468,11 +468,13 @@ test('所有者可核对验证码登录状态、未接通发信时的提示与�
   let enabled=true
   await stateAs(page,state=>({
     ...state,sandbox:false,accountMail:'unavailable',emailOtpEnabled:false,
-    admin:{...state.admin,settings:{fields:[{id:'EMAIL_OTP_ENABLED',source:'database',configured:true,
+    admin:{...state.admin,settings:{cloudflare:false,fields:[{id:'EMAIL_OTP_ENABLED',source:'database',configured:true,
       service:'Email OTP',label:'Enabled (true/false)',enabled}]}},
   }))
-  const connection=(service:string)=>({service,callback:'https://example.org',locked:true})
-  await page.route('**/api/admin/cloudflare',route=>route.fulfill({json:{email:connection('email'),r2:connection('r2')}}))
+  const managed: string[] = []
+  page.on('request', req => {
+    if (/CloudflareSettings|\/api\/admin\/cloudflare/.test(req.url())) managed.push(req.url())
+  })
   await page.route('**/api/admin/settings',async route=>{
     expect(route.request().postDataJSON()).toEqual({id:'EMAIL_OTP_ENABLED',password:'test-password',value:'false'})
     enabled=false
@@ -491,4 +493,6 @@ test('所有者可核对验证码登录状态、未接通发信时的提示与�
   await expect(dialog).toBeHidden()
   await expect(page.getByText('已关闭',{exact:true})).toBeVisible()
   await expect(page.getByText('请先配置发信服务。')).not.toBeVisible()
+  await expect(page.getByRole('region',{name:'Cloudflare Email'})).toHaveCount(0)
+  expect(managed).toEqual([])
 })

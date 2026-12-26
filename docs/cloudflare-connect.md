@@ -4,6 +4,10 @@
 
 ## 准备
 
+授权面板默认关闭。要让站点所有者在后台连接资源，请同时设置 `TENON_SETTINGS_ENABLED=true` 和 `TENON_CLOUDFLARE_ADMIN=true`。通过部署平台配置的 D1、R2、Email 绑定、Cloudflare Email REST 凭据和 Resend 都可以独立使用。
+
+关闭 `TENON_CLOUDFLARE_ADMIN` 会隐藏面板、拒绝管理和回调请求，并停止使用数据库里的 Cloudflare 授权。已保存的密文仍会保留。永久停用前请先迁移已有文件、安排替代发信通道，在面板断开连接，并在 Cloudflare 核实授权已经撤销。
+
 按[凭据管理](settings.md)设置 HTTPS 站点地址、已验证的所有者邮箱、账户密码和加密主密钥。只有已设置密码的站点所有者能打开此页。登录与发信配置应保留可恢复的部署方案，以免邮件不可用时失去后台访问权限。
 
 ### 使用自有 OAuth 客户端

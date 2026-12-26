@@ -18,7 +18,7 @@ function sources(root) {
     }
   }
   for (const dir of readdirSync(join(root,'src'), {withFileTypes:true})) {
-    if (dir.isDirectory() && ['platform','providers','modules','domain'].includes(dir.name))
+    if (dir.isDirectory() && ['platform','providers','modules','domain','integrations'].includes(dir.name))
       visit(join(root,'src',dir.name))
   }
   return files

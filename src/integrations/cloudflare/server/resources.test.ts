@@ -8,9 +8,9 @@ import {
   listCloudflareBuckets,
   listCloudflareSenders,
   listCloudflareZones,
-} from './cloudflare-resources.ts'
-import { HttpError } from './storage.ts'
-import { accountMail, sendMail } from './account-mail.ts'
+} from './resources.ts'
+import { HttpError } from '../../../platform/storage.ts'
+import { accountMail, sendMail } from '../../../platform/account-mail.ts'
 
 const account = 'a'.repeat(32),
   zone = 'b'.repeat(32),

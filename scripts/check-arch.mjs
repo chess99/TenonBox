@@ -58,8 +58,8 @@ for (const [name, spec] of Object.entries(modules)) {
   for (const route of spec.routes) routeOwners.set(routePath(route), name)
 }
 const ownerOf = file => moduleFolder(file) ?? routeOwners.get(file)
-const moduleServer = path => /^src\/modules\/[^/]+\/(?:platform|providers?|config|store|search|migrations?|schema|server)(?:[./]|$)/.test(path)
-const moduleUi = path => /^src\/modules\/[^/]+\/(?:ui\/|.*\.tsx$)/.test(path)
+const moduleServer = path => /^src\/integrations\/[^/]+\/server\//.test(path) || /^src\/modules\/[^/]+\/(?:platform|providers?|config|store|search|migrations?|schema|server)(?:[./]|$)/.test(path)
+const moduleUi = path => /^src\/integrations\/[^/]+\/ui\//.test(path) || /^src\/modules\/[^/]+\/(?:ui\/|.*\.tsx$)/.test(path)
 const contract = path => /^src\/(?:modules\/[^/]+\/)?contracts\//.test(path)
 
 const parsed = new Map()

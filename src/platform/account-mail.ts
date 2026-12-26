@@ -1,6 +1,6 @@
 import { configuredOrigin } from '../contracts/site-origin.ts'
 import { product } from '../product.ts'
-import { sendCloudflareEmail, validCloudflareId, validCloudflareToken } from './cloudflare-resources.ts'
+import { sendCloudflareEmail, validCloudflareId, validCloudflareToken } from '../integrations/cloudflare/server/client.ts'
 import { sandbox, type Settings } from './model.ts'
 
 const controls = /[\u0000-\u001f\u007f]/

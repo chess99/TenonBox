@@ -1,11 +1,12 @@
-import { CloudflareSettings } from './CloudflareSettings'
 import { Badge } from '../components/ui/feedback'
 import { Input } from '../components/ui/input'
 import { adminStyle as ui, AdminButton, AdminDialog, AdminSelect } from '../components/blocks/admin-controls'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { AdminList, Table } from './AdminList'
 import { Send, useUi, values } from './common'
+
+const CloudflareSettings = lazy(() => import('../integrations/cloudflare/ui/CloudflareSettings'))
 
 export function SiteSettings() {
   const {
@@ -45,7 +46,7 @@ export function SiteSettings() {
           'Environment variables are managed by your deployment. Changing other settings requires your account password.',
         )}
       </p>
-      <CloudflareSettings />
+      {admin?.settings?.cloudflare && <Suspense fallback={null}><CloudflareSettings /></Suspense>}
       {fieldsHaveOAuth && <div className={ui.note}>
         <p>{t('Google 和 GitHub 分别需要客户端 ID 与密钥。设置不回显已有值。Google 一键登录默认关闭，只有 Google 配置齐全时才会显示。','Google and GitHub each require a client ID and a secret. Existing values are never shown. One Tap is off by default and appears only when Google is fully configured.')}</p>
         <p>{t('在各渠道登记本站公开身份服务域名下的回调地址：','Register these callback paths on your public identity origin with the respective provider:')} <code>/api/identity/callback/google</code> · <code>/api/identity/callback/github</code></p>

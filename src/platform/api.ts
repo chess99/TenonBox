@@ -13,8 +13,7 @@ import { services as serviceStatus } from './admin.ts'
 import { recordPublicEvent, saveChoices } from './acquisition.ts'
 import { auth, sessionDigest, sessionUser } from './auth.ts'
 import { check, context, requestOrigin, object, record, sandbox, throttle, type Settings } from './model.ts'
-import { requestSettings, settingsEnabled, changeSetting, probeSettingDraft } from './settings.ts'
-import { cloudflareAdmin } from './cloudflare-admin.ts'
+import { cloudflareAdminEnabled, requestSettings, settingsEnabled, changeSetting, probeSettingDraft } from './settings.ts'
 import { readPresentation, siteEditor } from './site-presentation.ts'
 import { channels, flush } from './outbox.ts'
 import { otpLimitId, OtpRetry } from './identity/otp.ts'
@@ -35,6 +34,12 @@ export { isolated }
 // secret URLs in jobs. Scheduled retries independently reload the latest credentials.
 function destinations(db:RelationalDb,env:Settings):RelationalDb {
   return db.policy ? {...db,policy:{...db.policy,channels:channels(env)}} : db
+}
+
+async function cloudflareSettings(store: RelationalDb, env: Settings, req: Request, input?: Record<string, unknown>) {
+  check(cloudflareAdminEnabled(env), '未开放凭据管理', 403)
+  const { cloudflareAdmin } = await import('../integrations/cloudflare/server/admin.ts')
+  return cloudflareAdmin(store, env, req, input)
 }
 
 async function handle(store: RelationalDb, env: Settings, req: Request, address: string, files:FileStores, defer?: (job: Promise<void>) => void): Promise<Response> {
@@ -81,7 +86,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
       return social(destinations(store,effective),effective,req,(start || callback)![1] as 'google'|'github',!!callback)
     }
     if (path === '/api/admin/cloudflare' || /^\/api\/admin\/cloudflare-(email|r2)\/callback$/.test(path))
-      return cloudflareAdmin(store, deployment, req)
+      return cloudflareSettings(store, deployment, req)
     if (path === '/api/admin/invitations') return Response.json(await adminInvitations(store,req,'list'))
     if (path==='/ads.txt') {
       const {adsenseId}=await readPresentation(store)
@@ -188,7 +193,7 @@ async function handle(store: RelationalDb, env: Settings, req: Request, address:
     check(sandbox(env) || url.protocol === 'https:', '需要 HTTPS', 403)
     return Response.json(await siteEditor(store, req, input))
   }
-  if (path === '/api/admin/cloudflare') return cloudflareAdmin(store, deployment, req, input)
+  if (path === '/api/admin/cloudflare') return cloudflareSettings(store, deployment, req, input)
   if (path === '/api/admin/settings/test') return Response.json(await probeSettingDraft(store,deployment,req,input))
   if (path === '/api/admin/settings') return Response.json(await changeSetting(store, deployment, req, input))
   if (identity) {

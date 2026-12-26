@@ -13,6 +13,7 @@
 | ADMIN_EMAIL | 生产站点所有者邮箱，验证后获得管理员权限 |
 | APP_URL | HTTPS 公开根地址，决定邮件、OAuth、支付回跳和同源校验 |
 | EMAIL_OTP_ENABLED | [邮箱验证码登录](identity.md)，生产环境默认关闭 |
+| TENON_CLOUDFLARE_ADMIN | 默认关闭。配合凭据管理开启 Cloudflare Email 和 R2 后台授权 |
 | CLOUDFLARE_OAUTH_CLIENT_ID、CLOUDFLARE_OAUTH_CLIENT_SECRET | [Cloudflare Email 和 R2 授权](cloudflare-connect.md) |
 | EMAIL_FROM、EMAIL_REPLY_TO、RESEND_API_KEY | 已验证的发件地址、可选回复地址（默认回退 `product.json` 的 `supportEmail`）与 Resend 密钥 |
 | BETTER_AUTH_SECRET、BETTER_AUTH_URL | 必需的正式签名密钥；可选的固定认证原点须与 APP_URL 同源 |
