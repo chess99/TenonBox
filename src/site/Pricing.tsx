@@ -36,7 +36,7 @@ export function Pricing() {
       </p>}
       <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border pt-7">
         <Link className="font-semibold text-accent-foreground hover:underline" to="/compress">{t('免费压缩图片','Compress an image for free')}</Link>
-        {user && <Link className="font-semibold hover:underline" to="/settings/billing">{t('管理订阅','Manage billing')}</Link>}
+        {user && <Link className="font-semibold hover:underline" to="/settings/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('管理订阅','Manage billing')}</Link>}
       </div>
     </main>
   )

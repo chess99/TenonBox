@@ -14,8 +14,9 @@ export function Footer() {
         Powered by TenonBox
       </a>}
     </div>
+    {enabled('support') && path !== '/settings/tickets' && <Link to="/settings/tickets">{t('联系客服','Support')}</Link>}
     {product.externalApp ? <>
-      {enabled('support') && <Link to="/settings/tickets">{t('联系客服','Support')}</Link>}
+      <Link to="/docs">{t('使用指南','Guide')}</Link>
       <a href={product.externalApp.privacy[en?1:0]}>{t('隐私政策','Privacy')}</a>
       <a href={product.externalApp.terms[en?1:0]}>{t('服务条款','Terms')}</a>
     </> : <><Link to="/help">{t('帮助中心','Help')}</Link>

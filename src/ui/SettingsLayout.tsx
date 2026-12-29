@@ -4,6 +4,7 @@ import { Button } from '../components/ui/button'
 import { ClientControls } from '../components/blocks/client-controls'
 import { titleStyle } from '../components/blocks/document-page'
 import { Link } from './navigation'
+import { canUseAgents } from '../product'
 import { uiModules } from './routes'
 import { Modal, useUi } from './common'
 
@@ -18,7 +19,9 @@ export function SettingsLayout({children, title, action}: {children: ReactNode; 
     ['/settings/security', t('登录与安全','Security'), ShieldCheck],
     ['/settings/inbox', t('通知', 'Inbox'), Bell],
   ]
-  const business = uiModules.flatMap(module => module.account ?? [])
+  const business = uiModules
+    .filter(module => module.feature !== 'agents' || canUseAgents(user))
+    .flatMap(module => module.account ?? [])
     .sort(([a],[b]) => a-b)
     .map(([,href,zh,en,icon]): Item => [href,t(zh,en),icon])
   const admin: Item[] = user?.role === 'admin' || permissions?.length
@@ -38,16 +41,16 @@ export function SettingsLayout({children, title, action}: {children: ReactNode; 
   </nav>
   return (
     <div className="mx-auto grid w-full max-w-[1200px] min-w-0 items-start gap-7 px-4 pt-6 pb-20 sm:px-7 md:grid-cols-[205px_minmax(0,1fr)] md:gap-10 md:pt-10">
-      <aside className="hidden md:sticky md:top-6 md:block">
+      <aside className="hidden md:sticky md:top-6 md:block md:max-h-[calc(100dvh-3rem)] md:overflow-y-auto">
         <p className="truncate px-3 pb-5 font-semibold">{user?.name}</p>
         {links}
       </aside>
-      <main className="grid min-w-0 gap-5">
-        <Button className="w-fit md:hidden" variant="outline" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-          {label}<ChevronDown aria-hidden />
-        </Button>
+      <main className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className={titleStyle}>{title}</h1>
+          <Button className="w-fit md:hidden" size="sm" variant="outline" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            {label}<ChevronDown aria-hidden />
+          </Button>
           {action}
         </div>
         <ClientControls>{children}</ClientControls>

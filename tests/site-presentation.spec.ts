@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { ensureAdmin, fit } from './e2e'
 import type { SiteEditor } from '../src/contracts/site-presentation'
+import { enabled } from '../src/product'
 
 test('site settings: bilingual edits, stale tab recovery, public SSR and visitor preference', async ({ page, browser, baseURL }) => {
   const errors: string[] = []
@@ -23,6 +24,9 @@ test('site settings: bilingual edits, stale tab recovery, public SSR and visitor
     await otherTab.goto('/zh/admin/presentation')
     await otherTab.setViewportSize({width:375,height:812})
     await expect(otherTab.getByLabel('站点名称')).toHaveValue(original.values.brand)
+    for (const [feature, label] of [['content','博客和案例'], ['showcase','项目目录'], ['ai','AI 对话页'], ['agents','API 控制台']]) {
+      await expect(otherTab.getByRole('switch',{name:label})).toHaveCount(enabled(feature) ? 1 : 0)
+    }
     await fit(otherTab)
     await page.getByLabel('Site name',{exact:true}).fill('Field Notes')
     await page.getByLabel('Chinese alias (optional)').fill('田间手记')

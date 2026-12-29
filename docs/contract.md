@@ -117,7 +117,7 @@ console.log(result.balance)
 
 启用 agents 模块后，在 **访问令牌** 页签发凭据，连接 `POST /api/mcp`。HTTP 与 stdio 均使用[官方 TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)。HTTP 使用 Bearer，客户端协商 JSON / SSE；无状态，不提供跨请求会话。stdio 使用项目内 `node cli/mcp-stdio.mjs`，仅从环境变量 `TENONBOX_SITE`（站点 HTTPS origin，本机允许 HTTP）和 `TENONBOX_TOKEN` 读取配置。它连接该站点的同一套权限与业务接口，不另开数据库。不要把密钥放入 URL、命令参数、代码或提示词中。
 
-- **个人令牌**受其持有者与已选择操作范围限制。**服务账户**由已验证的管理员网页会话签发，用于明确的站点任务，有独立账户编号、名称、期限和凭据。它不具有浏览器登录身份，只能选择站点明确允许委派的运营操作，不获得管理员的个人操作范围。赞助管理员禁用或丧失权限后不会继续享有原权限。
+- **个人令牌**受站点开关、持有者和已选操作限制。启用 `agents` 后默认仅供管理员使用，普通用户还需站点启用 `personalApiKeys`。**服务账户**由已验证的管理员网页会话签发，用于明确的站点任务，有独立账户编号、名称、期限和凭据。它不具有浏览器登录身份，只能选择站点明确允许委派的运营操作，不获得管理员的个人操作范围。赞助管理员禁用或丧失权限后不会继续享有原权限。
 - **轮换**要求账户当前凭据版本。账户编号、原期限及范围不变，旧密钥立即失效，轮换前待处理申请作废。只返还一次新密钥；相同幂等键重试只返回编号和版本，不返回密钥。撤销或到期的服务账户不能轮换复活。默认恢复备份时机器凭据也会被撤销。
 - **执行**：发现接口与每次调用分别校验当前权限。MCP 写工具参数显式声明必填 `idempotencyKey` 和可选布尔 `preview`，这些控制字段不会传入业务参数。HTTP 写入可用 `X-Preview: true` 预演；HTTP 或 stdio 均可设置 `tools/call.params._meta.preview = true`。提交时使用 `Idempotency-Key` 或 `_meta.idempotencyKey`；同一申请重试沿用原键。敏感操作只生成待审申请，必须由当前有权的人类在站内确认。
 - **交给 Agent 的指南**：本机或已部署站点均提供 `GET /api/agents/SKILL.md`，无需认证，内容不含连接凭据。已连接的 MCP 客户端也可通过 `resources/read` 读取 `tenonbox://guides/agent`。
@@ -152,3 +152,10 @@ console.log(result.balance)
 CLI 配置文件示例：`{"local":{"origin":"http://127.0.0.1:3000","tokenEnv":"TENONBOX_TOKEN_LOCAL"}}`。通过 `node cli/site-ops.mjs profiles.json local list` 查看实际权限；`call 操作名` 从标准输入读 JSON，对写操作只做预演，正式提交显式追加 `--commit 幂等键`。网络异常不重试，先核实原申请；待审操作仍由人员确认。
 
 服务主体有独立身份与 ID、不具备网页登录方式，其凭据绑定赞助管理员的状态与授权上限。管理界面只显示密钥前缀和最近鉴权时间（最多合并一分钟更新），不回读密钥。缺少独立身份的服务凭据须由已验证的原管理员轮换后才能使用。恢复归档默认撤销令牌。
+
+
+## 浏览器偏好与上传入口
+
+`GET /api/acquisition/preferences` 只返回当前浏览器的来源统计选择 `measure`、邀请记录选择 `referral` 和是否保存过偏好 `explicit`。响应禁止缓存。浏览器发送 GPC 时，统计始终关闭。保存使用同源表单 POST，提交 0 或 1 的 `measure` 和 `referral`，以及 `lang`。默认支持中英文，独立前台提供第三个隐私页地址时也接受 `ja`。第三方统计授权与这两项选择分开。
+
+浏览器会话的 `uploads` 提供 `avatars`、`tickets` 和 `blog` 三个布尔值，用于决定是否显示上传控件。上传接口仍会检查会话、模块、角色、文件和记录归属。

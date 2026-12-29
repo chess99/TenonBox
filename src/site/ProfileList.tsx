@@ -4,7 +4,7 @@ import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { useConfirmation } from '../components/ui/confirmation'
 import { enabled, product } from '../product'
-import { Retry, useRemote, useUi } from '../ui/common'
+import { Busy, Retry, useRemote, useUi } from '../ui/common'
 import { Link } from '../ui/navigation'
 import { profilePrice, type ImageProfile, type Output } from './profiles'
 
@@ -29,6 +29,7 @@ export function ProfileList({value, apply}: {value: Output; apply: (settings: Ou
     {!user ? <Link className="text-sm font-medium text-accent-foreground hover:underline" to="/sign-in" search={{callbackUrl:'/compress'}}>
       {t('登录后跨设备保存设置','Sign in to save settings across devices')}
     </Link> : <>
+      {!result.value && !result.error && <Busy/>}
       {result.error && <Retry error={result.error} reload={result.reload}/>}
       {result.value?.items.map(({id,name,format,quality,maxEdge}) =>
         <div className="flex min-w-0 items-center gap-2" key={id}>
@@ -56,7 +57,7 @@ export function ProfileList({value, apply}: {value: Output; apply: (settings: Ou
           notify(t('已保存预设','Profile saved'))
         })
       }}>
-        <Input aria-label={t('预设名称','Profile name')} placeholder={t('预设名称','Profile name')}
+        <Input autoFocus aria-label={t('预设名称','Profile name')} placeholder={t('预设名称','Profile name')}
           value={name} maxLength={40} onChange={event=>rename(event.target.value)} required disabled={busy}/>
         <p className="text-sm text-muted-foreground">{t('只保存参数，图片不会上传。','Only settings are saved. Images stay on your device.')}</p>
         <div className="flex flex-wrap gap-2">
@@ -65,7 +66,7 @@ export function ProfileList({value, apply}: {value: Output; apply: (settings: Ou
             : t('保存预设','Save profile')}</Button>
           <Button variant="ghost" disabled={busy} onClick={()=>expand(false)}>{t('取消','Cancel')}</Button>
         </div>
-      </form> : !result.value?.items.length && <p className="text-sm text-muted-foreground">{t('保存常用设置，下次一键应用。','Save a setup to use it again in one click.')}</p>}
+      </form> : result.value?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('保存常用设置，下次一键应用。','Save a setup to use it again in one click.')}</p>}
     </>}
   </section>
 }

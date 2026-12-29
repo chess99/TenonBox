@@ -258,6 +258,7 @@ test('跨页的资料与密码表单独立提交，重复点击不会发出第�
   })
   const profile = page.getByRole('button',{name:/\bSave$/})
   const password = page.getByRole('button',{name:'Update password',exact:true})
+  await expect(profile).toBeDisabled()
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('New name')
   await profile.click()
   try {
@@ -274,7 +275,10 @@ test('跨页的资料与密码表单独立提交，重复点击不会发出第�
     await page.getByRole('link',{name:'Profile',exact:true}).click()
     await expect(profile).toBeDisabled()
   } finally { release() }
-  await expect(profile).toBeEnabled()
   await expect(page.getByTitle('New name')).toBeVisible()
+  await expect(page.getByRole('textbox',{name:'Name',exact:true})).toHaveValue('New name')
+  await expect(profile).toBeDisabled()
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('Other name')
+  await expect(profile).toBeEnabled()
   expect(saves).toBe(1)
 })

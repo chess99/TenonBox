@@ -12,7 +12,7 @@ import { Button, buttonVariants } from '../ui/button'
 
 export function Header({ theme, toggle }: { theme: string; toggle: () => void }) {
   const {
-    state: { user, data, permissions, site },
+    state: { user, data, permissions, site, registration, uploads },
     t,
     en,
     path,
@@ -30,7 +30,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
       if (!ref.current?.contains(e.target as Node)) show(false)
     }
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && ref.current?.contains(document.activeElement)) { show(false); toggleRef.current?.focus() }
+      if (menu && e.key === 'Escape' && ref.current?.contains(document.activeElement)) { show(false); toggleRef.current?.focus() }
     }
     document.addEventListener('click', hide)
     document.addEventListener('keydown', esc)
@@ -38,12 +38,15 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
       document.removeEventListener('click', hide)
       document.removeEventListener('keydown', esc)
     }
-  }, [])
+  }, [menu])
+  const authPage = path === '/sign-in' || path === '/sign-up'
+  const signup = registration === 'invite' ? t('邀请注册', 'Join by invitation') : t('免费注册', 'Sign up')
+  const lifetimeOwner = product.lifetime && data.lifetimeOrder?.status === 'paid'
   const links = [
     ...navigation(t),
-    ['/docs', t('文档', 'Docs')],
+    ...(product.externalApp ? [['/help', t('帮助中心', 'Help')]] : [['/docs', t('文档', 'Docs')]]),
   ]
-    .filter(([href]) => (!product.externalApp || href!=='/docs') && surfaceVisible(href,site))
+    .filter(([href]) => (!lifetimeOwner || href !== '/pricing') && surfaceVisible(href,site))
     .map(([href, title]) => (
       product.externalApp && href==='/pricing'
         ? <a key={href} className="hover:text-accent-foreground" href={product.externalApp.pricing[en?1:0]}>{title}</a>
@@ -64,7 +67,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
       <div className="ml-auto flex shrink-0 items-center gap-3 max-[600px]:gap-2 [&_svg]:size-[17px] [&_svg]:shrink-0">
         <RouterLink className="inline-flex min-h-10 items-center gap-1 text-sm text-muted-foreground hover:text-accent-foreground"
           to={alternate} search={true} hash={true} resetScroll={false} hrefLang={en ? 'zh-CN' : 'en'} title={t('English', '简体中文')}>
-          <Globe2 />{t('EN', '中文')}
+          <Globe2 aria-hidden="true" className="max-[480px]:hidden" />{t('EN', '中文')}
         </RouterLink>
         <Button variant="ghost" size="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
           {theme === 'dark' ? <Sun /> : <Moon />}
@@ -78,42 +81,45 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
                   ? product.lifetime.name : t('免费版','Free')) : <><Coins />{data.balance}</>}
               </Link>
             )}
-            <Link to="/settings/inbox" className="inbox relative max-[600px]:hidden" title={t('通知', 'Inbox')}>
+            <Link to="/settings/inbox" className="inbox relative grid size-10 place-items-center rounded-control hover:bg-muted max-[600px]:hidden" title={t('通知', 'Inbox')}
+              aria-label={data.unread ? t('通知，有未读消息','Inbox, unread messages') : t('通知','Inbox')}>
               <Bell />
-              {data.unread && <b className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-mark"/>}
+              {data.unread && <b className="absolute top-1.5 right-1.5 size-2 rounded-full bg-mark"/>}
             </Link>
           </>
-        ) : (
+        ) : authPage ? null : (
           <>
             <Link to="/sign-in" search={after} className="whitespace-nowrap hover:text-accent-foreground">
               {t('登录', 'Log in')}
             </Link>
             <Link to="/sign-up" search={after} className={buttonVariants({variant:'secondary',size:'sm',className:'min-h-10 px-4 max-[600px]:hidden'})}>
-              {t('免费注册', 'Sign up')}
+              {signup}
             </Link>
           </>
         )}
-        <div ref={ref} className={user ? '' : 'min-[951px]:hidden'}>
+        <div ref={ref} className={user ? '' : 'min-[951px]:hidden'}
+          onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) show(false) }}>
           <button
             ref={toggleRef} aria-controls={menu ? "site-menu" : undefined} className="flex min-h-10 min-w-9 cursor-pointer items-center justify-center gap-2 rounded-control hover:bg-muted"
+            aria-label={user ? t('账户菜单，', 'Account menu, ') + user.name : t('菜单','Menu')}
             title={user?.name || t('菜单', 'Menu')}
             aria-expanded={menu}
             onClick={() => show(!menu)}
           >
             {user ? (
               <>
-                {user.avatarId?<img className="size-8 rounded-full object-cover" alt="" src={'/api/account/avatar/'+user.avatarId}/>:<b className="grid size-8 place-items-center rounded-full bg-foreground font-semibold text-card">{Array.from(user.name)[0].toUpperCase()}</b>}
+                {uploads?.avatars && user.avatarId?<img className="size-8 rounded-full object-cover" alt="" src={'/api/account/avatar/'+user.avatarId}/>:<b className="grid size-8 place-items-center rounded-full bg-foreground font-semibold text-card">{Array.from(user.name)[0].toUpperCase()}</b>}
                 <ChevronDown className="max-[600px]:hidden"/>
               </>
             ) : (
-              <Menu />
+              <Menu aria-hidden="true" />
             )}
           </button>
           {menu && (
-            <div id="site-menu" className="absolute top-full right-4 z-30 grid max-h-[80dvh] w-60 gap-1 overflow-auto rounded-card border border-border bg-popover p-3 shadow-paper [&_a]:rounded-md [&_a]:p-2 [&_a:hover]:bg-muted [&_hr]:my-1 [&_hr]:border-border [&_small]:break-all [&_small]:text-muted-foreground" onClick={() => show(false)}>
+            <div id="site-menu" className="absolute top-full right-4 z-30 grid max-h-[min(80dvh,calc(100dvh-var(--head)-1rem))] w-[min(17rem,92vw)] gap-1 overflow-auto rounded-card border border-border bg-popover p-3 shadow-paper [&_a]:rounded-md [&_a]:px-2 [&_a]:py-2.5 [&_a:hover]:bg-muted [&_hr]:my-1 [&_hr]:border-border [&_small]:break-all [&_small]:text-muted-foreground" onClick={() => show(false)}>
               {user && (
                 <>
-                  <strong>{user.name}</strong>
+                  <strong className="[overflow-wrap:anywhere]">{user.name}</strong>
                   <small>{user.email}</small>
                   <hr />
                 </>
@@ -121,18 +127,20 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
               <div className="grid min-[951px]:hidden">{links}</div>
               {user ? (
                 <>
+                  <Link to="/settings">{t('账户概览', 'Account overview')}</Link>
                   {enabled('ai') && <Link to="/studio">{t('作品库', 'Library')}</Link>}
                   {enabled('billing') && <Link to="/settings/billing">{product.lifetime ? t('会员与账单','Membership & billing') : t('账单与积分', 'Billing')}</Link>}
-                  <Link to="/settings">{t('账户概览', 'Account overview')}</Link>
                   <Link to="/settings/profile">{t('账户设置', 'Account settings')}</Link>
-                  <Link to="/settings/inbox">{t('通知', 'Inbox')}</Link>
+                  <Link to="/settings/inbox" className="flex items-center gap-2">{t('通知', 'Inbox')}
+                    {data.unread && <span className="rounded-full bg-accent px-2 text-xs font-semibold text-accent-foreground">{t('未读','Unread')}</span>}
+                  </Link>
                   {enabled('support') && <Link to="/settings/tickets">{t('支持工单', 'Support')}</Link>}
                   {(user.role === 'admin' || !!permissions?.length) && <Link to="/admin">{t('管理后台', 'Admin')}</Link>}
                   <hr />
                   <Button variant="ghost" className="justify-start"
                     onClick={() =>
                       run('auth/logout', {}, () => {
-                        for (const item of [
+                        try { for (const item of [
                           'draft',
                           'prompt-text',
                           'prompt-video',
@@ -142,6 +150,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
                           'chat-draft',
                         ])
                           sessionStorage.removeItem(item)
+                        } catch { /* 存储不可用时也要离开已退出的账户页。 */ }
                         if (product.externalApp) location.assign(product.externalApp.home[en?1:0])
                         else go('/')
                       })
@@ -151,8 +160,8 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
                     {t('退出登录', 'Log out')}
                   </Button>
                 </>
-              ) : (
-                <Link to="/sign-up" search={after}>{t('免费注册', 'Sign up')}</Link>
+              ) : authPage ? null : (
+                <Link to="/sign-up" search={after}>{signup}</Link>
               )}
             </div>
           )}

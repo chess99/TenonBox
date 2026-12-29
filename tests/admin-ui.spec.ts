@@ -35,6 +35,12 @@ test('管理导航、表格和筛选：桌面键盘及小屏', async ({ page, ba
     await page.keyboard.press('Enter')
     await page.getByRole('option',{name:'Paid',exact:true}).click()
     await expect(status).toContainText('Paid')
+    await page.getByRole('searchbox').fill('no-such-payment-for-this-filter')
+    await expect(page.getByRole('button',{name:'No matches. Clear filters'})).toBeVisible()
+    await expect(page.getByRole('button',{name:'Next page'})).toHaveCount(0)
+    await page.getByRole('button',{name:'No matches. Clear filters'}).click()
+    await expect(status).toContainText('All statuses')
+    await expect(page.getByRole('searchbox')).toHaveValue('')
   }
   await fit(page)
 })

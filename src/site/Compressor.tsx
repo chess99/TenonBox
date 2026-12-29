@@ -57,7 +57,6 @@ export function Compressor() {
 
   async function choose(file?: File) {
     const selection = ++sequence.current
-    setSource(undefined)
     setLoading(true)
     showError('')
     try {
@@ -137,7 +136,7 @@ export function Compressor() {
         </div> : <>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <strong className="min-w-24 flex-1 truncate" title={source.name}>{source.name}</strong>
-            <Button size="sm" variant="outline" onClick={pick}><ArrowLeftRight aria-hidden/>{t('更换','Replace')}</Button>
+            <Button size="sm" variant="outline" disabled={loading} onClick={pick}>{loading ? <Busy/> : <ArrowLeftRight aria-hidden/>}{t('更换','Replace')}</Button>
             <Button size="icon" variant="ghost" title={t('移除图片','Remove image')} onClick={()=>{
               sequence.current++
               setLoading(false)

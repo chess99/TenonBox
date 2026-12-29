@@ -1,13 +1,11 @@
 import { authSearch } from '../auth-return'
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useRouter } from '@tanstack/react-router'
-import { Link, useNavigate } from './navigation'
+import { useNavigate } from './navigation'
 import { Toast } from '../components/ui/toast'
 import { Header } from '../components/blocks/navigation'
 import '../styles/globals.css'
 import { unprefixed } from '../locale'
-import { surfaceVisible } from '../contracts/site-presentation'
-import { enabled } from '../product'
 import { uiModules } from './routes'
 import type { Order } from '../modules/billing/ui/orders'
 import type { PostsPage } from '../modules/content/domain/model'
@@ -173,9 +171,6 @@ export function TenonShell({ initialChinese, initialState: state, initialPosts, 
       {state.site.notice && <aside className="border-b border-border bg-muted px-4 py-2.5 text-center text-foreground [overflow-wrap:anywhere]" aria-label={t('站点公告', 'Site notice')}>{en ? state.site.notice.en : state.site.notice.zh}</aside>}
       <div id="page-content" tabIndex={-1}><Suspense fallback={<Busy />}>{children}</Suspense></div>
       <Footer />
-      {enabled('support') && surfaceVisible('/settings/tickets',state.site) && state.user && !path.startsWith('/settings') && !path.startsWith('/admin') && path !== '/chat' && <Link
-        className="fixed bottom-4 right-4 z-20 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-accent-foreground shadow-md focus-visible:outline-2 focus-visible:outline-mark"
-        to="/settings/tickets" hash="new-ticket">{t('提交工单','Open support ticket')}</Link>}
       {Checkout && checkout && state.user && (
         <Suspense fallback={<Busy />}><Checkout key={checkout.id} id={checkout.id} initial={checkout.order} /></Suspense>
       )}

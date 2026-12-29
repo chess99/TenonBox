@@ -24,7 +24,7 @@ export function authReturn(raw: string | null | undefined): string | undefined {
 
 export function authSearch(path: string, search = '') {
   const params = new URLSearchParams(search)
-  const target = ['/sign-in', '/sign-up'].includes(path)
+  const target = ['/sign-in', '/sign-up', '/forgot-password'].includes(path)
     ? authReturn(params.get('callbackUrl') ?? params.get('redirect'))
     : authReturn(path + search)
   return target && target !== '/' ? { callbackUrl: target } : {}

@@ -347,6 +347,15 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   t.after(()=>db.close())
   const owner=await register(),buyer=await register(other)
   const userId=buyer.user.id
+  const { permissions } = await (await execute('state',undefined,owner.headers)).json()
+  assert.ok(permissions.includes('billing.orders'))
+  for (const name of ['billing.creditLedger','billing.subscriptions']) {
+    assert.ok(!permissions.includes(name))
+    assert.equal((await execute('actions/role.save',{name,scopes:[name]},owner.headers)).status,400)
+  }
+  const services = await (await execute('admin/services',undefined,owner.headers)).json()
+  assert.ok(services.some((service:{id:string}) => service.id === 'creem'))
+  assert.ok(!services.some((service:{id:string}) => service.id === 'stripe'))
   const see=async()=>(await execute('access',undefined,buyer.headers)).json()
   const call=async(name:string,input:object,h=buyer.headers)=>{
     const response=await execute('actions/'+name,input,h)

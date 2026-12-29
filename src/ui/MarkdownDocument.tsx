@@ -6,7 +6,8 @@ import { useUi } from './common'
 import { DocumentPage, documentPanel } from '../components/blocks/document-page'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
-import { enabled } from '../product'
+import { canUseAgents, enabled, product } from '../product'
+import { surfaceVisible } from '../contracts/site-presentation'
 import docsEn from '../documents/docs.en.md?raw'
 import docsZh from '../documents/docs.zh.md?raw'
 import termsEn from '../documents/terms.en.md?raw'
@@ -21,7 +22,7 @@ const documents:Record<string,readonly [string,string]>={
 }
 const routes=['/docs','/privacy','/terms','/changelog']
 const anchor=(heading:string)=>heading.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'')
-function parse(raw:string){
+function parse(raw:string, available:(feature:string) => boolean){
   const clean=raw.trim(), [title,...lines]=clean.split(/\r?\n/)
   // Top-level sections are H2 headings; optional module comments must begin a section.
   const result: {id:string;title:string;body:string}[]=[]
@@ -41,7 +42,7 @@ function parse(raw:string){
   }
   const sections=result.filter(section=>{
     const feature=/^\s*<!-- module: ([\w-]+) -->/.exec(section.body)?.[1]
-    return !feature||enabled(feature)
+    return !feature||available(feature)
   }).map(section=>({...section,body:section.body.replace(/^\s*<!-- module: [\w-]+ -->/,'').trim()}))
   return {title:title.replace(/^#\s+/,''),sections}
 }
@@ -75,8 +76,15 @@ function Preferences() {
 }
 
 export function MarkdownDocument(){
-  const {t,en,path}=useUi(),raw=(documents[path]??documents['/docs'])[Number(en)]
-  const {title,sections}=useMemo(()=>parse(raw),[raw]),[query,search]=useState('')
+  const {t,en,path,state:{user,site}}=useUi(),raw=(documents[path]??documents['/docs'])[Number(en)]
+  const {title,sections}=useMemo(()=>parse(raw, feature => {
+    if (feature === 'agents') return canUseAgents(user) && surfaceVisible('/api-explorer', site)
+    if (feature === 'content' && !site.journalVisible || feature === 'showcase' && !site.showcaseVisible) return false
+    if (feature === 'chat') return enabled('ai') && site.chatVisible
+    if (feature === 'credits') return enabled('billing') && !product.lifetime
+    return enabled(feature)
+  }),[raw,user,site])
+  const [query,search]=useState('')
   const terms=query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const found=sections.filter(x=>terms.every(term=>(x.title+' '+x.body).toLowerCase().includes(term)))
   const labels=[t('文档','Docs'),t('隐私','Privacy'),t('约定','Terms'),t('更新日志','Changelog')]
@@ -96,7 +104,10 @@ export function MarkdownDocument(){
       </aside>
       <article className={documentPanel}>
         {path==='/privacy'&&<Preferences/>}
-        {!found.length&&<p role="status">{t('没有匹配的章节。','No matching sections.')}</p>}
+        {!found.length&&<div className="grid justify-items-start gap-2">
+          <p role="status">{t('没有匹配的章节。','No matching sections.')}</p>
+          <Button variant="outline" onClick={() => search('')}>{t('清除搜索','Clear search')}</Button>
+        </div>}
         {found.map(({id,title,body})=><section key={id} className="grid gap-2">
           <h2 id={id} className="scroll-mt-24 text-xl font-bold tracking-tight">{title}</h2>
           <div className="max-w-[80ch] min-w-0 space-y-3 leading-[1.85] text-muted-foreground [&_ul]:list-disc [&_ol]:list-decimal [&_ol]:ps-6 [&_ul]:ps-6 [&_pre]:overflow-x-auto">

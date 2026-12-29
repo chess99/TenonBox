@@ -15,11 +15,19 @@ Open the [blog](/blog) to browse articles by category. Editors use the editorial
 
 ## Creative studio
 <!-- module: ai -->
-Describe your project in the [studio](/create) or start a [conversation](/chat). Once a task completes, open its result in your [library](/studio) to use or download it.
+Describe your project in the [studio](/create). Once a task completes, open its result in your [library](/studio) to use or download it.
+
+## Chat
+<!-- module: chat -->
+Start or resume a [conversation](/chat).
 
 ## Billing
 <!-- module: billing -->
-Review plans on the [pricing page](/pricing). Check your [subscription](/settings/billing), [orders](/settings/payments) and [credit history](/settings/credits).
+Review plans on the [pricing page](/pricing). Check your [membership](/settings/billing) and [orders](/settings/payments).
+
+## Credits
+<!-- module: credits -->
+See your balance and [credit history](/settings/credits).
 
 ## API and automation
 <!-- module: agents -->

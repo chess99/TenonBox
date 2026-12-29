@@ -15,11 +15,19 @@
 
 ## 创作台
 <!-- module: ai -->
-在[创作台](/create)描述你的项目，或开启[对话](/chat)。任务完成后可在[作品库](/studio)查看和下载结果。
+在[创作台](/create)描述你的项目。任务完成后可在[作品库](/studio)查看和下载结果。
 
-## 账单与积分
+## 对话
+<!-- module: chat -->
+在[对话](/chat)中提问或继续上次的对话。
+
+## 会员与账单
 <!-- module: billing -->
-在[定价页](/pricing)查看方案，进入账户核对[订阅状态](/settings/billing)、[订单记录](/settings/payments)或[积分明细](/settings/credits)。
+在[定价页](/pricing)查看方案，进入账户核对[会员状态](/settings/billing)或[订单记录](/settings/payments)。
+
+## 积分
+<!-- module: credits -->
+在[积分明细](/settings/credits)查看余额与每次变动。
 
 ## API 与自动化
 <!-- module: agents -->

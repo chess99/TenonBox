@@ -20,7 +20,7 @@ try {
     cpSync(path, join(cwd, path), {recursive:true})
   symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'), 'junction')
   writeFileSync(join(cwd,'src/product.json'), JSON.stringify({
-    brand:'TenonBox', brandZh:'榫盒', features:allModules,
+    brand:'TenonBox', brandZh:'榫盒', features:allModules, personalApiKeys:true,
   }))
   for (const command of ['check:arch','test','build','build:worker','test:e2e']) run(npm,'run',command)
   run('--import','tsx','--test','tests/mcp-transports.mjs')

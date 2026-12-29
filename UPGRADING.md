@@ -8,6 +8,10 @@
 
 从候选版更新的站点如果使用了后台 Cloudflare 连接，请在切换前按[授权指南](docs/cloudflare-connect.md)配置专用开关。独立前台改为读取 [AccessSnapshot](src/modules/billing/contracts/access.ts) 中的 `checkouts` 数组和 `entitlement`。收银台回跳只接受配置中的本站路径。
 
+## 访问令牌的默认范围
+
+应用新版页面可见性规则时，已启用 `agents` 的站点默认仅允许管理员使用令牌。若站点提供个人 API，包括由运营人员使用的个人凭据，请在升级时同时将 `src/product.json` 的 `personalApiKeys` 设为 `true`，再用测试账户核对签发、使用和撤销。未开启此选项时，非管理员的现有令牌和待审批请求会停止工作。无需迁移数据库。
+
 ## 选择修复
 
 首次设置上游时，先用 `git remote -v` 核对远程仓库。直接克隆原仓库且还没有自己远端时，可把现有 `origin` 改名为 `upstream`，再添加自己的 `origin`。已 Fork 或使用 GitHub Template 的项目可以直接添加 `upstream`。
