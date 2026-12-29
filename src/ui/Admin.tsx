@@ -4,7 +4,7 @@ import { adminNavigation, adminPath } from './admin-navigation'
 import { Suspense, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from './navigation'
 import { MissingPage } from './Content'
-import { useLocation } from '@tanstack/react-router'
+import { useHydrated, useLocation } from '@tanstack/react-router'
 import { ClientControls } from '../components/blocks/client-controls'
 import {
   ArrowRight,
@@ -279,6 +279,7 @@ export function Admin() {
   const navigate = useNavigate()
   const {sandbox,admin} = state
   const initial = useLocation({ select: location => new URLSearchParams(location.searchStr).get('status') ?? undefined })
+  const ready = useHydrated()
   const [menu, show] = useState(false),
     [loading, spin] = useState(false)
   const {groups,target} = adminNavigation(state, path, t)
@@ -346,7 +347,7 @@ export function Admin() {
       <main className="mx-auto w-full max-w-[1320px] min-w-0 px-[clamp(24px,4vw,60px)] pt-8 pb-16 max-[680px]:px-3 max-[680px]:pt-5">
         <div className="mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className={ui.group}>
-            <AdminButton variant="outline" size="icon" className="min-[871px]:hidden" aria-haspopup="dialog" aria-expanded={menu} aria-label={t('打开管理导航', 'Open admin menu')} onClick={() => show(true)}>
+            <AdminButton variant="outline" size="icon" className="min-[871px]:hidden" disabled={!ready} aria-haspopup="dialog" aria-expanded={menu} aria-label={t('打开管理导航', 'Open admin menu')} onClick={() => show(true)}>
               <PanelLeft />
             </AdminButton>
             <div>
@@ -358,7 +359,7 @@ export function Admin() {
             </div>
           </div>
           <AdminButton
-            disabled={loading}
+            disabled={!ready || loading}
             aria-busy={loading}
             onClick={async () => {
               spin(true)

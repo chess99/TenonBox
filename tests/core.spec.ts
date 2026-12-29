@@ -27,6 +27,11 @@ test('普通用户注册、重新登录、公共页面和移动端偏好设置',
     await expect(page.locator('h1').first()).toBeVisible()
     await fit(page)
   }
+  const menu = page.getByRole('button',{name:'账户导航'})
+  await menu.click()
+  await expect(page.getByRole('dialog').getByRole('link',{name:'个人资料'})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
   await expect(page.getByText(email,{exact:true})).toBeVisible()
   await page.getByTitle('切换主题').click()
   await page.getByTitle('English').click()

@@ -48,10 +48,12 @@ export function SettingsLayout({children, title, action}: {children: ReactNode; 
       <main className="grid min-w-0 gap-5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className={titleStyle}>{title}</h1>
-          <Button className="w-fit md:hidden" size="sm" variant="outline" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-            {label}<ChevronDown aria-hidden />
-          </Button>
-          {action}
+          <ClientControls>
+            <Button className="w-fit md:hidden" size="sm" variant="outline" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              {label}<ChevronDown aria-hidden />
+            </Button>
+            {action}
+          </ClientControls>
         </div>
         <ClientControls>{children}</ClientControls>
       </main>

@@ -2,7 +2,7 @@ import { authSearch } from '../../auth-return'
 import { surfaceVisible } from '../../contracts/site-presentation'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from '../../ui/navigation'
-import { Link as RouterLink, useLocation } from '@tanstack/react-router'
+import { Link as RouterLink, useHydrated, useLocation } from '@tanstack/react-router'
 import { Bell, ChevronDown, Coins, Globe2, LogOut, Menu, Moon, Sun } from 'lucide-react'
 import { enabled, product } from '../../product'
 import { localized, unprefixed } from '../../locale'
@@ -21,6 +21,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
   } = useUi()
   const alternate = useLocation({ select: location => localized(unprefixed(location.pathname), en) })
   const after = authSearch(path, useLocation({select: location => location.searchStr}))
+  const ready = useHydrated()
   const [menu, show] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -69,7 +70,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
           to={alternate} search={true} hash={true} resetScroll={false} hrefLang={en ? 'zh-CN' : 'en'} title={t('English', '简体中文')}>
           <Globe2 aria-hidden="true" className="max-[480px]:hidden" />{t('EN', '中文')}
         </RouterLink>
-        <Button variant="ghost" size="icon" onClick={toggle} title={t('切换主题', 'Toggle theme')}>
+        <Button variant="ghost" size="icon" disabled={!ready} onClick={toggle} title={t('切换主题', 'Toggle theme')}>
           {theme === 'dark' ? <Sun /> : <Moon />}
         </Button>
         <i aria-hidden="true" className="h-4 w-px bg-border max-[600px]:hidden"/>
@@ -100,7 +101,7 @@ export function Header({ theme, toggle }: { theme: string; toggle: () => void })
         <div ref={ref} className={user ? '' : 'min-[951px]:hidden'}
           onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) show(false) }}>
           <button
-            ref={toggleRef} aria-controls={menu ? "site-menu" : undefined} className="flex min-h-10 min-w-9 cursor-pointer items-center justify-center gap-2 rounded-control hover:bg-muted"
+            ref={toggleRef} disabled={!ready} aria-controls={menu ? "site-menu" : undefined} className="flex min-h-10 min-w-9 cursor-pointer items-center justify-center gap-2 rounded-control hover:bg-muted"
             aria-label={user ? t('账户菜单，', 'Account menu, ') + user.name : t('菜单','Menu')}
             title={user?.name || t('菜单', 'Menu')}
             aria-expanded={menu}
