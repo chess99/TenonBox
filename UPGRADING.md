@@ -8,6 +8,14 @@
 
 从候选版更新的站点如果使用了后台 Cloudflare 连接，请在切换前按[授权指南](docs/cloudflare-connect.md)配置专用开关。独立前台改为读取 [AccessSnapshot](src/modules/billing/contracts/access.ts) 中的 `checkouts` 数组和 `entitlement`。收银台回跳只接受配置中的本站路径。
 
+## 永久会员赠送
+
+计费模块升级到 `billing.v2`，允许永久赠送的 `memberships.expires_at` 为空。所有使用旧版表结构的站点都需要先迁移，即使当前未销售买断商品。旧会员记录的期限保持不变。
+
+Node 按下方数据库变更流程运行 `npm run db -- migrate`。已有 `billing.v1` 的 D1 站点用 `npm run db -- d1-upgrade billing 2 migrations/0002_lifetime_gifts.sql` 生成增量 SQL，文件序号按本站历史调整。新库直接使用当前建库脚本。SQLite 和 D1 会重建会员表，迁移前请备份并检查自定义索引和触发器。首次永久赠送前先核对所有读写实例均已升级，旧版应用无法识别无到期日的赠送。
+
+独立前台以 `entitlement === 'lifetime'` 判断永久权益。赠送会员可以没有订单，`membership.expiresAt` 为空时不显示日期。接口示例见[兑换和赠送](docs/commerce.md#兑换和赠送)。
+
 ## 访问令牌的默认范围
 
 应用新版页面可见性规则时，已启用 `agents` 的站点默认仅允许管理员使用令牌。若站点提供个人 API，包括由运营人员使用的个人凭据，请在升级时同时将 `src/product.json` 的 `personalApiKeys` 设为 `true`，再用测试账户核对签发、使用和撤销。未开启此选项时，非管理员的现有令牌和待审批请求会停止工作。无需迁移数据库。

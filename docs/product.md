@@ -161,7 +161,7 @@
 }
 ```
 
-- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。人民币价格可在 `lifetime.cnyPrice` 设置，单位为分。部署环境提供 `CNY_PRICES` 时以该映射为准，空对象关闭人民币报价。`regular`、`cnyRegular` 分别表示美元和人民币原价，供页面划线展示。永久权益以此商品的已付订单为准。赠送、会员码和试用使用独立的到期日，不生成积分。买断站不要启用依赖积分消费的 AI 功能。
+- `lifetime` 适用于全新单商品站。商品编号是长期权益标识，上线后不改。首次初始化按美元分写入，后续在后台改名、调价或下架。只对在售新订单生效。人民币价格可在 `lifetime.cnyPrice` 设置，单位为分。部署环境提供 `CNY_PRICES` 时以该映射为准，空对象关闭人民币报价。`regular`、`cnyRegular` 分别表示美元和人民币原价，供页面划线展示。已付订单和[永久赠送](commerce.md#兑换和赠送)均可开通永久权益。限时赠送、会员码和试用各有到期日。买断站不生成积分，不要启用依赖积分消费的 AI 功能。
 - `paymentChannels` 限制新订单的收款渠道。保留旧渠道凭据以核验迟到的回调、查询与退款。独立前台用 `GET /api/access` 获取本人权益、订单、公开报价、公告和登录能力。可通过 `import type` 引用 [AccessSnapshot](../src/modules/billing/contracts/access.ts)。`entitlement` 分为 `free`、`trial`、`member` 和 `lifetime`。临时权益到期时重新获取快照。停卖时 `salesPaused` 为真，新单渠道 `checkouts` 为空，已有订单和会员记录仍可查询。
 - 新购用服务端展示的 `plan` 向 `POST /api/actions/billing.checkout` 提交 `planId`、`expectedPrice`、`expectedCredits` 和 `expectedCnyPrice`（无报价时传 0）。携带 `Idempotency-Key`，同一次重试沿用原键。价格冲突时刷新报价并重新确认。已绑定的待付单沿用原单号、金额、渠道和模式。`paymentExpiresAt` 只表示当前渠道链接的有效期，不能据此判定付款结果。
 - 取得订单号后按[渠道说明](providers.md)发起支付。回跳时先核对本人订单号，再用 `POST /api/payments/status` 查单并刷新快照。沙盒只调用 `billing.pay`。付费权限必须依据服务端权益，不能从回跳 URL 或本地存储取得。

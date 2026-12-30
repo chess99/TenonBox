@@ -13,7 +13,7 @@ import { pgTable, text as pgText } from 'drizzle-orm/pg-core'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { Pool } from 'pg'
 import { generateSchema } from '../../../scripts/generate-schema.mjs'
-import { version as schemaVersion, d1Schema } from './bootstrap.ts'
+import { version as schemaVersion, d1Schema, d1Upgrade } from './bootstrap.ts'
 import { scopedHyperdrive, deferInScope, withHyperdrive } from './hyperdrive.ts'
 import { HttpError } from '../storage.ts'
 import { Selection } from './select.ts'
@@ -61,6 +61,34 @@ test('D1 部署脚本可重复执行，拒绝跨环境接管已有实例', t => 
   assert.throws(() => db.exec(d1Schema('sandbox')), /meta_singleton/)
   db.exec('UPDATE tenon_meta SET schema_version=1')
   assert.throws(() => db.exec(d1Schema('production')), /meta_singleton/)
+})
+
+test('billing.v2 保留 v1 的限时会员，只允许零积分赠送没有到期日', async t => {
+  for (const d1 of [false, true]) {
+    const db = new DatabaseSync(':memory:')
+    t.after(() => db.close())
+    db.exec(d1Schema('production'))
+    db.exec(`UPDATE schema_migrations SET id='billing.v1' WHERE id='billing.v2';
+      DROP TABLE memberships;
+      CREATE TABLE memberships(id text PRIMARY KEY, workspace_id text, user_id text, plan_id text,
+        name text, credits integer, expires_at integer NOT NULL, starts_at integer, source text, created_at integer);
+      INSERT INTO users(id,email,name,verified,created_at) VALUES('u','u@example.org','A',1,1);
+      INSERT INTO workspaces(id,name,kind,owner_user_id,created_at) VALUES('w','A','personal','u',1);
+      INSERT INTO plans(id,name,price,credits,interval,enabled,sort_order) VALUES('p','PRO',100,0,'once',1,0);
+      INSERT INTO memberships VALUES('old','w','u','p','PRO',0,200,100,'gift',100)`)
+    await assert.rejects(openSQLite(db, 'production'), status(503))
+    if (d1) db.exec(d1Upgrade('production', 'billing', 2))
+    else await openSQLite(db, 'production', 'migrate')
+    await openSQLite(db, 'production', 'migrate')
+    await openSQLite(db, 'production')
+    assert.equal(db.prepare("SELECT expires_at FROM memberships WHERE id='old'").get()?.expires_at, 200)
+    const insert = db.prepare("INSERT INTO memberships VALUES(?,'w','u','p','PRO',?,NULL,300,?,300)")
+    assert.throws(() => insert.run('invalid',0,'code'), /membership_lifetime_gift/)
+    assert.throws(() => insert.run('invalid',1,'gift'), /membership_lifetime_gift/)
+    insert.run('permanent',0,'gift')
+    assert.throws(() => insert.run('duplicate',0,'gift'), /UNIQUE/)
+    assert.throws(() => db.exec(d1Upgrade('production','billing',2)), /meta_singleton/)
+  }
 })
 
 test('SQLite 只读事务不获取写锁，批量写入和原始变更均受限', async t => {
@@ -419,6 +447,21 @@ test('PostgreSQL 并发初始化、隔离、行锁和原子写入', {
       assert.equal((await db.withSchema({ projectNotes:projectPG }).query.projectNotes.findFirst())?.title,'second')
       await db.orm.delete(projectPG).where(eq(projectPG.id,'one'))
       await contract(db)
+      await pool.query(`DROP INDEX memberships_lifetime;
+        ALTER TABLE memberships DROP CONSTRAINT membership_lifetime_gift, ALTER COLUMN expires_at SET NOT NULL;
+        UPDATE schema_migrations SET id='billing.v1' WHERE id='billing.v2';
+        INSERT INTO users(id,email,name,verified,created_at) VALUES('u','u@example.org','A',true,1);
+        INSERT INTO workspaces(id,name,kind,owner_user_id,created_at) VALUES('w','A','personal','u',1);
+        INSERT INTO plans(id,name,price,credits,"interval",enabled,sort_order) VALUES('p','PRO',100,0,'once',true,0);
+        INSERT INTO memberships VALUES('old','w','u','p','PRO',0,200,100,'gift',100)`)
+      await assert.rejects(openPostgres(pool, 'sandbox', 'verify'), /未完成迁移/)
+      await openPostgres(pool, 'sandbox', 'migrate')
+      await openPostgres(pool, 'sandbox', 'verify')
+      assert.equal(Number((await pool.query("SELECT expires_at FROM memberships WHERE id='old'")).rows[0].expires_at),200)
+      const insert = "INSERT INTO memberships VALUES($1,'w','u','p','PRO',0,NULL,300,$2,300)"
+      await assert.rejects(pool.query(insert,['invalid','code']), /membership_lifetime_gift/)
+      await pool.query(insert,['permanent','gift'])
+      await assert.rejects(pool.query(insert,['duplicate','gift']), /memberships_lifetime/)
     } finally {
       await admin.query('DROP SCHEMA ' + schema + ' CASCADE')
     }
