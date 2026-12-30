@@ -68,6 +68,50 @@ test('后台只在切换分区时重读会话，逐字搜索只请求当前列�
   expect(requests).toEqual(['/zh/admin'])
 })
 
+test('筛选和翻页等待期间，查询栏和分页不移动，旧记录不可操作', async ({page,baseURL}) => {
+  await ensureAdmin(page.request,baseURL,page.context())
+  const filter = Promise.withResolvers<void>()
+  const next = Promise.withResolvers<void>()
+  await page.route('**/api/actions/admin.accounts', async route => {
+    const {status, offset, limit} = route.request().postDataJSON()
+    if (status) await filter.promise
+    if (offset) await next.promise
+    const items = Array.from({length:limit}, (_,i) => ({
+      id:String(offset+i), name:'User '+(offset+i), maskedEmail:'test@example.org',
+      verified:!!status, role:'user', createdAt:1700000000000,
+    }))
+    await route.fulfill({json:{items,total:2*limit}})
+  })
+  await page.goto('/admin/users')
+  const records = page.locator('.records')
+  const pager = records.locator('.pager')
+  const search = records.getByRole('searchbox')
+  const forward = pager.getByTitle('Next page')
+  await expect(forward).toBeEnabled()
+  await page.evaluate(() => document.fonts.ready)
+  const initialPager = await pager.boundingBox()
+  const initialSearch = await search.boundingBox()
+  await records.getByRole('combobox').click()
+  await page.getByRole('option',{name:'Verified',exact:true}).click()
+  await expect(records).toHaveAttribute('aria-busy','true')
+  expect(await search.boundingBox()).toEqual(initialSearch)
+  expect(await pager.boundingBox()).toEqual(initialPager)
+  await expect(records.locator('[inert] table')).toBeVisible()
+  await expect(forward).toBeDisabled()
+  filter.resolve()
+  await expect(forward).toBeEnabled()
+  await forward.scrollIntoViewIfNeeded()
+  const beforeNext = await pager.boundingBox()
+  await forward.click()
+  await expect(records).toHaveAttribute('aria-busy','true')
+  expect(await pager.boundingBox()).toEqual(beforeNext)
+  await expect(forward).toBeDisabled()
+  next.resolve()
+  await expect(pager).toContainText('2 / 2')
+  await expect(records.getByRole('button',{name:'User 0',exact:true})).toHaveCount(0)
+  await expect(pager.getByTitle('Previous page')).toBeEnabled()
+})
+
 test('分区直达、访问拒绝和两个侧栏的选中状态', async ({page,baseURL,browser}) => {
   await ensureAdmin(page.request,baseURL,page.context())
   const response = await page.goto('/zh/admin/users')
