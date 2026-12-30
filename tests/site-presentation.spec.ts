@@ -78,3 +78,34 @@ test('site settings: bilingual edits, stale tab recovery, public SSR and visitor
     await otherTab.close()
   }
 })
+
+test('已保存的深色外观在脚本加载前后显示同一个主题图标', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'))
+  for (const [path, width] of [['/help', 1280], ['/zh/sign-in', 375]] as const) {
+    await page.setViewportSize({ width, height: 812 })
+    const scripts = /\/assets\/.*\.js$/
+    let resume!: () => void
+    const hold = new Promise<void>(resolve => { resume = resolve })
+    await page.route(scripts, async route => {
+      await hold
+      await route.continue()
+    })
+    const toggle = page.getByTitle(/^(切换主题|Toggle theme)$/)
+    try {
+      await page.goto(path, { waitUntil: 'commit' })
+      await expect(toggle).toBeDisabled()
+      await expect(toggle.locator('.lucide-sun')).toBeVisible()
+      await expect(toggle.locator('.lucide-moon')).toBeHidden()
+    } finally {
+      resume()
+    }
+    await expect(toggle).toBeEnabled()
+    await page.unroute(scripts)
+    await expect(toggle.locator('.lucide-sun')).toBeVisible()
+    await fit(page)
+    await toggle.click()
+    await expect(toggle.locator('.lucide-moon')).toBeVisible()
+    await expect(toggle.locator('.lucide-sun')).toBeHidden()
+    await fit(page)
+  }
+})
