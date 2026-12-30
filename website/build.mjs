@@ -6,7 +6,7 @@ import { icon, stack } from './icons.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const output = join(root, 'dist')
-const base = 'https://cearl.cc/TenonBox/'
+const base = 'https://tenonbox.cearl.cc/'
 const github = 'https://github.com/chess99/TenonBox'
 const version = '0.5.0'
 const release = github + '/releases/tag/v' + version
@@ -211,7 +211,7 @@ function render(t, isGuide) {
   <main id="main">${isGuide?instructions(t,home):landing(t,assets,guide)}</main>
   <footer><div class="wrap">
     <a class="brand" href="${home}">${brand}</a>
-    <div class="foot-links" data-analytics-footer>
+    <div class="foot-links">
       <a href="${github}">${t.footer[0]}</a>
       <a href="${release}">${t.footer[1]}</a>
       <a href="${github}/issues">${t.footer[2]}</a>
@@ -243,6 +243,10 @@ for(const t of [zh,en]) {
     await writeFile(join(folder,'index.html'),render(t,!!page)+'\n')
   }
 }
+await writeFile(join(output,'robots.txt'),`User-agent: *
+Allow: /
+Sitemap: ${base}sitemap.xml
+`)
 await writeFile(join(output,'sitemap.xml'),`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map(url=>'  <url><loc>'+url+'</loc></url>').join('\n')}

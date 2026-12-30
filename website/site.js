@@ -1,13 +1,6 @@
 const $ = query => document.querySelector(query)
 const root = document.documentElement
 
-// 主站统一处理访客同意、拒绝和撤回。本机预览无需加载远程脚本。
-if (location.origin === 'https://cearl.cc') {
-  const metrics = document.createElement('script')
-  metrics.src = '/metrics/site.js'
-  document.head.append(metrics)
-}
-
 const themeButton = $('[data-theme-toggle]')
 const themes = ['system','light','dark']
 const order = matchMedia('(prefers-color-scheme: dark)').matches ? themes : ['system','dark','light']
@@ -67,7 +60,6 @@ for (const button of document.querySelectorAll('[data-copy]')) {
     const code = button.closest('.clone, .terminal').querySelector('code')
     try {
       await navigator.clipboard.writeText(code.textContent)
-      window.cearlMetrics?.track('copy_command')
       button.classList.add('done')
       setTimeout(() => button.classList.remove('done'), 2000)
       status.textContent = button.dataset.success

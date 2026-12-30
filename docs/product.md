@@ -15,7 +15,7 @@
 }
 ```
 
-页脚的 `Powered by TenonBox` 链接指向模板的 GitHub 仓库。将 `showPoweredBy` 设为 `false` 或删除该字段即可隐藏，站点品牌和其他页脚链接不受影响。
+页脚的 `Powered by TenonBox` 链接随当前语言指向[中文官网](https://tenonbox.cearl.cc/)或[英文官网](https://tenonbox.cearl.cc/en/)。将 `showPoweredBy` 设为 `false` 或删除该字段即可隐藏，站点品牌和其他页脚链接不受影响。
 
 ## 示例业务
 

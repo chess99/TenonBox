@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, readdir, stat } from 'node:fs/promises'
 
-const base = 'https://cearl.cc/TenonBox/'
+const base = 'https://tenonbox.cearl.cc/'
 const dist = new URL('./dist/', import.meta.url)
 const files = await readdir(dist, { recursive: true })
 const entries = new Set(files.map(path => path.replaceAll('\\','/')))
@@ -11,6 +11,7 @@ const pages = ['', 'guide/', 'en/', 'en/guide/']
 const snapshots = new Map(await Promise.all(pages.map(async path => [path, await text(path+'index.html')])))
 
 test('站点地图只列出四个正式网址，每页都可无脚本读取，语言互链与首页一致', async () => {
+  assert.ok((await text('robots.txt')).split('\n').includes('Sitemap: '+base+'sitemap.xml'))
   const map = await text('sitemap.xml')
   const urls = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1])
   assert.deepEqual(urls.sort(),pages.map(path=>base+path).sort())
@@ -27,6 +28,8 @@ test('站点地图只列出四个正式网址，每页都可无脚本读取，�
     }
     const meta = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1])
     assert.equal(meta.url,base+path)
+    assert.ok(html.includes('property="og:url" content="'+base+path+'"'))
+    assert.ok(html.includes('property="og:image" content="'+base+'assets/social.png"'))
     assert.equal(meta.inLanguage,locale)
     assert.equal((html.match(/<h1>/g)??[]).length,1)
     assert.match(html,/git clone https:\/\/github.com\/chess99\/TenonBox.git my-saas/)
@@ -40,7 +43,7 @@ test('站点地图只列出四个正式网址，每页都可无脚本读取，�
   }
 })
 
-test('从项目子目录访问时每个内部页面、资源、锚点和源码地址都有效', async () => {
+test('从官网根目录访问时每个内部页面、资源、锚点和源码地址都有效', async () => {
   for (const [path,html] of snapshots) {
     for (const [,target] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
       const url = new URL(target,base+path)
@@ -67,9 +70,8 @@ test('从项目子目录访问时每个内部页面、资源、锚点和源码�
 test('发布包不携带应用、配置、测试文件和第三方跟踪代码', async () => {
   for(const file of entries) {
     if (['assets','guide','en','en/guide'].includes(file) || pages.some(path=>file===path+'index.html')) continue
-    assert.match(file,/^(sitemap\.xml|llms\.txt|assets\/(?:site\.(?:css|js)|[a-z-]+\.svg|social\.png|Manrope-OFL\.txt|manrope-latin\.woff2|(?:home|pricing|admin|account)-(?:en|zh)\.webp))$/)
+    assert.match(file,/^(robots\.txt|sitemap\.xml|llms\.txt|assets\/(?:site\.(?:css|js)|[a-z-]+\.svg|social\.png|Manrope-OFL\.txt|manrope-latin\.woff2|(?:home|pricing|admin|account)-(?:en|zh)\.webp))$/)
   }
   const js = await text('assets/site.js')
-  assert.match(js,/location.origin === 'https:\/\/cearl.cc'/)
-  assert.doesNotMatch(js,/googletagmanager|hm\.baidu|\.readText\(/)
+  assert.doesNotMatch(js,/metrics\/site\.js|googletagmanager|hm\.baidu|\.readText\(/)
 })
