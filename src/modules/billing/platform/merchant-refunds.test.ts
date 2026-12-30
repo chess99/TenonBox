@@ -340,7 +340,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   await cp('package.json', join(root, 'package.json'))
   await cp('src', join(root, 'src'), { recursive:true, filter: path => !path.endsWith('.test.ts') })
   await writeFile(join(root, 'src/product.json'), JSON.stringify({
-    ...product, features:['billing','redeem'], lifetime:{id:planId,name:'PRO',price:1500,cnyPrice:6900}, paymentChannels:['creem'], selfServiceDeletion:true,
+    ...product, features:['billing','redeem','agents'], lifetime:{id:planId,name:'PRO',price:1500,cnyPrice:6900}, paymentChannels:['creem'], selfServiceDeletion:true,
   }))
   const { fixture, fixtureDb }: typeof import('../../../platform/fixtures.ts') = await import(pathToFileURL(join(root, 'src/platform/fixtures.ts')).href)
   const {db,execute,register}=await fixture({TENON_SANDBOX:'true',CNY_PRICES:JSON.stringify({[planId]:9900}),STRIPE_SECRET_KEY:'abc',STRIPE_WEBHOOK_SECRET:'def'})
@@ -357,7 +357,7 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   assert.ok(services.some((service:{id:string}) => service.id === 'creem'))
   assert.ok(!services.some((service:{id:string}) => service.id === 'stripe'))
   const see=async()=>(await execute('access',undefined,buyer.headers)).json()
-  const call=async(name:string,input:object,h=buyer.headers)=>{
+  const call=async(name:string,input:object,h:Record<string,string>=buyer.headers)=>{
     const response=await execute('actions/'+name,input,h)
     assert.equal(response.status,200,name+' '+await response.clone().text())
     return response.json()
@@ -400,7 +400,11 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   assert.equal((await execute('payments/cancel',{orderId},buyer.headers)).status,200)
   const order=await buy()
   assert.notEqual(order.orderId,orderId)
+  const permanent = {userId,planId,lifetime:true}
+  const sendGift = (input:object, h:Record<string,string> = owner.headers) => execute('actions/billing.gift',input,h)
+  assert.equal((await sendGift(permanent)).status,409)
   await call('billing.pay',{orderId:order.orderId})
+  assert.equal((await sendGift(permanent)).status,409)
   assert.equal((await see()).order.status,'paid')
   assert.equal((await see()).entitlement,'lifetime')
   assert.equal((await (await execute('access',undefined,owner.headers)).json()).entitlement,'free')
@@ -419,4 +423,36 @@ test('买断商品共用后台目录、权限、赠送和兑换记录，支持�
   assert.equal((await see()).membership.expiresAt,gift.expiresAt+5*86400000)
   await call('redeem.revoke',{code,userId},owner.headers)
   assert.equal((await see()).membership.expiresAt,gift.expiresAt)
+
+  assert.equal((await sendGift(permanent, buyer.headers)).status,403)
+  assert.equal((await sendGift({userId,planId})).status,400)
+  assert.equal((await sendGift({...permanent,memberDays:30})).status,400)
+  const {token}=await call('agent.create',{name:'Gifts',scopes:['billing.gift']},owner.headers)
+  const agent={authorization:'Bearer '+token}
+  const {approvalId}=await call('billing.gift',permanent,agent)
+  assert.ok(approvalId)
+  assert.equal((await see()).entitlement,'member')
+  await call('billing.plan',{...updated,enabled:false},owner.headers)
+  assert.equal((await execute('actions/approval.decide',{id:approvalId,approve:true},owner.headers)).status,409)
+  await call('billing.plan',updated,owner.headers)
+  const headers={...owner.headers,'idempotency-key':crypto.randomUUID()}
+  const result=await call('billing.gift',permanent,headers)
+  assert.equal(result.expiresAt,null)
+  assert.deepEqual(await call('billing.gift',permanent,headers),result)
+  assert.equal((await sendGift(permanent)).status,409)
+  assert.equal((await execute('actions/billing.checkout',{planId},buyer.headers)).status,409)
+  const unused=await call('redeem.create',{planId,memberDays:2,limit:1,days:2},owner.headers)
+  assert.equal((await execute('actions/credits.redeem',{code:unused.code},buyer.headers)).status,409)
+  const [row]=await db.read(rows=>rows(sql`SELECT used_count FROM redeem_codes WHERE code=${unused.code}`))
+  assert.equal(row.used_count,0)
+  await call('billing.plan',{...updated,enabled:false},owner.headers)
+  const active=await duringPause()
+  assert.equal(active.entitlement,'lifetime')
+  assert.equal(active.order.status,'refunded')
+  assert.deepEqual(active.membership,{planId,name:'PRO',source:'gift',status:'active',expiresAt:null})
+  assert.equal((await call('admin.accounts',{userId},owner.headers)).items[0].accessLevel,'lifetime')
+  const rights=await call('my.rights',{})
+  assert.equal(rights.items.find((r:{id:string})=>r.id===result.id).endsAt,undefined)
+  const timeline=await call('my.timeline',{}, {...buyer.headers,'x-tenon-language':'en'})
+  assert.ok(timeline.items.some((item:{body:string})=>item.body==='You received lifetime access to PRO.'))
 })

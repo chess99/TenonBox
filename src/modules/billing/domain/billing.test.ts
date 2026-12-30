@@ -8,6 +8,16 @@ import { day } from "../../../domain/model.ts"
 import { registerFulfillment } from "./fulfillment.ts"
 import { enabled } from "../../../product.ts"
 
+test("订阅赠送仍须按天，普通单次商品不能赠送永久权益", { skip: !enabled("billing") }, () => {
+  const { run, state } = setup()
+  const gift = { userId: a.id, planId: "studio-month" }
+  assert.throws(() => run(admin, "billing.gift", gift))
+  for (const planId of ["studio-month", "studio-year", "spark"])
+    assert.throws(() => run(admin, "billing.gift", { ...gift, planId, lifetime: true }))
+  run(admin, "billing.gift", { ...gift, memberDays: 7 })
+  assert.equal(state().membership?.expiresAt, start + 7 * day)
+})
+
 test("服务端定价、凭证唯一、跨账户和生产环境限制", { skip: !enabled("billing") }, () => {
   const { ctx, run, state, order, generate } = setup()
   assert.throws(() => run(a, "billing.checkout", { amount: 1, planId: "spark" }))
