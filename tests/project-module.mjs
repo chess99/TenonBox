@@ -359,7 +359,8 @@ try {
   copyApp(root)
   for (const file of starters) assert(existsSync(path(file)), '缺少项目扩展入口 ' + file)
   for (const [file, contents] of Object.entries(files)) writeFileSync(path(file), contents)
-  const product = {brand:'Review',brandZh:'评价',features:['agents','support']}
+  // 评价示例需要普通用户签发仅限本人提交和查询的令牌。
+  const product = {brand:'Review',brandZh:'评价',features:['agents','support'],personalApiKeys:true}
   writeFileSync(path('src/product.json'), JSON.stringify({...product,features:['agents']}))
   const missing = spawnSync(process.execPath, ['scripts/check-arch.mjs'], {cwd:root,encoding:'utf8',windowsHide:true})
   assert.equal(missing.status,1)
