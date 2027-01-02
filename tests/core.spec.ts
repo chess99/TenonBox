@@ -65,6 +65,7 @@ test('管理员检索用户、分组授权并核对成员权限',async({page,req
   expect((await post('role.save',{name:'审阅组',scopes})).ok()).toBeTruthy()
   await page.goto('/zh/admin/users')
   await page.getByRole('searchbox').fill(email)
+  await expect(page.locator('tbody tr')).toHaveCount(1)
   await page.getByRole('button',{name:'分页成员'}).click()
   const modal=page.getByRole('dialog')
   await expect(modal).toContainText(email)
